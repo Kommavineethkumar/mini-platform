@@ -27,6 +27,7 @@ import { watchPageDrops } from "./ui/pageDrop";
 import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { takeChats } from "./ui/takeChats";
 import { answerChanges } from "./changesLink";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
@@ -239,6 +240,8 @@ async function boot() {
   // Passing paper (labs, src/duplicate.ts): only on the person's press of Copy does the shell ask for a copy of the chat in front;
   // it is a new chat with the thread up to now, and no run starts. Only their second press after Undo asks to delete it.
   answerDuplicates(mini, c);
+  // "Bring something in" (the shell): an export of chats opens the import window with it. Nothing is added before the press there.
+  takeChats(mini, c);
 }
 
 void boot();

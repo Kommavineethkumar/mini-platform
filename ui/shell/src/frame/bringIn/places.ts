@@ -1,19 +1,22 @@
 // Where each kind of file goes, in the words a person reads before they press. Pure. The first place is the one Mini
 // proposes; the second, where there is one, is offered beside it. A list of passwords has one place, Vault, and is never
 // copied into a folder: the copy would lie there in plain text.
+import * as MINI from "@mini/types/appIds";
 import type { FileKind, Found } from "./recognise";
 
 export const APP = {
-  reader: { id: "dev.mini.reader", name: "Reader" }, schedule: { id: "dev.mini.schedule", name: "Schedule" },
-  vault: { id: "dev.mini.vault", name: "Vault" }, browser: { id: "dev.mini.browser", name: "Browser" },
-  notes: { id: "dev.mini.notes", name: "Notes" }, files: { id: "dev.mini.files", name: "Files" },
-  editor: { id: "dev.mini.editor", name: "Editor" },
-  board: { id: "dev.mini.teamboard", name: "Board" }, spending: { id: "dev.mini.spending", name: "Spending" },
-  people: { id: "dev.mini.keepintouch", name: "Keep in touch" },
-  flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
-  belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
-  tables: { id: "dev.mini.tables", name: "Tables" }, trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
-  habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" },
+  reader: { id: MINI.reader, name: "Reader" }, schedule: { id: MINI.schedule, name: "Schedule" },
+  vault: { id: MINI.vault, name: "Vault" }, browser: { id: MINI.browser, name: "Browser" },
+  notes: { id: MINI.notes, name: "Notes" }, files: { id: MINI.files, name: "Files" },
+  editor: { id: MINI.editor, name: "Editor" },
+  board: { id: MINI.teamboard, name: "Board" }, spending: { id: MINI.spending, name: "Spending" },
+  people: { id: MINI.keepintouch, name: "Keep in touch" },
+  flashcards: { id: MINI.flashcards, name: "Flashcards" }, cookbook: { id: MINI.cookbook, name: "Cookbook" },
+  belongings: { id: MINI.belongings, name: "Belongings" }, bills: { id: MINI.bills, name: "Bills" },
+  tables: { id: MINI.tables, name: "Tables" }, trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
+  habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" },
+  workouts: { id: MINI.workouts, name: "Workouts" }, watchread: { id: MINI.watchread, name: "Watch and read" }, vehicles: { id: MINI.vehicles, name: "Car and bike" },
+  agent: { id: MINI.agent, name: "Agent" },
 } as const;
 export type AppKey = keyof typeof APP;
 

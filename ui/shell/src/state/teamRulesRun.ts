@@ -6,10 +6,10 @@
 // it done once. What a rule writes says "via Team rule", and nothing that says so starts a rule: there is no chain and no circle.
 //
 // A task starts one by the Portal's events (`heard`). Anything else, a note put on the shelf or a page that looks good to somebody, by
-// what this window saw them do (`happened`).
+// what this window saw them do (`happened`). A day that passes is nobody's doing: teamRulesLate.ts.
 import type { CollabScope, MiniEvent } from "@mini/types";
-import { TEAMBOARD_APP } from "./inboxLogic";
-import { RULE_VIA, fits, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
+import { TEAMBOARD_APP, bare } from "./inboxLogic";
+import { RULE_VIA, fits, hasLabel, fitsMoment, madeTitle, needless, offFor, oldRuns, ruleLine, rulesOf, ruleWords, saidBody, runId, runValue, runsOf, undoable, type Back, type Moment, type Rule, type Run, type RunItem, type Step, type StepDone, type TaskDid, type When } from "@mini/types/teamRules";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
@@ -19,10 +19,11 @@ import { sharedRef, type DoneItem } from "./sharedItems";
 import { dayKey } from "./starterSets";
 import { itemLink } from "@mini/types/itemLink";
 import { placePath } from "./starters";
-import { toast } from "./store";
+import { contexts, toast } from "./store";
 import { openRules } from "./teamRulesOpen";
 import { dropMade, startEvent, startNote } from "./teamRulesMake";
-import { forgetRules, rulesIn, rulesSession } from "./teamRulesStore";
+import { forgetRules, offHere, rulesIn, rulesSession } from "./teamRulesStore";
+import { owe, owedNow, owes, paid, type Owed } from "./teamRulesOwed";
 import { dropQuietly, keepQuietly, loadShelf, keptEntry } from "./teamShelf";
 
 /** A task is often moved twice in a row: the rules look once it has come to rest. */
@@ -30,6 +31,8 @@ export const SETTLE_MS = 2500;
 const SETTLE_MAX_MS = 12_000;
 /** What was done while Mini was away from the Portal is still seen to for this long. */
 const LATE_MS = 24 * 3600_000;
+/** The Portal did not answer: look again after these, and after that when the Portal is back or Mini opens (teamRulesOwed.ts). */
+const AGAIN_MS = [5000, 20_000, 60_000, 300_000];
 /** The same rule does the same thing to the same task no sooner than this, when it goes back and forth. */
 const APART_MS = 10 * 60_000;
 /** A person who moves a whole board does not want a hundred things done by themselves. */
@@ -43,8 +46,11 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 
 /** The Portal's events about one task, until it has come to rest. */
 interface Doing { account: string; org: string; workspace: string; project: string; task: string; added?: Seen; moved?: Seen; given?: Seen; since: number; timer?: ReturnType<typeof setTimeout> }
-interface Seen { seq: number; ts: number }
+/** `to`: the column it was moved to by its name, or whom it was given to. */
+interface Seen { seq: number; ts: number; to?: string }
 const doing = new Map<string, Doing>();
+/** Whom a rule in this window has just given a task to: a Portal from before 25 December does not say that a rule did it. */
+const gave = new Map<string, { to: string; at: number }>();
 
 /** Something this person did to a task. */
 export function heard(ev: MiniEvent): void {
@@ -52,65 +58,75 @@ export function heard(ev: MiniEvent): void {
   const at: Seen = { seq: num(e.seq), ts }, account = str(e.account), task = str(e.targetId), workspace = str(e.workspaceId);
   if (!account || !task || !workspace || !ts || Date.now() - ts > LATE_MS) return;
   const key = JSON.stringify([account, task]), it = doing.get(key) ?? { account, org: str(e.orgId), workspace, project: str(e.projectId), task, since: Date.now() };
-  if (e.action === "task.created") { it.added = at; if (d.assignee) it.given = at; }
-  if (e.action === "task.assigned") it.given = at;
+  if (e.action === "task.created") { it.added = at; if (d.assignee) it.given = { ...at, to: str(d.assignee) }; }
+  if (e.action === "task.assigned") { const g = gave.get(key); if (!g || g.to !== d.assignee || Date.now() - g.at > 60_000) it.given = { ...at, to: str(d.assignee) }; }
   // Moved within its column, it only has another place in the order.
-  if ((e.action === "task.moved" || (e.action === "task.updated" && Array.isArray(d.fields) && d.fields.includes("column"))) && d.from !== d.to) it.moved = at;
+  if ((e.action === "task.moved" || (e.action === "task.updated" && Array.isArray(d.fields) && d.fields.includes("column"))) && d.from !== d.to) it.moved = { ...at, to: str(d.to) };
   if (!it.added && !it.moved && !it.given) return;
   clearTimeout(it.timer);
-  it.timer = setTimeout(() => { doing.delete(key); void look(it); }, Math.max(0, Math.min(SETTLE_MS, it.since + SETTLE_MAX_MS - Date.now())));
+  it.timer = setTimeout(() => { doing.delete(key); void see({ id: `task ${key}`, at: it.since, task: it }); }, Math.max(0, Math.min(SETTLE_MS, it.since + SETTLE_MAX_MS - Date.now())));
   doing.set(key, it);
+  const { timer: _, ...kept } = it;
+  owe({ id: `task ${key}`, at: it.since, task: kept });
 }
-const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : it.moved);
+const cause = (w: When, it: Doing): Seen | undefined => (w.on === "added" ? it.added : w.on === "given" ? it.given : w.on === "done" || w.on === "moved" ? it.moved : undefined);
 
-interface TaskNow { id: string; title: string; column: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string }
-async function readTask(account: string, id: string): Promise<TaskNow | null> {
+const labelsOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((l): l is string => typeof l === "string" && !!l) : []);
+interface TaskNow { id: string; title: string; column: string; columnName: string; assignee: string | null; bot: string | null; updatedAt: number; createdAt: number; comments: number; done: boolean; projectId: string; labels: string[]; due: string | null; made: boolean }
+export async function readTask(account: string, id: string): Promise<TaskNow | null> {
   const r = await api.portal<unknown>(account, "GET", `tasks/${encodeURIComponent(id)}`), t = isObj(r) && isObj(r.task) ? r.task : null, standing = isObj(r) && isObj(r.standing) ? r.standing : {};
   if (!t || !str(t.id) || !str(t.title)) return null;
   const who = str(t.assignee);
-  return { id: str(t.id), title: str(t.title), column: str(t.column), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId) };
+  return { id: str(t.id), title: str(t.title), column: str(t.column), columnName: str(standing.columnName), assignee: who.startsWith("user:") ? who.slice(5) : null, bot: who.startsWith("bot:") ? who : null, updatedAt: num(t.updatedAt), createdAt: num(t.createdAt), comments: num(t.commentCount), done: standing.done === true, projectId: str(t.projectId), labels: labelsOf(t.labels), due: str(t.due) || null, made: t.via === RULE_VIA };
 }
 
 /** The rules of a place that are on, when this person may act there and has not switched them off for themselves. */
-async function rulesFor(scope: CollabScope | null | undefined): Promise<Rule[]> {
+export async function rulesFor(scope: CollabScope | null | undefined): Promise<Rule[]> {
   if (!scope?.self || !scope.capabilities.canWrite) return [];
   const entries = await rulesIn(scope);
-  return offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
+  return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true }
-/** Do what one rule says, if nobody has yet. `what` names what started it, the same in each Mini that hears of it. */
-async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<void> {
-  const steps = rule.does.filter((s) => !needless(s, about.now)), { item, now } = about;
-  const run = steps.length ? await once(scope, rule, what, item, again) : null;
-  if (!run) return;
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** Its day passed: nobody did anything. */ late?: true }
+/** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
+export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
+  const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
+  const run = steps.length ? await once(scope, rule, what, about, again) : null;
+  if (!run) return false;
   const done: StepDone[] = [];
   for (const s of steps) {
     const r = await step(scope, s, about);
     if (now && r.ok && (s.do === "give" || s.do === "hand")) { now.assignee = s.to.id; now.bot = null; }
-    if (now && r.ok && s.do === "move") now.column = s.column.id;
+    if (now && r.ok && s.do === "move") { now.column = s.column.id; now.done = false; }
     done.push(r);
   }
   tell(scope, await settle(scope, { ...run, steps: done, state: "done" }));
+  return true;
 }
 
-async function look(it: Doing): Promise<void> {
-  try {
-    const scope = teamOfRow({ account: it.account, org: it.org, note: { workspaceId: it.workspace, projectId: it.project || null } as never });
-    // A rule is for what is done after it was set, or switched on.
-    const may = (await rulesFor(scope)).filter((r) => { const c = cause(r.when, it); return c && r.at <= c.ts; });
-    if (!scope || !may.length) return;
-    const task = await readTask(it.account, it.task);
-    if (!task) return;
-    // A task that is put back after it was deleted is made anew on the Portal, and is not new to anybody.
-    const added = !!it.added && Math.abs(it.added.ts - task.createdAt) < 60_000;
-    const did: TaskDid = { added, moved: !!it.moved, given: !!it.given, now: task }, item: RunItem = { app: TEAMBOARD_APP, key: task.id, title: task.title };
-    const about: About = { item, words: item.title, now: { ...did.now } };
-    for (const rule of may.filter((r) => fits(r.when, did))) {
-      const c = cause(rule.when, it);
-      if (c) await runRule(scope, rule, `${it.org}\u0000${c.seq}\u0000${c.ts}`, about);
-    }
-  } catch { /* the Portal did not answer: nothing was begun, or its entry says how far it came */ }
+/** Do each of these, also when one of them could not be begun: then the Portal did not answer, and it is thrown at the end, to look again. */
+async function eachRule(rules: readonly Rule[], run: (r: Rule) => Promise<unknown>): Promise<void> {
+  let not: unknown;
+  for (const r of rules) try { await run(r); } catch (e) { not ??= e; }
+  if (not !== undefined) throw not;
+}
+async function look(it: Omit<Doing, "timer">): Promise<void> {
+  const scope = teamOfRow({ account: it.account, org: it.org, note: { workspaceId: it.workspace, projectId: it.project || null } as never });
+  // A rule is for what is done after it was set, or switched on.
+  const may = (await rulesFor(scope)).filter((r) => { const c = cause(r.when, it); return c && r.at <= c.ts; });
+  if (!scope || !may.length) return;
+  const task = await readTask(it.account, it.task);
+  if (!task) return;
+  // A task that is put back after it was deleted is made anew on the Portal, and is not new to anybody.
+  const added = !!it.added && Math.abs(it.added.ts - task.createdAt) < 60_000;
+  // Somebody else moved it or gave it on since: that was theirs, and their Mini sees to it.
+  const moved = !!it.moved && (!it.moved.to || !task.columnName || it.moved.to === task.columnName), given = !!it.given && (!it.given.to || it.given.to === `user:${task.assignee}`);
+  const did: TaskDid = { added, moved, given, now: task }, item: RunItem = { app: TEAMBOARD_APP, key: task.id, title: task.title };
+  const about: About = { item, words: item.title, now: { ...did.now } };
+  await eachRule(may.filter((r) => fits(r.when, did)), async (rule) => {
+    const c = cause(rule.when, it);
+    if (c) await runRule(scope, rule, `${it.org}\u0000${c.seq}\u0000${c.ts}`, about);
+  });
 }
 
 /** What was done about an item, until it has come to rest: an answer is often changed a second later, and a thing put on the shelf taken off. */
@@ -123,26 +139,55 @@ export function happened(item: DoneItem, moment: Moment | null): void {
   if (byRule.has(ref)) return;
   clearTimeout(soonAbout.get(key));
   soonAbout.delete(key);
-  if (moment) soonAbout.set(key, setTimeout(() => { soonAbout.delete(key); void lookAbout(item, moment, at); }, SETTLE_MS));
+  paid(key);
+  if (!moment) return;
+  const { scope, appId, title, discussion } = item, owed: Owed = { id: key, at, item: { account: scope.account ?? "", org: scope.orgId ?? "", workspace: bare(scope.workspaceId ?? ""), project: bare(scope.projectId ?? ""), app: appId, key: item.key, title, moment, ...(discussion === false ? { mute: true as const } : {}) } };
+  owe(owed);
+  soonAbout.set(key, setTimeout(() => { soonAbout.delete(key); void see(owed); }, SETTLE_MS));
 }
-async function lookAbout(it: DoneItem, moment: Moment, at: number): Promise<void> {
+async function lookAbout(it: NonNullable<Owed["item"]>, at: number): Promise<void> {
+  const { moment } = it, scope = teamOfRow({ account: it.account, org: it.org, note: { workspaceId: it.workspace, projectId: it.project || null } as never });
+  const may = (await rulesFor(scope)).filter((r) => fitsMoment(r.when, moment) && r.at <= at);
+  if (!scope || !may.length) return;
+  if (moment.m === "kept") { await loadShelf(scope); if (!keptEntry({ scope, appId: it.app, key: it.key })) return; }
+  const task = it.app === TEAMBOARD_APP ? await readTask(scope.account ?? "", it.key) : null;
+  const item: RunItem = { app: it.app, key: it.key, title: it.title };
+  const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task, made: false }, ...(it.mute ? { mute: true as const } : {}) };
+  // Two things decided about one item are two things to see to, however close together.
+  await eachRule(may, (rule) => runRule(scope, rule, `${moment.m}\u0000${scope.key}\u0000${it.app}\u0000${it.key}\u0000${at}`, about, moment.m === "decided"));
+}
+
+/** The Portal said no, and will say it again. Anything else is a Portal that did not answer. */
+const refusal = (e: unknown): boolean => e instanceof HostError && e.code !== "upstream_error" && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+const seeing = new Set<string>();
+let turn = 0;
+/** Look at something this person did, now and again until the Portal answers. Until then it stays written down here. */
+async function see(it: Owed): Promise<void> {
+  const mine = turn, key = `${it.id} ${it.at}`;
+  if (seeing.has(key)) return;
+  seeing.add(key);
   try {
-    const { scope } = it, may = (await rulesFor(scope)).filter((r) => fitsMoment(r.when, moment) && r.at <= at);
-    if (!may.length) return;
-    if (moment.m === "kept") { await loadShelf(scope); if (!keptEntry(it)) return; }
-    const task = it.appId === TEAMBOARD_APP ? await readTask(scope.account ?? "", it.key) : null;
-    const item: RunItem = { app: it.appId, key: it.key, title: it.title };
-    const about: About = { item, words: (moment.m === "decided" && ruleLine(moment.text, TASK_TITLE_MAX)) || it.title, now: task && { ...task }, ...(it.discussion === false ? { mute: true as const } : {}) };
-    // Two things decided about one item are two things to see to, however close together.
-    for (const rule of may) await runRule(scope, rule, `${moment.m}\u0000${scope.key}\u0000${it.appId}\u0000${it.key}\u0000${at}`, about, moment.m === "decided");
-  } catch { /* as above */ }
+    for (const wait of [...AGAIN_MS, 0]) {
+      try { if (it.task) await look(it.task); else if (it.item) await lookAbout(it.item, it.at); paid(it.id, it.at); return; }
+      catch (e) { if (refusal(e)) { paid(it.id, it.at); return; } }
+      if (!wait) return;
+      await new Promise((ok) => setTimeout(ok, wait));
+      if (mine !== turn || !owes(it)) return;
+    }
+  } finally { seeing.delete(key); }
+}
+/** See to what is still written down: Mini was closed right after it was done, or the Portal did not answer. */
+export function resumeRules(): void {
+  if (!contexts.peek()) return;
+  const now = Date.now();
+  for (const it of owedNow(now - LATE_MS)) if (now - it.at > SETTLE_MAX_MS) void see(it);
 }
 
 // ---------------------------------------------------------------- once, and written down
 
 let lately: number[] = [], warned = 0;
 /** Begin a run, if nobody has. Null when it was begun already, was done a moment ago (unless it may run `again`), or too much is going on. */
-async function once(scope: CollabScope, rule: Rule, what: string, item: RunItem, again: boolean): Promise<Run | null> {
+async function once(scope: CollabScope, rule: Rule, what: string, { item, late }: About, again: boolean): Promise<Run | null> {
   const now = Date.now(), me = scope.self;
   lately = lately.filter((t) => now - t < 60_000);
   if (!me) return null;
@@ -150,14 +195,19 @@ async function once(scope: CollabScope, rule: Rule, what: string, item: RunItem,
     if (now - warned > 60_000) { warned = now; toast("That is a lot at once, so your team’s rules are resting for a minute. What you do now, they leave alone", { icon: "info" }); }
     return null;
   }
-  const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [];
-  if (!again && runsOf(entries).some((r) => r.rule === rule.id && r.item.app === item.app && r.item.key === item.key && now - r.at < APART_MS)) return null;
-  const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now };
-  const r = await writeCoreRoom(scope, "ruleruns", rulesSession, [{ op: "set", id, value: runValue(run), ifSeq: 0 }, ...oldRuns(entries, now).map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
-  const mine = r?.applied.find((a) => a.i === 0);
-  if (!mine) return null;
+  // Its place is taken before anything is waited for: a whole board that is moved comes here all at once.
   lately.push(now);
-  return { ...run, id, seq: mine.seq };
+  let begun = false;
+  try {
+    const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [];
+    if (!again && runsOf(entries).some((r) => r.rule === rule.id && r.item.app === item.app && r.item.key === item.key && now - r.at < APART_MS)) return null;
+    const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(late ? { late } : {}) };
+    const r = await writeCoreRoom(scope, "ruleruns", rulesSession, [{ op: "set", id, value: runValue(run), ifSeq: 0 }, ...oldRuns(entries, now).map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
+    const mine = r?.applied.find((a) => a.i === 0);
+    if (!mine) return null;
+    begun = true;
+    return { ...run, id, seq: mine.seq };
+  } finally { if (!begun) { const i = lately.indexOf(now); if (i >= 0) lately.splice(i, 1); } }
 }
 /** Write down how it went. What was done is done, whether or not this arrives. */
 async function settle(scope: CollabScope, run: Run): Promise<Run> {
@@ -185,6 +235,21 @@ const fromWords = (scope: CollabScope, item: RunItem): string => {
   return link ? `About “${item.title}”: ${link}` : `About “${item.title}”`;
 };
 
+/** Give a task to somebody, a bot or nobody. The Portal says so to this window too, and that is not this person's doing. */
+async function give(account: string, id: string, to: string | null): Promise<void> {
+  if (to) gave.set(JSON.stringify([account, id]), { to, at: Date.now() });
+  await api.portal(account, "PATCH", `tasks/${enc(id)}`, { assignee: to, via: RULE_VIA });
+}
+/** Change a task's labels from those it has now. The Portal takes them all at once, and refuses when a teammate was quicker: then from theirs. False when there was nothing to change. */
+async function relabel(account: string, id: string, to: (has: string[]) => string[] | null): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    const has = (await readTask(account, id))?.labels ?? [], labels = to(has);
+    if (!labels) return false;
+    try { await api.portal(account, "PATCH", `tasks/${enc(id)}`, { labels, base: { labels: has }, via: RULE_VIA }); return true; }
+    catch (e) { if (i > 1 || !(e instanceof HostError && e.status === 409)) throw e; }
+  }
+}
+
 /** Do one step, as this person. It never throws: a step that did not go through is told, and the next one still goes. */
 async function step(scope: CollabScope, s: Step, { item, words, now, mute }: About): Promise<StepDone> {
   const account = scope.account ?? "", me = scope.self, isTask = item.app === TEAMBOARD_APP, task = `tasks/${enc(item.key)}`;
@@ -199,7 +264,8 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
       case "shelf": {
         await loadShelf(scope);
         if (keptEntry({ scope, appId: item.app, key: item.key })) return { ok: true, words: "It was on the team shelf already" };
-        return (await keepQuietly(scope, { appId: item.app, viewId: "main", key: item.key, title: item.title, via: RULE_VIA })) ? { ok: true, words: "Put it on the team shelf", back: { kind: "shelf" } } : { ok: false, words: "Not put on the team shelf: it is full, or Mini could not reach your team" };
+        const put = await keepQuietly(scope, { appId: item.app, viewId: "main", key: item.key, title: item.title, via: RULE_VIA });
+        return put === "there" ? { ok: true, words: "It was on the team shelf already" } : put ? { ok: true, words: "Put it on the team shelf", back: { kind: "shelf" } } : { ok: false, words: "Not put on the team shelf: it is full, or Mini could not reach your team" };
       }
       case "say": {
         const body = saidBody(s);
@@ -218,48 +284,62 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute }: Abo
             return r.ok ? { ok: !r.warning, words: r.warning ? `Handed to ${s.to.name}. ${r.warning}` : `Handed it to ${s.to.name}` } : { ok: false, words: `Not handed to ${s.to.name}: ${lower(r.message)}` };
           } finally { byRule.delete(ref); }
         }
-        await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
+        await give(account, item.key, `user:${s.to.id}`);
         return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
       }
       case "give":
-        await api.portal(account, "PATCH", task, { assignee: `user:${s.to.id}`, via: RULE_VIA });
+        await give(account, item.key, `user:${s.to.id}`);
         return { ok: true, words: `Gave it to ${s.to.name}`, back: { kind: "give", was: now?.assignee ?? now?.bot ?? null, to: s.to.id } };
       case "move":
         await api.portal(account, "PATCH", task, { column: s.column.id, via: RULE_VIA });
-        return { ok: true, words: `Moved it to ${s.column.name}`, ...(now ? { back: { kind: "move", was: now.column, to: s.column.id } } : {}) };
+        // Only a person can say that a task is finished, so one that was is not put back there by Undo.
+        return { ok: true, words: `Moved it to ${s.column.name}`, ...(now && !now.done ? { back: { kind: "move", was: now.column, to: s.column.id } } : {}) };
+      case "label": {
+        if (!(await relabel(account, item.key, (has) => (hasLabel(has, s.label) ? null : [...has, s.label])))) return { ok: true, words: `It had the label ${s.label} already` };
+        return { ok: true, words: `Added the label ${s.label}`, back: { kind: "label", label: s.label } };
+      }
       case "note": return await startNote(scope, s, item, words);
       case "event": return await startEvent(scope, s, item, words);
     }
   } catch (e) {
-    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
+    const not = { task: "The task was not added", shelf: "Not put on the team shelf", say: "Nothing was written on it", give: `Not given to ${s.do === "give" ? s.to.name : ""}`, move: `Not moved to ${s.do === "move" ? s.column.name : ""}`, hand: `Not handed to ${s.do === "hand" ? s.to.name : ""}`, label: "The label was not added", note: "The note was not started", event: "Nothing was put on the Schedule" }[s.do];
     return { ok: false, words: `${not}: ${why(e)}` };
   }
 }
 
 // ---------------------------------------------------------------- taking it back
 
-/** Take back what a run of this person's did. What somebody has worked on since stays, and what was written stays: it was read. */
+const NOT_REACHED = "Mini could not reach your team";
+/** Take back what a run of this person's did. What somebody has worked on since stays, and what was written stays: it was read. What Mini
+ *  could not reach can still be taken back later. */
 export async function undoRun(scope: CollabScope, run: Run): Promise<string> {
-  const stays: string[] = [];
-  let back = 0;
-  for (const s of [...run.steps].reverse()) {
+  const stays: string[] = [], steps = [...run.steps];
+  let back = 0, left = false;
+  for (const [i, s] of [...run.steps.entries()].reverse()) {
     if (!s.ok) continue;
-    if (!s.back) { if (/^Wrote /.test(s.words)) stays.push("what was written"); else if (/^Handed /.test(s.words)) stays.push("who it was handed to"); continue; }
-    try { if (await takeBack(scope, run.item, s.back)) back++; else stays.push("what somebody has changed since"); }
-    catch { stays.push("what Mini could not reach"); }
+    if (!s.back) { const w = Object.entries(STAYS).find(([k]) => s.words.startsWith(k)); if (w) stays.push(w[1]); continue; }
+    try {
+      if (await takeBack(scope, run.item, s.back)) { back++; steps[i] = { ok: true, words: s.words }; } else stays.push("what somebody has changed since");
+    } catch (e) { if (refusal(e)) stays.push("what you may no longer change"); else left = true; }
   }
-  await settle(scope, { ...run, state: "undone" });
-  if (!back) return "Nothing was taken back: somebody has changed it since";
-  return stays.length ? `Taken back, except ${new Intl.ListFormat("en").format([...new Set(stays.reverse())])}` : "What the rule did is taken back";
+  if (left && !back) return `Nothing was taken back: ${NOT_REACHED}. Try again in a moment`;
+  await settle(scope, { ...run, ...(left ? { steps } : { state: "undone" as const }) });
+  if (left) return `Only part of it was taken back: ${NOT_REACHED}. Take back the rest in a moment`;
+  if (!back) return stays.every((s) => s === "what somebody has changed since") ? "Nothing was taken back: somebody has changed it since" : `Nothing was taken back. It leaves ${listOf(stays)}`;
+  return stays.length ? `Taken back, except ${listOf(stays)}` : "What the rule did is taken back";
 }
+/** What Undo leaves, by how the step that did it is told. */
+const STAYS = { "Wrote ": "what was written", "Handed ": "who it was handed to", "Moved ": "the move out of the finished column" };
+const listOf = (stays: string[]): string => new Intl.ListFormat("en").format([...new Set([...stays].reverse())]);
 async function takeBack(scope: CollabScope, item: RunItem, b: Back): Promise<boolean> {
   const account = scope.account ?? "";
-  if (b.kind === "shelf") return dropQuietly(scope, { appId: item.app, key: item.key });
+  if (b.kind === "shelf") return dropQuietly(scope, { appId: item.app, key: item.key, via: RULE_VIA });
   if ("seq" in b) return dropMade(scope, b);
   const now = await readTask(account, b.kind === "task" ? b.id : item.key).catch((e) => { if (e instanceof HostError && e.status === 404) return null; throw e; });
   if (!now) return b.kind === "task";
   if (b.kind === "task") { if (now.updatedAt !== b.at || now.comments) return false; await api.portal(account, "DELETE", `tasks/${enc(b.id)}`); return true; }
-  if (b.kind === "give") { if (now.assignee !== b.to) return false; await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { assignee: b.was && !b.was.includes(":") ? `user:${b.was}` : b.was, via: RULE_VIA }); return true; }
+  if (b.kind === "give") { if (now.assignee !== b.to) return false; await give(account, item.key, b.was && !b.was.includes(":") ? `user:${b.was}` : b.was); return true; }
+  if (b.kind === "label") return relabel(account, item.key, (has) => (hasLabel(has, b.label) ? has.filter((l) => !hasLabel([l], b.label)) : null));
   if (now.column !== b.to) return false;
   await api.portal(account, "PATCH", `tasks/${enc(item.key)}`, { column: b.was, via: RULE_VIA });
   return true;
@@ -285,4 +365,4 @@ function tell(scope: CollabScope, run: Run): void {
 }
 
 /** For tests: forget everything this window holds. */
-export function resetRulesForTests(): void { forgetRules(); for (const d of doing.values()) clearTimeout(d.timer); doing.clear(); for (const t of soonAbout.values()) clearTimeout(t); soonAbout.clear(); byRule.clear(); clearTimeout(soon); news = []; lately = []; warned = 0; }
+export function resetRulesForTests(): void { forgetRules(); for (const d of doing.values()) clearTimeout(d.timer); doing.clear(); for (const t of soonAbout.values()) clearTimeout(t); soonAbout.clear(); byRule.clear(); gave.clear(); seeing.clear(); turn++; clearTimeout(soon); news = []; lately = []; warned = 0; }

@@ -36,7 +36,7 @@ describe("approvalsWidget", () => {
     expect(w.items!.map((i) => i.id)).toEqual(["c", "b", "d", "a"]);
     expect(w.items!.every((i) => i.private === true && i.icon === "hand")).toBe(true);
     expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "High risk · waiting 19675 days · Priya", open: { params: { section: "approvals", request: "c" } } });
-    expect(w.items![3]!.tint).toBeUndefined();
+    expect(w.items![3].tint).toBeUndefined();
     expect(w.glance).toEqual({ text: "4 waiting", icon: "hand", tint: "danger" });
     expect(w.footer!.text).toBe("Open approvals · Acme");
     expect([w.value, w.subtitle]).toEqual([4, "waiting"]);
@@ -53,7 +53,7 @@ describe("approvalsWidget", () => {
   it("copes with one item, missing fields and hostile text", () => {
     const w = approvalsWidget([{ status: "pending", summary: "<img src=x onerror=alert(1)>\n" + "y".repeat(500), user: null, risk: 7, createdAt: "soon", id: 12 } as never], "O\u0000rg", NOW);
     expect(w.items).toHaveLength(1);
-    const it = w.items![0]!;
+    const it = w.items![0];
     expect([...it.title].length).toBeLessThanOrEqual(90);
     expect(it.title).not.toContain("\n");
     expect(it.subtitle).toBeUndefined();

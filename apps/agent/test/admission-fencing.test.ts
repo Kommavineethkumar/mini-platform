@@ -112,7 +112,7 @@ describe("dead-letter retry attempts", () => {
     if (!one.ok) throw new Error("claim failed");
     // The bot was busy: given back untouched, attempts unchanged.
     expect(await releaseDeadLetterRetry(kv, entry.id, one.attemptId)).toMatchObject({ status: "pending", attempts: 1 });
-    expect((await listDeadLetters(kv))[0]!.retryAttempt).toBeUndefined();
+    expect((await listDeadLetters(kv))[0].retryAttempt).toBeUndefined();
     const two = await claimDeadLetterRetry(kv, entry.id, 11);
     if (!two.ok) throw new Error("claim failed");
     expect(await settleRetryingDeadLetter(kv, entry.id, { status: "resolved" }, one.attemptId)).toMatchObject({ status: "retrying" });
@@ -235,7 +235,7 @@ describe("safety records need atomic storage", () => {
     expect(await mem.get("x")).toBeUndefined();
     await mem.set(K.botDlq, [{ id: "dlq_1", conversationId: "bot", source: "s", prompt: "p", error: "e", failedAt: 1, attempts: 1, status: "pending" }]);
     await expect(claimDeadLetterRetry(kv, "dlq_1", 1)).rejects.toMatchObject({ code: "atomic_unavailable" });
-    expect((await mem.get<DeadLetterEntry[]>(K.botDlq))![0]!.status).toBe("pending");
+    expect((await mem.get<DeadLetterEntry[]>(K.botDlq))![0].status).toBe("pending");
   });
 });
 
@@ -338,7 +338,7 @@ describe("approval requests are on the claim before the run waits", () => {
     const h = approvalHost();
     await botChat(h.p);
     let invoked = 0;
-    const pending = h.p.invokeImpl!;
+    const pending = h.p.invokeImpl;
     h.p.invokeImpl = async (...a) => (invoked++, pending(...a));
     const swap = h.p.store.compareExchange.bind(h.p.store);
     h.p.store.compareExchange = async (key, expected, next) => {

@@ -151,6 +151,34 @@ describe("writing", () => {
     await click(button("Go on writing"));
     expect(dialog()?.querySelector("textarea")?.value).toBe("On time");
   });
+  it("keeps what is being written up when a teammate closes the look back or takes it out", async () => {
+    looks("a");
+    await enter(); await open({ at: "a", write: true });
+    await type("textarea", "On time");
+    await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect([title(), dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("only you have it")]).toEqual(["What went well?", "On time", true]);
+    await heard(looks("a"));
+    expect(dialog()?.textContent).not.toContain("only you have it");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    expect([title(), dialog()?.querySelector("textarea")?.value]).toEqual(["What went well?", "On time"]);
+    expect([dialog()?.textContent?.includes("only you have it"), !!button("Copy")]).toEqual([true, true]);
+    // Put back, the same words go in.
+    await heard(looks("a")); await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
+    expect([title(), notes("well")]).toEqual(["Launch a", ["On time"]]);
+    // With nothing typed there is nothing to keep up.
+    await click(button("Write more")); await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect(title()).toBe("Launch a");
+  });
+  it("keeps other words for a note up when the look back is taken out", async () => {
+    looks("a"); wrote("a", "u_me", "1", "On time");
+    await enter(); await open({ at: "a" });
+    await menu("On time", "Change…"); await type("textarea", "One day early");
+    const key = lookKey("a", "u_asha"); delete portal.room[key];
+    await heard({ op: "del", id: key, seq: ++portal.seq });
+    await click(button("Save"));
+    expect([dialog()?.querySelector("textarea")?.value, dialog()?.textContent?.includes("This look back is not here any more.")]).toEqual(["One day early", true]);
+  });
   it("has nothing to share without words, and says when there are too many", async () => {
     looks("a");
     await enter(); await open({ at: "a", write: true });
@@ -214,6 +242,46 @@ describe("reading", () => {
     expect(dialog()?.querySelector(".look-who")?.textContent).toBe("You. On the board");
     expect(document.activeElement?.id).toBe("look-next");
   });
+  it("does not cut a long line: it asks to split it before anything is shared", async () => {
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    // A space where the cut would be makes it no shorter.
+    await type("textarea", `${"x".repeat(300)} more`);
+    expect(button("Next")?.disabled).toBe(true);
+    await type("textarea", `Short\n- ${"x".repeat(301)}`);
+    expect(dialog()?.textContent).toContain("One line can have 300 characters at most. Split the long one.");
+    expect(button("Next")?.disabled).toBe(true);
+    await type("textarea", `Short\n- ${"x".repeat(300)}`);
+    await click(button("Next")); await click(button("Next")); await click(button("Share with everyone"));
+    expect(notes("well")).toEqual(["Short", "x".repeat(300)]);
+  });
+  it("leaves what a person was writing with them when it closes meanwhile", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { copied.push(v); } } });
+    looks("a"); await enter(); await open({ at: "a", write: true });
+    await type("textarea", "The plan was clear");
+    await heard(looks("a", "u_asha", { closed: Date.now() }));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("The plan was clear");
+    expect(dialog()?.textContent).toContain("This look back closed before you shared this, so only you have it.");
+    expect(button("Next")).toBeUndefined();
+    await click(button("Copy"));
+    expect(copied).toEqual(["Went well\n- The plan was clear"]);
+    await click(button("Back")); await click(button("What you had written"));
+    expect(dialog()?.querySelector("textarea")?.value).toBe("The plan was clear");
+    expect(Object.keys(portal.room)).toHaveLength(1);
+  });
+  it("copies all of it as text, once it can be read", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (v: string) => { copied.push(v); } } });
+    looks("a"); wrote("a", "u_asha", "1", "The plan was clear"); wrote("a", "u_leo", "2", "Name one reviewer", "change");
+    put(tooKey("a", "u_asha"), tooValue(["u_leo:2"]), "u_asha"); put(nextKey("a", "u_leo", "1"), nextValue({ task: "t1", title: "Name a reviewer" }), "u_leo");
+    portal.tasks = [{ id: "t1", title: "Name a reviewer for each page", column: "done" }];
+    await enter(); await open({ at: "a" });
+    expect(button("Copy")).toBeUndefined();
+    await click(button("Read them now")); await flush(40); await click(button("Copy"));
+    const day = new Date().toLocaleDateString(undefined, { dateStyle: "medium" });
+    expect(copied).toEqual([`Look back at Launch a (Design, ${day})\n\nWent well\n- The plan was clear (Asha)\n\nChange next time\n- Name one reviewer (Leo, and 1 more says so)\n\nNext steps\n- Name a reviewer for each page (Done)`]);
+    expect(toasts.value.at(-1)?.text).toBe("The look back is copied.");
+  });
   it("starts with what came of the last one", async () => {
     looks("old", "u_asha", { closed: Date.now() - 1000 }, Date.now() - 9 * 86_400_000);
     for (const n of ["1", "2"]) put(nextKey("old", "u_asha", n), nextValue({ task: `t${n}`, title: `Step ${n}` }), "u_asha");
@@ -236,13 +304,13 @@ describe("reading", () => {
     await click(dialog()?.querySelector<HTMLElement>(".look-rows button, .look-rows [role=button]"));
     expect(notes("well")).toEqual(["Good plan", "Mine"]);
   });
-  it("lets somebody who may only look read all of it, and offers them nothing to press", async () => {
+  it("lets somebody who may only look read and copy all of it, and offers them nothing else", async () => {
     looks("a"); wrote("a", "u_leo", "1", "Good plan");
     await enter("viewer");
     expect(home()?.querySelector(".home-row-sub")?.textContent).toBe("1 person wrote");
     await open({ at: "a" });
     expect(notes("well")).toEqual(["Good plan"]);
-    expect([...(dialog()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close", "Close"]);
+    expect([...(dialog()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Close", "Copy", "Close"]);
     expect(dialog()?.textContent).toContain("Only people who can make changes in Design can write.");
   });
   it("says when it is gone, and when it could not be read", async () => {

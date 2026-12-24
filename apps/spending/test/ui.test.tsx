@@ -268,7 +268,7 @@ describe("with the keyboard", () => {
     await settle();
     await type(/^Amount \(/, "a lot");
     await press("Save");
-    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 12.50.");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 600.");
     await press("Cancel");
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
@@ -320,9 +320,15 @@ describe("with the keyboard", () => {
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
     await open();
+    const before = rows();
     await press("Search all months");
+    // What was on screen stays until there is something to find.
+    expect(page()).toContain("Type a word, a category or an exact amount.");
+    expect(before.length).toBeGreaterThan(0);
+    expect(rows()).toEqual(before);
     await type("Search all months", "tea");
     await settle(200);
+    expect(page()).not.toContain("Type a word, a category");
     expect(rows()).toEqual(["tea Food₹60", "tea Food₹75"]);
     expect(page()).toContain("2 entries, ₹135 in all");
     await type("Search all months", "zebra");

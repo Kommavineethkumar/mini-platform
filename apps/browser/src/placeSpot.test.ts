@@ -27,7 +27,7 @@ function setup(spot: Spot | null = SPOT) {
     now: () => clock,
     wait: vi.fn(async () => {}),
   };
-  return { spots: createPlaceSpots(deps), deps, toasts, get: () => s.tabs[0]!, set: (a: TabAction) => { s = tabsReducer(s, a); }, tick: (ms: number) => { clock += ms; } };
+  return { spots: createPlaceSpots(deps), deps, toasts, get: () => s.tabs[0], set: (a: TabAction) => { s = tabsReducer(s, a); }, tick: (ms: number) => { clock += ms; } };
 }
 
 describe("keeping the spot", () => {
@@ -82,7 +82,7 @@ describe("bringing the page back", () => {
     const t = setup();
     const run = vi.fn(async (_script: string) => ({ moved: true }));
     expect(await t.spots.restore("a", SPOT, run, [0, 100])).toBe(true);
-    expect(run.mock.calls[1]![0]).toContain("FB=true");
+    expect(run.mock.calls[1][0]).toContain("FB=true");
     expect(t.get().home!.moved).toBe(true);
     await t.spots.restore("a", SPOT, run, [0]);
     expect(t.toasts).toEqual(["The spot you kept on Bulk API is no longer on the page. Remember a new one, or forget it."]);

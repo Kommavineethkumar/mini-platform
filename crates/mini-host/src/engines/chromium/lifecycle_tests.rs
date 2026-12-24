@@ -65,6 +65,7 @@ impl Fixture {
             let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
             let answer = |v: &Value| {
                 let result = match v["method"].as_str().unwrap() {
+                    "Target.createBrowserContext" => json!({"browserContextId":"context"}),
                     "Target.createTarget" => json!({"targetId":"target"}),
                     "Target.attachToTarget" => json!({"sessionId":"session"}),
                     "Page.navigate" => if v["params"]["url"].as_str().is_some_and(|u| u.ends_with(".zip")) { json!({"errorText":"net::ERR_ABORTED"}) } else { json!({"errorText":"net::ERR_CONNECTION_REFUSED"}) },

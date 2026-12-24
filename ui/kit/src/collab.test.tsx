@@ -174,7 +174,7 @@ describe("CollabStatusPill", () => {
     const buttons = [...d.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.textContent)).toEqual(["Switch to my personal copy", "Fork to Personal"]);
     expect(document.activeElement).toBe(buttons[0]);
-    buttons[1]!.focus();
+    buttons[1].focus();
     key("Tab");
     expect(document.activeElement).toBe(buttons[0]);
     key("Tab", { shiftKey: true });
@@ -203,19 +203,19 @@ describe("CollabStatusPill", () => {
     const fork = vi.fn();
     mount(<CollabStatusPill scope={team} onPersonalCopy={copy} onFork={fork} />);
     act(() => { pill().click(); });
-    act(() => { pop()!.querySelectorAll("button")[0]!.click(); });
+    act(() => { pop()!.querySelectorAll("button")[0].click(); });
     expect(copy).toHaveBeenLastCalledWith(true);
     expect(pop()).toBeNull();
 
     mount(<CollabStatusPill scope={team} personalCopy onPersonalCopy={copy} onFork={fork} />);
     act(() => { pill().click(); });
     const [back, forkBtn] = [...pop()!.querySelectorAll("button")];
-    expect(back!.textContent).toBe("Back to team");
-    act(() => { back!.click(); });
+    expect(back.textContent).toBe("Back to team");
+    act(() => { back.click(); });
     expect(copy).toHaveBeenLastCalledWith(false);
 
     act(() => { pill().click(); });
-    act(() => { [...pop()!.querySelectorAll("button")].find((b) => b.textContent === forkBtn!.textContent)!.click(); });
+    act(() => { [...pop()!.querySelectorAll("button")].find((b) => b.textContent === forkBtn.textContent)!.click(); });
     expect(fork).toHaveBeenCalledTimes(1);
     expect(pop()).toBeNull();
   });
@@ -273,7 +273,7 @@ describe("PeerSelection and PeerCursor", () => {
     const card = root.querySelector("#card")!;
     const ids = card.getAttribute("aria-describedby")!.split(" ");
     expect(ids[0]).toBe("hint");
-    const desc = document.getElementById(ids[1]!)!;
+    const desc = document.getElementById(ids[1])!;
     expect(desc.textContent).toBe("Selected by Asha");
     expect(desc.classList.contains("sr-only")).toBe(true);
     const outline = root.querySelector<HTMLElement>(".peer-outline")!;

@@ -722,6 +722,8 @@ export interface UiState {
   worktreeDialog?: boolean;
   /** The "Import or export chats" window is open. */
   importChats?: boolean;
+  /** The export it was opened with, from Mini's "Bring something in". */
+  broughtChats?: import("@mini/bring/drop").BroughtFile[];
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;

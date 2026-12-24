@@ -1,6 +1,7 @@
 // Live app frames: which iframes exist, which are parked (hidden but alive), and the discard policy
 // (CONTRACT § 5, "Frame lifecycle"). The policy is pure (frameLru.ts); this file holds the signals and wires them
 // to the store. The DOM side (placing frames over their slots) is frame/layer/.
+import * as MINI from "@mini/types/appIds";
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
@@ -135,7 +136,7 @@ const closingRooms = new Set<string>();
 function hasRoom(id: string): boolean {
   const room = collabStatus.peek()[id], ctx = frameById(id);
   // The Editor saves through its own checkpoint, and a view with unsaved work is asked about before this.
-  return !!room && room.status !== "closed" && !room.readOnly && !!ctx?.ready && ctx.appId !== "dev.mini.editor";
+  return !!room && room.status !== "closed" && !room.readOnly && !!ctx?.ready && ctx.appId !== MINI.editor;
 }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -155,7 +156,7 @@ function discard(ids: readonly string[]) {
     if (next.has(id)) continue;
     next.add(id);
     const ctx = frameById(id);
-    if (ctx?.ready && ctx.appId === "dev.mini.editor") {
+    if (ctx?.ready && ctx.appId === MINI.editor) {
       const ticket = Symbol();
       checks.set(id, ticket);
       void callFrame(ctx, "view.checkpoint.v1", {}, 2500).catch(() => ({ error: { code: "unavailable" } })).then((reply) => {
@@ -216,7 +217,7 @@ function enforce() {
 export function quitPrep(): Promise<void> {
   for (const ctx of allFrames()) {
     if (!ctx.ready) continue;
-    if (ctx.appId === "dev.mini.editor") void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
+    if (ctx.appId === MINI.editor) void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
     post(ctx, { type: "lifecycle", state: "discarding" });
   }
   return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });

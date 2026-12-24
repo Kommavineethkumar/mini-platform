@@ -158,7 +158,7 @@ export function findAll(offered: readonly ActionInfo[], queries: readonly string
   if (queries.length < 2) return findTools(offered, queries[0] ?? "", limit);
   const lists = queries.map((q) => findTools(offered, q, limit ?? EACH_OF_SEVERAL));
   const found = new Set<ActionInfo>();
-  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]!);
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]);
   return [...found];
 }
 

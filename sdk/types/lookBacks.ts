@@ -62,6 +62,9 @@ export const nextValue = (n: { task: string; title: string; ref?: string }): Rec
 /** What was typed, a line for each thing: `- ` and `* ` in front of a line are how some people write a list. */
 export const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => goalLine(l.replace(/^\s*[-*•]\s+/, ""), NOTE_MAX)).filter(Boolean);
 
+/** Is a line longer than one note can be? It is said before it is shared: nothing is cut without a word. */
+export const lineTooLong = (text: string): boolean => text.split(/\r?\n/).some((l) => [...goalLine(l.replace(/^\s*[-*•]\s+/, ""), l.length)].length > NOTE_MAX);
+
 /** The parts of an entry's id, when whoever wrote it is the person it names. */
 function named(e: CoreEntry, kind: string, parts: number): string[] | null {
   const all = e.id.split(":");
@@ -129,8 +132,13 @@ export const lastTime = (all: { open: readonly Looked[]; over: readonly Looked[]
   [...all.over, ...all.open].filter((x) => x.look.id !== l.look.id && x.next.length > 0 && x.look.asked < l.look.asked).sort((a, b) => b.look.asked - a.look.asked)[0] ?? null;
 
 const del = (e: { id: string; seq: number }): CoreOp => ({ op: "del", id: e.id, ifSeq: e.seq });
-/** What goes when somebody starts the next one: those nobody can read any more, and what belongs to none. */
+/**
+ * What goes when somebody starts the next one: those nobody can read any more, with what belongs to them. What belongs to none waits
+ * until it can be of no open one: whoever took that one out may be about to undo it.
+ */
 export function tidyLooks(entries: Iterable<CoreEntry>, now: number): CoreOp[] {
   const all = [...entries].filter((e) => isLookEntry(e.id)), { open, over } = looksOf(all, now), kept = [...open, ...over], keys = new Set(kept.map((l) => l.look.key)), ids = new Set(kept.map((l) => l.look.id));
-  return all.filter((e) => (e.id.startsWith("look:") ? !keys.has(e.id) : !ids.has(e.id.split(":")[1]))).map(del);
+  const there = new Set(all.flatMap((e) => (e.id.startsWith("look:") ? [e.id.split(":")[1]] : [])));
+  const goes = (e: CoreEntry, id: string) => !ids.has(id) && (there.has(id) || now - e.at >= LOOK_OPEN_MS);
+  return all.filter((e) => (e.id.startsWith("look:") ? !keys.has(e.id) : goes(e, e.id.split(":")[1]))).map(del);
 }

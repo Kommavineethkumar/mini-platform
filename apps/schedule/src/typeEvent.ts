@@ -32,7 +32,13 @@ export interface Typed {
   last?: number | undefined;
 }
 
-export interface Reading { now: number; weekStart: WeekStart; /** Names of the people a "with" may match. */ names: string[] }
+export interface Reading {
+  now: number; weekStart: WeekStart;
+  /** Names of the people a "with" may match. */
+  names: string[];
+  /** Whether "5/3" is 5 March, for a line this person typed. Left out for words from elsewhere: there nothing says which it is, and it stays in the title. */
+  dayFirst?: boolean;
+}
 
 /** How the note starts that says a line names several days. */
 export const ONE_DAY = "The form takes one day";
@@ -211,7 +217,7 @@ function takePeople(text: string, names: string[], notes: string[]): { text: str
 }
 
 /** Reads one line. Everything it does not understand is in the title, in the order it was typed. */
-export function readLine(line: string, { now, weekStart, names }: Reading): Typed {
+export function readLine(line: string, { now, weekStart, names, dayFirst }: Reading): Typed {
   const notes: string[] = [];
   const kept: string[] = [];
   const today = startOfDay(now);
@@ -263,6 +269,11 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   const ofDay = `(?:(${WEEKDAY}),?\\s+)?${BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})${WORD_END}(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
   const monthFirst = `(?:\\b(${WEEKDAY}),?\\s+)?\\b(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\w:.]|\\s*[ap]\\.?m\\b|\\s*[-–]\\s*\\d)(?:,?\\s+(20\\d\\d)\\b(?!:))?`;
   const iso = `${BEFORE}(20\\d\\d)-(\\d\\d)-(\\d\\d)\\b`;
+  // "5.3." and "5.3.2027" are the day first wherever they are written, and their last point tells them from 14.30. "5/3" goes by the
+  // person, unless only one way round is a day; "24/7" and "1/2 day" are no dates.
+  const pointed = `${BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(20\\d\\d\\b)?(?![\\d.])`;
+  const slashed = `${BEFORE}(?!24/7\\b)(\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d))?(?![\\w/])${UNITS}`;
+  const inFigures = (d: string | undefined, m: string | undefined, year: string | undefined): DayRef | null => dated(undefined, d, MONTH_INDEX[Number(m) - 1], year);
   /** Reads a day after `before`, or gives up: dates first, then words for a day, then weekdays. */
   const cutDay = (before: string, put: string, set: (r: DayRef) => void): boolean => {
     const day = (r: DayRef | null): string | null => { if (!r) return null; set(r); return put; };
@@ -270,6 +281,8 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
     return cut(`${before}${iso}`, (g) => { const at = dayFromKey(g.slice(0, 3).join("-")); return at === null ? null : day({ on: "day", at }); })
       || cut(`${before}${ofDay}`, ([w, d, mo, y]) => day(dated(w, d, mo, y)))
       || cut(`${before}${monthFirst}`, ([w, mo, d, y]) => day(dated(w, d, mo, y)))
+      || (dayFirst !== undefined && (cut(`${before}${pointed}`, ([d, m, y]) => day(inFigures(d, m, y)))
+        || cut(`${before}${slashed}`, ([a, b, y]) => day(dayFirst ? inFigures(a, b, y) ?? inFigures(b, a, y) : inFigures(b, a, y) ?? inFigures(a, b, y)))))
       || cut(`${before}\\bday\\s+after\\s+tomorrow${WORD_END}${PART}`, ([p]) => word(2, p))
       || cut(`${before}\\b(?:tomorrow|tmrw)${WORD_END}${PART}`, ([p]) => word(1, p))
       || cut(`${before}\\btonight${WORD_END}`, () => word(0, "evening"))

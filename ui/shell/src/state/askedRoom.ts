@@ -45,9 +45,23 @@ export function loadAsked(scope: CollabScope): Promise<void> {
 }
 /** Something changed that a read under way may have missed: read once more after it. */
 export const readAskedAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadAsked(scope)) ?? loadAsked(scope);
+/** What a person pressed (`from` became `to`) on what stands there now: another window of theirs may have pressed something else. */
+export const pressedOn = <T>(from: readonly T[], to: readonly T[], now: readonly T[]): T[] =>
+  [...now.filter((x) => to.includes(x) || !from.includes(x)), ...to.filter((x) => !from.includes(x) && !now.includes(x))];
+
+/** What a place holds now. The one in front is read into the window; another one, for an Undo pressed after a switch, only for whoever asks. Null when out of reach. */
+export async function entriesNow(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry> | null> {
+  if (askedRoom.peek()?.scope.key !== scope.key) return readCoreRoom(scope, "asked").then((d) => d && new Map(d.entries.map((e) => [e.id, e])), () => null);
+  await readAskedAgain(scope);
+  const r = askedRoom.peek();
+  // Another place came in front while it was read.
+  return r?.scope.key !== scope.key ? entriesNow(scope) : r.status === "ready" ? r.entries : null;
+}
 
 /** Told of what teammates just wrote, not of what a read brought: those entries may be days old. */
 export const askedNews = new Set<(scope: CollabScope, entries: readonly CoreEntry[]) => void>();
+/** Asked just now, going by the Portal's clock: one that was put back, or opened again, was told before. This computer's clock may be some minutes off. */
+export const justAsked = (x: { asked: number; at: number }): boolean => x.at - x.asked <= 60_000 && Date.now() - x.at < 600_000;
 export function onAskedEvent(ev: MiniEvent): void {
   const r = askedRoom.peek();
   if (!r) return;
@@ -110,12 +124,24 @@ export function withName(scope: CollabScope, user: string, said: string, then: (
   if (read && !peopleKnown(scope).has(user)) void read.then(() => then(nameIn(scope, user, said))); else then(nameIn(scope, user, said));
 }
 
+/** A dialog about a place closes when another one comes in front: what it shows is only known for that one. What was typed is kept. */
+export function closesWithPlace(sheet: { peek: () => { scope: CollabScope } | null }, close: () => void): void {
+  let was = activeTeamScope.peek()?.key;
+  effect(() => {
+    const now = activeTeamScope.value?.key;
+    if (now === was) return;
+    was = now;
+    untracked(() => { const at = sheet.peek()?.scope.key; if (at && at !== now) close(); });
+  });
+}
+
 let wired = false;
 /** Once per window: the room of the place in front, live. */
 export function wireAsked(): void {
   if (wired) return;
   wired = true;
   eventTaps.add(onAskedEvent);
+  let was = false;
   effect(() => {
     const scope = activeTeamScope.value, online = connection.value === "online";
     untracked(() => {
@@ -123,7 +149,10 @@ export function wireAsked(): void {
       if (cur?.scope.key !== scope?.key) askedRoom.value = scope?.self ? { scope, head: 0, status: "loading", entries: new Map() } : null;
       // The same place with other rights: a person who may write now, or no longer.
       else if (cur && scope && cur.scope !== scope) put(scope, { scope });
-      if (scope?.self && online && askedRoom.peek()?.status !== "ready") void loadAsked(scope);
+      // Back after a break: what teammates wrote meanwhile was told to nobody.
+      const back = online && !was;
+      was = online;
+      if (scope?.self && online && (back || askedRoom.peek()?.status !== "ready")) void (back ? readAskedAgain(scope) : loadAsked(scope));
     });
   });
   // Who wrote what is said by the name the place has for them.

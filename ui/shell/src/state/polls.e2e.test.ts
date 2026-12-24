@@ -23,7 +23,8 @@ import { pollKey, pollPickId, pollPickValue, pollValue } from "@mini/types/teamP
 import { askedRoom, loadAsked, resetAskedForTests, wireAsked } from "./askedRoom";
 import { writeCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
-import { answerPoll, askPoll, closePoll, dropPoll, pollsHere, reopenPoll, resetPollsForTests, shownPolls, waitsForMe } from "./pollsStore";
+import { readNext, standsOf } from "./lookBackStore";
+import { answerPoll, askPoll, closePoll, dropPoll, makeOfPoll, pollsHere, reopenPoll, resetPollsForTests, shownPolls, taskWords, waitsForMe } from "./pollsStore";
 import { apps, connection, contexts } from "./store";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and nobody answers for another", async () => {
@@ -92,6 +93,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one asks, two answer, one reads, and no
     await closePoll(scope, key);
     let p = await now(scope);
     expect([p.open.length, p.over[0].tally.people, p.over[0].tally.lost]).toEqual([0, 2, false]);
+    // Cy makes a task of what came out, on the real board. Everybody sees how it stands.
+    scope = await be(cy);
+    const closed = (await now(scope)).over[0];
+    expect(await makeOfPoll(scope, closed, taskWords(closed), null)).toBeNull();
+    scope = await be(vera);
+    await readNext(scope);
+    expect((await now(scope)).over[0].made?.map((m) => standsOf(m, scope))).toEqual([{ is: "open", title: "Which day for the review? Thursday" }]);
+    scope = await be(asha); await now(scope);
     await reopenPoll(scope, key);
     const { undo } = await dropPoll(scope, key);
     expect((await now(scope)).open).toEqual([]);

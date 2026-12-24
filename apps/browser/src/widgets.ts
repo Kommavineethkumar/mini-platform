@@ -25,7 +25,7 @@ const nameOf = (title: unknown, url: unknown): string => clip(clean(title) || ho
  * screen keeps only the count. `closed`: a tab was closed lately, so the last line opens the Browser and reopens it.
  */
 export function tabsWidget(state: Pick<TabsState, "tabs" | "activeId"> | undefined | null, now = Date.now(), closed = false) {
-  const all = (Array.isArray(state?.tabs) ? state!.tabs : []).filter((t): t is Tab => !!t && typeof t === "object" && !t.private);
+  const all = (Array.isArray(state?.tabs) ? state.tabs : []).filter((t): t is Tab => !!t && typeof t === "object" && !t.private);
   const snoozed = all.filter((t) => t.snoozedUntil && t.snoozedUntil > now).sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
   const shown = all.filter((t) => !(t.snoozedUntil && t.snoozedUntil > now));
   const base = { title: "Open tabs", updatedAt: now };
@@ -65,7 +65,7 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
   const items: Item[] = [];
   let distinct = 0;
   for (let i = list.length - 1; i >= 0; i--) {
-    const e = list[i]!;
+    const e = list[i];
     const key = urlKey(e.url);
     if (seen.has(key)) continue;
     seen.add(key);

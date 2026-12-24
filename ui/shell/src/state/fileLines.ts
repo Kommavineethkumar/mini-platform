@@ -5,6 +5,7 @@
 //
 // Files answers for a whole folder at once and cannot be stopped half-way, so each folder at the top is asked for by itself:
 // lines come as their folder is done, and nothing more is asked once the person types on (`live`) or the time is up.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
 
@@ -105,7 +106,7 @@ export function linesIn(text: string, phrase: string, max: number): { lines: Fou
 // ---------------------------------------------------------------- looking
 
 const LIST = "files.list.v1", SEARCH = "files.search.v1", READ = "files.read.v1", NOTES = "notes.search.v1";
-export const LINES_FILES_APP = "dev.mini.files";
+export const LINES_FILES_APP = MINI.files;
 /** Never worth looking in: what tools make or fetch. The Editor leaves the same folders out of its file list. Named by hand, one is looked in. */
 const MADE: ReadonlySet<string> = new Set(["node_modules", "target", "dist", "build", "__pycache__"]);
 /** How long one search may take in all. */

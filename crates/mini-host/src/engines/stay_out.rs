@@ -42,6 +42,10 @@ impl Refused {
     }
 }
 
+fn under(host: &str, site: &str) -> bool {
+    host.strip_suffix(site).is_some_and(|rest| rest.ends_with('.'))
+}
+
 impl StayOut {
     /// `create`'s `stayOut`. Absent, `null` or with nothing in it: `None`, and the page goes where any page may.
     pub fn parse(args: &Value) -> MiniResult<Option<StayOut>> {
@@ -75,20 +79,34 @@ impl StayOut {
         Ok((rule != StayOut::default()).then_some(rule))
     }
 
+    /// Whether nothing of the page may come from `host`: the person's own network, by name or address, and the listed sites. `only` and
+    /// `httpsOnly` are about where the page itself goes: what it is made of may come from elsewhere.
+    pub fn refuses_host(&self, host: &str) -> Option<Refused> {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        if self.own_network && (mini_caps::net::is_local_host(bare) || !bare.contains(['.', ':'])) {
+            return Some(Refused::OwnNetwork);
+        }
+        self.sites.iter().any(|s| host == *s || under(&host, s)).then_some(Refused::Site)
+    }
+
+    /// Whether what the page connects to has to be looked at, too.
+    pub fn guards_connections(&self) -> bool {
+        self.own_network
+    }
+
     /// Whether the page may not go to `url`, and why. Only web addresses have a place to go to: `about:blank` and a page's own
     /// `blob:` and `data:` documents are never refused.
     pub fn refuses(&self, url: &str) -> Option<Refused> {
         // The engines hand over an address as they read it: every spelling of an IPv4 address (`0x7f.1`) as its four numbers.
         let origin = super::sites::origin_of(url)?;
         let host = super::sites::host_of_origin(&origin)?.trim_end_matches('.');
-        let bare = host.trim_start_matches('[').trim_end_matches(']');
-        if self.own_network && (mini_caps::net::is_local_host(bare) || !bare.contains(['.', ':'])) {
-            return Some(Refused::OwnNetwork);
+        if let Some(why) = self.refuses_host(host) {
+            return Some(why);
         }
-        let under = |site: &str| host.strip_suffix(site).is_some_and(|rest| rest.ends_with('.'));
-        let listed = self.sites.iter().any(|s| host == s || under(s));
+        let under = |site: &str| under(host, site);
         let elsewhere = !self.only.is_empty() && !self.only.iter().any(|s| s.strip_prefix("*.").map_or(host == s, under));
-        (listed || elsewhere || (self.https_only && !origin.starts_with("https:"))).then_some(Refused::Site)
+        (elsewhere || (self.https_only && !origin.starts_with("https:"))).then_some(Refused::Site)
     }
 }
 

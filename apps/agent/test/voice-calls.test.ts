@@ -9,9 +9,9 @@ function voice(features: string[] | null = ["calls"]) {
   const status = features ? { link: "voice.session", state: "up", peer: { appId: "dev.mini.voice", version: "1.0.0", features } } : { link: "voice.session", state: "down", reason: "no_provider" };
   const mini = { link: { consume: () => {
     log.opened++;
-    return { status, on: (e: string, fn: (v: unknown) => void) => { on[e]!.push(fn); return () => { on[e] = on[e]!.filter((x) => x !== fn); }; }, call: async (...a: unknown[]) => { log.calls.push(a); }, close: () => { log.closed++; } };
+    return { status, on: (e: string, fn: (v: unknown) => void) => { on[e].push(fn); return () => { on[e] = on[e].filter((x) => x !== fn); }; }, call: async (...a: unknown[]) => { log.calls.push(a); }, close: () => { log.closed++; } };
   } } };
-  return { mini: mini as never, log, say: (e: "status" | "state", v: unknown) => { for (const f of on[e]!) f(v); } };
+  return { mini: mini as never, log, say: (e: "status" | "state", v: unknown) => { for (const f of on[e]) f(v); } };
 }
 const inCall = (title: string, since = 5) => ({ ...emptyVoiceSession(), n: 1, phase: "listening", face: "listening", call: { title, kind: "bot", since } });
 
