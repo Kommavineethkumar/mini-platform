@@ -736,7 +736,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       keepSelected();
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened), searchRows()).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened, actions, ws), searchRows()).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops, only, rowsRead]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not

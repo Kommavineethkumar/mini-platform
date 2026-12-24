@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
+import { apps, contexts, layout, paletteOpen, toasts, winW } from "../state/store";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { handlePaletteDispatch } from "./commands";
 import { Palette } from "./Palette";
@@ -136,6 +136,36 @@ describe("a full path pasted from elsewhere", () => {
     await type("/Users/pat/work/../other/a");
     expect(group()).toBeNull();
     expect(calls.filter((c) => c.action === "files.list.v1").every((c) => !("path" in c.input))).toBe(true);
+  });
+});
+
+describe("a folder named in a sentence", () => {
+  it("is found wherever it is, and Return opens it in Files", async () => {
+    await open("open the 2027 folder"); await flush(300);
+    expect(root.querySelector('[data-group="led:folder"] .a')?.textContent).toBe("2027");
+    expect(selected()).toBe("2027");
+    await key("Enter");
+    expect(opened()).toEqual([[FILES, { folder: "plans/2027" }]]);
+  });
+  it("forgives a slip, and is not looked for when no folder was asked for", async () => {
+    await open("open the palns folder"); await flush(300);
+    expect(root.querySelector('[data-group="led:folder"] .a')?.textContent).toBe("plans");
+    calls.length = 0;
+    await type("open the plans"); await flush(300);
+    expect(calls.filter((c) => c.action === "files.list.v1")).toEqual([]);
+  });
+});
+
+describe("several folders at once", () => {
+  it("are picked with Shift and an arrow, and opened side by side", async () => {
+    winW.value = 1600;
+    await open("/");
+    await key("ArrowDown", { shiftKey: true });
+    expect([...root.querySelectorAll('#pal-list [aria-selected="true"] .a')].map((x) => x.textContent)).toEqual(["Docs", "plans"]);
+    await key("k", { ctrlKey: true });
+    expect(menu()[0]).toBe("Open all 2");
+    await key("Enter");
+    await vi.waitFor(() => expect(opened()).toEqual([[FILES, { folder: "Docs" }], [FILES, { folder: "plans" }]]));
   });
 });
 

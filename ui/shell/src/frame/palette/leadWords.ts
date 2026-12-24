@@ -35,7 +35,7 @@ const VERBS: readonly (readonly [RegExp, Lead["verb"]])[] = [
 ];
 
 const KIND_WORDS: readonly (readonly [string, readonly PaletteKind[]])[] = [
-  ["note", ["note", "notebook"]], ["task card ticket", ["task", "capital"]], ["file", ["file", "recent", "document"]],
+  ["note", ["note", "notebook"]], ["task card ticket", ["task", "capital"]], ["file", ["file", "recent", "document"]], ["folder", ["folder"]],
   ["doc document", ["document", "file", "recent", "note", "notebook"]], ["pdf", ["document", "file"]], ["event meeting appointment", ["event"]],
   ["bookmark", ["bookmark"]], ["tab", ["tab"]], ["site website", ["tab", "bookmark", "history"]], ["chat conversation", ["chat"]], ["recipe", ["recipe"]],
   ["routine", ["routine"]], ["session", ["live", "session"]], ["bot", ["bot"]], ["app", ["app", "sysapp"]], ["setting", ["setting"]], ["page", ["notebook", "view", "setting", "tab"]],
