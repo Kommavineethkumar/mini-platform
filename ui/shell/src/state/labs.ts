@@ -57,7 +57,6 @@ export type LabId =
   | "ports"
   | "loops"
   | "tallies"
-  | "gaps"
   | "sprout"
   | "turn"
   | "borrow"
@@ -174,6 +173,11 @@ export type LabId =
   | "attention"
   | "exthole"
   | "designpick"
+  | "partcode"
+  | "editwords"
+  | "pagelook"
+  | "yourpage"
+  | "pageafter"
   | "practice"
   | "pagechecks"
   | "pagecalls"
@@ -1005,13 +1009,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Each frame's name shows how many things it holds, with a thin bar of their colours, so a column of done and doing notes reads as progress at a glance.",
     where: "Canvas, frames",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTallies" },
-  },
-  {
-    id: "gaps",
-    name: "Even gaps",
-    sentence: "While you move a shape, see how far it is from the nearest ones. In a row or a column it settles where the spaces are equal, and marks them. On unless you turn it off.",
-    where: "Canvas, moving shapes",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsGaps" },
   },
   {
     id: "sprout",
@@ -3226,6 +3223,15 @@ export const LABS: readonly Lab[] = [
     get where() { return `Editor status bar: "Last run: 2 errors", or ${formatShortcut("F8")}`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsRunErrors" },
   },
+  // The Editor's own setting: the pages from this computer that are open in the Browser tell their errors, which are marked on their
+  // lines, and each save has them looked at again (apps/editor src/site, apps/browser src/sites, link `coding.page`). No model.
+  {
+    id: "yourpage",
+    name: "Your page, checked as you save",
+    sentence: "Keep the page you are building open in Browser. When it has an error, the Editor marks the line it comes from, also when the page is built from many files, and after each save it says whether the page took it in without errors. A plain page is loaded again by itself. Nothing is sent anywhere.",
+    get where() { return `Editor status bar: "1 error on your page", or ${formatShortcut("F8")}`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsYourPage" },
+  },
   {
     id: "twofiles",
     name: "Keep a second file in view",
@@ -3794,6 +3800,29 @@ export const LABS: readonly Lab[] = [
     sentence: "The Agent gets your note with the HTML, styles, nearby text and a picture of up to five parts, as a draft you can read before sending. Private tabs are never read, and what you typed into the page is left out.",
     where: "Browser menu: \"Point out part of page to the Agent…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDesignPick" },
+  },
+  // Open the code for this part: the Browser's own setting. Only on a page served from this computer; the page is asked what one of
+  // its parts is, and the Editor looks for the lines that draw it (apps/browser src/partcode, apps/editor src/frompage). No model.
+  {
+    id: "partcode",
+    name: "Open the code for this part",
+    sentence: "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read.",
+    where: "Browser, the code button beside the address on a page from this computer",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPartCode" },
+  },
+  {
+    id: "editwords",
+    name: "Change the words on your page",
+    sentence: "On a page you are building on this computer, right-click words and type others where they stand. The file that has them is changed, with Undo. When it is not clear which file that is, nothing is written and Mini shows you the code.",
+    where: "Browser, right-click on your page or its menu",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsEditWords" },
+  },
+  {
+    id: "pagelook",
+    name: "Change how it looks",
+    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
+    where: "Browser, right-click on your page or its menu",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageLook" },
   },
   // Practice copy: the Browser's own setting too. A page's fields and buttons as an outline the person can use, to build an action
   // for the site and save it as a recipe (apps/browser core/practice.ts, practice.ts, ui/PracticeDialog.tsx). The site is asked
@@ -4548,6 +4577,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Only you see a chat's board, unless you pick a shared one. The Agent reads what you change there. A chat opens its board when you press Canvas; a setting can start one for longer tasks, or for every task.",
     where: "Agent chats, with Canvas installed",
     switch: { kind: "app", app: AGENT_APP, key: "labsLiveBoard" },
+  },
+  // What a run did to the page the person is building: the Browser keeps how it looked and looks again (`coding.look`,
+  // apps/agent/src/ui/pageafter, apps/browser/src/sites/looks.ts).
+  {
+    id: "pageafter",
+    name: "Your page after a change",
+    sentence: "When the Agent changed files, its chat shows the page you are building before and now, and how many errors it has. Only for a page from this computer that is open in the Browser. The pictures are for you: no model gets them.",
+    where: "Agent, under an answer that changed files",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPageAfter" },
   },
   // The same boards for agents that connect to Mini over MCP. A switch of Canvas's own: it answers them, and cannot read the Agent's settings
   // (apps/canvas/src/outside.ts).

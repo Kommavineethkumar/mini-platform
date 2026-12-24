@@ -15,6 +15,8 @@ The week of your workspace or project, shared with your team: meetings, brainsto
 | [Read your working hours](#read-your-working-hours) | The hours the person works on some days, without lunch, for Focus, Capital, Board and the Dashboard to offer them their own time on this device. | Reads |
 | [List the pages your events link to](#list-the-pages-your-events-link-to) | For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. | Reads |
 | [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
+| [Name events for a link](#name-events-for-a-link) | For links between items of different apps: what the events with these keys are called and when they are, or which events a few words find. | Reads |
+| [List events made from an app's own things](#list-events-made-from-an-apps-own-things) | The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. | Reads |
 | [List private events with someone](#list-private-events-with-someone) | The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. | Reads |
 | [Read your day](#read-your-day) | The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. | Reads |
 | [Join a meeting](#join-a-meeting) | Joins the meeting that is on now or about to start, or the one event you name: asks Mini to open its live session, or opens its https link in Browser. | Changes |
@@ -67,7 +69,7 @@ const out = await ctx.invoke("schedule.events.list.v1", {});
 | `events[].host` | string |  |
 | `events[].notes` | string |  |
 | `events[].link` | string |  |
-| `events[].answers` | object | names by what they answered: coming, maybe, cannot, noAnswer. Left out when not known. |
+| `events[].answers` | object | names by what they answered: coming, maybe, cannot, noAnswer, and late with how long when somebody said so. Left out when not known. |
 | `events[].leads` | string | name of the person whose turn it is to lead this date of a repeating event. Left out when nobody takes turns or it is not known. |
 | `events[].busy` | boolean | true for a private event. |
 | `events[].yours` | boolean | whether the person hosts it or was asked to it; left out when Schedule does not know. |
@@ -405,6 +407,71 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
+
+## List events made from an app's own things
+
+`schedule.origin.events.v1`
+
+The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered to that app itself, to the person, and to an assistant at work for them, which hears when an event is but not the title of one only the person can see.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.origin.events.v1", { app: "…", params: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `app` (needed) | string | The id of the app whose thing it is; an app asks about its own only. |
+| `params` (needed) | object | What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found. |
+| `ids` | list of strings | Optional. Events on a shared schedule that the app heard of from teammates, by their ids, at most 50. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `events` | list of objects |  |
+| `events[].id` | string |  |
+| `events[].start` | number | ms time. |
+| `events[].end` | number | ms time. |
+| `events[].title` | string |  |
+| `events[].repeats` | boolean |  |
+| `events[].private` | boolean | true for an Only me event. |
+| `events[].params` | object | The texts of the way back it was made with. Left out for an event only its id was known of. |
+| `incomplete` | boolean | true when not every event could be read or listed, or this device has not heard of one that was named. |
+
+## Name events for a link
+
+`schedule.linked.items.v1`
+
+For links between items of different apps: what the events with these keys are called and when they are, or which events a few words find. An event only the person can see is left out unless they let Chat read those. Only Mini's own linking asks this. To find out more, use schedule.event.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("schedule.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## List events made from an app's own things
 

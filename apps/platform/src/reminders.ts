@@ -16,7 +16,7 @@ export type Reminder = {
 };
 export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; about?: ReminderAbout };
 /** What takes a change back, as the bar and a widget's notice offer it. */
-export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null } }
+export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null }; /** What it does, in a line. */ title: string }
 
 const text = (v: unknown, what: string, max: number): string => {
   if (typeof v !== "string" || !v.trim()) throw coded("invalid_input", `${what} is required.`);
@@ -27,7 +27,10 @@ const idOf = (v: unknown): string => reminderId(text(v, "The reminder id", 40), 
 const scheduleId = (id: string) => `reminder-${id}`;
 /** The person's own time zone: that of the computer Mini runs on. */
 export const zoneHere = (): string => { try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
-const undoTo = (id: string, input: Omit<Undo["input"], "id">): Undo => ({ action: "platform.reminder.restore.v1", input: { id, ...input } });
+/** A reminder's words, short enough for a line about it. */
+const nameOf = (t: string) => ([...t].length > 40 ? `${[...t].slice(0, 39).join("").trimEnd()}…` : t);
+/** `words` are the reminder's own; one that was not there before is taken off again. */
+const undoTo = (id: string, words: string, input: Omit<Undo["input"], "id">): Undo => ({ action: "platform.reminder.restore.v1", input: { id, ...input }, title: `${input.kept || input.came ? "Bring back" : "Take off"} “${nameOf(words)}”` });
 const GONE = "That reminder is not set any more.";
 
 // ---------------------------------------------------------------- keeping them
@@ -106,6 +109,8 @@ async function find(ctx: WorkerCtx, id: string): Promise<{ k: Kept; at: number }
   const at = k.at ?? (k.left === undefined ? (await schedulesOf(ctx)).find((s) => s.input?.id === id)?.nextAt : undefined);
   return { k, at: at ?? Date.now() };
 }
+/** Whether it can be brought back as it was. A daily one from before its zone was kept would come at another time. */
+const sure = (k: Kept): boolean => !unknown(k) && !(k.daily && k.at === undefined && k.zone === undefined);
 /** As it stands, for Undo: one that the host counts from its last time also keeps when that was to be. */
 const asIs = (k: Kept, at: number): Kept => (k.every && k.at === undefined ? { ...k, at, from: at } : k);
 
@@ -138,14 +143,23 @@ export async function addReminder(ctx: WorkerCtx, input: { text: string; when?: 
   if (!w) throw coded("invalid_input", "Say when too, such as “Call mum at 6”.");
   const { at, timeZone, minutes, every, daily, days, repeats, day } = w, now = Date.now();
   const made = await setReminder(ctx, { text: input.text, ...(minutes ? { timer: minutes } : every ? { every } : daily ? { daily, days } : { at, ...(repeats ? { repeats, day, timeZone } : {}) }), id: reminderId(undefined, now) });
-  return { ...made, undo: undoTo(made.id, { kept: null }) };
+  return { ...made, undo: undoTo(made.id, made.text, { kept: null }) };
+}
+
+/** `set` as the assistant and the bar call it, with how to go back: the one that was there under this id, or none. */
+export async function changeReminder(ctx: WorkerCtx, input: SetInput): Promise<Reminder & { undo?: Undo | { action: "platform.reminder.remove.v1"; input: { id: string }; title: string } }> {
+  const was = input.id ? await keptOf(ctx, reminderId(input.id, 0)) : null;
+  const kept = was && sure(was) ? asIs(was, was.every && was.at === undefined ? (await find(ctx, reminderId(input.id, 0))).at : 0) : null;
+  const made = await setReminder(ctx, input);
+  if (!was) return { ...made, undo: { action: "platform.reminder.remove.v1", input: { id: made.id }, title: `Take off “${nameOf(made.text)}”` } };
+  return { ...made, ...(kept ? { undo: undoTo(made.id, kept.text, { kept }) } : {}) };
 }
 
 export async function removeReminder(ctx: WorkerCtx, input: { id: string }): Promise<{ removed: boolean; undo?: Undo }> {
   const id = idOf(input.id), k = await keptOf(ctx, id), at = k?.every && k.at === undefined ? (await find(ctx, id)).at : 0;
   await putCame(ctx, id, null);
   const removed = await drop(ctx, id);
-  return { removed, ...(removed && k && !unknown(k) ? { undo: undoTo(id, { kept: asIs(k, at) }) } : {}) };
+  return { removed, ...(removed && k && sure(k) ? { undo: undoTo(id, k.text, { kept: asIs(k, at) }) } : {}) };
 }
 
 /** Finish one: what has come stops waiting, a one-time reminder is over, and one that repeats goes on to its next time. */
@@ -153,14 +167,14 @@ export async function doneReminder(ctx: WorkerCtx, input: { id: string }): Promi
   const id = idOf(input.id), came = (await cameOf(ctx)).find((c) => c.id === id), k = await keptOf(ctx, id);
   if (came) {
     await putCame(ctx, id, null);
-    return { done: true, ...(k && repeating(k) ? { next: { at: (await find(ctx, id)).at } } : {}), undo: undoTo(id, { came }) };
+    return { done: true, ...(k && repeating(k) ? { next: { at: (await find(ctx, id)).at } } : {}), undo: undoTo(id, came.text, { came }) };
   }
   if (!k || unknown(k)) return { done: false, undo: null };
-  if (!repeating(k)) { await drop(ctx, id); return { done: true, undo: undoTo(id, { kept: k }) }; }
+  if (!repeating(k)) { await drop(ctx, id); return { done: true, undo: undoTo(id, k.text, { kept: k }) }; }
   const { at } = await find(ctx, id), next = passed(k, at, Date.now(), zoneHere());
   if (!next?.at) return { done: false, undo: null };
   await keep(ctx, id, next);
-  return { done: true, next: { at: next.at }, undo: undoTo(id, { kept: asIs(k, at) }) };
+  return { done: true, next: { at: next.at }, undo: undoTo(id, k.text, { kept: asIs(k, at) }) };
 }
 
 /** Put this one time off, or let it go by. One that has come already comes once more. */
@@ -177,12 +191,12 @@ export async function moveReminder(ctx: WorkerCtx, input: { id: string; to: stri
     // One that repeats was for the time it came at, so its next times stay as they are.
     await keep(ctx, id, k && repeating(k) ? { ...k, at: to, from: came.at } : { text: came.text, at: to, ...(came.about ? { about: came.about } : {}) });
     await putCame(ctx, id, null);
-    return { next: { at: to }, undo: undoTo(id, { kept: k && repeating(k) ? asIs(k, (await find(ctx, id)).at) : null, came }) };
+    return { next: { at: to }, undo: undoTo(id, came.text, { kept: k && repeating(k) ? asIs(k, (await find(ctx, id)).at) : null, came }) };
   }
   const found = await find(ctx, id);
   if (unknown(found.k)) throw coded("invalid_input", "Set this reminder again to change when it comes.");
   await keep(ctx, id, moved(found.k, found.at, to));
-  return { next: { at: to }, undo: undoTo(id, { kept: asIs(found.k, found.at) }) };
+  return { next: { at: to }, undo: undoTo(id, found.k.text, { kept: asIs(found.k, found.at) }) };
 }
 
 /** Undo: exactly what was kept, and what was waiting. */
@@ -201,7 +215,7 @@ export async function startTimer(ctx: WorkerCtx, input: { name?: string; minutes
   if (input.minutes === undefined) throw coded("invalid_input", "Say how long, such as “Pasta 9 min”.");
   const minutes = bounded(input.minutes, 5, 1, 1440), now = Date.now();
   const made = await setReminder(ctx, { text: name && !/^timer$/i.test(name) ? name : timerWords(minutes), timer: minutes });
-  return { ...made, nextAt: made.nextAt ?? now, undo: undoTo(made.id, { kept: null }) };
+  return { ...made, nextAt: made.nextAt ?? now, undo: undoTo(made.id, made.text, { kept: null }) };
 }
 
 export async function changeTimer(ctx: WorkerCtx, input: { id: string; do: string; minutes?: number }): Promise<Reminder & { undo: Undo }> {
@@ -212,14 +226,14 @@ export async function changeTimer(ctx: WorkerCtx, input: { id: string; do: strin
     const next: Kept = { text: was.text, at: now + length, timer: length, ...(was.about ? { about: was.about } : {}) };
     await keep(ctx, id, next);
     await putCame(ctx, id, null);
-    return { ...said(id, next), undo: undoTo(id, { kept: k, came: came ?? null }) };
+    return { ...said(id, next), undo: undoTo(id, was.text, { kept: k, came: came ?? null }) };
   }
   if (!k || repeating(k)) throw coded("not_found", "That timer is not there any more.");
   const change = { pause: () => pausedTimer(k, now), resume: () => goingTimer(k, now), add: () => longerTimer(k, bounded(input.minutes, 1, 1, 1440) * MIN, now) }[input.do];
   if (!change) throw coded("invalid_input", "do is pause, resume, add or again.");
   const next = change();
   await keep(ctx, id, next);
-  return { ...said(id, next), undo: undoTo(id, { kept: k }) };
+  return { ...said(id, next), undo: undoTo(id, k.text, { kept: k }) };
 }
 
 /** The one stopwatch. `state`: the shell's own copy, which counts where it was changed later than this one. */

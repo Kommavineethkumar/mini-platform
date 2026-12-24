@@ -38,7 +38,7 @@ export function readKept(v: unknown): Kept | null {
   return {
     text: k.text, ...(isMs(k.at) ? { at: k.at } : {}), ...(isMs(k.from) ? { from: k.from } : {}),
     ...(typeof k.every === "string" && /^\d{1,4}[mhd]$/.test(k.every) ? { every: k.every } : {}),
-    ...(typeof k.daily === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(k.daily) ? { daily: k.daily, ...(readDays(k.days) ? { days: readDays(k.days) } : {}), ...(isZone(k.zone) ? { zone: k.zone } : {}) } : {}),
+    ...(typeof k.daily === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(k.daily) ? { daily: k.daily, ...(readDays(k.days) ? { days: readDays(k.days) } : {}), ...(isZone(k.zone ?? k.tzOffsetMinutes) ? { zone: (k.zone ?? k.tzOffsetMinutes) as InZone } : {}) } : {}),
     ...(g && (g.repeats === "month" || g.repeats === "year") && isZone(g.zone) && Number.isInteger(g.day) && Number.isInteger(g.minute) ? { again: { repeats: g.repeats, day: Number(g.day), minute: Number(g.minute), zone: g.zone } } : {}),
     ...(isMs(k.timer) && k.timer <= TIMER_MOST ? { timer: k.timer } : {}), ...(isMs(k.left) && k.left <= TIMER_MOST ? { left: k.left } : {}), ...(about ? { about } : {}),
   };

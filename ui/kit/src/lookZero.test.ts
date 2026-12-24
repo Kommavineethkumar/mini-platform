@@ -20,6 +20,15 @@ const GOLDEN = join(here, "lookGolden.json");
 const ADDED_RULES: readonly string[] = [
   // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
   ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
+  // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
+  ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
+  '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
+  ".mini-pageshot img{position: absolute;inset: 0;width: 100%;height: 100%;object-fit: cover;object-position: top;}",
+  ".mini-pageshot-was{opacity: 0;}",
+  '.mini-pageshot[data-side="was"] .mini-pageshot-was{opacity: 1;}',
+  ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
+  ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
+  '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
   // A list with a box to type in, for a widget with many choices (choicePick.css).
   ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
   ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
