@@ -1271,6 +1271,22 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
+  ui/bring:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   ui/deck:
     devDependencies:
       typescript:
