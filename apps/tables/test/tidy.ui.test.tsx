@@ -22,7 +22,8 @@ let root: HTMLDivElement;
 const wait = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
 const button = (words: string) => all("button").find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words || b.querySelector(".t")?.textContent?.trim() === words);
-const press = async (words: string) => { const b = button(words); if (!b) throw new Error(`no button "${words}" among: ${all("button").map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); await act(async () => { b.click(); }); await wait(200); };
+/** Presses a button once it can be pressed: after a change the table is looked through again first. */
+const press = async (words: string) => { for (let i = 0; i < 60 && (button(words) as HTMLButtonElement | undefined)?.disabled; i++) await wait(); const b = button(words); if (!b) throw new Error(`no button "${words}" among: ${all("button").map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); await act(async () => { b.click(); }); await wait(200); };
 const titles = () => all(".mini-disc-title").map((e) => e.textContent);
 const look = async (title: string) => { await act(async () => { all(".mini-disc-head").find((h) => h.textContent?.includes(title))?.click(); }); await wait(); };
 const column = (c: number) => all("input[data-cell]").filter((e) => e.dataset.cell?.endsWith(`:${c}`)).map((e) => (e as HTMLInputElement).value);
