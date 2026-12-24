@@ -31,8 +31,11 @@ export type Place =
   /** `query`: the app's search, opened with these words; it is asked again as they change. */
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
   /** A quick answer from the person's model (picker/AnswerPlace.tsx). `left`: told when the view closes. */
-  | { kind: "answer"; title: string; icon?: string; appId?: undefined; exchange: Exchange; ways: AnswerWays; left: () => void };
+  | { kind: "answer"; title: string; icon?: string; appId?: undefined; exchange: Exchange; ways: AnswerWays; left: () => void }
+  /** A list an app or an agent sent (picker/shown.ts, picker/ListPlace.tsx). `from`: who, by the host's word. `actions`: of the row whose id is that number. */
+  | { kind: "list"; title: string; icon?: string; appId?: undefined; from: string | null; note?: string; screen: LauncherListScreen; actions: (row: number) => RowAction[] };
 const AnswerPlace = lazyComponent(() => import("./AnswerPlace").then((m) => m.AnswerPlace));
+const ListPlace = lazyComponent(() => import("./ListPlace").then((m) => m.ListPlace));
 
 /** What a place may do outside itself. The palette gives it, for its own window or for the floating one. */
 export interface PlaceHost {
@@ -59,8 +62,13 @@ const SEARCH_AFTER_MS = 150;
 const SLID_MS = 400;
 const TONE: Record<LauncherTone, "neutral" | "ok" | "warn" | "danger" | "agent"> = { neutral: "neutral", ok: "ok", warn: "warn", danger: "danger", agent: "agent" };
 
+/** Each place is drawn by a part of its own: a question that takes the place of another is not answered by the yes that one had. */
+const keys = new WeakMap<Place, number>();
+let made = 0;
+const keyOf = (p: Place): number => { const k = keys.get(p) ?? ++made; keys.set(p, k); return k; };
+
 export function Places({ places, host, push, pop }: { places: readonly Place[]; host: PlaceHost; push: (p: Place) => void; pop: () => void }) {
-  return <>{places.map((p, i) => <PlaceView key={i} place={p} top={i === places.length - 1} host={host} push={push} pop={pop} />)}</>;
+  return <>{places.map((p, i) => <PlaceView key={keyOf(p)} place={p} top={i === places.length - 1} host={host} push={push} pop={pop} />)}</>;
 }
 
 function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (p: Place) => void; pop: () => void }) {
@@ -75,7 +83,7 @@ function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (
       // Nor does ⌘P, the filter of a list that has one: it is never the browser's Print here.
       if (keyIs("Mod+K", e) || keyIs(LAUNCHER_FILTER_KEY, e)) { e.preventDefault(); e.stopPropagation(); }
     }}>
-      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : place.kind === "answer" ? <AnswerPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
+      {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : place.kind === "answer" ? <AnswerPlace {...props} place={place} /> : place.kind === "list" ? <ListPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
     </div>
   );
 }
@@ -380,21 +388,21 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
 }
 
 /** A DOM id of its own for each row of each open screen: two app ids never share one. */
-const domId = (uid: string, id: string): string => `${uid}-item-${id.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
+export const domId = (uid: string, id: string): string => `${uid}-item-${id.replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
 /** How many tiles the grid has in a row now. */
 const columns = (el: HTMLElement | null): number => {
   const row = el?.querySelector(".lp-sec");
   return Math.max(1, row ? getComputedStyle(row).gridTemplateColumns.split(" ").filter(Boolean).length : 1);
 };
 
-function filtered(l: LauncherListScreen, q: string): LauncherListScreen["sections"] {
+export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["sections"] {
   return l.sections.map((s) => ({
     ...s,
     items: s.items.map((it) => ({ it, n: scoreItem({ id: it.id, kind: "view", title: it.title, sub: it.subtitle, keywords: [...(it.keywords ?? []), ...(it.tags ?? []).map((t) => t.text)] }, q) })).filter((x) => x.n > 0).sort((x, y) => y.n - x.n).map((x) => x.it),
   })).filter((s) => s.items.length);
 }
 
-function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
+export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
     <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>

@@ -124,6 +124,7 @@ import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
+import { overList, useShownList } from "./picker/shown";
 import { hitMenu } from "./palette/hitMenu";
 import { groupMenu } from "./palette/groupMenu";
 import { pointerRests } from "./palette/pickState";
@@ -1605,12 +1606,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
     notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction,
+    steps: (job) => {
+      const pick = { kind: "steps", ...job };
+      if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the launcher there.";
+      close();
+      if (standalone) dispatchPalettePayload(pick); else void import("./picker/stepsRun").then((m) => m.runSteps(job, host.open), failToast);
+      return null;
+    },
   });
   // One of an app's own things, and "Look in Books for …" (picker/thingMenu.ts).
   const thing = thingMenu({
     host, push, pop, pressing, live: () => mounted.current, notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, forget: forgetLauncherRow,
     done: (text, undo) => toast(text, { icon: "check", action: "Undo", onAction: undo }), chosen: (row) => custom.shown.includes(row), again: things.again, launch: commands.launch, used: recordAction,
   });
+  useShownList(!standalone, { host, settings: custom, actions, launch: commands.launch, push, pop, change: changeLauncherSettings, say: (text, icon) => toast(text, { icon }) },
+    (p) => { setRowActions(null); setPlaces((l) => overList(l, p)); });
   // What can be done with a found thing (a note, a task, an open tab) without opening it (palette/hitActions.ts).
   const hits = hitMenu({
     standalone, actions, installed, push, close, busy: copying, live: () => mounted.current, fail: failToast, notice: (text) => toast(text, { icon: "warn" }),

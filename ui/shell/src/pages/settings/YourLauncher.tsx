@@ -108,7 +108,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
             <div class="set-row" key={c.id} data-own={c.id}>
               <div class="tx">
                 <div class="ti">{c.title}</div>
-                <div class="su">{ownSentence(c, shellAppActions.value)}</div>
+                <div class="su" style={{ whiteSpace: "pre-line" }}>{ownSentence(c, shellAppActions.value)}</div>
                 {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
               </div>
               <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
