@@ -180,6 +180,8 @@ const ADDED_RULES: readonly string[] = [
   // Droplet's glass is solid where nothing blurs what is behind it (droplet.css).
   ':root:where([data-platform="linux"]) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}',
   '@media (max-resolution: 1.49dppx){:root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}}',
+  // The parts of a widget that scroll are as wide as a row's hover wash (widgets.css).
+  ".wg-body, .wv-main{margin-inline: calc(-1 * var(--sp-15));padding-inline: var(--sp-15);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

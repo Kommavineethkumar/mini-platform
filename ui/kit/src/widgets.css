@@ -84,6 +84,9 @@
 .wg-solid .wv { --wv-ink: var(--wg-solid-ink); --wv-ink-2: var(--wg-solid-ink-2); --wv-hair: var(--wg-solid-hair); }
 /* Scrolls down only: a row's 6px hover bleed past the text must not add a sideways scrollbar under the list. */
 .wv-main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+/* A row's hover wash and focus ring reach 6px past its words (.wv-row). The parts that scroll are that much wider on both sides, so they do
+   not cut the wash square or take the sides off the ring; the words stay where they were. Every host pads its card by 6px or more. */
+.wg-body, .wv-main { margin-inline: calc(-1 * var(--sp-15)); padding-inline: var(--sp-15); }
 .wv .num, .wv-value, .wv-when, .wv-time, .wv-badge { font-variant-numeric: tabular-nums; }
 .wv-accent { color: var(--wg-accent-ink, var(--accent-text)); }
 
