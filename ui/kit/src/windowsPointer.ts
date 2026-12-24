@@ -1,6 +1,7 @@
-// Two things a Windows desktop does that a Mac does not. An ordinary mouse wheel has no sideways motion, so a strip of tabs with no bar
+// Three things a Windows desktop does that a Mac does not. An ordinary mouse wheel has no sideways motion, so a strip of tabs with no bar
 // could not be scrolled with it; and a window can be dragged to a display with another scale, which changes no size in CSS pixels, so
-// a picture drawn at the old scale stays soft until something else repaints it. Both do nothing on other platforms.
+// a picture drawn at the old scale stays soft until something else repaints it. And pressing the wheel over anything that scrolls starts
+// Chromium's autoscroll, so closing a tab that way left the page running after the pointer. All three do nothing on other platforms.
 import { platformKind } from "./platform";
 
 const strips = new WeakSet<Element>();
@@ -51,6 +52,17 @@ export function wheelStrips(doc: Document, on = platformKind() === "windows"): (
   return () => doc.removeEventListener("pointerover", over);
 }
 
+/** On Windows, a wheel press on a tab is only that: it closes the tab (the tab's own `auxclick`) and starts no autoscroll. Returns a
+ *  function that stops it. */
+export function tabWheelPress(doc: Document, on = platformKind() === "windows"): () => void {
+  if (!on) return () => {};
+  const down = (e: Event) => {
+    if ((e as MouseEvent).button === 1 && e.target instanceof Element && e.target.closest('[role="tab"], .sb-item[data-kind="tab"]')) e.preventDefault();
+  };
+  doc.addEventListener("mousedown", down);
+  return () => doc.removeEventListener("mousedown", down);
+}
+
 /** Calls `cb` when this window's display scale changes on Windows (dragged to another display, or the scale set in Windows' Settings), so a
  *  canvas can draw itself again at the new scale. Returns a function that stops it. */
 export function onDisplayScale(cb: () => void, win: Window | undefined = typeof window === "undefined" ? undefined : window, on = platformKind() === "windows"): () => void {
@@ -66,4 +78,4 @@ export function onDisplayScale(cb: () => void, win: Window | undefined = typeof 
   return () => off();
 }
 
-try { if (typeof document !== "undefined" && typeof document.addEventListener === "function") wheelStrips(document); } catch { /* a stubbed DOM */ }
+try { if (typeof document !== "undefined" && typeof document.addEventListener === "function") { wheelStrips(document); tabWheelPress(document); } } catch { /* a stubbed DOM */ }

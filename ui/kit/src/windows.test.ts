@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "./contrast";
 import { fontStackOf, WEB_FONT_STACK, WINDOWS_STACK } from "./textFont";
-import { onDisplayScale, stripAt, stripDelta, wheelStrips } from "./windowsPointer";
+import { onDisplayScale, stripAt, stripDelta, tabWheelPress, wheelStrips } from "./windowsPointer";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -31,10 +31,10 @@ function rules(text: string, media = ""): Rule[] {
 }
 const all = rules(css);
 const value = (name: string, where: (r: Rule) => boolean = () => true): string => {
-  for (const r of all) { const m = where(r) ? new RegExp(`(?:^|[;\\s])${name}:\\s*([^;]+)`).exec(r.body) : null; if (m) return m[1]!.trim(); }
+  for (const r of all) { const m = where(r) ? new RegExp(`(?:^|[;\\s])${name}:\\s*([^;]+)`).exec(r.body) : null; if (m) return (m[1] ?? "").trim(); }
   throw new Error(`windows.css does not set ${name}`);
 };
-const px = (v: string) => Number(/([\d.]+)px/.exec(v)![1]);
+const px = (v: string) => Number(/([\d.]+)px/.exec(v)?.[1]);
 
 describe("windows.css", () => {
   it("reaches every page that imports the kit, after the sheets it adjusts", () => {
@@ -81,7 +81,7 @@ describe("text on Windows", () => {
     expect(px(value("--fs-micro"))).toBe(11);
     expect(px(value("--fs-meta"))).toBe(12);
     for (const n of ["--fs-micro", "--fs-meta"]) expect(value(n)).toContain("* var(--text-scale)");
-    expect(px(value("--fs-meta"))).toBeLessThanOrEqual(px(/--fs-sm: ([^;]+);/.exec(tokens)![1]!));
+    expect(px(value("--fs-meta"))).toBeLessThanOrEqual(px(/--fs-sm: ([^;]+);/.exec(tokens)?.[1] ?? ""));
   });
 
   it("takes the UI cut of each Asian face, the person's own language first", () => {
@@ -94,8 +94,8 @@ describe("text on Windows", () => {
   });
 
   it("draws text symbols from the symbol face and leaves emoji to the emoji face", () => {
-    const range = value("unicode-range").split(",").map((r) => { const [a, b] = r.trim().slice(2).split("-"); return [Number.parseInt(a!, 16), Number.parseInt(b ?? a!, 16)] as const; });
-    const has = (c: string) => range.some(([a, b]) => c.codePointAt(0)! >= a && c.codePointAt(0)! <= b);
+    const range = value("unicode-range").split(",").map((r) => { const [a = "", b = a] = r.trim().slice(2).split("-"); return [Number.parseInt(a, 16), Number.parseInt(b, 16)] as const; });
+    const has = (c: string) => range.some(([a, b]) => c.charCodeAt(0) >= a && c.charCodeAt(0) <= b);
     for (const c of "⌘⌥⇧⇥⌫⌦⏎▶◀●▾★✓↩☑") expect(has(c), c).toBe(true);
     for (let c = 0x2000; c < 0x3000; c++) if (/\p{Emoji_Presentation}/u.test(String.fromCodePoint(c))) expect(has(String.fromCodePoint(c)), `U+${c.toString(16)}`).toBe(false);
     for (const n of ["--sans", "--mono"]) expect(value(n)).toContain('"Mini Windows Symbols"');
@@ -106,7 +106,7 @@ describe("lines on Windows", () => {
   const rings = all.filter((r) => r.media.includes("1.99dppx"));
   it("draws no half-pixel ring under a 2x display, for every token that has one", () => {
     expect(rings.map((r) => r.body).join(" ")).not.toMatch(/0 0 0 (\d*\.\d+)px/);
-    const half = (block: string) => [...block.matchAll(/(--[\w-]+):([^;]*0 0 0 (?:\d*\.\d+)px[^;]*);/g)].map((m) => m[1]!);
+    const half = (block: string) => [...block.matchAll(/(--[\w-]+):([^;]*0 0 0 (?:\d*\.\d+)px[^;]*);/g)].map((m) => m[1] ?? "");
     const light = tokens.slice(tokens.indexOf(":root, .mini {"), tokens.indexOf("@media (max-resolution"));
     const dark = tokens.slice(tokens.indexOf(".dark, .mini.dark {"), tokens.indexOf(":root, .mini {", tokens.indexOf(".dark, .mini.dark {")));
     // --pill-shadow, --hover-shadow and --ns-pill-shadow are whole there already (tokens.css).
@@ -128,19 +128,19 @@ describe("lines on Windows", () => {
   });
 
   it("puts menus and dialogs on a solid ground where ClearType is used", () => {
-    const m = all.find((r) => r.body.includes("--mat-thin:"))!;
-    expect(m.media).toContain("1.49dppx");
-    expect(m.selector).toContain('[data-transparency="full"]');
+    const m = all.find((r) => r.body.includes("--mat-thin:"));
+    expect(m?.media).toContain("1.49dppx");
+    expect(m?.selector).toContain('[data-transparency="full"]');
     for (const n of ["--mat-thin", "--mat-regular", "--mat-chrome"]) { expect(value(n)).toMatch(/^var\(--(pop|sheet|raised)\)$/); expect(value(`${n}-filter`)).toBe("none"); }
   });
 });
 
 describe("scrollbars on Windows", () => {
   it("shows a thumb that is 3:1 or more on every ground, light and dark", () => {
-    const share = Number(/var\(--ink\) (\d+)%/.exec(value("--scroll-thumb"))![1]) / 100;
+    const share = Number(/var\(--ink\) (\d+)%/.exec(value("--scroll-thumb"))?.[1]) / 100;
     const block = (from: string) => tokens.slice(tokens.indexOf(from), tokens.indexOf("}", tokens.indexOf(from)));
     for (const [theme, text] of [["light", block(":root, .mini {")], ["dark", block(".dark, .mini.dark {")]] as const) {
-      const hex = (n: string) => new RegExp(`${n}:(#[0-9a-f]{6})`).exec(text)![1]!;
+      const hex = (n: string) => new RegExp(`${n}:(#[0-9a-f]{6})`).exec(text)?.[1] ?? "";
       const ch = (h: string) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16));
       const ink = ch(hex("--ink"));
       for (const g of ["--ground", "--side", "--raised", "--field", "--wash", "--pop"]) expect(contrastRatio(`rgba(${ink.join(",")},${share})`, hex(g)), `${theme} ${g}`).toBeGreaterThanOrEqual(3);
@@ -158,7 +158,7 @@ describe("scrollbars on Windows", () => {
     const root = join(here, "../../..");
     const sheets = [join(root, "ui/kit/src"), join(root, "ui/shell/src"), ...readdirSync(join(root, "apps"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(root, "apps", e.name, "src"))]
       .flatMap((d) => { try { return files(d); } catch { return []; } });
-    const list = all.find((r) => r.body === "scrollbar-width: none;")!.selector;
+    const list = all.find((r) => r.body === "scrollbar-width: none;")?.selector ?? "";
     const weak: string[] = [];
     for (const f of sheets) {
       const own = rules(strip(readFileSync(f, "utf8")));
@@ -188,6 +188,27 @@ describe("the browser's own form parts on Windows", () => {
     const clear = all.filter((r) => r.selector.includes("search-cancel-button"));
     expect(clear).toHaveLength(2);
     for (const r of clear) expect(r.selector).toContain(":not(.sb-filter *)");
+  });
+});
+
+describe("a field the browser filled in", () => {
+  it("keeps Mini's field, ink and rings", () => {
+    const [rest, focus] = all.filter((r) => r.selector.includes(":-webkit-autofill")).map((r) => r.body);
+    expect(rest).toContain("-webkit-text-fill-color: var(--ink)");
+    expect(rest).toContain("0 0 0 1px var(--hair2), inset 0 0 0 100vmax var(--field)");
+    expect(focus).toContain("0 0 0 2px var(--focus-ring), inset 0 0 0 100vmax var(--field)");
+  });
+});
+
+describe("the wheel pressed on a tab", () => {
+  it("starts no autoscroll on a tab or a tab's sidebar row, and still does elsewhere", () => {
+    document.body.innerHTML = '<div role="tab"><span id="a"></span></div><div class="sb-item" data-kind="tab"><button id="b"></button></div><p id="c"></p>';
+    const press = (id: string, button = 1) => { const e = new MouseEvent("mousedown", { button, bubbles: true, cancelable: true }); document.getElementById(id)?.dispatchEvent(e); return e.defaultPrevented; };
+    const off = tabWheelPress(document, true);
+    expect([press("a"), press("b"), press("c"), press("a", 0)]).toEqual([true, true, false, false]);
+    off();
+    tabWheelPress(document, false);
+    expect(press("a")).toBe(false);
   });
 });
 
@@ -254,7 +275,7 @@ describe("a window moved to a display with another scale", () => {
     const { win, live, asked } = fake(), cb = vi.fn();
     const off = onDisplayScale(cb, win as unknown as Window, true);
     win.devicePixelRatio = 1.5;
-    live[0]!();
+    live[0]?.();
     expect(cb).toHaveBeenCalledTimes(1);
     expect(asked).toEqual(["(resolution: 1dppx)", "(resolution: 1.5dppx)"]);
     expect(live).toHaveLength(1);

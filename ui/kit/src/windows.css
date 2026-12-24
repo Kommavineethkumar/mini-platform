@@ -105,5 +105,9 @@
   --clear-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M3.5 3.5l7 7M10.5 3.5l-7 7'/%3E%3C/svg%3E");
 }
 :where(:root[data-platform="windows"]) input[type="search"]:where(:not(.sb-filter *))::-webkit-search-cancel-button:hover { background: var(--ink); }
+/* A field the browser filled in is painted pale blue, in the dark theme too, over Mini's own field. An inset shadow lays the field's
+   colour back over it; the ring, and the focus ring, are drawn as before. */
+:where(:root[data-platform="windows"]) .inp:-webkit-autofill { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); box-shadow: 0 0 0 1px var(--hair2), inset 0 0 0 100vmax var(--field); }
+:where(:root[data-platform="windows"]) .inp:-webkit-autofill:focus { box-shadow: 0 0 0 2px var(--focus-ring), inset 0 0 0 100vmax var(--field); }
 /* A touch screen flashes a grey box over whatever a finger taps; rows, links and chips answer with their own press colour. */
 :where(:root[data-platform="windows"]) :is(a, [role="option"], [role="link"], .row, .mi) { -webkit-tap-highlight-color: transparent; }
