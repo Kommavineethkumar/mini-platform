@@ -305,6 +305,38 @@ describe("stopping", () => {
   });
 });
 
+describe("where things stand in the block", () => {
+  it("the question about steps that ask first comes before the steps, and the status says why nothing runs yet", async () => {
+    const client = fake();
+    await mount({ client, text: TWO_STEPS });
+    await click(button("Hide the steps") ?? host.querySelector('[aria-label="Hide the steps"]'));
+    await click(button("Run"));
+    const ask = host.querySelector("fieldset.run-ask");
+    expect(ask?.querySelector("legend")?.textContent).toBe("This step asks you first");
+    // shown even when the steps were hidden, and above them
+    expect(ask?.compareDocumentPosition(host.querySelector(".run-steps") as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(status()).toBe("One step asks you before it runs.");
+    await click(button("Cancel"));
+    expect(status()).toBe("Not run yet");
+    expect(client.run).not.toHaveBeenCalled();
+  });
+
+  it("the line about the last run reads as one sentence, with no dot left over when there is no summary", async () => {
+    const at = Date.now() - 5 * 60_000;
+    await mount({ client: fake({ history: async () => ({ runs: [done({ at, via: "schedule" })], schedule: null }) }) });
+    expect(host.querySelector(".run-summary")?.textContent?.replace(/\u00a0/g, " ")).toBe("2 of 2 steps ok · on schedule · 5 min ago");
+    render(null, host);
+    await mount({ client: fake({ history: async () => ({ runs: [done({ at, summary: "" })], schedule: null }) }) });
+    expect(host.querySelector(".run-summary")?.textContent).toBe("5 min ago");
+  });
+
+  it("a line to fix shows an action name as code, never its backticks", async () => {
+    await mount({ client: fake(), text: "# x\n\n## Steps\n1. No action here\n" });
+    expect(host.querySelector(".run-problems code")?.textContent).toBe("notes.create.v1");
+    expect(host.querySelector(".run-problems")?.textContent).not.toContain("`");
+  });
+});
+
 describe("readable results", () => {
   const records = { notes: Array.from({ length: 8 }, (_, i) => ({ id: `n_${i}`, title: `Note ${i}`, tags: ["a"] })), total: 8 };
   const withOutput = (output: unknown) => fake({ run: async () => ({ ok: true, run: done({ steps: [{ action: "recipes.activity.v1", status: "ok", output: JSON.stringify(output), view: stepOutputView(output) }] }) }) });
@@ -314,7 +346,7 @@ describe("readable results", () => {
     await click(button("Run"));
     const list = host.querySelector('ul.run-records[aria-label="step 1: notes"]');
     expect(list?.querySelectorAll("li")).toHaveLength(5);
-    expect(list?.querySelector("li")?.textContent).toBe("Note 0id: n_0 · tags: a");
+    expect(list?.querySelector("li")?.textContent).toBe("Note 0id: n_0\u00a0· tags: a");
     expect(host.querySelector(".run-rec-foot")?.textContent).toContain("8 notes");
     await click(button("Show 3 more"));
     expect(host.querySelectorAll("ul.run-records li")).toHaveLength(8);

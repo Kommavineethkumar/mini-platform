@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
@@ -587,7 +587,7 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   const rowEl = row && section === "settings" ? sec?.querySelector<HTMLElement>(`[data-app-setting="${clean(row)}"]`) ?? null : null;
   const el = rowEl ?? sec;
   if (!el) return null;
-  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   el.classList.remove("app-set-flash");
   void el.offsetWidth; // restart the animation when the same row is lit twice
   el.classList.add("app-set-flash");
@@ -627,7 +627,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
   if (note) lit.push(note);
   const first = lit[0];
   if (!first) return [];
-  first.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  first.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const el of lit) {
     el.classList.remove("app-set-flash");
     void el.offsetWidth; // restart the animation when the same area is lit twice

@@ -1,7 +1,13 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
-import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
+import { expandSnippet, placeholders, searchSnippets, snippetParts, type Snippet } from "./profiles";
+
+/** `autofocus` works once per page, so a form's first field takes the keyboard itself. One function, so only a new field does. */
+const takeFocus = (el: HTMLInputElement | null) => { el?.focus(); };
+
+/** Lines of a snippet after the one its row shows. */
+const moreLines = (text: string) => text.trim().split("\n").length - 1;
 
 export function SnippetPicker(props: {
   snippets: Snippet[];
@@ -101,7 +107,7 @@ export function SnippetPicker(props: {
           <div class="histn">Fill in “{filling.s.name}”</div>
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
-              <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
+              <input class="inp" autoFocus={k === 0} ref={k === 0 ? takeFocus : undefined} value={filling.values[n]} spellcheck={false}
                 onCompositionStart={(e) => { if (currentFill.current?.s === filling.s) composingField.current = e.currentTarget; }}
                 onCompositionEnd={(e) => {
                   if (composingField.current !== e.currentTarget) return;
@@ -110,13 +116,13 @@ export function SnippetPicker(props: {
                 }}
                 onInput={(e) => updateFill(filling.s, n, e.currentTarget.value)} /></label>
           ))}
-          <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
+          <pre class="pastepre">{snippetParts(filling.s.text, filling.values).map((p, k) => (p.empty ? <span key={k} class="slot">{p.text}</span> : p.text))}</pre>
           <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
         </form>
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp words" autoFocus value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
+          <label class="snipfield"><span>Name</span><input class="inp words" autoFocus ref={takeFocus} value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
             onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
             onCompositionEnd={(e) => {
               if (composingField.current !== e.currentTarget) return;
@@ -150,8 +156,8 @@ export function SnippetPicker(props: {
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
               <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) choose(s); }}>
-                <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
-                <code class="cmd">{s.text.split("\n")[0]}</code>
+                <span class="snipname"><span title={s.name}>{s.name}</span>{s.run && <Chip size="sm">runs</Chip>}{moreLines(s.text) > 0 && <span class="snipmore">{moreLines(s.text) === 1 ? "and 1 more line" : `and ${moreLines(s.text)} more lines`}</span>}</span>
+                <code class="cmd" title={s.text}>{s.text.trim().split("\n")[0]}</code>
                 <span class="snipedit">
                   <LinkButton onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
                   <LinkButton tone="danger" onClick={(e) => {
@@ -163,7 +169,7 @@ export function SnippetPicker(props: {
               </div>
             ))}
           </div>
-          <div class="histfoot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert (or run) <Kbd>esc</Kbd> close</div>
+          <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
         </>
       )}
     </div>

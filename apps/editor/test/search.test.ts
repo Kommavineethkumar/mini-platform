@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { fsx, walkFiles } from "../src/files";
-import { MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
+import { matchInSight, MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
+describe("matchInSight", () => {
+  it("leaves a row whose match fits, and cuts the start of one whose match does not", () => {
+    expect(matchInSight("a needle here", [[2, 8]], 30)).toEqual({ text: "a needle here", ranges: [[2, 8]] });
+    const text = `${"word ".repeat(12)}needle here`;
+    const r = matchInSight(text, [[60, 66]], 30);
+    expect(r.text.startsWith("…")).toBe(true);
+    expect(r.text.slice(...r.ranges[0]!)).toBe("needle");
+    expect(r.ranges[0]![1]).toBeLessThanOrEqual(30);
+  });
+});
 
 describe("findInText", () => {
   const text = "const a = 1;\n  let Foo = foo();\nnone";

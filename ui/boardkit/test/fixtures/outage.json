@@ -1,0 +1,379 @@
+{
+ "board": {
+  "title": "Appointment site outage",
+  "goal": "Know why the hospital appointment site was down for 40 minutes this morning.",
+  "decision": {
+   "title": "Start from the cache",
+   "note": "It stopped a minute before anything else, so I am looking for what could have stopped it.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What feeds what, and what failed first",
+   "parts": [
+    {
+     "id": "certs",
+     "kind": "problem",
+     "tag": "Suspect",
+     "title": "Certificate service",
+     "note": "The cache refuses connections without a valid certificate. I have not seen the end date yet.",
+     "state": "todo",
+     "object": {
+      "is": "sign",
+      "text": "CERT"
+     }
+    },
+    {
+     "id": "bookings",
+     "kind": "problem",
+     "tag": "Suspect",
+     "title": "Booking database",
+     "value": "Peak 96 of 100 connections",
+     "note": "It was almost full. I don't know yet if that came before or after the cache stopped.",
+     "state": "todo",
+     "source": "Booking database connection chart",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "cache",
+     "kind": "problem",
+     "tag": "First to fail",
+     "title": "Cache",
+     "value": "Stopped at 08:11",
+     "note": "It holds sign-in sessions and open slots. I am reading its log to see why it stopped.",
+     "state": "doing",
+     "source": "Monitoring history",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "patients",
+     "kind": "out",
+     "tag": "Ruled out",
+     "title": "Patient database",
+     "value": "Peak 31 of 100 connections",
+     "note": "It had room to spare and logged no errors all morning.",
+     "source": "Patient database log",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "calendar",
+     "kind": "out",
+     "tag": "Ruled out",
+     "title": "Doctors' calendar",
+     "note": "It answered every monitoring check during the outage.",
+     "source": "Monitoring history",
+     "object": {
+      "is": "calendar",
+      "day": "23"
+     }
+    },
+    {
+     "id": "signin",
+     "kind": "part",
+     "tag": "Failed later",
+     "title": "Sign-in",
+     "value": "Failed at 08:12",
+     "note": "Its errors all say that it could not reach the cache.",
+     "source": "Sign-in log",
+     "object": {
+      "is": "lock"
+     }
+    },
+    {
+     "id": "appointments",
+     "kind": "part",
+     "tag": "Failed later",
+     "title": "Appointments",
+     "value": "Failed at 08:12",
+     "note": "It could not read open slots from the cache, so it asked the booking database for each one.",
+     "source": "Appointments log",
+     "object": {
+      "is": "sign",
+      "text": "BOOK"
+     }
+    },
+    {
+     "id": "site",
+     "kind": "part",
+     "tag": "Failed later",
+     "title": "Appointment site",
+     "value": "Down from 08:12 to 08:52",
+     "note": "Patients saw an error page, because sign-in and appointments had both failed.",
+     "source": "Monitoring history",
+     "object": {
+      "is": "screen",
+      "shows": "heart"
+     }
+    },
+    {
+     "id": "texts",
+     "kind": "out",
+     "tag": "Ruled out",
+     "title": "Text messages",
+     "note": "Reminders queued last night still went out on time at 08:30.",
+     "source": "Text message log",
+     "object": {
+      "is": "phone",
+      "shows": "text"
+     }
+    }
+   ],
+   "links": [
+    [
+     "certs",
+     "cache"
+    ],
+    [
+     "bookings",
+     "cache"
+    ],
+    [
+     "cache",
+     "signin"
+    ],
+    [
+     "cache",
+     "appointments"
+    ],
+    [
+     "patients",
+     "signin"
+    ],
+    [
+     "bookings",
+     "appointments"
+    ],
+    [
+     "calendar",
+     "appointments"
+    ],
+    [
+     "signin",
+     "site"
+    ],
+    [
+     "appointments",
+     "site"
+    ],
+    [
+     "appointments",
+     "texts",
+     "side"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true of the cause",
+   "items": [
+    {
+     "id": "first",
+     "title": "It came before the other failures",
+     "value": "At or before 08:11",
+     "note": "The cache stopped at 08:11. I still need to place both suspects in time.",
+     "state": "run",
+     "object": {
+      "is": "clock"
+     }
+    },
+    {
+     "id": "proof",
+     "title": "A log names it",
+     "value": "At least 1 clear error",
+     "note": "I am searching the cache log from 08:00 to 08:15.",
+     "state": "run",
+     "object": {
+      "is": "boxes",
+      "looking": true
+     }
+    },
+    {
+     "id": "recovery",
+     "title": "It explains the recovery too",
+     "value": "Cache restart at 08:50",
+     "note": "The site came back two minutes after the restart. The cause must be something a restart clears.",
+     "state": "todo",
+     "object": {
+      "is": "wrench"
+     }
+    },
+    {
+     "id": "repeat",
+     "title": "It fails the same way on a test copy",
+     "value": "Same errors in the same order",
+     "note": "I will run this once one suspect is left.",
+     "state": "todo",
+     "object": {
+      "is": "flask"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "map",
+    "title": "Map what depends on what",
+    "note": "Nine services and how they connect.",
+    "state": "done"
+   },
+   {
+    "id": "times",
+    "title": "Put the failures in order",
+    "note": "The cache was first at 08:11. The rest followed at 08:12.",
+    "state": "done"
+   },
+   {
+    "id": "clear",
+    "title": "Rule out what kept working",
+    "note": "Patient database, doctors' calendar and text messages.",
+    "state": "done"
+   },
+   {
+    "id": "log",
+    "title": "Read the cache log",
+    "note": "I am looking for the last error before it stopped.",
+    "state": "doing"
+   },
+   {
+    "id": "dbtime",
+    "title": "Time the booking database's busy spell",
+    "note": "This shows if it was a cause or an effect.",
+    "state": "todo"
+   },
+   {
+    "id": "test",
+    "title": "Repeat the failure on a test copy",
+    "note": "I will ask you before I set up the copy.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "report",
+    "title": "Write up the cause and a lasting fix",
+    "note": "One page in plain words, with the log lines attached.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "restart",
+    "kind": "noticed",
+    "title": "A restart was enough",
+    "note": "The on-call engineer restarted only the cache at 08:50, and everything else recovered by itself."
+   },
+   {
+    "id": "busy",
+    "kind": "thought",
+    "title": "Was the database a cause or an effect?",
+    "note": "With the cache down, every request goes to the booking database. That alone could fill it."
+   },
+   {
+    "id": "alone",
+    "kind": "thought",
+    "title": "Leaving sign-in alone",
+    "note": "All its errors point to the cache, so I am not looking for a second fault there."
+   },
+   {
+    "id": "reader",
+    "kind": "question",
+    "title": "Who will read the report?",
+    "note": "Clinic managers need a short account. Your IT team will want the log lines.",
+    "when": "2026-12-23 16:00"
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "title": "The cause is an expired certificate",
+   "note": "It stopped the cache, and the cache took the site down. Next I want to prove it on a test copy.",
+   "why": "The cache log names the expired certificate"
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "certs",
+     "tag": "Cause",
+     "value": "Certificate expired at 08:11",
+     "note": "The cache's certificate ran out before it got a new one. The restart at 08:50 fetched a new one.",
+     "state": "done",
+     "source": "Cache log, 08:11",
+     "why": "The cache log shows the expired certificate"
+    },
+    {
+     "id": "bookings",
+     "kind": "out",
+     "tag": "Ruled out",
+     "note": "It filled up only after the cache stopped, when every request came to it instead.",
+     "state": "done",
+     "why": "Cleared because it got busy at 08:12, after the cache stopped"
+    },
+    {
+     "id": "cache",
+     "note": "It holds sign-in sessions and open slots. It refused all connections once its certificate expired.",
+     "state": "done",
+     "source": "Cache log, 08:11",
+     "why": "Its log now shows why it stopped"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "first",
+     "note": "The certificate expired at 08:11, and the other services failed at 08:12.",
+     "state": "pass"
+    },
+    {
+     "id": "proof",
+     "note": "The cache log says \"certificate expired\" at 08:11.",
+     "state": "pass"
+    },
+    {
+     "id": "recovery",
+     "note": "The restart made the cache fetch a new certificate, and the site was back at 08:52.",
+     "state": "pass"
+    },
+    {
+     "id": "repeat",
+     "note": "Only the certificate is left to test. I need your yes to set up the copy."
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "log",
+    "note": "It shows the certificate expiring at 08:11.",
+    "state": "done"
+   },
+   {
+    "id": "dbtime",
+    "note": "It got busy at 08:12, so it was an effect.",
+    "state": "done"
+   },
+   {
+    "id": "test",
+    "note": "I would let a certificate expire on a copy of the cache. The live site is not touched.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "busy",
+    "title": "The busy database was an effect",
+    "note": "It filled up a minute after the cache stopped, because every request went straight to it."
+   },
+   {
+    "id": "renewal",
+    "kind": "noticed",
+    "title": "The renewal is still unexplained",
+    "note": "I know the certificate ran out, but not why it was not renewed in time. The report will cover that."
+   }
+  ]
+ }
+}

@@ -404,4 +404,17 @@ describe("what the panel is about", () => {
     await act(async () => { vi.advanceTimersByTime(250); });
     expect(host.querySelector(".about-wait")).toBeTruthy();
   });
+
+  it("says it is still asking other apps when Notes itself has nothing, instead of staying blank", async () => {
+    vi.useFakeTimers();
+    let settle: () => void = () => {};
+    sources.lookupAbout.mockImplementationOnce((async (_s: unknown, onKept: (g: unknown[], settled: boolean) => void) => { onKept([], false); settle = () => onKept([], true); return []; }) as never);
+    await act(async () => { render(<AboutPanel />, host); });
+    await act(async () => { vi.advanceTimersByTime(250); });
+    expect(host.querySelector(".about-wait")?.getAttribute("aria-label")).toBe("Asking other apps");
+    expect(host.querySelector(".mini-empty")).toBeNull();
+    await act(async () => { settle(); });
+    expect(host.querySelector(".about-wait")).toBeNull();
+    expect(host.querySelector(".mini-empty")).toBeTruthy();
+  });
 });

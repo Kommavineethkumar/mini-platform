@@ -140,6 +140,21 @@ export function expandSnippet(text: string, values: Record<string, string>): str
   return text.replace(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g, (_, k: string) => values[k] ?? "");
 }
 
+/** The filled-in text in pieces, for the preview: a part still empty comes back as its name, marked `empty`. */
+export function snippetParts(text: string, values: Record<string, string>): { text: string; empty: boolean }[] {
+  const out: { text: string; empty: boolean }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), empty: false });
+    const name = m[1] ?? "";
+    const value = values[name] ?? "";
+    out.push(value ? { text: value, empty: false } : { text: name, empty: true });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), empty: false });
+  return out;
+}
+
 /** What is written to the shell for a snippet: multi-line snippets keep their lines; `run` adds the final Enter. */
 export function snippetInput(text: string, run: boolean): string {
   const body = text.replace(/\r?\n/g, "\r").replace(/\r+$/, "");

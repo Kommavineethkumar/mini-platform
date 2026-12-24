@@ -132,7 +132,6 @@
 .pal-tile-box {
   border-radius: 3px;
   background: var(--accent);
-  opacity: 0.78;
 }
 
 /* The focused pane the palette acts on ("in Notes"). */
