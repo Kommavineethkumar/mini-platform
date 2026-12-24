@@ -1039,6 +1039,14 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); min-height: 0; align-items: start; container-type: inline-size; container-name: bs-studio; }
 .bs-sidebar { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--side); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); position: sticky; top: 0; }
 .bs-side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.skill-list > li { display: flex; flex-direction: column; padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.skill-list > li:first-child { padding-top: 0; }
+.skill-list > li:last-child { border-bottom: 0; }
+.skill-row { display: flex; align-items: center; gap: var(--sp-3); }
+.skill-name { font-weight: var(--fw-semibold); }
+.skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: 1.45; }
+.skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
 .bs-side-head .lbl, .bs-sidebar > .lbl { margin: 0; }
 .bs-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); max-height: 260px; overflow: auto; }
 .bs-bot { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background var(--dur-fast) var(--ease); }
