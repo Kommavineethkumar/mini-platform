@@ -160,7 +160,9 @@ A frame can clip what it holds. Select one or more frames and run `Clip frame co
 
 ### Sticky notes
 
-A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
+A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline. The next one you place takes the colour you last gave a sticky note on this device.
+
+To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
 
 ## Connectors
 
@@ -1413,7 +1415,7 @@ These apply while a text box is open over a shape or connector. Clicking the boa
 | `Escape` | Finish editing and keep the text. It does not cancel the edit. |
 | `Mod+Z`, `Mod+Shift+Z` | Undo or redo typing inside the text box, using the browser's own text history. The board's undo is not used while the text box has focus. |
 
-Other behaviour of editing: a new `Text` shape opens for typing immediately; any other shape opens when you double-click it, and a connector when you double-click the line. Leaving a `Text` shape empty deletes it. Text that is unchanged writes nothing, so it adds no undo step. In a mind map node `Enter` and `Tab` also finish the edit and add a sibling or a child; see the mind map section.
+Other behaviour of editing: a new `Text` shape opens for typing immediately; any other shape opens when you double-click it, and a connector when you double-click the line. Leaving a `Text` shape empty deletes it. Text that is unchanged writes nothing, so it adds no undo step. In a sticky note `Tab` keeps the text and opens the next note beside it. In a mind map node `Enter` and `Tab` also finish the edit and add a sibling or a child; see the mind map section.
 
 
 ### Pointer

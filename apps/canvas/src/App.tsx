@@ -53,7 +53,7 @@ import { BoardName } from "./BoardName";
 import { TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
-import { usePointerInput } from "./usePointerInput";
+import { intoView, usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
@@ -95,6 +95,7 @@ import { rollLab, rollOf, type RollRow } from "./rollcall";
 import { facesLab, facesOf } from "./mapFaces";
 import { hopLab, hopOps, hopTarget, outOf } from "./framehop";
 import { landingOps, type Landing } from "./layerMove";
+import { nextNoteOps } from "./nextNote";
 import { invite as spotInvite, liveSpot, spotKey, spotlightLab, type LiveSpot } from "./spotlight";
 import type { LaserHandle } from "./LaserLayer";
 import { turnOf } from "./transform";
@@ -803,6 +804,36 @@ export function App() {
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
+  /** The next sticky beside this one, in its colour and open for typing (nextNote.ts), brought into sight. */
+  const nextNote = (from: ShapeId): boolean => {
+    if (readOnly || mode.current.kind !== "idle" || !fits(1)) return false;
+    const id = nextId(), ops = nextNoteOps(store.current, from, id);
+    if (!ops || !commit(ops)) return false;
+    arrive(id);
+    setSelection([id]);
+    const b = store.current.bounds(id), s = stageRef.current, v = vpRef.current;
+    if (b && s) {
+      const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
+      if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
+    }
+    fresh.current = id;
+    dispatch({ type: "edit", id });
+    return true;
+  };
+  /** Tab while typing in a note: what was typed is kept, and the next note is ready. An empty note lets Tab go on out of the board. */
+  const noteTab = (id: ShapeId, text: string): boolean => {
+    if (readOnly || !text.trim() || store.current.doc.get(id)?.kind !== "sticky") return false;
+    finishText(id, text);
+    nextNote(id);
+    return true;
+  };
+  const besideNote = useRef(nextNote);
+  besideNote.current = nextNote;
+  useEffect(() => commands.register({
+    id: "note.beside", label: "Add a sticky note beside this one", keywords: ["next note", "another", "sticky", "same colour", "same color"],
+    enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "sticky",
+    run: () => { const [id] = selRef.current; if (id) requestAnimationFrame(() => { besideNote.current(id); }); },
+  }), []);
   /** A sticky note or text box with its middle at a board point, open for typing (the board's right-click menu). */
   const addAt = (kind: "sticky" | "text", at: { x: number; y: number }) => {
     if (readOnly || mode.current.kind !== "idle") return;
@@ -2663,7 +2694,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

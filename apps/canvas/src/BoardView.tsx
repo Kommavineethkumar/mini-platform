@@ -257,6 +257,8 @@ export interface BoardViewProps {
   pointAt?: (id: ShapeId | null) => void;
   /** Words typed in a row of Layers, which said `was` when the typing began. */
   renameShape?: (id: ShapeId, was: string, text: string) => void;
+  /** Tab while typing in a sticky note: true when it made the next one. */
+  noteTab?: (id: ShapeId, text: string) => boolean;
   /** Puts rows of Layers somewhere else in the list. */
   moveLayers?: (ids: readonly ShapeId[], at: Landing) => void;
   /** The words of the notice after a delete, while it shows. */
@@ -1055,6 +1057,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   focusBoard();
                   field.blur();
                 } else if (mind.editKey(e, editing, field.value, finishText) && e.key === "Enter") focusBoard();
+                else if (!e.defaultPrevented && e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && p.noteTab?.(editing, field.value)) e.preventDefault();
               }} />
           )}
           {dropletOn ? (
