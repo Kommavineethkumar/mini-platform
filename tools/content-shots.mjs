@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ui/kit/src/*.css shows only after `cargo build`. Unless --embedded-kit is given, the pages get the files on disk
 // instead, joined the way the host joins them, so a kit change can be looked at without rebuilding the host.
 export function kitCssFromDisk() {
-  return ["tokens", "tactile", "keyboard", "flow"].map((n) => fs.readFileSync(path.join(HERE, `../ui/kit/src/${n}.css`), "utf8")).join("\n").replaceAll('url("./fonts/', 'url("/shared/v1/fonts/');
+  return ["tokens", "tactile", "keyboard", "flow", "linux"].map((n) => fs.readFileSync(path.join(HERE, `../ui/kit/src/${n}.css`), "utf8")).join("\n").replaceAll('url("./fonts/', 'url("/shared/v1/fonts/');
 }
 export async function serveKitFromDisk(ctx) {
   const body = kitCssFromDisk();

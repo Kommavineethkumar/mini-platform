@@ -37,9 +37,10 @@ import { switchWatcher } from "../settings/engineLive";
 import { PROVIDER_KINDS, detectedChip, detectedSub, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
+import { ChoiceGroup } from "../settings/SettingsUi";
 import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
-import { needsRecovery } from "./recoveryModel";
+import { keychainWord, needsRecovery } from "./recoveryModel";
 import { labBackdrop } from "../../state/labSignals";
 import { RequiredAppsReadiness } from "./RequiredAppsReadiness";
 import { Preview, type PreviewApp, previewView } from "./Preview";
@@ -223,7 +224,7 @@ export function OnboardingPage(props: PageProps) {
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
-    <Page>
+    <Page ownFocus>
       {labBackdrop.value && <OnboardingBackdrop />}
       <div class={`onb-wrap onb-stage${labBackdrop.value ? " has-backdrop" : ""}`} data-step={step} data-onb-page>
         {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
@@ -645,12 +646,12 @@ export function BrowserEngine(c: Ctx) {
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
-          <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
+          <ChoiceGroup class="onb-choices" label="Browser engine">
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
               if (running.current || reviewNow.current || leaving.current) return;
               pickedNow.current = card.engine.id; setPicked(card.engine.id);
             }} />)}
-          </div>
+          </ChoiceGroup>
         )}
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
@@ -1275,7 +1276,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
         {!saved && <span class="muted">· recommended</span>}
       </button>
       {open && (
-        <Dialog title="Save your recovery key" sub="Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the keychain ever fails." width={560} onClose={() => setOpen(false)}
+        <Dialog title="Save your recovery key" sub={`Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the ${keychainWord()} ever fails.`} width={560} onClose={() => setOpen(false)}
           footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving…" : "Done"}</Button></>}>
           <RecoveryBody toast={(m) => toast(m)} onReady={setReady} />
           <ErrorNote error={act.error} />

@@ -18,6 +18,9 @@ export interface SystemApp {
   name: string;
   path: string;
   bundleId?: string;
+  /** Linux: what the app says it is ("Spreadsheet"), and more words to find it by. */
+  about?: string;
+  keywords?: string[];
 }
 
 export type TileOp = "left" | "right" | "top" | "bottom" | "maximize" | "center" | "nextScreen";
@@ -105,6 +108,8 @@ export function parseSystemApps(raw: unknown): SystemApp[] | null {
       name: item.name,
       path: item.path,
       ...(typeof item.bundleId === "string" && item.bundleId ? { bundleId: item.bundleId } : {}),
+      ...(typeof item.about === "string" && item.about ? { about: item.about } : {}),
+      ...(Array.isArray(item.keywords) ? { keywords: item.keywords.filter((k): k is string => typeof k === "string") } : {}),
     });
   }
   return out;

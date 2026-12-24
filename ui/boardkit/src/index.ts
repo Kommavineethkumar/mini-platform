@@ -8,7 +8,9 @@ export { type CardFace, cardSvg, cardWords, type Cut, type Look, type Measure, s
 export { cardsOf, type Description, type Drawer, drawn, type PersonEdit, withEdit } from "./change";
 export { check, isId } from "./check";
 export { guide } from "./guide";
+export { type BoardKit, checkKit, contrast, dress, type Face, faint, fromScene, isHex, type Kind, KIT, type KitLook, lookOfKit, type Scene, stillScene, wrongColor } from "./kit";
 export { type Label, labels } from "./labels";
+export { adopt, checkMade, checkMades, drawMade, isMade, MADE, MADE_COLORS, MADE_FACES, type MadeColor, type MadeFace, type MadeMoves, type MadeObject, type MadeShape, madeValues, SHAPES } from "./made";
 export { merge } from "./merge";
 export { type Outline, outlines } from "./outlines";
 export { CABLES, FACES } from "./palette";

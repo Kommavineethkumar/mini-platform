@@ -523,6 +523,11 @@ export function closeThisWindow() {
   if (!postWindowOp("close")) window.close();
 }
 
+/** Whether this is Mini's own window on Linux, where the desktop draws a title bar with the window's title in it. */
+export function onLinuxDesktop(): boolean {
+  return isDesktop() && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux";
+}
+
 /** Tell the desktop the window's title (the native title bar and the Window menu follow it). */
 export function setNativeTitle(title: string) {
   if (isDesktop()) postDesktop({ type: "window", op: "title", value: title });

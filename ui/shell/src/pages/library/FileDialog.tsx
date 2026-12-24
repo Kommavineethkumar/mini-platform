@@ -4,8 +4,10 @@
 // file input gives a name without one.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon } from "@mini/kit";
+import { onLinux } from "../../state/desktopWords";
 import { validatePackagePath } from "./paths";
 import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
+import { examplePath } from "../common/hereWords";
 import { current } from "../../state/environments";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
@@ -61,7 +63,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
       const pkg = /\.minipkg$/i.test(got.file.name) && (await sniffPackage(got.file));
       if (selection.current !== selected) return;
       setErr(pkg
-        ? `Mini got ${got.file.name} but not where it is on disk. Drag it from Finder or Explorer, or paste its full path.`
+        ? `Mini got ${got.file.name} but not where it is on disk. Drag it from ${onLinux("your file manager", "Finder or Explorer")}, or paste its full path.`
         : `${got.file.name} is not a Mini package (.minipkg).`);
       return;
     }
@@ -75,14 +77,14 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
   return (
     <Dialog title="Install from file" sub="Install a .minipkg you built or received. Mini shows its permissions first." width={500} onClose={props.onClose}
       footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" disabled={needsPath} onClick={() => go()}>Continue</Button></>}>
-      <div class={`pkg-drop${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
+      <div class={`pkg-drop lib-pkg${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
         <div class="pkg-zone" aria-hidden="true">
           <Icon name="download" size={18} />
           <span>{over ? "Drop to use this package" : "Drop a .minipkg here"}</span>
         </div>
         {picked && picked.path === path && <div class="pkg-picked" data-testid="pkg-picked"><Icon name="file" size={14} /><span class="num">{picked.line}</span></div>}
-        <Field label="Package path" value={path} onInput={(v) => { selection.current++; setPath(v); setErr(undefined); setNote(""); setPicked(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
-          error={err} hint={remote ? `Path on ${current.value.name}` : "The host reads this file from disk. Type its path or drop the file above."} />
+        <Field label="Package path" value={path} onInput={(v) => { selection.current++; setPath(v); setErr(undefined); setNote(""); setPicked(undefined); }} placeholder={examplePath("notes-1.0.0.minipkg")} mono autoFocus onEnter={() => go()}
+          error={err} hint={remote ? `Path on ${current.value.name}` : "Drop the file above, or type where it is on this computer."} />
         <span class="sr-only" role="status" aria-live="polite">{note}</span>
         {note && !err && <div class="hint" aria-hidden="true">{note}</div>}
       </div>

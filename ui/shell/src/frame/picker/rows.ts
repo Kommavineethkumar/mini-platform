@@ -25,7 +25,7 @@ export function appCommandRows(apps: readonly AppLike[]): PaletteItem[] {
 
 export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[] {
   return own.map((o) => ({
-    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${o.madeBy.name} · ${OWN_SUB[o.do]}` : o.subtitle ?? OWN_SUB[o.do],
+    id: `own:${o.id}`, kind: "launch", title: o.title, sub: o.madeBy ? `Made by ${plain(o.madeBy.name)} · ${OWN_SUB[o.do]}` : o.subtitle ?? OWN_SUB[o.do],
     keywords: o.keywords, icon: o.icon ?? OWN_ICON[o.do], data: { from: "own", own: o } satisfies LaunchData,
   }));
 }
@@ -103,7 +103,7 @@ export const unasked = (input: Record<string, unknown> | undefined, fields: read
   Object.fromEntries(Object.entries(input ?? {}).filter(([k]) => !fields.some((f) => f.key === k)));
 
 /** Characters that draw nothing or turn the text around are spelled out, and a run of empty lines is counted, so what is read is what is there. */
-const plain = (s: string): string => s
+export const plain = (s: string): string => s
   .replace(/\n(?:[^\S\n]*\n){3,}/g, (m) => `\n⟨${m.split("\n").length - 2} empty lines⟩\n`)
   .replace(/[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, (c) => (/[\n\t\u200c\u200d]/.test(c) ? c : `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`));
 

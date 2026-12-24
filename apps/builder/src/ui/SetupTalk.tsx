@@ -132,7 +132,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
           {rows(talk).map((r) => (
             <div key={r.field} class="st-row" data-filled={r.filled ? "true" : "false"}>
               <dt>{r.label}</dt>
-              <dd>{editing === r.field && plan ? <Editor row={r} talk={talk} plan={plan} onDone={change} onCancel={() => setEditing(null)} /> : (r.value || <span class="muted">Not yet</span>)}</dd>
+              <dd>{editing === r.field && plan ? <Editor row={r} talk={talk} plan={plan} onDone={change} onCancel={() => setEditing(null)} /> : ((r.field === "surfaces" ? cap(r.value) : r.value) || <span class="muted">Not yet</span>)}</dd>
               {editing !== r.field && (
                 <button type="button" class="btn sm ghost" disabled={!plan || busy || creating} onClick={() => setEditing(r.field)} aria-label={`Change ${r.label}`}>
                   <Icon name="edit" size={12} />

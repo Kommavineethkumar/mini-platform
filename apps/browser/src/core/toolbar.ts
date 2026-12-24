@@ -109,9 +109,9 @@ const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page�
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
-const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -127,7 +127,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
-const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -214,7 +214,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
-  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
+  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);

@@ -558,8 +558,8 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 /** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
 function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
   const hints: string[] = [];
-  if (ways.background) hints.push("Cmd- or Ctrl-click opens it in a new tab behind this one");
-  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push("Option-click opens it beside this tab");
+  if (ways.background) hints.push(`${isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl"}-click opens it in a new tab behind this one`);
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push(`${isApplePlatform() ? "Option" : "Alt"}-click opens it beside this tab`);
   const title = historyRowTitle(url, change, now);
   return hints.length ? `${title}\n${hints.join(". ")}.` : title;
 }
@@ -926,7 +926,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
-      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
+      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status || !allHistory.value.length ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
         right={<>
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}

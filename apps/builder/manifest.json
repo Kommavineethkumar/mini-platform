@@ -14,7 +14,7 @@
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
-    { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates." },
+    { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file." },
     { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
     { "id": "model", "reason": "Write and change your app from what you describe." },
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from." },
@@ -143,15 +143,13 @@
       "key": "labsPointAt",
       "type": "boolean",
       "title": "Labs: Point at your app",
-      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Before and now",
-      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsFanOut",
@@ -164,8 +162,7 @@
       "key": "labsWords",
       "type": "boolean",
       "title": "Labs: Edit text in place",
-      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsPour",
@@ -178,15 +175,13 @@
       "key": "labsLook",
       "type": "boolean",
       "title": "Labs: Quick style",
-      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from your app",
-      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsTrail",
@@ -234,8 +229,7 @@
       "key": "labsAskAbout",
       "type": "boolean",
       "title": "Labs: Ask without changing",
-      "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes.",
-      "default": false
+      "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes."
     },
     {
       "key": "labsAllSizes",
@@ -248,8 +242,7 @@
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up changes",
-      "description": "While a change is being made, press Enter to line up the next ones. They start by themselves, one step each; if one does not work, the rest wait until you say Go on.",
-      "default": false
+      "description": "While a change is being made, press Enter to line up the next ones. They start by themselves, one step each; if one does not work, the rest wait until you say Go on."
     },
     {
       "key": "labsWhereChanged",
@@ -277,6 +270,13 @@
       "type": "boolean",
       "title": "Labs: Build together from Creative",
       "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+      "default": false
+    },
+    {
+      "key": "labsBoardKits",
+      "type": "boolean",
+      "title": "Labs: Board kits",
+      "description": "New offers Board kit: your own colours, words, small objects and starting boards for the boards the Agent draws in Canvas. Describe an object or a scene and your model draws it. Use a kit on your boards on this device, save it as a file, or, when Builder is open in a team workspace or project, press Share to put it there for everyone with this switch on. Turning this off keeps the kits you made; while one is in use, New still offers Board kit so that you can stop using it.",
       "default": false
     }
   ],

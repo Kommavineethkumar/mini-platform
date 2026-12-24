@@ -1,7 +1,7 @@
 // The live board's whole picture (docs/superpowers/specs, "Session boards"): the goal, the direction, the parts with their cables, the
 // checks, the steps and the thoughts, from the description an agent sent. Here is what goes where. liveboard.ts keeps the books and
 // writes the change; the board kit decides how a card looks, which cell a part stands in and how a cable runs.
-import { boxes, CARD_WIDTH, cardSvg, isId, MAX, place, route, type BoardDoc, type CardFace, type Cell, type Check, type Link, type Measure, type Part } from "@mini/boardkit";
+import { boxes, CARD_WIDTH, cardSvg, checkMades, dress, isHex, isId, MADE, MAX, place, route, type BoardDoc, type CardFace, type Cell, type Check, type Link, type Measure, type Part } from "@mini/boardkit";
 import { readCard } from "./cards";
 import type { Rect } from "./model";
 
@@ -29,6 +29,9 @@ export function validPicture(v: unknown): string | null {
   }
   const links = picture.links ?? [];
   if (!Array.isArray(links) || links.length > MAX.links || !links.every((l) => Array.isArray(l) && l.length >= 2 && isId(l[0]) && isId(l[1]) && (l[2] === undefined || typeof l[2] === "string") && (l[3] === undefined || (typeof l[3] === "string" && l[3].length <= MAX.link)))) return "a link is not usable";
+  if (v.objects !== undefined && checkMades(v.objects, MADE.board).length) return "a made object is not usable";
+  const kit = v.kit;
+  if (kit !== undefined && !(isObj(kit) && [kit.colors, kit.words].every((x) => x === undefined || isObj(x)) && Object.values(kit.colors ?? {}).every(isHex) && Object.values(kit.words ?? {}).every((w) => typeof w === "string" && w.length <= MAX.tag))) return "the kit is not usable";
   for (const t of [picture.title, checks.title]) if (t !== undefined && typeof t !== "string") return "a heading is not text";
   return null;
 }
@@ -52,18 +55,20 @@ export const cardKey = (id: string): string => `k:${id}`;
 export const cableKey = (from: string, to: string): string => `k:${from}>${to}`;
 
 export function layCards({ picture: p, steps, thoughts, mood, cells: before, measure }: CardInput): CardLayout {
+  /** With what it needs to be drawn on its own: a made object, a kit's colour. */
+  const worn = (card: CardFace): CardFace => dress(card, p);
   const items: Placed[] = [], tall = (card: CardFace, w: number): number => cardSvg(card, { w }, measure, { font: "" }).h;
   const put = (key: string, card: CardFace, x: number, y: number, w: number, h = tall(card, w)): number => { items.push({ key, card, x: Math.round(x), y: Math.round(y), w, h: Math.round(h) }); return y + h; };
   const heading = (key: string, text: string, x: number, y: number, w: number): number => { items.push({ key: `h:${key}`, heading: text, x, y: Math.round(y), w, h: HEAD }); return y + HEAD + HEAD_GAP; };
 
   const parts = p.picture.parts, names = new Set(parts.map((x) => x.id)), links = (p.picture.links ?? []).filter((l) => names.has(l[0]) && names.has(l[1]) && l[0] !== l[1]);
-  const face = new Map(parts.map((x) => [x.id, { ...x, as: "part" } as CardFace])), height = (x: Part): number => tall(face.get(x.id) as CardFace, CARD_WIDTH);
+  const face = new Map(parts.map((x) => [x.id, worn({ ...x, as: "part" })])), height = (x: Part): number => tall(face.get(x.id) as CardFace, CARD_WIDTH);
   const cells = place(parts, links, before ? new Map(Object.entries(before)) : undefined), at = boxes(parts, cells, height, undefined, links, measure);
   const wide = Math.max(LEAST_W, ...[...at.values()].map((b) => b.x + b.w)), right = PAD + wide + SIDE_GAP, w = right + SIDE_W + PAD, checks = p.checks?.items ?? [];
 
   const numbers = new Map(steps.map((s) => [s.card.id, s.card.n])), holds = (id: string | undefined): { holds?: number } => { const n = id === undefined ? undefined : numbers.get(id); return n ? { holds: n } : {}; };
 
-  const goal: CardFace = { as: "goal", id: "goal", title: p.goal, mood }, decision: CardFace | undefined = p.decision && { ...p.decision, as: "decision", id: "decision" };
+  const goal: CardFace = { as: "goal", id: "goal", title: p.goal, mood }, decision: CardFace | undefined = p.decision && worn({ ...p.decision, as: "decision", id: "decision" });
   const goalH = tall(goal, wide);
   put(cardKey("goal"), goal, PAD, PAD, wide, goalH);
   let y = PAD + goalH + 12; // the lit sign has a rim below it
@@ -75,7 +80,7 @@ export function layCards({ picture: p, steps, thoughts, mood, cells: before, mea
   for (const x of parts) { const b = at.get(x.id); if (b) low = Math.max(low, put(cardKey(x.id), face.get(x.id) as CardFace, PAD + b.x, picTop + b.y, b.w, b.h)); }
   if (checks.length) {
     let cy = heading("checks", p.checks?.title || "Checks", right, top, SIDE_W);
-    for (const c of checks) cy = put(cardKey(c.id), { ...c, as: "check", ...holds(c.blocks) }, right, cy, SIDE_W) + 16;
+    for (const c of checks) cy = put(cardKey(c.id), worn({ ...c, as: "check", ...holds(c.blocks) }), right, cy, SIDE_W) + 16;
     low = Math.max(low, cy - 16);
   }
   /** Cards side by side, as many to a row as fit, each row as tall as its tallest. */

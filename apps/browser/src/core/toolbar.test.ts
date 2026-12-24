@@ -1,11 +1,15 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
 import { describe, expect, it } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
 
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
@@ -61,7 +65,7 @@ describe("toolbarState", () => {
   it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
     const s = toolbarState({ ...base, lookAgain: true });
     expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
-    expect(s.reload?.title).toContain("Option-click to only reload");
+    expect(s.reload?.title).toContain(`${ALT}-click to only reload`);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
@@ -225,7 +229,7 @@ describe("toolbarMenu", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
-    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" });
     expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
@@ -245,7 +249,7 @@ describe("toolbarMenu", () => {
   it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === "menu:agentStorage");
-    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "agent" });
+    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "db" });
     expect(m[at - 1]?.id).toBe("menu:inspectPick");
     // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
     const noInspect = toolbarMenu({ ...base, inspectable: false });

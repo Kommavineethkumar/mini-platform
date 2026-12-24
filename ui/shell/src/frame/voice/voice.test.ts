@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
-import { globalShortcut, markRegistered, shortcut, watchShortcut } from "./hostState";
+import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
 
 
@@ -325,6 +325,14 @@ describe("the system-wide shortcut registration", () => {
     expect(sent[1]).toMatchObject({ accelerator: expect.stringContaining("KeyJ") });
     stop();
     shortcut.value = DEFAULT_SHORTCUT;
+  });
+  it("says once per device that a desktop has no system-wide shortcuts", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    try {
+      expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(true);
+      expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
   });
   it("marking registered twice keeps the same object", () => {
     globalShortcut.value = { supported: true, registered: false };

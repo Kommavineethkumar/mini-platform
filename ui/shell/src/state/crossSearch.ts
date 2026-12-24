@@ -10,6 +10,7 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
+import { titleMatch } from "./rank";
 
 export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
 export interface CrossHit {
@@ -51,9 +52,10 @@ export function matches(q: string, ...fields: unknown[]): boolean {
 
 const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
 
-/** The Browser never lists private tabs; a row marked private is dropped anyway, so one can never reach the palette. */
+/** The Browser never lists private tabs; a row marked private is dropped anyway, so one can never reach the palette. The tabs whose title says it best are the ones kept. */
 export function hitsFromTabs(out: unknown, q: string, appId: string): CrossHit[] {
-  return arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url)).slice(0, PER_KIND)
+  return arr((out as { tabs?: unknown })?.tabs).filter((t) => t.private !== true && matches(q, t.title, t.url))
+    .map((t) => ({ t, n: titleMatch(q, str(t.title)) })).sort((a, b) => b.n - a.n).slice(0, PER_KIND).map((x) => x.t)
     .map((t) => ({ id: `tab:${appId}:${str(t.id)}`, kind: "tab" as const, title: str(t.title) || str(t.url), sub: [hostOf(str(t.url)), str(t.group)].filter(Boolean).join(" · "), url: str(t.url), appId, ref: str(t.id) }));
 }
 

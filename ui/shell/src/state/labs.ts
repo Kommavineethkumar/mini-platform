@@ -5,11 +5,13 @@
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards } from "./labSignals";
+import { formatShortcut, isApplePlatform, platformKind } from "@mini/kit";
 import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
+import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -31,6 +33,11 @@ export interface Lab {
   place?: LabPlace;
   /** On until the person turns it off. */
   defaultOn?: boolean;
+  /**
+   * Another lab of the same app that brings this one: it follows that one until the person moves this switch, and keeps their
+   * choice from then on. The app reads it the same way, and its manifest gives the setting no default.
+   */
+  comesWith?: LabId;
   /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
   /** Another lab that does as well as `alsoNeeds`: with either one on, this lab works. */
@@ -61,6 +68,14 @@ export const FOCUS_APP = "dev.mini.focus";
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const CHECKIN_APP = "dev.mini.checkin";
 export const DASHBOARD_APP = "dev.mini.dashboard";
+
+// The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
+const MAC = isApplePlatform();
+const key = (mac: string, chord: string): string => (MAC ? mac : formatShortcut(chord));
+const CTRL = MAC ? "Control" : "Ctrl";
+const ALT = MAC ? "Option (Alt)" : "Alt";
+const ENTER = MAC ? "Return" : "Enter";
+
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -162,7 +177,7 @@ export const LABS: readonly Lab[] = [
     id: "bar",
     name: "App commands first in the command bar",
     sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
-    where: "Command bar (⌘K)",
+    where: `Command bar (${key("⌘K", "Mod+K")})`,
     switch: { kind: "core", key: "labs.bar" },
     place: "commands",
     defaultOn: true,
@@ -264,15 +279,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "See the command behind an action",
-    sentence: "Hold Option in the command bar or over an app's top-bar actions, or press Show calls in the command bar's footer, to see the command line behind each one, ready to copy.",
-    where: "Command bar (⌘K) and top-bar actions, holding Option or with Show calls",
+    sentence: `${MAC ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer, to see the command line behind each one, ready to copy.`,
+    where: `${MAC ? "Command bar (⌘K) and top-bar actions, holding Option or with Show calls" : "Command bar (Ctrl+K), with Show calls"}`,
     switch: { kind: "core", key: "labs.copycall" },
     place: "commands",
   },
   {
     id: "hyper",
     name: "Hyper key",
-    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    sentence: `A layer of Hyper chords (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.`,
     where: "Settings › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
     place: "commands",
@@ -690,8 +705,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "glide",
     name: "Glide between apps",
-    sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
-    where: "Control-Tab (Ctrl+Tab off a Mac), or the command bar: \"Glide between apps\"",
+    sentence: `Hold ${CTRL} and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of ${CTRL} lands you there.`,
+    where: `${MAC ? "Control-Tab (Ctrl+Tab off a Mac)" : "Ctrl+Tab"}, or the command bar: "Glide between apps"`,
     switch: { kind: "core", key: "labs.glide" },
     place: "panes",
   },
@@ -724,8 +739,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "reel",
     name: "Choose where to search",
-    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
-    where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
+    sentence: `In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; ${ENTER} keeps one.`,
+    where: `Command bar (${key("⌘K", "Mod+K")}): ${key("⌥↑", "Alt+Up")} or ${key("⌥↓", "Alt+Down")}, or roll the word`,
     switch: { kind: "core", key: "labs.reel" },
     place: "commands",
   },
@@ -798,6 +813,13 @@ export const LABS: readonly Lab[] = [
     where: "Reader, point at a table, and More › Tables in this PDF",
     switch: { kind: "app", app: READER_APP, key: "labsCopyTable" },
   },
+  {
+    id: "pdfreferences",
+    name: "See what a reference points to",
+    sentence: "Rest on a reference in a PDF, such as Table 3, Section 4.2 or [12], to see what it points to, then go there and come back.",
+    where: "Reader, point at a reference, or press an underlined one in the reading view",
+    switch: { kind: "app", app: READER_APP, key: "labsReferences" },
+  },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
     id: "quiet",
@@ -812,7 +834,7 @@ export const LABS: readonly Lab[] = [
     id: "zoomout",
     name: "Zoom out to the desk",
     sentence: "One key zooms the window out to a desk with every room of this workspace laid out on it, so you can see them all, drag a pane from one room to another (one undo puts it back) and zoom into any room. The room on screen shows pictures of its pages where Mini can take them (a picture taken as you zoom out, never live, never kept after Mini quits); other rooms show the picture from when you were last there, or a labelled card with the app and the tab it held.",
-    where: "Command bar: \"Zoom out to the desk\", or ⌘⇧D (Ctrl+Shift+D)",
+    where: `Command bar: "Zoom out to the desk", or ${key("⌘⇧D (Ctrl+Shift+D)", "Mod+Shift+D")}`,
     switch: { kind: "core", key: "labs.zoomout" },
     place: "panes",
   },
@@ -1064,8 +1086,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "xray",
     name: "Other sites a page contacts",
-    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold Option (Alt) on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.",
-    where: "Browser, in Site information, or hold Option (Alt) on a page",
+    sentence: `Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold ${ALT} on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.`,
+    where: `Browser, in Site information, or hold ${ALT} on a page`,
     switch: { kind: "app", app: BROWSER_APP, key: "labsXray" },
   },
   // Frontier hub: Patch cables (frontier.html#patch-cables), the Wild form of Living seams. The shell carries what one pane
@@ -1375,8 +1397,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "findnote",
     name: "Find and replace in a note",
-    sentence: "Press ⌘F or Ctrl+F in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.",
-    where: "Open note: ⌘F, or More, \"Find in this note\"",
+    sentence: `Press ${key("⌘F or Ctrl+F", "Mod+F")} in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.`,
+    where: `Open note: ${key("⌘F", "Mod+F")}, or More, "Find in this note"`,
     switch: { kind: "app", app: NOTES_APP, key: "labsFindInNote" },
   },
   {
@@ -1418,7 +1440,7 @@ export const LABS: readonly Lab[] = [
     id: "pickseveral",
     name: "Pick several files",
     sentence: "Pick several files and folders at once, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back.",
-    where: "Files list: the tick box on a row, or ⌘ click (Ctrl click)",
+    where: `Files list: the tick box on a row, or ${MAC ? "⌘ click (Ctrl click)" : "Ctrl click"}`,
     switch: { kind: "app", app: FILES_APP, key: "labsPick" },
   },
   {
@@ -1555,7 +1577,7 @@ export const LABS: readonly Lab[] = [
     id: "materials",
     name: "Paper, slate and linen colours",
     sentence: "Quick Style and Settings › Appearance get a tray of materials, Paper, Slate and Linen, that colour Mini's sidebar, top band, pane heads and the bar of every window of its own, while apps keep their own colours. Press one or drag it onto the window, with Undo. Or pick a photo: it is read on this device and never uploaded, and Mini only applies the colours it takes from it once every text on them passes a contrast check.",
-    where: "Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) › Material, or Settings › Appearance › Material",
+    where: `Quick Style (${key("⌘⇧L, Ctrl+Shift+L elsewhere", "Mod+Shift+L")}) › Material, or Settings › Appearance › Material`,
     switch: { kind: "core", key: "labs.materials" },
     place: "look",
   },
@@ -1607,7 +1629,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sayit",
     name: "Speak a command",
-    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar (its Undo, or ⌘Z, Ctrl+Z elsewhere, while that shows), the command bar (\"Undo what I said\") or by saying \"undo that\": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.",
+    sentence: `Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action ("Open Notes beside Browser", "Start a 25-minute focus block"), the parts it filled in highlighted and yours to change. Nothing runs until you say "do it" or press ${ENTER}, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar (its Undo, or ${key("⌘Z, Ctrl+Z elsewhere", "Mod+Z")}, while that shows), the command bar ("Undo what I said") or by saying "undo that": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.`,
     where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
     switch: { kind: "core", key: "labs.sayit" },
     place: "commands",
@@ -1682,6 +1704,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Choose for each step of a recipe whether a run stops, tries again or carries on without it. Only steps that just read are tried again, so nothing is done twice.",
     where: "Recipes, edit a recipe: under each step",
     switch: { kind: "app", app: RECIPES_APP, key: "labsStepRetry" },
+  },
+  {
+    id: "recipeideas",
+    name: "Ideas from what you repeat",
+    sentence: "Recipes notices the actions you do again and again, and offers them as a recipe to look over. It reads only which actions you used, on this device, and nothing is saved until you press Save.",
+    where: "Recipes, a fold above the recipes when something repeats",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeIdeas" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -1807,7 +1836,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "chromeond",
     name: "Hide the top bar while you work",
-    sentence: "Set a pane to let the top band step aside after 8 s, 20 s or a minute of typing or reading there, and the band settles into a thin seam that gives the room back to the pane. The window's own buttons stay in a small corner tab where the system expects them. Bring the band back with the grip, F6, a tap of Alt (Windows and Linux), a swipe down on the grip, or the pointer at the top edge; it also comes back by itself when something there needs you. Every pane starts at Never, and screen readers always get the whole band.",
+    sentence: `Set a pane to let the top band step aside after 8 s, 20 s or a minute of typing or reading there, and the band settles into a thin seam that gives the room back to the pane. The window's own buttons stay in a small corner tab where the system expects them. Bring the band back with the grip, F6, ${MAC ? "a tap of Alt (Windows and Linux)" : "a tap of Alt"}, a swipe down on the grip, or the pointer at the top edge; it also comes back by itself when something there needs you. Every pane starts at Never, and screen readers always get the whole band.`,
     where: "A pane's View options › Band steps aside (under More… when the menu is long); the command bar: \"Band steps aside in this pane\"",
     switch: { kind: "core", key: "labs.chromeond" },
     place: "panes",
@@ -1836,7 +1865,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "circleit",
     name: "Pen strokes as commands",
-    sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (⌘Z too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
+    sentence: `With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first ("Cut this paragraph?") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (${key("⌘Z", "Mod+Z")} too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.`,
     where: "Notes, the Editor and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
     place: "dev.mini.notes",
@@ -1861,7 +1890,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "desktab",
     name: "Repeat your last move with Tab",
-    sentence: "When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ⌘Z) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
+    sentence: `When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ${key("⌘Z", "Mod+Z")}) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.`,
     where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\", and \"Undo the repeated move\" right after",
     switch: { kind: "core", key: "labs.desktab" },
     place: "panes",
@@ -1876,8 +1905,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "commons",
     name: "Panes standing around you",
-    sentence: "Press ⌘⇧H (Ctrl+Shift+H) to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back, also while an app has the keyboard. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
-    where: "Command bar: \"Stand in the Commons\", or ⌘⇧H (Ctrl+Shift+H)",
+    sentence: `Press ${key("⌘⇧H (Ctrl+Shift+H)", "Mod+Shift+H")} to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back, also while an app has the keyboard. The card you face is the focused pane, the one ${key("⌘K", "Mod+K")} and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.`,
+    where: `Command bar: "Stand in the Commons", or ${key("⌘⇧H (Ctrl+Shift+H)", "Mod+Shift+H")}`,
     switch: { kind: "core", key: "labs.commons" },
     place: "panes",
   },
@@ -1900,8 +1929,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "cuesheet",
     name: "Cue sheet",
-    sentence: "Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (⌘⇧G, Ctrl+Shift+G elsewhere) opens it and then steps to the next cue, also while an app has the keyboard, except the Terminal and the Editor, where it stays their Find. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.",
-    where: "Sidebar: the Cue sheet chip while you are in a Room, ⌘⇧G (Ctrl+Shift+G), or the command bar: \"Open the cue sheet\"",
+    sentence: `Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (${key("⌘⇧G, Ctrl+Shift+G elsewhere", "Mod+Shift+G")}) opens it and then steps to the next cue, also while an app has the keyboard, except the Terminal and the Editor, where it stays their Find. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.`,
+    where: `Sidebar: the Cue sheet chip while you are in a Room, ${key("⌘⇧G (Ctrl+Shift+G)", "Mod+Shift+G")}, or the command bar: "Open the cue sheet"`,
     switch: { kind: "core", key: "labs.cuesheet" },
     place: "sidebar",
   },
@@ -2073,6 +2102,13 @@ export const LABS: readonly Lab[] = [
     where: "The terminal itself, and More › Secrets covered",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsCoverSecrets" },
   },
+  {
+    id: "termsetups",
+    name: "Project set-ups",
+    sentence: "Save the tabs, splits and folders you have open under a name, and open them all again in one press. A saved command is put at the prompt and never run.",
+    where: "Terminal, More › Save these tabs as a set-up… and Open a set-up…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsSetups" },
+  },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a
   // plain line in place of Get saying what that means for an installed copy (pages/library/blockLine.ts). Off by default: only
@@ -2135,6 +2171,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, point at a part of your app's preview (a button, a list, a heading) and ask for a change to just that part; Shift adds more, each comes with a few one-press changes, and the parts you pointed at glow once the new version shows.",
     where: "Builder: \"Point\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsPointAt" },
+    comesWith: "nocode",
   },
   // Before and now (docs/design/builder-compare.md): a Compare button over Builder's preview lays the version before the last
   // change over the app, split by a line you drag. Off: no button and no second frame (apps/builder/src/core/compare.ts).
@@ -2144,6 +2181,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, see what your last change did: the version before it lies over your app, split by a line you drag, before on the left and now on the right.",
     where: "Builder: \"Compare\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsCompare" },
+    comesWith: "nocode",
   },
   // Edit text in place (docs/design/builder-words.md): click any text in your Builder app and type over it; the page changes
   // with no AI run, saved as its own step. Off: no Edit text button and no editor in the preview (apps/builder/src/core/words.ts).
@@ -2153,6 +2191,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, click any text in your app and type over it. It changes at once, with no wait for the AI, and Undo still works.",
     where: "Builder: \"Edit text\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsWords" },
+    comesWith: "nocode",
   },
   // Quick style (docs/design/builder-look.md): try another accent colour or typeface on your Builder app, shown live, kept as one
   // step with no AI run. Off: no Style button and nothing in the preview to show a style with (apps/builder/src/core/look.ts).
@@ -2162,6 +2201,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, try another accent colour or typeface on your app and see it at once. Keep it, and it is saved as a step you can undo.",
     where: "Builder: \"Style\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsLook" },
+    comesWith: "nocode",
   },
   // Ideas from your app (docs/design/builder-ideas.md): the asks offered under a finished Builder turn are read from the app
   // itself, each with why it was offered. Off: the fixed list of follow-ups (apps/builder/src/core/ideas.ts).
@@ -2171,6 +2211,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, the ideas offered after each change come from what your app has and lacks, like a list with no search box, and each says why.",
     where: "Builder: under the latest change",
     switch: { kind: "app", app: BUILDER_APP, key: "labsIdeas" },
+    comesWith: "nocode",
   },
   // Try another way (docs/design/builder-another.md): copy a Builder app from its current version, or any earlier one still kept,
   // into a new app with a direction to try, and the original stays as it was. Off: no such button (apps/builder/src/core/another.ts).
@@ -2225,6 +2266,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, press Ask instead of Send to ask about your app, like \"why is the total wrong?\". You get a short answer and nothing in the app changes; a change that would help is one press from the box.",
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
+    comesWith: "nocode",
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
@@ -2244,6 +2286,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, keep typing while a change is being made: press Enter and the next change waits under it, then starts by itself. Each one is its own step you can undo. If one does not work, the rest wait until you say Go on.",
     where: "Builder: the chat, while a change is being made",
     switch: { kind: "app", app: BUILDER_APP, key: "labsLineUp" },
+    comesWith: "nocode",
   },
   // Show where it changed (docs/design/builder-where.md): when a change is kept, Builder's own pointer walks the new version
   // through each new or changed part and rings it, then fades; moving the pointer in the app ends it. A quiet line under the
@@ -2339,6 +2382,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Agents you connected to Mini, like Claude Code, Codex or Cursor, can draw their work on a board of their own in Canvas and hear what you change there. Only you see that board, and on a team's shared board they draw only when it is open.",
     where: "Canvas, when a connected agent draws",
     switch: { kind: "app", app: CANVAS_APP, key: "labsOutsideBoards" },
+  },
+  // Making the objects, colours, words and starting boards those boards are drawn with. A switch of Builder's own
+  // (docs/superpowers/specs/2026-12-24-board-kits-design.md).
+  {
+    id: "boardkits",
+    name: "Board kits",
+    sentence: "Make a kit for the boards the Agent draws: your own colours, words and small objects, and scenes, which are starting boards for a kind of work you do often. Describe an object or a scene and your model draws it, then use the kit on your boards, save it as a file, or share it with your workspace or project.",
+    where: "Builder, New, Board kit",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsBoardKits" },
   },
   // Flows TAB-33 and TAB-11: today's closed tabs in the sidebar (SHELL-IDEAS-BUILT.md "Closed tabs in Earlier today"). Core,
   // because the switch is the shell's and the Browser cannot read it: the shell tells Browser frames whether it is on
@@ -2455,7 +2507,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "fledge",
     name: "Open a pane as its own app",
-    sentence: "Open as an app: a pane becomes an app of its own, with its own window and its own icon in the Dock, taskbar or app launcher, and comes back with Back to Mini. Only in the Mini desktop app.",
+    sentence: `Open as an app: a pane becomes an app of its own, with its own window and its own icon in the ${MAC ? "Dock, taskbar or app launcher" : "taskbar or app launcher"}, and comes back with Back to Mini. Only in the Mini desktop app.`,
     where: "View options of a pane: \"Open as an app\"",
     switch: { kind: "core", key: "labs.fledge" },
     place: "panes",
@@ -2475,7 +2527,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "unfold",
     name: "Opening animation",
-    sentence: "When Mini starts, its glass flower pops out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window), shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.",
+    sentence: `When Mini starts, its glass flower ${MAC ? "pops out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window)" : "rises from the bottom of the window"}, shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.`,
     where: "Each time Mini starts; turning it on here plays it once now",
     switch: { kind: "core", key: "labs.unfold" },
     place: "look",
@@ -2527,6 +2579,15 @@ export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undef
 
 /** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
+
+/** An app lab's switch from its app's settings: the person's own choice, or else what the lab it comes with gives it. */
+export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
+  const base = lab.comesWith && labById(lab.comesWith);
+  return labOn(settings[lab.switch.key], base ? appLabOn(base, settings) : lab.defaultOn === true);
+}
+
+/** On when Mini came: a lab another one brings is on when that one is. */
+export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
 export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards };
@@ -2606,19 +2667,20 @@ export async function readLab(lab: Lab): Promise<boolean> {
   // during boot, a refresh or a failed refresh, keep asking the host for the actual Stain setting.
   if (lab.id === "stain" && !isAuxiliaryWindow && boot.peek().state === "ready" &&
       !appInventoryRefresh.peek() && !appById.peek().has(AGENT_APP)) return false;
-  return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
+  return appLabOn(lab, await api.settings(lab.switch.app));
 }
 
-/** Turn a lab on or off. Core labs also update their signal at once. */
-export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
+/** Turn a lab on or off, or (null) let one that comes with another lab follow it again. Core labs also update their signal at once. */
+export async function setLab(lab: Lab, to: boolean | null, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
+    const on = to ?? lab.defaultOn === true;
     await saveCore(lab.switch.key, on);
     savedDuringRead?.add(lab.id);
     const sig = CORE_SIGNALS[lab.id];
     if (sig) sig.value = on;
     return;
   }
-  await api.saveSettings(lab.switch.app, { [lab.switch.key]: on });
+  await api.saveSettings(lab.switch.app, { [lab.switch.key]: to });
 }
 
 /** Test hook: forget wiring and turn every shell lab off. */

@@ -230,6 +230,8 @@ async fn the_host_says_who_made_a_command() {
         (app(), APP, json!({ "kind": "app", "name": "Tools" })),
         (external("Helper"), APP, json!({ "kind": "agent", "name": "Helper" })),
         (external(" \n"), APP, json!({ "kind": "agent", "name": "An agent" })),
+        (external("Hel\u{202e}per\u{200b}"), APP, json!({ "kind": "agent", "name": "Helper" })),
+        (external("\u{200d}\u{2060}"), APP, json!({ "kind": "agent", "name": "An agent" })),
         (external(&long), APP, json!({ "kind": "agent", "name": &long[..80] })),
         (Actor::Agent { run_id: "r".into(), app_id: APP.into() }, "dev.mini.first", json!({ "kind": "agent", "name": "Tools" })),
         // The person ran an action, but the code that made the command is an app's that did not come with Mini.

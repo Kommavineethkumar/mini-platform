@@ -1159,6 +1159,23 @@ mod tests {
         assert!(folder.path().is_dir(), "the files stay");
     }
 
+    /// Only a personal workspace whose record names no folder is known to have none (project hooks rely on this).
+    #[test]
+    fn a_personal_workspace_is_unbound_only_when_its_record_says_so() {
+        let (_dir, state) = bare_state();
+        let env = crate::env::host_env(&state);
+        let unbound = |id: &str| env.personal_workspace_unbound(&Context { workspace: id.into(), ..Default::default() });
+        let plain = state.create_local_workspace("Plain", None).unwrap();
+        assert!(unbound(&plain.id));
+        let folder = tempfile::tempdir().unwrap();
+        let bound = state.create_local_workspace("Bound", Some(folder.path().to_str().unwrap().into())).unwrap();
+        assert!(!unbound(&bound.id));
+        folder.close().unwrap();
+        assert!(!unbound(&bound.id), "a folder that is set but gone from the disk is not proof");
+        assert!(!unbound("local:unknown"));
+        assert!(!unbound("acct1/w1"), "a team workspace is answered by workspace_folder");
+    }
+
     #[test]
     fn a_typed_folder_may_start_at_home() {
         let home = std::env::home_dir().expect("tests run with a home folder");

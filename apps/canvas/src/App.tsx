@@ -50,6 +50,7 @@ import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
+import { panned, placedRect, resizeStepOps } from "./keyMoves";
 import { useBoardKeys, useFindKey, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
 import type { TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
@@ -93,6 +94,7 @@ import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./c
 import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { fontOf } from "./textFit";
+import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
 import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
@@ -593,6 +595,7 @@ export function App() {
     place: () => placeOf(contextNow()),
     openingHidden: () => mini.visible === false && copyBoard === null && !error,
     outside: () => { try { return outsideOn(mini.settings); } catch { return false; /* not hosted yet */ } },
+    kit: () => kitInUse({ get: async (key) => mini.kv.get(key) }),
     link: (frame) => encodeLink([frame], copyBoard, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);
@@ -1354,10 +1357,11 @@ export function App() {
     setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0 }));
   };
   useFindKey(() => findAct.current.open(), (t) => findOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t) || !!t.closest?.(".find-bar")));
-  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed) back out.
+  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed, or
+  // when nothing matches: there is no match to stand out, so the board stays as it is) back out.
   useEffect(() => {
     const was = findLook.current;
-    if (finding && findOn && finding.query.trim()) {
+    if (finding && findOn && findHits.length) {
       const ids = new Set(findHits.map((m) => m.id));
       if (was && !was.leaving && was.current === finding.at && sameIds(was.matches, ids)) return;
       findLook.current = { matches: ids, current: finding.at, since: was && !was.leaving ? was.since : performance.now(), leaving: false };
@@ -1387,8 +1391,20 @@ export function App() {
     else if (what === "actual") zoomBy(1 / vpRef.current.zoom);
     else if (selRef.current.length) nav.goTo(selRef.current);
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, mindKey: mind.key };
+  /** The keyboard's pan, resize and place (keyMoves.ts), for the same keys on every board. */
+  const pan = (dir: Dir, far: boolean) => setViewport(panned(vpRef.current, dir, far));
+  const resize = (dir: Dir) => { const [id, more] = selRef.current; if (id && !more) commit(resizeStepOps(store.current.doc, id, dir)); };
+  const place = (): boolean => {
+    const t = toolRef.current;
+    if (t === "select") return false;
+    if (t !== "connector") { create(t, placedRect(viewMiddle(), DEFAULT_SIZE[t], [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []))); return true; }
+    const [a, b, more] = selRef.current;
+    if (a && b && !more) connect({ type: "connect", id: null, end: "to", fixed: { shape: a }, tip: { shape: b } });
+    else setToast("Select two shapes to join them.");
+    return true;
+  };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({

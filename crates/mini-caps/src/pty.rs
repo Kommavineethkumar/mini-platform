@@ -1695,12 +1695,32 @@ fn windows_shell(comspec: Option<String>) -> String {
         .unwrap_or_else(|| "cmd.exe".into())
 }
 
+/// The shell in the account database for the person running Mini.
+#[cfg(not(windows))]
+fn account_shell() -> Option<String> {
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut text = vec![0 as libc::c_char; 16 * 1024];
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: `entry`, `text` and `found` outlive the call and `text.len()` is its size; `getpwuid_r` is thread-safe.
+    let failed = unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, text.as_mut_ptr(), text.len(), &mut found) };
+    if failed != 0 || found.is_null() || entry.pw_shell.is_null() {
+        return None;
+    }
+    // SAFETY: on success `pw_shell` is a NUL-terminated string inside `text`.
+    let shell = unsafe { std::ffi::CStr::from_ptr(entry.pw_shell) }.to_str().ok()?;
+    (!shell.is_empty()).then(|| shell.to_string())
+}
+
 #[cfg(not(windows))]
 pub fn default_shell() -> String {
     if let Ok(s) = std::env::var("SHELL") {
         if !s.is_empty() && Path::new(&s).is_file() {
             return s;
         }
+    }
+    // Started without `SHELL` (some login managers, a systemd unit): the shell of the person's account, as other terminals do.
+    if let Some(s) = account_shell().filter(|s| Path::new(s).is_file()) {
+        return s;
     }
     for c in ["/bin/zsh", "/bin/bash", "/bin/sh"] {
         if Path::new(c).is_file() {
