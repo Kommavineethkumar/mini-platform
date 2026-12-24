@@ -87,7 +87,7 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)(backAfterJoin
   try {
     expect((await read()).active).toEqual(current);
     await mount();
-    await click("Get started");
+    await click("Choose each step");
     await click("Continue");
     const orgMode = () => root.querySelector<HTMLButtonElement>('[data-mode="org"] button');
     await vi.waitFor(() => expect(orgMode()).not.toBeNull());

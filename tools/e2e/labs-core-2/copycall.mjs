@@ -46,8 +46,8 @@ const topbarFocus = async () => { await page.locator("[data-tbact]").first().hov
 const checks = [
   ["quick start installs the apps", async () => {
     await page.getByRole("button", { name: /Quick start/ }).first().click();
-    await page.getByRole("button", { name: /Open Dashboard/ }).waitFor({ timeout: 60000 });
-    await page.getByRole("button", { name: /Open Dashboard/ }).click(); await wait(1500);
+    await page.getByRole("button", { name: /Just look around/ }).waitFor({ timeout: 60000 });
+    await page.getByRole("button", { name: /Just look around/ }).click(); await wait(1500);
   }],
   ["flag off: palette has no Show calls button, Alt changes no row", async () => {
     await setLab(page, LAB, false); await page.keyboard.press("Escape"); await wait(300);

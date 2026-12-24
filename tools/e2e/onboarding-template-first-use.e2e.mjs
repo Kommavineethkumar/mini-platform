@@ -155,7 +155,7 @@ try {
   await page.goto(base);
   const click = (name) => page.getByRole("button", { name, exact: true }).first().click({ timeout: 6000 });
   const fill = (name, value) => page.locator(`input[name="${name}"]`).fill(value, { timeout: 6000 });
-  await click("Get started"); await click("Continue");
+  await click("Choose each step"); await click("Continue");
   await page.locator('[data-mode="org"] button').click({ timeout: 6000 });
   await click("Continue");
   const link = issued.url;
@@ -193,7 +193,7 @@ try {
   await click("Skip for now");
   stage = "Finish onboarding";
   const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-  const finish = page.getByRole("button", { name: /^(Start using Mini|Open Dashboard)$/ });
+  const finish = page.getByRole("button", { name: /^(Start using Mini|Open Dashboard|Just look around)$/ });
   await finish.or(sidebar).filter({ visible: true }).first().waitFor({ timeout: 10000 });
   if (await finish.isVisible()) await finish.click({ timeout: 6000 });
   await page.locator(".onb-step").waitFor({ state: "hidden", timeout: 8000 });
