@@ -213,7 +213,7 @@ function takeMade(rows: readonly SbEntry[]) {
     // A new tab has no page yet: wait for the one the person goes to.
     if (!canHold(row)) { left.push({ ...m, row: keyOf(row), seen: true }); continue; }
     // A team's project nothing was put in yet is saved by its first thing.
-    const target = own(m.project);
+    const target = ownProject(m.project);
     if (!target) continue;
     const r = addRows(projectsState.peek(), target, [row], now);
     if (r.added.length) commit(r.state);
