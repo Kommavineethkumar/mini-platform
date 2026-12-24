@@ -196,16 +196,24 @@
 /* "Your look" (Labs, labs.backdrop): one swatch per theme, the theme's ground with its accent in the middle. */
 .onb-looks { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); margin-top: var(--sp-3); }
 .onb-looks-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+/* On the first page everything starts at the left edge; the swatch in use keeps room for its ring there. */
+.onb-stage .onb-looks { align-items: flex-start; margin-top: var(--sp-4); }
+.onb-stage .onb-looks-row { justify-content: flex-start; padding: var(--sp-1); }
 .onb-look { width: max(28px, var(--hit-sm)); height: max(28px, var(--hit-sm)); border-radius: 50%; border: 1px solid var(--hair); padding: 0; cursor: default; /* style-ok: a round swatch the size of a hit target's core */
   background: radial-gradient(circle, var(--look-accent) 0 30%, var(--look-ground) 32%); }
 .onb-look:not([aria-checked="true"]):hover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--hair3); } /* style-ok: the selection ring, in a hairline ink */
 .onb-look[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--accent); } /* style-ok: selection ring around the swatch */
 
 /* ---------------------------------------------------------------- Fifteen seconds (labs.fifteen): one sentence, its choices */
-.fif { --i: 5; width: min(100%, 560px); margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--c-card-r, var(--onb-r-outer)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-25); text-align: left; }
+.fif { --i: 5; box-sizing: border-box; width: min(100%, 560px); margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--c-card-r, var(--onb-r-outer)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-25); text-align: left; }
 .fif h2 { margin: 0; }
 .fif-sentence { margin: 0; font-size: var(--fs-body); line-height: 2; text-wrap: wrap; }
-.fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; }
+.fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); background-color: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 calc(var(--sp-4) + var(--sp-05)) 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; max-width: 100%; line-height: 1.5;
+  /* The kit's select chevron (controls.css): the browser's grey box and black triangle hid the dashed line that says a word can be changed. */
+  appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-size: 4px 4px, 4px 4px; background-position: calc(100% - 9px) 50%, calc(100% - 6px) 50%;
+  background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
+    linear-gradient(135deg, transparent calc(50% - 1.1px), currentColor calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)); }
+.fif-sentence select option { color: var(--ink); background: var(--raised); }
 .fif-sentence select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .fif-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between; }
 .fif-sketch { display: grid; gap: var(--sp-1); min-height: 56px; padding: var(--sp-1); border-radius: var(--onb-r-inner); background: var(--ground); animation: mini-fade var(--dur-enter) var(--ease) both; }
