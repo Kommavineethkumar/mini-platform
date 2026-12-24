@@ -4,6 +4,8 @@
 // Pure: no DOM, no host. A goal's `open` is what `openView` takes. `params.startWith` names a start option inside the app; an
 // app that does not know the id ignores it and opens as usual, so a goal is never worse than opening the app.
 
+import * as MINI from "./appIds.ts";
+
 /** One view to open for a goal. The first of a goal's `open` is the one with focus; the second opens beside it. */
 export interface StartGoalOpen { app: string; view: string; params?: Record<string, unknown> }
 
@@ -28,7 +30,7 @@ export interface StartGoal {
 
 const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
 /** Notes beside something else, with a new note already named for what it is for. */
-const notesFor = (title: string): StartGoalOpen => ({ app: "dev.mini.notes", view: "main", params: { startWith: "note", title } });
+const notesFor = (title: string): StartGoalOpen => ({ app: MINI.notes, view: "main", params: { startWith: "note", title } });
 /** Each of the small everyday apps opens at the first thing a person does in it. */
 const first = (app: string): [StartGoalOpen] => [main(app, "first")];
 

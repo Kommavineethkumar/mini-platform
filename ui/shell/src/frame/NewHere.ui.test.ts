@@ -14,6 +14,7 @@ import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
 import { canDoSheet, closeCanDo } from "../state/canDoStore";
+import { lookWrap, resetWrapForTests } from "../state/wrapUpStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { NewHereCard } from "./NewHereCard";
 
@@ -102,6 +103,11 @@ describe("who sees it", () => {
     await act(async () => { must(card()).querySelector<HTMLElement>(".new-here-acts button")?.click(); });
     expect(storySheet.value?.label.project).toBe("Atlas");
     expect(portal.calls.filter((c) => c.startsWith("GET orgs/")).length).toBe(1);
+    // A finished project's own card, under this one, has that button.
+    portal.answers["projects/p1/summary"] = { summary: { project: { status: "completed", createdAt: 1 } } };
+    await act(async () => { await lookWrap(true); });
+    expect(texts(".new-here-acts button")).toEqual(["Introduce yourself", "Got it"]);
+    resetWrapForTests();
   });
   it("tells a guest and a viewer what they can do here and how to ask for more, and offers them nothing they cannot do", async () => {
     joined(1);

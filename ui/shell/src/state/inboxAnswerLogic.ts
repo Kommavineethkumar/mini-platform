@@ -182,6 +182,8 @@ export function linesOfTask(comments: readonly HandoverComment[], me: string, co
   return around(lines, commentId);
 }
 
+export const READ_ONLY = "You can read this conversation but not write in it.";
+
 /** Answering a message: the writer is named in the answer, because a reply alone tells nobody. In a direct message it does not have to be. */
 export function messageTarget(n: Extract<OrgNotification, { kind: "message" }>, conv: MailItem, said: readonly Message[], me: string): Target {
   const names: Names = conv.names ?? {};
@@ -194,7 +196,7 @@ export function messageTarget(n: Extract<OrgNotification, { kind: "message" }>, 
       : conversationWords(conv.title) ? "Everyone in the canvas chat can read it."
         : `Everyone in ${conv.kind === "mail" ? "this mail" : conv.title?.trim() || "this channel"} can read it.`;
   return {
-    to, closed: canWrite(conv, `user:${me}` as Address) ? undefined : "You can read this conversation but not write in it.",
+    to, closed: canWrite(conv, `user:${me}` as Address) ? undefined : READ_ONLY,
     reads: [to && `${to.name} is told.`, everyone, hosts.length && `It also goes to ${hosts.join(", ")}.`].filter(Boolean).join(" "),
   };
 }

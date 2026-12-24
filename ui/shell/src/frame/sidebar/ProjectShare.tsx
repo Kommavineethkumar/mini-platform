@@ -1,6 +1,7 @@
 // Sharing one thing of a project with the team (labs.projects; docs/design/projects.md, "Sharing"): the sheet that shows exactly what
 // the team gets before anything is sent, what the team has in the open project, and a shared note to read. Grouping a thing never shares
 // it: only the Share button here does (state/projectShareStore.ts).
+import * as MINI from "@mini/types/appIds";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Icon, Select } from "@mini/kit";
@@ -15,7 +16,7 @@ import { domainOf, prettySite } from "../../state/sidebarModel";
 import { EarlierFold, SectionHead, useOpen } from "./rows";
 import { folded, toggleFold } from "../../state/sidebar";
 
-const BROWSER = "dev.mini.browser";
+const BROWSER = MINI.browser;
 const SHOWN = 8;
 const FOR: Record<ShareDays, string> = { 30: "30 days", 90: "3 months", 365: "1 year" };
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
