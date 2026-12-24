@@ -24,7 +24,7 @@ export function makePortal() {
   });
   const row = (name: string, role: string) => ({ userId: name.toLowerCase(), name, email: `${name.toLowerCase()}@example.com`, role });
   // The board of the project, as far as Reader asks it.
-  const tasks: { id: string; title: string; notes: string; assignee?: string; by: string }[] = [];
+  const tasks: { id: string; title: string; notes: string; assignee?: string; by: string }[] = [], finished = new Set<string>();
   const answer = async (me: string, path: string, method = "GET", body?: unknown) => {
     asked.push(path);
     if (state.failing) throw Object.assign(new Error("away"), { status: 503 });
@@ -35,7 +35,7 @@ export function makePortal() {
     if (path.endsWith("/workspaces/ws_fixture/members")) return { members: [...state.members.map((n) => row(n, "member")), ...state.viewers.map((n) => row(n, "viewer"))] };
     if (path.includes("/projects/prj_fixture/board?")) {
       const q = new URLSearchParams(path.split("?")[1]).get("q");
-      return { tasks: structuredClone(q ? tasks.filter((t) => `${t.title} ${t.notes}`.includes(q)) : []), can: { write: !state.viewers.some((v) => v.toLowerCase() === me) }, people: state.members.map((n) => row(n, "member")).map(({ userId, ...p }) => ({ id: userId, ...p })) };
+      return { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: structuredClone(q ? tasks.filter((t) => `${t.title} ${t.notes}`.includes(q)).map((t) => ({ ...t, column: finished.has(t.id) ? "done" : "todo" })) : []), can: { write: !state.viewers.some((v) => v.toLowerCase() === me) }, people: state.members.map((n) => row(n, "member")).map(({ userId, ...p }) => ({ id: userId, ...p })) };
     }
     if (method === "POST" && path.endsWith("/projects/prj_fixture/tasks")) {
       const t = { id: `t${tasks.length + 1}`, by: me, ...structuredClone(body) as { title: string; notes: string } };
@@ -48,7 +48,7 @@ export function makePortal() {
     if (path.endsWith("/me")) return { orgs: [] };
     throw Object.assign(new Error("no such thing"), { status: 404, code: "not_found" });
   };
-  return { state, comments, tasks, asked, revise: () => { revisions.push(rev(revisions.length + 1)); }, comment: (id: string, by: string, page = 1) => { const n = note(id, by, page); comments.push(n); return n; }, answer };
+  return { state, comments, tasks, finished, asked, revise: () => { revisions.push(rev(revisions.length + 1)); }, comment: (id: string, by: string, page = 1) => { const n = note(id, by, page); comments.push(n); return n; }, answer };
 }
 
 /** `mini` for one person who may read the review, with the switch on. */

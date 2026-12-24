@@ -48,6 +48,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
+  workspacehistory: "History shows the pages of the workspace you are in, and the rest on a press.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
@@ -443,6 +444,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Home page
   acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
+  keptonhome: "Your own list on the home page, from any app and any workspace, in your order.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
