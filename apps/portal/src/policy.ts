@@ -298,6 +298,28 @@ export function formToJson(area: PolicyArea, values: Values, extra: Record<strin
 }
 
 /** Field key -> message. Empty object means valid. */
+/** The first rule that cannot be saved: which one, which of its fields, and why. */
+export function ruleProblem(rules: readonly RiskRule[]): { index: number; field: "action" | "slaMinutes"; problem: string } | undefined {
+  const names = new Set<string>();
+  for (const [index, r] of rules.entries()) {
+    if (!r.action.trim()) return { index, field: "action", problem: "Every rule needs an action, for example terminal.run git push." };
+    if (names.has(r.action)) return { index, field: "action", problem: `"${r.action}" appears twice.` };
+    names.add(r.action);
+    if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) return { index, field: "slaMinutes", problem: "The time to answer must be between 1 minute and 7 days." };
+  }
+}
+
+/** Each wrong setting by the name on the page, in the page's order; a rule in the high-risk table also by its number. */
+export function namedProblems(area: PolicyArea, values: Values): [name: string, problem: string][] {
+  const errors = validate(area, values);
+  return FIELDS[area].flatMap((f): [string, string][] => {
+    const problem = errors[f.key];
+    if (!problem) return [];
+    const at = f.kind === "rules" ? ruleProblem((values[f.key] as RiskRule[]) ?? []) : undefined;
+    return [[at ? `${f.title}, rule ${at.index + 1}` : f.title, problem]];
+  });
+}
+
 export function validate(area: PolicyArea, values: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const f of FIELDS[area]) {
@@ -319,14 +341,8 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
       // A rule already in force is not held against a draft about something else; an edited one must be a wait this Mac keeps.
       if (r.decision === "admin" && !stainUntouched(r) && !(Number.isInteger(r.slaMinutes) && r.slaMinutes >= STAIN_SLA_MIN && r.slaMinutes <= STAIN_SLA_MAX)) errors[f.key] = STAIN_SLA_ERROR;
     } else if (f.kind === "rules") {
-      const rules = (v as RiskRule[]) ?? [];
-      const names = new Set<string>();
-      for (const r of rules) {
-        if (!r.action.trim()) { errors[f.key] = "Every rule needs an action, for example terminal.run git push."; break; }
-        if (names.has(r.action)) { errors[f.key] = `"${r.action}" appears twice.`; break; }
-        names.add(r.action);
-        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The time to answer must be between 1 minute and 7 days."; break; }
-      }
+      const p = ruleProblem((v as RiskRule[]) ?? []);
+      if (p) errors[f.key] = p.problem;
     }
   }
   // Data: the default snapshot lifetime cannot be longer than the maximum (0 is "until deleted", which is longer than any maximum).

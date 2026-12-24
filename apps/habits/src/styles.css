@@ -86,7 +86,7 @@ html, body, #app { height: 100%; margin: 0; }
   .stats { flex: 1; grid-template-columns: 1fr; align-content: start; gap: var(--sp-6); padding-top: var(--sp-6); }
 }
 
-.cal { border-collapse: separate; border-spacing: 3px; margin-inline-start: calc(-1 * var(--sp-05)); }
+.cal { border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; margin-inline-start: calc(-1 * var(--sp-05)); }
 .cal td, .cal th { padding: 0; }
 .cal th { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); text-align: center; }
 .cal tbody th { min-width: 28px; text-align: start; }

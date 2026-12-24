@@ -37,6 +37,8 @@ export interface SharedDinners {
   take: (meals: readonly { date: string; name: string; dish: string | null; servings: number | null }[]) => Promise<() => Promise<void>>;
   /** Plans one of the team's dishes on each of these days. */
   fill: (list: readonly { date: string; dish: string; servings: number }[]) => Promise<Done>;
+  /** Plans these dinners again, each with its dish, on another day. */
+  again: (list: readonly { id: string; date: string }[]) => Promise<Done>;
   /** Keeps the dish of a dinner among the person's own. */
   keep: (dinner: string) => Promise<Done>;
 }
@@ -72,6 +74,12 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     return { ids: made.map((m) => m.id), back: () => send(removeOps(all(), new Set(made.map((m) => m.id)))) };
   };
 
+  const planned = async (fresh: NewDinner[]): Promise<Done> => {
+    const { back } = await add(fresh), [one] = fresh;
+    told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
+    return { message: one && fresh.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
+  };
+
   return {
     place: placeName(team), all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     dish(id, servings) {
@@ -92,10 +100,9 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         if (!dish) throw problem("One of these is not among the shared dishes any more. Look at them again.", "not_found");
         return { date, at: Date.now() + i, name: dish.name, serves: servings, dish, from: id };
       });
-      const { back } = await add(fresh), [one] = fresh;
-      told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
-      return { message: one && fresh.length === 1 ? `Planned ${one.name} for ${one.serves}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
+      return planned(fresh);
     },
+    again: async (list) => planned(list.map(({ id, date }, i): NewDinner => { const { name, serves, dish, from } = now(id); return { date, at: Date.now() + i, name, ...(serves ? { serves } : {}), ...(dish ? { dish } : {}), ...(from ? { from } : {}) }; })),
     async keep(id) {
       const { dish } = now(id);
       if (!dish) throw problem(GONE, "not_found");

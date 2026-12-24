@@ -11,7 +11,7 @@ import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
 import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -568,7 +568,7 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
-            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: 650 }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
+            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
           </div>
           <PermissionLines lines={lines[r.reviewId] ?? []} onToggle={(id, on) => toggle(r.reviewId, id, on)} />
         </div>
@@ -1171,7 +1171,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{r.title}</div><div class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
-                  <span class="muted" style={{ fontSize: textPx(11.5), display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
+                  <span class="muted" style={{ fontSize: "var(--fs-sm)", display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
                 </div>
               ))}
             </div>}
@@ -1179,7 +1179,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
               account={acct.id} memberId={acct.user.id} orgId={openedDestination.org} workspaceId={requiredWorkspace} remote={!!relaySessionId.value} />}
             {openedDestination && <JoinResult workspace={openedDestination.workspace} />}
             {activeWorkspace && rules.error && (
-              <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: textPx(12.5) }}>
+              <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: "var(--fs-sm)" }}>
                 <span class="muted" style={{ flex: 1 }}>Try checking the workspace again.</span>
                 <Button size="sm" onClick={() => void act.run(async () => {
                   await rules.reload();
