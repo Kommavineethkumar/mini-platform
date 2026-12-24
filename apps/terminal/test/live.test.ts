@@ -173,8 +173,8 @@ it.each(["new query", "closing Find"] as const)("does not search with stale Term
   let ready!: (value: typeof addon) => void;
   const searchReady = new Promise<typeof addon>(resolve => { ready = resolve; });
   const pane = Object.assign(Object.create(LiveSession.prototype), {
-    findGeneration: 0, searchReady, scheme: undefined, dark: true,
-    term: { clearSelection: vi.fn() },
+    findGeneration: 0, searchReady, scheme: "mini", dark: true,
+    term: { clearSelection: vi.fn(), options: {} },
   }) as LiveSession;
   const old = pane.find("old query", { caseSensitive: false, regex: false });
   let fresh: Promise<boolean> | undefined;
@@ -194,7 +194,7 @@ it.each(["new query", "closing Find"] as const)("does not search with stale Term
 it("clears old Terminal highlights without calling the search engine for an invalid regex", async () => {
   const search = { clearDecorations: vi.fn(), findNext: vi.fn(() => true) };
   const pane = Object.assign(Object.create(LiveSession.prototype), {
-    findGeneration: 0, search, scheme: undefined, dark: true,
+    findGeneration: 0, search, scheme: "mini", dark: true, term: { options: {} },
   }) as LiveSession;
   expect(await pane.find("[", { caseSensitive: false, regex: true })).toBe(false);
   expect(search.clearDecorations).toHaveBeenCalledTimes(1);

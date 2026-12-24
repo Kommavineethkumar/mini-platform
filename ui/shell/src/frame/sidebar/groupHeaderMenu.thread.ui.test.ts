@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The menu on a Thread card (Day lens): right-click a tab group's card for Rename group…, Copy links, Ungroup and Close group, with no
 // Collapse (cards are picked, not folded); a card that is not a Browser group (Chats and runs) keeps the browser's own menu.
+// In the Groups view the heading has the same menu, with Collapse or Expand.
 // happy-dom, not a real browser.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -53,5 +54,43 @@ it("leaves a card that is not a tab group to the browser's own menu", () => {
   act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
   const ev = rightClick(cardOf(root, "Chats and runs"));
   expect(ev.defaultPrevented).toBe(false);
+  expect(menuItems()).toEqual([]);
+});
+
+const headOf = (title: string) => must([...root.querySelectorAll<HTMLElement>(".th-ghead")].find((b) => b.textContent?.includes(title)), title);
+const press = (label: string) => act(() => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === label), label).click(); });
+
+it("opens the same menu on a group's heading in the Groups view, with Collapse and Expand", () => {
+  lensByApp.value = { [B]: "stacks" };
+  act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
+  expect(headOf("Trip").getAttribute("aria-expanded")).toBe("true");
+  expect(rightClick(headOf("Trip")).defaultPrevented).toBe(true);
+  expect(menuItems()).toEqual(["Collapse", "Copy links", "Ungroup", "Close group"]);
+  press("Collapse");
+  expect(headOf("Trip").getAttribute("aria-expanded")).toBe("false");
+  rightClick(headOf("Trip"));
+  press("Expand");
+  expect(headOf("Trip").getAttribute("aria-expanded")).toBe("true");
+});
+
+it("folds a group that starts folded through the same menu, and opens it from the keyboard", () => {
+  sidebarEntries.value = [tab("a"), tab("b"), tab("x", { group: undefined, state: { active: true } })];
+  lensByApp.value = { [B]: "stacks" };
+  act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
+  expect(headOf("Trip").getAttribute("aria-expanded")).toBe("false");
+  const key = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true });
+  act(() => { headOf("Trip").dispatchEvent(key); });
+  expect(key.defaultPrevented).toBe(true);
+  press("Expand");
+  expect(headOf("Trip").getAttribute("aria-expanded")).toBe("true");
+  rightClick(headOf("Trip"));
+  press("Close group");
+  expect(runRowAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a" }), "closeGroup");
+});
+
+it("leaves the heading of chats and runs to the browser's own menu", () => {
+  lensByApp.value = { [B]: "stacks" };
+  act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
+  expect(rightClick(headOf("Chats and runs")).defaultPrevented).toBe(false);
   expect(menuItems()).toEqual([]);
 });

@@ -398,7 +398,8 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     };
   };
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
-  return { clean, readState, lastDue, dueSince, storageOver, addRun, noteBox, errorText };
+  const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
+  return { clean, readState, lastDue, dueSince, storageOver, addRun, noteBox, errorText, sharedText };
 }
 
 /**
@@ -580,9 +581,11 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       for (const row of res?.entries ?? []) if (typeof row?.key === "string") saved.set(row.key.slice(cfg.ls.length), typeof row.value === "string" ? row.value : JSON.stringify(row.value));
       const over = kit.storageOver({ getItem: (k) => saved.get(k) ?? null }, () => Array.from(saved.keys()));
       const rows = new Map<string, AppRecord[]>();
+      let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
-        for (const t of cfg.tables) rows.set(t.name, (await store.load(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        shared = await store.shared();
+        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
@@ -590,6 +593,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const due = missed ?? (why ? kit.lastDue(job.when, now) : null) ?? now;
       try {
         const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table, box.notify, due)));
+        // Everyone's Mini runs this at its own time: each would add its own copy, and a worker cannot reach the workspace.
+        if (shared && tables?.changes().length) throw new Error(kit.sharedText(cfg.name));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
@@ -766,6 +771,8 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
+        // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
+        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).shared())) throw new Error(kit.sharedText(""));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);

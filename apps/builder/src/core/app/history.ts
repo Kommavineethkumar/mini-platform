@@ -9,6 +9,7 @@
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
 import type { AppHeader, AppPermission } from "./format";
+import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
@@ -172,7 +173,7 @@ export function prune(app: AppDraft): AppDraft {
 /** Put an html app on a draft. A draft is either a visual project or an html app, never both. */
 export function withApp(draft: Draft, app: AppDraft): Draft {
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  return { ...draft, app };
+  return { ...draft, app, teamKey: isTeamKey(draft.teamKey) ? draft.teamKey : newTeamKey() };
 }
 
 const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify", "net.fetch", "model"]);
