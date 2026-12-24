@@ -271,6 +271,25 @@ it("a task somebody wants back can be kept, and they are told", async () => {
   expect(row("n1").textContent).toContain("You have this");
 });
 
+it("Got it leaves one thumbs up on the comment and writes nothing", async () => {
+  const n = { ...WANTED, body: "@{u} the room is booked" } as OrgNotification, reactions: { emoji: string; userId: string }[] = [{ emoji: "👍", userId: "zed" }];
+  let lost = true;
+  portal = (m, _p, b) => {
+    if (m !== "POST") return { comments: [{ id: "c_1", author: { id: "ana", name: "Ana" }, body: "@{u} the room is booked", createdAt: 10, thread: { parentId: null, reactions } }] };
+    reactions.push({ emoji: String(b?.emoji), userId: "u" });
+    if (lost) { lost = false; throw new HostError(504, { code: "timeout", message: "It took too long." } as never); }
+    return {};
+  };
+  await show(n);
+  const got = async () => { act(() => must(button(row("n1"), "Got it")).click()); await settle(); };
+  await got();
+  expect(row("n1").textContent).toContain("could not confirm");
+  await got();
+  expect(calls.filter((c) => c.method === "POST" && !c.path.endsWith("/read"))).toEqual([{ method: "POST", path: "tasks/t_1/comments/c_1/reactions", body: { emoji: "👍" } }]);
+  expect(answerAt(inboxItems.value[0].key).done).toBe("Got it");
+  expect(row("n1").classList.contains("unread")).toBe(false);
+});
+
 it("a comment whose answer was lost is looked for before it is written again", async () => {
   await show(given("n1", 10));
   const works = portal;

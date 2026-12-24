@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.42.0",
+    "version": "1.44.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.42.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7626,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.9.0",
-    "sha256": "d9741b2cf09e089f7729e8d0480cdd22645a0323ef01c965c7ab871ea1f960aa",
-    "size": 272928,
+    "sha256": "84aed90df15c77ad0a7397bf4e7e75877bc2b9608de9118f95d8f1bc10418da4",
+    "size": 273904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -14172,14 +14172,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.38.0",
-    "sha256": "b4fb6921a78e73dffca6d611c208956ad6f71b14c9fdd8414d742a009d809792",
-    "size": 1065244,
+    "version": "1.38.1",
+    "sha256": "1d0d0bded5968e1de5c2775bc23289461dc0cd03ddc2ee05d5df103b5c3441c9",
+    "size": 1231762,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.38.0",
+      "version": "1.38.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18378,7 +18378,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",
@@ -18642,6 +18642,13 @@
           "default": false
         },
         {
+          "key": "labsCollect",
+          "type": "boolean",
+          "title": "Labs: Save what's on this page",
+          "description": "See every document, picture and recording a page holds in one list, tick what you want, and save it all to one folder in Files. Files get readable names from the page, nothing is replaced, and a note in the folder says where they are from. Come back later and Mini ticks only what is new. It reads the one page you are on. Private tabs leave nothing behind but the files. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsFrameRefused",
           "type": "boolean",
           "title": "Labs: This site does not allow embedding",
@@ -18681,6 +18688,27 @@
           "type": "boolean",
           "title": "Labs: Compare pages",
           "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNotices",
+          "type": "boolean",
+          "title": "Labs: Say no to cookie notices",
+          "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDarkPages",
+          "type": "boolean",
+          "title": "Labs: Dark websites",
+          "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDetails",
+          "type": "boolean",
+          "title": "Labs: Fill in your details",
+          "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -25161,14 +25189,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.11.0",
-    "sha256": "e89dbf09967581d5d5d762aadc351cfd1bd81264f0987d92f153d0fc88876a77",
-    "size": 298991,
+    "version": "0.12.0",
+    "sha256": "2d6bd4bd21888aa6bea3dfb2d38e657fd5fb21870e5a9a93591bd7424017a90f",
+    "size": 302306,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25211,6 +25239,30 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning what is for dinner tonight"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "provides": [
@@ -28159,6 +28211,32 @@
           "handler": "worker"
         },
         {
+          "id": "cookbook.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is for dinner tonight"
+          }
+        },
+        {
           "id": "cookbook.widget.tonight.v1",
           "title": "Tonight widget",
           "description": "What the “Tonight” widget shows.",
@@ -29248,14 +29326,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32891,14 +32969,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.11.0",
-    "sha256": "9dc08a7a3076610d06f937240f69553eccc0f91b70bbf44e9508d6309f3a5a80",
-    "size": 256978,
+    "version": "0.12.0",
+    "sha256": "609a0dab7f8ee580976698fe2afc6082696a4993fe8fe637d0764f343b9ca0bd",
+    "size": 259948,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43859,14 +43937,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46856,8 +46934,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.6.0",
-    "sha256": "6de12626b9903f0e1f4dc735c7a31fbd5ef5adbc0b57ba5695c72b6bbb85572e",
-    "size": 307334,
+    "sha256": "8b68f54cfdaeab16e7487bc0bc90ee7d07c9db28fe7fa742e85f263e3ab10909",
+    "size": 307493,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -51563,14 +51641,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52487,14 +52565,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.18.0",
-    "sha256": "0bf05f3c5dddbb7c8818a309c1a04b304ad80a9788f7928d302c968ba2e1a24b",
-    "size": 396057,
+    "version": "1.19.0",
+    "sha256": "90fa228ff24a89600d77a013802619660c07c35a5b90fdb1d3a22e9b4244598c",
+    "size": 451614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52956,6 +53034,10 @@
               "calendarRefresh": {
                 "type": "boolean",
                 "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."
+              },
+              "event": {
+                "type": "object",
+                "description": "Set by the host when files arrived in the folder the routine watches: which ones, by name, path and size. Taken only from the host."
               }
             },
             "required": [
@@ -53855,6 +53937,43 @@
           "timeoutMs": 600000
         },
         {
+          "id": "recipes.routine.again.v1",
+          "title": "Run a routine again on the same thing",
+          "description": "Runs a routine that starts when something happens once more on the file, event or download a kept run was for. Only for the person, from Mini or Recipes; never for an agent, a recipe's step or another app. Offered for a run that failed or was partly done, while its record still holds what it was for. It runs as one the event started: what the event said is quoted for the agent, which asks first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The routine's id"
+              },
+              "runId": {
+                "type": "string",
+                "description": "The run in its history to do again"
+              }
+            },
+            "required": [
+              "id",
+              "runId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "record": {
+                "type": "object",
+                "description": "The new run"
+              }
+            },
+            "required": [
+              "record"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
           "id": "recipes.routine.delete.v1",
           "title": "Delete a routine",
           "description": "Removes a routine, its schedule and its run history. The routine is kept for 30 days so it can be put back.",
@@ -53989,6 +54108,57 @@
           "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.events.wanted.v1",
+          "title": "List the events routines wait for",
+          "description": "The names of the events that routines which are on wait for, like browser.download.finished. An app asks this first, so it tells Recipes only what somebody asked for.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "events"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.routine.arm.v1",
+          "title": "Register a routine again",
+          "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "armed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "armed"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
         },
         {
           "id": "recipes.note.run.v1",
@@ -54565,6 +54735,14 @@
           "reason": "Run your routines on time."
         },
         {
+          "id": "host.fs",
+          "roots": [
+            "${workspace}"
+          ],
+          "mode": "r",
+          "reason": "Notice when a file arrives in a folder you chose, in this workspace. Only names, sizes and times are read."
+        },
+        {
           "id": "shell.sidebar",
           "create": "New recipe",
           "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
@@ -54632,6 +54810,13 @@
           "type": "boolean",
           "title": "Labs: Check a web page by itself",
           "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWhen",
+          "type": "boolean",
+          "title": "Labs: Start a recipe from a file, an event or a download",
+          "description": "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it, and every run says why it started. It works while Mini is open. Turned off, the routines you made keep working. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -54982,14 +55167,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.28.0",
-    "sha256": "9d8a91606772306b11f51886a610d35a0c5d52efbad9ce70c72e0d33f0268fd4",
-    "size": 400790,
+    "version": "0.31.0",
+    "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
+    "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.28.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56408,6 +56593,13 @@
           "default": false
         },
         {
+          "key": "labsDateTime",
+          "type": "boolean",
+          "title": "Labs: Time for your dates",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
@@ -56426,6 +56618,13 @@
           "type": "boolean",
           "title": "Labs: Earlier times of a meeting",
           "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAfterwards",
+          "type": "boolean",
+          "title": "Labs: After a meeting",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
