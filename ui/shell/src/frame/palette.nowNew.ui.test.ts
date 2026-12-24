@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { contexts, apps, contexts, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
+import { apps, contexts, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
 import { parked } from "../state/frames";
 import { runtimeBus } from "../state/runtimeBus";
 import { usageInfo } from "../state/usage";
