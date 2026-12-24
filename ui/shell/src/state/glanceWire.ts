@@ -57,7 +57,7 @@ export interface GlanceEnv {
   invokeAction(appId: string, id: string): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
-  ask?(to: GlanceAskTo, text: string): void;
+  ask?(to: GlanceAskTo, text: string, bot?: string): void;
   chat?(op: "stop" | "clear"): void;
   clearMade?(): void;
   /** Rejects with words the person can read when the chat has to stay in the Agent. */
@@ -83,7 +83,7 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
       case "open": env.open(act.target); break;
-      case "ask": env.ask?.(act.to, act.text); break;
+      case "ask": env.ask?.(act.to, act.text, act.bot); break;
       case "chat": env.chat?.(act.op); break;
       case "made": env.clearMade?.(); break;
       case "resume": await env.resume?.(act.key); break;
