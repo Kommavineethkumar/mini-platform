@@ -357,7 +357,7 @@ const SUB_LOST = "The run that started it ended before it reported back.";
  * said ("The sub-agent could only read; it had none of your tools…"): it is for the model, and is left out here, as the
  * step's summary (`reportSummary`) leaves it out.
  */
-export const READ_ONLY_NOTE = "The helper could only read; it had none of your tools that change things. Anything it says it could not do is about its tools, not yours.";
+export const READ_ONLY_NOTE = "The sub-agent could only read; it had none of your tools that change things. Anything it says it could not do is about its tools, not yours.";
 
 /**
  * Where the engine cuts a sub-agent's report (core/loop.ts, through `reportSummary`): a sub-task's step summary keeps 80

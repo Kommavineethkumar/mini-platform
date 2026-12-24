@@ -209,12 +209,12 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     specs.push({
       name: DELEGATE_TOOL,
       description:
-        "Hand a self-contained sub-task to a sub-agent that starts with a clean context (it sees only this text) and returns a short report. Use it to keep long reading or searching out of your own context. It has the same tools and the same limits as you. Write the task so it can be done without the conversation. Several calls in one reply run at the same time.",
+        "Hand a self-contained sub-task to a sub-agent that starts with a clean context (it sees only this text) and returns a short report. Use it to keep long reading or searching out of your own context. It has the same tools and the same limits as you. Write the task so it can be done without the conversation: the files, ids and limits it needs, and what to report. Several calls in one reply run at the same time.",
       inputSchema: {
         type: "object",
         properties: {
           task: { type: "string", minLength: 1, maxLength: 8000, description: "What to do and what the report should contain." },
-          title: { type: "string", maxLength: 60, description: "What it does in 2 to 5 words, in the person's language; they see it." },
+          title: { type: "string", maxLength: 60, description: "What it does, 2 to 5 words; the person sees it." },
           model: { type: "string", description: "Another model id to use for the sub-task (optional)." },
           mode: { type: "string", enum: ["wait", "async", "read", "ask", "full"], description: "wait (default) returns the report; async returns an id immediately. Legacy permission modes are also accepted." },
           isolation: { type: "string", enum: ["shared", "worktree"] },
@@ -247,7 +247,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
               properties: {
                 id: { type: "string", maxLength: 40 },
                 task: { type: "string", minLength: 1, maxLength: 8000 },
-                title: { type: "string", maxLength: 60, description: "What it does in 2 to 5 words, in the person's language; they see it." },
+                title: { type: "string", maxLength: 60, description: "What it does, 2 to 5 words; the person sees it." },
                 role: { type: "string" },
                 model: { type: "string" },
                 mode: { type: "string", enum: ["read", "ask", "full"] },
