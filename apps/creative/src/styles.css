@@ -313,7 +313,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
 .creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; align-content: center; gap: var(--sp-1); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+/* Under the pointer, or with its field in use, only the edge firms up and the space takes the neutral hover wash: the picture says the rest. */
+.creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--hair3); background: var(--hover); }
 /* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
 .creative-app .lane > .lane-starters { flex: 1; min-height: 44px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
 .creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
@@ -782,6 +783,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A count or a label that falls to a line of its own stays nearer its card than the next card. */
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
 .creative-app .recap-lanes .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--sp-2); }
+/* A card that runs to two lines keeps its count beside it; labels too long to stand there still take a line of their own. */
+.creative-app .recap-lanes .recap-text { flex: 1 1 0; min-width: min(100%, 14ch); }
 .creative-app .recap-item .recap-meta { margin-inline-start: auto; }
 .creative-app .recap-votes { font-variant-numeric: tabular-nums; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }

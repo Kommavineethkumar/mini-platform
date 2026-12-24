@@ -80,6 +80,10 @@
             "type": "string",
             "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
           },
+          "back": {
+            "type": "object",
+            "description": "From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only"
+          },
           "linkedNoteId": {
             "type": "string"
           }
@@ -659,8 +663,19 @@
         "linkedHourId": "$.linkedHourId",
         "linkedTaskId": "$.linkedTaskId",
         "category": "$.category",
+        "back": "$.back",
         "expectedWorkspace": "$.expectedWorkspace"
       }
+    },
+    {
+      "intent": "share.text",
+      "title": "Focus on this",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Focus on this",
+      "view": "main"
     }
   ],
   "widgets": [

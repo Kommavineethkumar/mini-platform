@@ -6,7 +6,8 @@ Mini runs other people's code next to a person's notes, files, logins and AI. Th
 
 | Wall | How it works |
 | --- | --- |
-| **Sandboxed frame** | Your UI runs in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **no `allow-same-origin`**. Its origin is opaque: it cannot read Mini's page, cookies or storage, or any other app's. The same sandbox is sent as a header, so it holds even if the file is opened outside the shell |
+| **Sandboxed frame** | Your UI runs in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **no `allow-same-origin`**. Its origin is opaque: it cannot read Mini's page, cookies or storage, or any other app's. The same sandbox is sent as a header, so it holds even if the file is opened outside the shell. An app that did not come with Mini gets no `allow-popups` in the shell: `window.open` and `target="_blank"` open nothing |
+| **Websites** | To open a website, send `open.url` ([Standard intents](integrating.md#standard-intents)). Mini shows the person the whole address and asks each time. Your frame cannot be sent to another site either: the shell's own `frame-src` keeps it on Mini |
 | **Content-Security-Policy** | `default-src 'self' 'unsafe-inline' data: blob:`; `connect-src` only the local host plus the hosts in your `net.fetch` declaration. Your page cannot call a server you did not declare, so a stolen script cannot send data out |
 | **Tokens** | Your frame gets an **app token** with `hello`/`init`. It lasts 24 hours and the shell renews it. It identifies **your app** to the host and nothing more |
 | **Actors come from tokens** | Who is calling is read from the token, never from the request body. You cannot claim to be the person, and an agent cannot claim to be you |

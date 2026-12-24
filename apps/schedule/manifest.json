@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+  "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a personal workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -1270,6 +1270,23 @@
     "server"
   ],
   "minHost": "0.1.0",
+  "intents": [
+    {
+      "intent": "create.event",
+      "title": "Add to Schedule",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add to Schedule",
+      "view": "main"
+    },
+    {
+      "intent": "share.url",
+      "title": "Add to Schedule",
+      "view": "main"
+    }
+  ],
   "provides": [
     {
       "id": "live.events",

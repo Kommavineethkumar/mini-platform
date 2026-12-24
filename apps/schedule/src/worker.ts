@@ -170,8 +170,33 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   return { via: "activity", ...("notes" in card && card.notes ? { notes: true as const } : {}) };
 }
 
-/** A time offered as open has to have looked at everything, so far more entries are read for it than a widget needs. */
-const ALL_CAP = 2000;
+/**
+ * Most events read of a room, which is all a room holds. After an import there can be more than a thousand, in no order of
+ * time, so a smaller number could miss the one that starts next, and its reminder.
+ */
+export const ALL_CAP = 2000;
+/** Most keys the host answers in one read. */
+const MANY = 500;
+
+/** The values of these keys. A few are read one by one; more go to the host in one call each 500, where it knows that call. */
+async function readMany(ctx: WorkerCtx, keys: string[]): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  if (keys.length > 20) {
+    try {
+      for (let i = 0; i < keys.length; i += MANY) {
+        const part = keys.slice(i, i + MANY);
+        const values = (await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: part }))?.values ?? {};
+        for (const k of part) if (Object.hasOwn(values, k)) out.set(k, values[k]);
+      }
+      return out;
+    } catch (e) {
+      // Only a host from before that call ("has no operation") is asked the slow way; a locked Mini answers the same either way.
+      if ((e as { code?: unknown } | null)?.code !== "invalid_input") throw e;
+    }
+  }
+  await Promise.all(keys.map(async (k) => { out.set(k, await readKv(ctx, k)); }));
+  return out;
+}
 
 /** Whether an occurrence is of an Only me event: those of a personal workspace are private as well, but are not. */
 function isOnlyMe(kept: ReadonlySet<Stored>): (o: Occurrence) => boolean {
@@ -180,7 +205,7 @@ function isOnlyMe(kept: ReadonlySet<Stored>): (o: Occurrence) => boolean {
 }
 
 /** The events in the rooms this person reads (or only their own), and whether a room held more entries than were read (`capped`). */
-async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; /** The ones kept as Only me, apart from a personal workspace's own schedule. */ onlyMe: ReadonlySet<Stored> }> {
+async function readEvents(ctx: WorkerCtx, { cap = ALL_CAP, own = false } = {}): Promise<{ events: Stored[]; capped: boolean; keys: string[]; /** The ones kept as Only me, apart from a personal workspace's own schedule. */ onlyMe: ReadonlySet<Stored> }> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
   const rooms = scheduleRooms(keys, ctx.context).slice(0, 3).filter((r) => !own || r.private);
@@ -188,7 +213,8 @@ async function readEvents(ctx: WorkerCtx, { cap = READ_CAP, own = false } = {}):
   const perRoom = await Promise.all(rooms.map(async (room) => {
     const all = keys.filter((k) => k.startsWith(`${room.prefix}/e/`));
     if (all.length > cap) capped = true;
-    const read = await Promise.all(all.slice(0, cap).map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
+    const kept = await readMany(ctx, all.slice(0, cap));
+    const read = all.slice(0, cap).map((k) => ({ id: k.slice(room.prefix.length + 3), record: kept.get(k) ?? null }));
     return storedEvents(read, room.private);
   }));
   return { events: perRoom.flat(), capped, keys, onlyMe: new Set(perRoom.filter((_, i) => rooms[i]?.prefix === ONLY_ME_ROOM).flat()) };
@@ -299,7 +325,7 @@ export default defineWorker<ScheduleActions>({
 
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
-    const [{ events, capped }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
+    const [{ events, capped }, me] = await Promise.all([readEvents(ctx), personHere(ctx)]);
     return openTimesFor(events, input, Date.now(), me, capped);
   },
 
@@ -307,7 +333,7 @@ export default defineWorker<ScheduleActions>({
   // another app, so it is answered to that app alone (as the host names it) and to the person.
   async "schedule.about.list.v1"(input, ctx) {
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
-    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
+    const { events, capped } = await readEvents(ctx, { own: true });
     return plannedFor(events, input, Date.now(), capped);
   },
 
