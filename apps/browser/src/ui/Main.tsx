@@ -114,6 +114,9 @@ import { FrameRefusedNote } from "./FrameRefusedNote";
 import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
+import { waitingHere } from "../sitesWait";
+import { startSitesWait } from "../sitesWaitLive";
+import { SiteWaitCard } from "./SiteWaitCard";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
@@ -449,7 +452,9 @@ export function Main() {
     else startDrafts.current.delete(current.id);
   };
   const info = activeShellPage.value;
-  const rd = activeReader.value;
+  // Sites that wait while you focus (Labs): the card stands in place of the page, its Reader included.
+  const waits = waitingHere.value;
+  const rd = waits ? undefined : activeReader.value;
   const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
   const internal = tab ? internalPage(tab.url) : null;
   // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
@@ -469,7 +474,7 @@ export function Main() {
   const blockedInfo = activeBlocked.value;
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
-  const covered = !!internal || !!rd;
+  const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
@@ -510,12 +515,13 @@ export function Main() {
     stops.push(startSiteZoom());
     stops.push(startSiteCards());
     stops.push(startPendingSwitches());
+    stops.push(startSitesWait());
     stops.push(startExtHole());
     stops.push(onSidebar((visible) => { shellSidebar.value = visible; }));
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
-    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value)); }));
+    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value || waitingHere.value)); }));
     let lastTitle = "";
     let lastSub = "";
     stops.push(effect(() => {
@@ -1333,7 +1339,7 @@ export function Main() {
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web, agentStorage: agentStorageSite,
-    color: info?.color,
+    color: waits ? undefined : info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
     bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
@@ -1769,6 +1775,7 @@ export function Main() {
               {checkingPersonalTab && <span role="status" style={{ display: "block" }}>Checking the new Personal tab…</span>}
             </PageNote>
           )}
+          {waits && tab && <SiteWaitCard key={tab.id} tab={tab} wait={waits} onError={toastErr} />}
           {blockedInfo && web && !covered && tab && (
             <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
