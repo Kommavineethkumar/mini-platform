@@ -16,6 +16,9 @@ describe("finding a recipe in ordinary words", () => {
     ["tidy up my downloads folder", "tidy-folder"],
     ["clean up my desktop", "tidy-folder"],
     ["when I finish a Board task add it to my log", "daily-log"],
+    ["whenever a task is done, write a line in my daily log", "daily-log"],
+    ["get ready for a meeting", "meeting-ready"],
+    ["bills due this week", "bills-next-week"],
     ["back up notes", "backup-notes"],
     ["please back up my notes every Sunday at 18:00", "backup-notes"],
     ["open to-dos", "open-todos"],
@@ -25,7 +28,7 @@ describe("finding a recipe in ordinary words", () => {
     ["every weekday at 9 open my usual pages", "open-my-pages"],
   ])("“%s” finds %s first", (want, id) => { expect(first(want)?.recipe.id).toBe(id); });
   it("finds nothing for what no recipe does, and for words that only say when", () => {
-    for (const want of ["order pizza", "book flights to Rome", "track my water intake", "budget spreadsheet", "every Friday at 5 pm"]) expect(findRecipes(BUILTIN, want, 3), want).toEqual([]);
+    for (const want of ["order pizza", "book flights to Rome", "track my water intake", "knit a scarf", "every Friday at 5 pm"]) expect(findRecipes(BUILTIN, want, 3), want).toEqual([]);
   });
   it("takes such a word as it is when it is all there is", () => {
     expect(first("start")?.recipe.title).toMatch(/^Start/);

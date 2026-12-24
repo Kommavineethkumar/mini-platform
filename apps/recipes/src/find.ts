@@ -24,9 +24,11 @@ const HABIT = new Set(("i i'd i'll im i'm we you me us our mine it its them they
 /** What is asked for, without those words. */
 export function whatOf(want: string): string {
   const said = plain(want.slice(0, WANT_MAX)).replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}'\s-]+/gu, " ");
+  // "when I finish a Board task" says what starts it, not what it does.
+  const does = said.replace(/\b(?:when(?:ever)?|each time|every time)(?:\s+[^\s]+){1,5}?\s+(?:tasks?|events?|meetings?|pages?|bookmarks?|blocks?|sessions?)\b/g, " ");
   // "tidy up" is "tidy", but "back up" and "clean up" are words of their own.
   // "every day" and "every week" say how often, not which: "my week" stays.
-  return said.replace(/(?<!\b(?:back|clean|wrap) )\bup\b/g, " ")
+  return (does.trim() ? does : said).replace(/(?<!\b(?:back|clean|wrap) )\bup\b/g, " ")
     .replace(/\b(every|each) (other )?(day|week|month|year)\b|\bnow and (then|again)\b|\bfrom time to time\b|\b\d{1,2}([:.]\d{2})?( ?[ap]m)?\b/g, " ")
     .split(/\s+/).filter((w) => w && !HABIT.has(w)).join(" ");
 }
