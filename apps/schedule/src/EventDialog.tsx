@@ -86,6 +86,8 @@ export interface EventDialogProps {
   blank?: Draft | undefined;
   /** "Take notes" for the event as it is saved (TakeNotes.tsx). `changed`: the form holds changes that are not saved. */
   notesFor?: ((changed: boolean) => ComponentChildren) | undefined;
+  /** A meeting that landed on this time, when it was set aside (LandedLine.tsx). `changed` as above. */
+  landed?: ((changed: boolean) => ComponentChildren) | undefined;
   /** "Ask which time suits" (WhichTimeView.tsx): leave the form for it, with what it holds. Left out where nobody can be asked. */
   onAskTimes?: ((draft: Draft) => void) | undefined;
   /** What the time was set aside for in another app: the words, its title there, and what opens it. */
@@ -116,7 +118,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, landed, onAskTimes, about }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -197,6 +199,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     if (asking) openButton.current?.focus({ preventScroll: true });
     else if (before && active.current) linksButton.current?.focus({ preventScroll: true });
   }, [asking]);
+  const changed = (Object.keys(draft) as (keyof Draft)[]).some((k) => typed[k] !== openingDraft.current[k]);
   const patch = (p: Partial<Draft>) => {
     if (writing.current || currentDiscard.current) return;
     const next = { ...currentDraft.current, ...p };
@@ -495,6 +498,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} invalid={timesRefused} describedBy={timesId} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
+          {landed?.(changed)}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           {ending.note}
           {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
@@ -510,7 +514,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
               <div>Latest seen in Schedule: <SavedTimeRange value={savedTiming.after} hour12={hour12} /></div>
             </>}
           </section>}
-          {mode === "edit" && notesFor?.((Object.keys(draft) as (keyof Draft)[]).some((k) => typed[k] !== openingDraft.current[k]))}
+          {mode === "edit" && notesFor?.(changed)}
           {chooseVisibility && !oneDate && !later && (
             <div class="kind-row">
               <span class="lbl">Who can see it</span>

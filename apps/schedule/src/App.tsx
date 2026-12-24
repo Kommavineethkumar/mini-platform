@@ -27,6 +27,8 @@ import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
+import { LandedLine } from "./LandedLine";
+import { useLanded } from "./useLanded";
 import { blockSaid } from "./taskBlocks";
 import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
@@ -769,6 +771,16 @@ export function App() {
     onCannot: setNotice,
     onWritten: (written, said) => fitWritten.current(written, said),
   });
+  // A meeting that landed on time set aside (landedOn.ts): said once the events and the answers to them have been read.
+  const landedMoved = useRef<(undo: Undoable<Room>[], said: string) => void>(() => {});
+  const landed = useLanded({
+    place: room && ownsOverlayRoom() && rs.status !== "loading" && replies.state !== "opening" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading") ? room.scope.key : null,
+    stored, rows: { own: ps.entries, shared: rs.entries }, allMine: room?.scope.kind === "personal", now, hour12, week: fitWeek,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    declined: (o) => whoOf(o)?.mine?.answer === "no", board: labs.fitTasks ? fit : null,
+    roomNow: (own) => (ownsOverlayRoom() ? own ? privateRef.current : roomRef.current : null),
+    onCannot: setNotice, onMoved: (undo, said) => landedMoved.current(undo, said),
+  });
   // Only where the week is drawn and a block can stay on this device.
   const fitShown = labs.fitTasks && fitWhere !== null && (view === "week" || view === "day");
   const fitNarrow = width <= PANEL_NARROW;
@@ -1048,6 +1060,8 @@ export function App() {
     }));
     if (first) offerUndo(others.length ? { ...first, also: others } : first, said, `${said}.`);
   };
+
+  landedMoved.current = ([first, ...others], said) => { if (first) offerUndo(others.length ? { ...first, also: others } : first, said, `${said}.`); };
 
   // "Repeat a week" (Labs, repeatWeek.ts). A copy goes where a new event would: a shared event's to the shared schedule, or to the Only me
   // events where this role cannot add to it, and an Only me event's to the Only me events.
@@ -1609,16 +1623,19 @@ export function App() {
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
-  // One line above the grid at a time: what a search found, a question that waits for an answer, then tasks with no time, then time to hold. None beside the panel.
+  // One line above the grid at a time: what a search found, a question that waits for an answer, then a meeting that landed on planned
+  // time, tasks with no time, then time to hold. None beside the panel, and proposals that wait there come first.
   const someoneAsks = which.open.some((t) => t.asksMe);
-  const fitSays = fitShown && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || fitSays !== null;
-  const fitLine = fitSays && <FitLine fit={fit} says={fitSays} />;
+  const landedSays = (view === "week" || view === "day") && landed.moves.length > 0 && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
+  const fitSays = fitShown && !landedSays && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
+  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || fitSays !== null;
+  const aboveGrid = landedSays ? <LandedLine landed={landed} moves={landed.moves} now={now} hour12={hour12} inSight={(day) => days.includes(day)} />
+    : fitSays && <FitLine fit={fit} says={fitSays} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    return { days: all, said: holdShown || landedSays || fitSays ? null : weekSaid(all, occurrences, mine, now) };
   };
 
   /** The notes of one occurrence, from the event as it is stored. */
@@ -1897,9 +1914,9 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={aboveGrid} />
           )}
-          {!holdShown && fitLine}
+          {!holdShown && aboveGrid}
           <div class="grid-side">
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
@@ -2028,6 +2045,8 @@ export function App() {
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
+          landed={(changed) => <LandedLine landed={landed} now={now} hour12={hour12} inSight={() => true} dialog={{ changed, onMoved: () => setOpen(null) }}
+            moves={landed.moves.filter((m) => m.block.private === editing.private && m.block.eventId === editing.id && (!m.block.repeating || m.block.day === open.day))} />}
           about={forTask(shared && !editing.private ? undefined : editing.value.about, labs.fitTasks
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
           elsewhere={elsewhere}
