@@ -207,6 +207,7 @@ import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
 import { WidgetBeside } from "./palette/WidgetBeside";
+import { WidgetFound } from "./palette/WidgetFound";
 import { widgetOfCommand } from "./widgetGlanceCommands";
 import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
 import { ASK_ID } from "./palette/mention";
@@ -2616,6 +2617,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       {(() => { const w = standalone ? undefined : widgetOfCommand(rowCommand(cur) ?? undefined); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
+      {cur === flat[0] && !asking && everything && !standalone && !sheet && !pasted && !lines.says && !widgetOfCommand(rowCommand(cur) ?? undefined) && <WidgetFound q={q} onClose={close} />}
       <ThingDetail it={cur} />
       {(() => { const s = sortOf(cur); return s ? <SortDetail item={s} find={(id) => actions.find((a) => a.id === id)} /> : null; })()}
       <InProjectDetail it={cur} />

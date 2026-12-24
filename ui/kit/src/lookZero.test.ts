@@ -18,6 +18,13 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
+  '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
+  '.wg[data-wsize="s"] .wv-state-s{display: inline;}',
+  '.wg[data-wsize="s"] .wv-state{gap: var(--sp-05);padding-inline-end: var(--sp-05);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center{flex-direction: row;align-items: center;justify-content: flex-start;gap: var(--sp-2);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center > .wv-cap{white-space: normal;}',
+  '.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring{display: none;}',
   // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
   ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
   // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).

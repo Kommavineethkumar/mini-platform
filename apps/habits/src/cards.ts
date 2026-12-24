@@ -63,7 +63,7 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
   const left = t.total - t.done;
   // A small card has no rows, so it shows one strip for all of them.
   const all = allDays(active);
-  const rows = { title, items, ...(all ? { days: all } : {}), glance: { text: t.total ? `${t.done} of ${t.total}` : "Skipped", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
+  const rows = { title, items, ...(all ? { days: all } : {}), glance: { text: !t.total ? "Skipped" : left ? `${t.done} of ${t.total}` : "All done", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
   // With everything skipped there is nothing to count, so there is no ring.
   if (!t.total) return { kind: "list", subtitle: `${items.length === 1 ? "habit" : "habits"}, skipped`, ...rows };
   return { kind: "progress", progress: { value: t.done, max: t.total, label: left ? `${left} left today` : "All done today" }, ...rows };

@@ -25,16 +25,19 @@ import { overlapsAny, seamHoldWanted } from "../state/seamsOcclusion";
 import { appById, islandOpen, layout, sidebarMode, sidebarSheet, sidebarWidth, toasts } from "../state/store";
 import { visibleInterval } from "../state/visibleInterval";
 import { audienceFilter } from "../state/widgetAudience";
+import { coverAgain, isCovered } from "../state/widgetsCovered";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
 import { ChoiceName } from "./ChoiceName";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
 import { useSaid } from "./useSaid";
+import { WidgetCovered } from "./WidgetCovered";
 import { RedactedView } from "./WidgetView";
 import "./keptWidgets.css";
 
@@ -267,7 +270,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   const refocus = useRef(false);
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
-  const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const own = instanceKey(w.app, w.widget, w.input), covered = isCovered(own), st = widgetStates.value[own];
   const live = useCountdown(st?.data);
   const folded = !!w.folded || tight;
   // Folding and opening swap what is drawn: the focus goes to what took its place.
@@ -288,11 +291,11 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
   };
   const cls = `kw wg-themed${theme.class ? ` ${theme.class}` : ""}`;
   const icon = <WidgetIcon app={w.app} widget={w.widget} size={16} />;
-  const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (!to) desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
+  const swap = (to: boolean) => { refocus.current = !!ref.current?.contains(document.activeElement); if (to) coverAgain(own); else desk.open(w.id); if (!!w.folded !== to) changeKept(w.id, { folded: to }); };
 
   if (folded) {
     // Never more than the widget's glance, as in the top bar, whoever is looking.
-    const chip = live ? topbarChip(audienceFilter(live, def.privacy, "topbar"), def.title) : null;
+    const chip = live ? topbarChip(audienceFilter(live, def.privacy, "topbar", own), def.title) : null;
     return (
       <section ref={ref} class={cls} data-folded="" {...attrs}>
         <button type="button" class="kw-pill kw-move" aria-label={`${chip?.label ?? def.title}. Open the card`} title="Open the card. Drag it, or use the arrow keys, to move it." {...mover.on as object}
@@ -303,10 +306,10 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
     );
   }
 
-  const f = live ? audienceFilter(live, def.privacy, "sidebar") : null;
+  const f = live ? audienceFilter(live, def.privacy, "sidebar", own) : null;
   const full = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const drawn = f?.level === "glance" ? f.glance : undefined;
-  const state = widgetLine(w, st), { line } = state;
+  const state = widgetLine(w, st), line = covered ? null : state.line;
   const rows = ROWS[w.size];
   const act = f?.interactive ? {
     // What is typed in the box outlives a card that folds, or goes for a slide show.
@@ -315,7 +318,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
     run: (a: Parameters<typeof runWidgetButton>[1]) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); },
     runMany: (list: Parameters<typeof runWidgetMany>[1]) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); },
   } as unknown as WgActions : undefined;
-  const body = full ? undefined
+  const body = covered ? <WidgetCovered k={own} title={def.title} /> : full ? undefined
     : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={rows} />
     : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
     : f?.level === "hidden" ? <div class="wv wv-empty">Hidden for privacy.</div>
@@ -351,6 +354,7 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
         <Popover x={menu.x} y={menu.y} width={210} label={`${title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={from(() => openWidgetTarget({ app: w.app, view: def.detail?.view, params: def.detail?.params }))}>Open {name}</MenuItem>
           {canChoose(w) && <MenuItem icon="sliders" onClick={from(() => openChoices("screen", w.id))}>Choose what it shows…</MenuItem>}
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           <MenuSep />
           {SIZES.map((s) => <MenuItem key={s.size} check={w.size === s.size} onClick={from(() => changeKept(w.id, { size: s.size }))}>{s.label}</MenuItem>)}
           <MenuSep />

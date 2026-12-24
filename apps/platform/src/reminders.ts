@@ -5,7 +5,7 @@ import { minutesAhead, wallAt, type InZone } from "@mini/types/reminderDays";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readWidgetWhen } from "@mini/types/widgetWhen";
 import { REMINDER_ACTION, REMINDER_PREFIX, bounded, coded, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen } from "./core";
-import { CAME_KEY, CAME_MOST, EVENING, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type Watch } from "./reminderKeep";
+import { CAME_KEY, CAME_MOST, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type LaterTimes, type Watch } from "./reminderKeep";
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
 export type Reminder = {
@@ -185,7 +185,7 @@ export async function moveReminder(ctx: WorkerCtx, input: { id: string; to: stri
     return { next, undo };
   }
   if (!LATER.includes(input.to as Later)) throw coded("invalid_input", "to is hour, evening, morning or next.");
-  const id = idOf(input.id), now = Date.now(), to = laterAt(input.to as Later, now, zoneHere());
+  const id = idOf(input.id), now = Date.now(), to = laterAt(input.to as Later, now, zoneHere(), laterTimes(ctx.settings));
   const came = (await cameOf(ctx)).find((c) => c.id === id), k = await keptOf(ctx, id);
   if (came) {
     // One that repeats was for the time it came at, so its next times stay as they are.
@@ -288,4 +288,4 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
 }
 
 /** It is before this evening, so that is still somewhere to put a reminder. */
-export const beforeEvening = (now: number): boolean => wallAt(now, zoneHere()).minute < EVENING;
+export const beforeEvening = (now: number, times: LaterTimes): boolean => wallAt(now, zoneHere()).minute < times.evening;
