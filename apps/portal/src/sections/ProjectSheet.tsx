@@ -15,6 +15,7 @@ import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
+import { tellBody, type TellChannel } from "../checkinTell";
 import { placesToStart } from "../projectLike";
 import { byMe } from "../sinceLooked";
 import { bare, fmtDate, fmtTime, plural } from "../util";
@@ -28,6 +29,8 @@ import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
 import { StartLike } from "./StartLike";
+import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
+import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
@@ -35,8 +38,9 @@ import { SinceLooked, milestoneByMe } from "./SinceLooked";
 
 type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "reviews" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search", "reviews"];
-/** A project opens on its shared home (Prompt 21) unless a link asks for another tab. */
-const tabFrom = (t: string | undefined): Tab | null => (TABS as readonly string[]).includes(t ?? "") ? t as Tab : null;
+const WORKSPACE_TABS: readonly Tab[] = ["home", "overview"];
+/** A project, and a workspace, opens on its shared home (Prompt 21) unless a link asks for another tab it has. */
+const tabFrom = (t: string | undefined, tabs: readonly Tab[]): Tab | null => (tabs as readonly string[]).includes(t ?? "") ? t as Tab : null;
 const day = (d: string) => fmtDate(Date.parse(`${d}T00:00:00`));
 
 function assigneeName(t: OrgTask): string {
@@ -66,14 +70,15 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const isProject = row.kind === "project" && !!row.projectId;
   useSharedProject(row, s);
   const linkedMilestone = useLinkedMilestone(row, !!initialTab);
-  const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? (linkedMilestone ? "milestones" : "home") : "overview");
+  const tabs = isProject ? TABS : WORKSPACE_TABS;
+  const [tab, setTab] = useState<Tab>(tabFrom(initialTab, tabs) ?? (isProject && linkedMilestone ? "milestones" : "home"));
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   const places = isProject ? placesToStart(s.role, s.org.workspaces, row.workspaceId) : [];
   const item = isProject && row.projectId ? { kind: "project" as const, id: row.projectId, title: row.name, workspaceId: row.workspaceId, projectId: row.projectId } : undefined;
-  useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
+  useEffect(() => { const t = tabFrom(initialTab, tabs); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
 
@@ -99,8 +104,10 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
       </div>
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
+      {!isProject && <Tabs<Tab> label="Workspace" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }]} />}
       <Panel shows={visibleTab}>
-      {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+      {visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
+        : !isProject ? <WorkspaceHome row={row} tasks={tasks} today={today} />
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} onTab={setTab} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
@@ -295,6 +302,7 @@ function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: Or
   // A previous empty result does not confirm there are still no check-ins after a teammate update.
   const visible = res.data?.length === 0 && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const [writing, setWriting] = useState(false);
+  const [unsaid, setUnsaid] = useState<Unsaid | null>(null);
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
@@ -342,7 +350,8 @@ function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: Or
           </Rows>
         )}
       </Async>
-      {writing && <CheckInDialog row={row} tasks={tasks} today={today} lastPosted={lastPosted} onClose={() => setWriting(false)} onPosted={async () => { setWriting(false); await res.reload(); await onChanged(); }} />}
+      {writing && <CheckInDialog row={row} tasks={tasks} today={today} lastPosted={lastPosted} onClose={() => setWriting(false)} onPosted={async (left) => { setWriting(false); setUnsaid(left ?? null); await res.reload(); await onChanged(); }} />}
+      {unsaid && <NotSaid {...unsaid} onClose={() => setUnsaid(null)} />}
     </div>
   );
 }
@@ -352,13 +361,17 @@ function partOf<T>(res: { data?: T[]; error: unknown }): T[] | null {
   return res.data ?? (res.error && api.isMissingRoute(res.error) ? [] : null);
 }
 
-type CheckInDialogProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; lastPosted: number; onClose: () => void; onPosted: () => Promise<void> };
+type CheckInDialogProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; lastPosted: number; onClose: () => void; /** `unsaid`: the check-in is there, the message about it is not. */ onPosted: (unsaid?: Unsaid) => Promise<void> };
 function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: CheckInDialogProps) {
-  const { account, org } = useSession(), project = row.projectId ?? "";
+  const s = useSession(), { account, org } = s, project = row.projectId ?? "";
   const [now] = useState(() => Date.now());
   // Read when the dialog opens and not again: a reload would move the line while the person writes.
   const milestones = useResource(() => api.milestones(project), [project], false, []);
   const snapshots = useResource(() => api.snapshots(org.id, { project, limit: 100 }), [org.id, project], false, []);
+  const item = project ? { kind: "project" as const, id: project, title: row.name, workspaceId: row.workspaceId, projectId: project } : null;
+  const channels = useTellChannels(item);
+  /** The channel that is ticked, or null. */
+  const sayIn = useRef<TellChannel | null>(null);
   const looking = (milestones.loading && !milestones.data) || (snapshots.loading && !snapshots.data);
   const happened = useMemo(() => (looking ? null : whatHappened({
     projectId: project, tasks: tasks ?? null, milestones: partOf(milestones), snapshots: partOf(snapshots), lastPosted, today, now,
@@ -455,6 +468,9 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
     setSecret(false);
     const finished = latestDraft.current;
     if (Object.keys(updateErrors(finished)).length) return;
+    const to = sayIn.current;
+    // The Portal looks for secrets in a check-in; a message goes past that, so its words are looked at before either is sent.
+    if (to && (looksLikeSecret(finished.title) || looksLikeSecret(finished.body))) { setSecret(true); return; }
     posting.current = true;
     setConfirmation(null);
     try {
@@ -469,10 +485,20 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           else toast(error.message, "error");
           return;
         }
-        if (!active.current) return;
-        projectDid("posted a check-in");
-        toast(`Posted a check-in for ${row.name}`);
-        await onPosted().catch(() => {});
+        if (active.current) projectDid("posted a check-in");
+        else if (!to) return;
+        const done = `Posted a check-in for ${row.name}`;
+        let unsaid: Unsaid | undefined;
+        if (to && item) {
+          // The tick asked for it, so it is also said for someone who has left the page since.
+          const tell = telling(s, to, tellBody(item, finished));
+          try {
+            const waits = await tell.send();
+            if (api.getAccount() === account) toast(waits ? `${done}. ${saidWords(tell, waits)}` : `${done} and said it in ${to.name}`);
+          }
+          catch (e) { unsaid = { tell, why: whyNot(e) }; if (!active.current) notSaid(tell, unsaid.why); }
+        } else toast(done);
+        if (active.current) await onPosted(unsaid).catch(() => {});
       });
     } finally { posting.current = false; }
   };
@@ -528,6 +554,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
         </div>
       </div>
+      {item && channels.length > 0 && <TellLine project={item} channels={channels} disabled={busy} onChange={(to) => { sayIn.current = to; }} />}
     </Dialog>
   );
 }
