@@ -6,6 +6,7 @@ import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { useFindInFile } from "./find/useFindInFile";
+import { useKeepPlace } from "./keepPlace";
 import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
 import { useDragMove } from "./drag/useDragMove";
@@ -894,6 +895,7 @@ export function App() {
   // A file made, renamed, moved or trashed here arrives, leaves or slides to its new place; another folder or filter is another list.
   const shownPaths = useMemo(() => shown.map((e) => e.path), [shown]);
   useListMotion(listRef, shownPaths, { view: [mini.context?.workspace, path, filter, query].join("\u0003") });
+  const keepPlace = useKeepPlace(listRef, [mini.context?.workspace, path, filter, query, sortBy].join("\u0003"), !narrow || !showPreview, selection);
   type ReturnFocus = { target: "list" | "filter"; workspace?: string; finish?: (focused: boolean) => void };
   const focusFilesOnReturn = useRef<ReturnFocus>();
   const canFind = useCallback(() => !!filterRef.current && !composingSearch.current && !fileTextComposing() &&
@@ -2185,7 +2187,7 @@ export function App() {
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "changed", "pictures", "recent", "blocked"] as Filter[]).filter((f) => filter === f || (f === "changed" ? git.here.length > 0 : f === "pictures" ? hasPictures : f === "recent" ? recentCount > 0 || recentUnavailable : f === "blocked" ? blockedCount > 0 : true)).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}{f === "changed" && git.here.length > 0 && <span class="git-count">{git.here.length.toLocaleString("en-US")}</span>}</Chip>)}</div>
         {(bannersOpen ? banners : banners.slice(0, 1)).map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
         {banners.length > 1 && <button type="button" class="banner-more" aria-expanded={bannersOpen} onClick={() => setBannersOpen((v) => !v)}>{bannersOpen ? "Show fewer" : `${banners.length - 1} more`}</button>}
-        {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : !listDrawn ? <PicturesGrid entries={shown as FileEntry[]} selection={selection} listRef={listRef} onOpen={(entry) => { pointAtRow(); selectEntry(entry, narrow); }} /> : <div class={`file-list mini-scroll-fade${picking.active ? " picking" : ""}${tree.on ? " tree" : ""}`} id={`${listId}-list`} ref={listRef} role="listbox" {...tree.box} aria-multiselectable={picking.on || undefined} aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onContextMenu={rowMenu.onMenu} onKeyDown={(e) => { if (!rowMenu.onKey(e, listKeyRow(e))) onListKey(e); }}>
+        {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : !listDrawn ? <PicturesGrid entries={shown as FileEntry[]} selection={selection} listRef={listRef} onOpen={(entry) => { pointAtRow(); selectEntry(entry, narrow); }} /> : <div class={`file-list mini-scroll-fade${picking.active ? " picking" : ""}${tree.on ? " tree" : ""}`} id={`${listId}-list`} ref={listRef} onScroll={keepPlace} role="listbox" {...tree.box} aria-multiselectable={picking.on || undefined} aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onContextMenu={rowMenu.onMenu} onKeyDown={(e) => { if (!rowMenu.onKey(e, listKeyRow(e))) onListKey(e); }}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
           {shown.map((entry, index) => {
             const name = entry.path.split("/").at(-1) || entry.path;

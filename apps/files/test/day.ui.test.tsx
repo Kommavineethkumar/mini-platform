@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+// An ordinary day in Files: look for something, go through several files, rename them, put one back. The view runs against
+// the real worker on a fake disk (the set-up of keyboard.ui.test.tsx).
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+import { menuItem, moreButton } from "./menus";
+
+const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
+vi.mock("../src/api", () => {
+  const ctx = () => disk.fake.ctx;
+  return {
+    explain: (e: unknown) => String((e as Error).message),
+    api: {
+      // The host lists folders first, then by lower-cased name (crates/mini-caps/src/fs.rs); the fake disk keeps no order.
+      list: async (path = "", includeHidden = false) => {
+        const reply = await worker["files.list.v1"]({ path, includeHidden }, ctx());
+        const lower = (name: string) => name.toLowerCase();
+        reply.entries.sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || (lower(a.name) < lower(b.name) ? -1 : lower(a.name) > lower(b.name) ? 1 : 0));
+        return reply;
+      },
+      search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
+      read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
+      write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
+      create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
+      rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
+      checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
+      diff: (id: string) => worker["files.checkpoint.diff.v1"]({ id }, ctx()),
+      recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
+      bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
+      trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
+      trash: () => worker["files.trash.list.v1"](undefined, ctx()),
+      restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
+      emptyTrash: () => worker["files.trash.empty.v1"](undefined, ctx()),
+      copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
+      move: (path: string, to: string) => worker["files.move.v1"]({ path, to }, ctx()),
+    },
+  };
+});
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), settings: {} as Record<string, unknown>, slot: "full-page" }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  context: { workspace: "fixture" },
+  get settings() { return sdk.settings; },
+  view: { params: {}, get slot() { return sdk.slot; } },
+  on: () => () => {},
+  handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
+  ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  kv: {
+    get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
+    set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
+  },
+} }));
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const root = document.body.appendChild(document.createElement("div"));
+afterEach(async () => {
+  await act(() => render(null, root));
+  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear(); sdk.settings = {}; sdk.slot = "full-page";
+});
+
+async function mount(files: Record<string, string>) {
+  disk.fake = fakeCtx(files);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
+  await settle();
+}
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
+const need = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`no ${what}`); return value; };
+const focused = () => document.activeElement as HTMLElement;
+const button = (name: string) => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name), name);
+/** Focus a control and press it, as Enter does. */
+const press = async (el: HTMLElement) => { await act(async () => { el.focus(); el.click(); }); await settle(); };
+const fileAction = async (name: string) => { await press(need(moreButton(root, "file"), "file More")); await press(need(menuItem(name), name)); };
+const list = () => need(root.querySelector<HTMLElement>('[role="listbox"]'), "list");
+const cursor = () => list().querySelector('[aria-selected="true"]')?.getAttribute("title");
+const key = async (name: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", { key: name, ...init, bubbles: true, cancelable: true });
+  await act(async () => { focused().dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const opened = (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title h2")?.textContent).toBe(name));
+
+const row = (path: string) => need(list().querySelector<HTMLElement>(`[role="option"][title="${path}"]`), path);
+
+it("is where the person left the list when they come back from a file in a narrow pane", async () => {
+  sdk.slot = "sidebar-panel";
+  await mount(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${String(i + 10)}.txt`, "x"])));
+  list().scrollTop = 600;
+  await act(async () => { list().dispatchEvent(new Event("scroll")); });
+  await press(row("f40.txt"));
+  await opened("f40.txt");
+  // A box that is not drawn loses its place, and may say so.
+  list().scrollTop = 0;
+  await act(async () => { list().dispatchEvent(new Event("scroll")); });
+  await press(button("Back to files"));
+  expect(list().scrollTop).toBe(600);
+});
