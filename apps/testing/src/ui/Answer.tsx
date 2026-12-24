@@ -149,7 +149,7 @@ function KeepDialog({ m, req, pick, onClose }: { m: Tests; req: Req; pick: Picke
     m.say(`Write {{${n}}} in the next request to use it`);
   };
   return (
-    <Dialog title="Keep this value for the next requests" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
+    <Dialog title="Keep this value for the next requests" width={420} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={keep} disabled={!ok}>Keep value</Button></>}
       sub={<>Every time this request is sent, what comes at <code>{sayPlace(pick.path)}</code> is kept{hide ? "" : <> (now <b>{plainOf(pick.raw).slice(0, 60)}</b>)</>}.</>}>
       <Field label="Name" value={name} mono onInput={setName} onEnter={keep} error={taken ? "This request already keeps something under that name." : undefined} hint={n && !taken ? <>Use it as <code>{`{{${n}}}`}</code> in an address, a header or a body.</> : undefined} />
     </Dialog>

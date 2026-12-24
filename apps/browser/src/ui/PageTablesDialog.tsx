@@ -61,7 +61,8 @@ function Panel({ tabId }: { tabId: string }) {
   const says = SAYS[now.state === "ready" ? "none" : now.state];
   return (
     <Dialog title={TITLE} width={640} onClose={close} footer={<Button onClick={close}>Close</Button>}>
-      <EmptyPanel key={now.state} size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
+      {/* One panel for every state: it keeps the keyboard when its own button goes with the press, and puts it on the next one there is. */}
+      <EmptyPanel size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
         action={"again" in says ? { label: says.again, onClick: start } : undefined} />
     </Dialog>
   );

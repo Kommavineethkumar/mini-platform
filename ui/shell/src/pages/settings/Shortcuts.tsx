@@ -21,6 +21,7 @@ import { loadCommands } from "../../frame/commandsLoader";
 import { LAUNCHER_GROUP, cmdForRow, rowEntries } from "../../frame/picker/rowKeys";
 import { launcherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { isTab } from "../common/rowKeys";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { Gestures } from "./Gestures";
@@ -270,6 +271,7 @@ export function Shortcuts(props: PageProps) {
   const groups = groupCatalog(shown);
   // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
   const rowsBox = useRef<HTMLDivElement>(null);
+  useRowStops(() => rowsBox.current, ".sc-row", shown.length > STOPS_FROM);
   useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
@@ -305,7 +307,7 @@ export function Shortcuts(props: PageProps) {
     return (
       <div key={e.cmd} class="set-row sc-row" data-flip-key={e.cmd} data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
-          <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
+          <div class="ti">{e.title}{changed && <span class="set-changed sc-changed" title="Changed from default"><span class="sr-only"> Changed from default</span></span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
           {recHere?.message && <div class="su sc-msg" id="sc-rec-help">{recHere.message}</div>}
           {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new shortcut. Esc cancels."}</div>}

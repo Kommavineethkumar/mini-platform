@@ -1,6 +1,6 @@
 // “Coming up”: what to decide, what waits to be paid, then the payments by when they come, and what is over folded away.
-import { Button, Disclosure, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
-import { Fragment } from "preact";
+import { Button, Disclosure, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useRef } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
@@ -42,15 +42,17 @@ function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onK
   );
 }
 
-/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
-  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
   const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0);
-  const step = e.key === "ArrowDown" ? 1 : -1;
+  const at = rows.indexOf(row), aim = listStep(e.key, at, rows.length);
+  if (aim === null || aim === at) return;
+  const step = e.key === "ArrowDown" || e.key === "Home" ? 1 : -1;
   // Not every row has the button: it goes on to the next one that does.
-  for (let i = rows.indexOf(row) + step; rows[i]; i += step) {
+  for (let i = aim; rows[i]; i += step) {
     const to = rows[i]?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`);
     if (!to) continue;
     e.preventDefault();
@@ -59,10 +61,16 @@ export function moveRows(e: KeyboardEvent): void {
   }
 }
 
+/** Groups of rows under one roof, drawn when there is something to list: the same keys, and the keyboard stays when a row goes. */
+export function Rows({ box, children }: { box: RefObject<HTMLDivElement>; children: ComponentChildren }) {
+  useKeepFocus(box);
+  useRowStops(box);
+  // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
+  return <div ref={box} class="bi-groups" onKeyDown={moveRows}>{children}</div>;
+}
+
 export function BillList({ data, held, openId, ...on }: Acts & { data: Overview; held: Held; openId: string | null }) {
   const list = useRef<HTMLDivElement>(null), m = useMoney();
-  useKeepFocus(list);
-  useRowStops(list);
   const shown = data.bills.map((b) => held.get(b.id) ?? b).sort(byWhen), now = new Map(data.bills.map((b) => [b.id, b]));
   const over = shown.filter((b) => b.group === "over"), gone = over.filter((b) => b.cancelled), amounts = shown.map(rowAmount);
   // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.
@@ -70,8 +78,7 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
   useListMotion(list, [...(data.decisions.length ? ["decide"] : []), ...data.decisions.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
-    <div ref={list} class="bi-groups" onKeyDown={moveRows}>
+    <Rows box={list}>
       {data.decisions.length > 0 && (
         <section aria-labelledby="bi-decide">
           <h2 id="bi-decide" class="bi-group" data-now="" data-flip-key="decide">Decide soon</h2>
@@ -93,6 +100,6 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
           <ul class="bi-card" role="list">{over.map((b) => row(b, over.map((x) => x.perYear)))}</ul>
         </Disclosure>
       )}
-    </div>
+    </Rows>
   );
 }

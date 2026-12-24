@@ -312,7 +312,7 @@ async function openTemplates(root: HTMLElement) {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
   if (!more) throw new Error("Missing More actions button");
   await act(() => more.click());
-  expect(labelledSelect(root, "Show").value).toBe("listings");
+  expect(root.querySelector<HTMLSelectElement>('select[aria-label="Show"]')?.value).toBe("listings");
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Templates");
   if (!item) throw new Error("Missing Templates in More actions");
   await act(() => item.click());
