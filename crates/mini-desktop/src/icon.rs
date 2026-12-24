@@ -26,14 +26,21 @@ pub fn tray_rgba() -> (Vec<u8>, u32, bool) {
     }
 }
 
-/// The tray icon with `mark` drawn in its top-right corner: a dot for something waiting, a larger one when it is
-/// urgent. A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints
-/// it; a coloured icon gets a blue or an orange dot. A clear ring keeps the dot apart from the artwork.
-pub fn tray_rgba_marked(mark: crate::glance::TrayMark) -> (Vec<u8>, u32, bool) {
-    use crate::glance::TrayMark;
+/// The tray icon with what it has to say drawn on it: the face says what Mini is doing (three dots while something is at work;
+/// closed eyes and half strength while paused), the top-right corner says it needs the person (a dot, a larger one when it is
+/// urgent). A template image (macOS) can only carry shape, so its dot is black like the rest and the menu bar tints it; a coloured
+/// icon gets a blue or an orange dot. A clear ring keeps the dot apart from the artwork.
+pub fn tray_rgba_showing(look: crate::glance::TrayLook) -> (Vec<u8>, u32, bool) {
     let (mut rgba, side, template) = tray_rgba();
+    draw_face(&mut rgba, side, template, look.face);
+    draw_mark(&mut rgba, side, template, look.mark);
+    (rgba, side, template)
+}
+
+fn draw_mark(rgba: &mut [u8], side: u32, template: bool, mark: crate::glance::TrayMark) {
+    use crate::glance::TrayMark;
     let (radius, colour) = match mark {
-        TrayMark::None => return (rgba, side, template),
+        TrayMark::None => return,
         TrayMark::Waiting => (side as f32 * 0.17, [10, 132, 255, 255]),
         TrayMark::Urgent => (side as f32 * 0.24, [255, 149, 0, 255]),
     };
@@ -51,7 +58,64 @@ pub fn tray_rgba_marked(mark: crate::glance::TrayMark) -> (Vec<u8>, u32, bool) {
             }
         }
     }
-    (rgba, side, template)
+}
+
+/// The drawing units of the mark (`assets/brand/mini-tray-template.svg`, a 64 x 64 canvas): the open eyes it comes with, which the
+/// other faces cover before they draw their own.
+const EYES: [(f32, f32); 2] = [(26.0, 31.0), (38.0, 31.0)];
+const EYE_R: f32 = 4.0;
+/// Working: three dots, as a message being written shows them.
+const DOTS: [(f32, f32); 3] = [(20.0, 31.5), (32.0, 31.5), (44.0, 31.5)];
+/// Paused: each closed eye is a bar with round ends, half this long and half this high.
+const SHUT: [(f32, f32); 2] = [(25.0, 31.0), (39.0, 31.0)];
+const SHUT_HALF: (f32, f32) = (5.0, 1.8);
+/// How strong the mark of a paused Mini is.
+const PAUSED_ALPHA: f32 = 0.5;
+
+fn draw_face(rgba: &mut [u8], side: u32, template: bool, face: crate::glance::TrayFace) {
+    use crate::glance::TrayFace;
+    if face == TrayFace::Idle {
+        return;
+    }
+    // Where the mark's canvas is in the image: all of it for the template, inside its tile for the coloured icon
+    // (`assets/brand/mini-icon-flat.svg` scales it by 11.378 on a 1024 px canvas, centred).
+    let k = if template { side as f32 / 64.0 } else { side as f32 * 11.378 / 1024.0 };
+    let at = |v: f32| side as f32 / 2.0 + (v - 32.0) * k;
+    // The middle of the flower, and what the eyes are drawn in: a hole in the template, the tile's ink in the coloured icon.
+    let (skin, ink) = if template { ([0, 0, 0, 255], None) } else { ([252, 158, 61, 255], Some([33.0, 23.0, 66.0])) };
+    let round = |x: f32, y: f32, (cx, cy): (f32, f32), r: f32| (x - at(cx)).hypot(y - at(cy)) <= r;
+    let drawn = |x: f32, y: f32| match face {
+        TrayFace::Idle => false,
+        TrayFace::Working => DOTS.iter().any(|c| round(x, y, *c, EYE_R * k)),
+        // The distance to the middle line of the bar: a line with round ends.
+        TrayFace::Paused => SHUT.iter().any(|(cx, cy)| {
+            let past = ((x - at(*cx)).abs() - (SHUT_HALF.0 - SHUT_HALF.1) * k).max(0.0);
+            past.hypot(y - at(*cy)) <= SHUT_HALF.1 * k
+        }),
+    };
+    const SUB: u32 = 4;
+    for y in 0..side {
+        for x in 0..side {
+            let px = &mut rgba[((y * side + x) * 4) as usize..][..4];
+            let (mx, my) = (x as f32 + 0.5, y as f32 + 0.5);
+            if EYES.iter().any(|c| round(mx, my, *c, EYE_R * k + 1.0)) {
+                px.copy_from_slice(&skin);
+            }
+            let hits = (0..SUB * SUB).filter(|i| drawn(x as f32 + ((i % SUB) as f32 + 0.5) / SUB as f32, y as f32 + ((i / SUB) as f32 + 0.5) / SUB as f32)).count();
+            let cover = hits as f32 / (SUB * SUB) as f32;
+            match ink {
+                None => px[3] = (px[3] as f32 * (1.0 - cover)).round() as u8,
+                Some(ink) => {
+                    for (c, i) in px.iter_mut().zip(ink) {
+                        *c = (*c as f32 + (i - *c as f32) * cover).round() as u8;
+                    }
+                }
+            }
+            if face == TrayFace::Paused {
+                px[3] = (px[3] as f32 * PAUSED_ALPHA).round() as u8;
+            }
+        }
+    }
 }
 
 /// macOS: Mini runs from a `Mini.app` bundle, whose Dock icon is its own glass icon (`Assets.car`).
@@ -114,11 +178,12 @@ mod tests {
 
     #[test]
     fn the_tray_mark_is_a_dot_in_the_corner_and_urgent_is_larger() {
-        use crate::glance::TrayMark;
+        use crate::glance::{TrayLook, TrayMark};
         let (plain, side, template) = super::tray_rgba();
-        assert_eq!(super::tray_rgba_marked(TrayMark::None), (plain.clone(), side, template));
-        let changed = |m| {
-            let (marked, s, t) = super::tray_rgba_marked(m);
+        assert_eq!(super::tray_rgba_showing(TrayLook::default()), (plain.clone(), side, template));
+        let changed = |mark| {
+            let m = mark;
+            let (marked, s, t) = super::tray_rgba_showing(TrayLook { mark, ..Default::default() });
             assert_eq!((marked.len(), s, t), (plain.len(), side, template));
             // The corner pixel of the dot's box is opaque in the dot's centre, and nothing left of centre changed.
             let centre = ((side as f32 * 0.2) as u32 * side + side - (side as f32 * 0.2) as u32) as usize * 4;
@@ -133,6 +198,94 @@ mod tests {
         };
         let (waiting, urgent) = (changed(TrayMark::Waiting), changed(TrayMark::Urgent));
         assert!(waiting > 0 && urgent > waiting, "waiting {waiting}, urgent {urgent}");
+    }
+
+    /// Both artworks, whatever this computer uses: the template of a Mac and the coloured icon of the others.
+    fn both(look: crate::glance::TrayLook) -> [(Vec<u8>, u32, bool); 2] {
+        const T: &[u8] = include_bytes!("../../../assets/brand/mini-tray-template-36.rgba");
+        [(T.to_vec(), 36, true), (super::WINDOW_RGBA.to_vec(), super::WINDOW_SIDE, false)].map(|(mut px, side, template)| {
+            super::draw_face(&mut px, side, template, look.face);
+            super::draw_mark(&mut px, side, template, look.mark);
+            (px, side, template)
+        })
+    }
+
+    #[test]
+    fn each_face_is_its_own_picture_and_keeps_the_outline() {
+        use crate::glance::{TrayFace, TrayLook, TrayMark};
+        let show = |face| both(TrayLook { face, mark: TrayMark::None });
+        let (idle, working, paused) = (show(TrayFace::Idle), show(TrayFace::Working), show(TrayFace::Paused));
+        for i in 0..2 {
+            let (side, template) = (idle[i].1 as usize, idle[i].2);
+            // Is the pixel at this place of the mark's canvas an eye: a hole in the template, dark in the coloured icon?
+            let k = if template { side as f32 / 64.0 } else { side as f32 * 11.378 / 1024.0 };
+            let eye = |px: &[u8], x: f32, y: f32| {
+                let at = |v: f32| (side as f32 / 2.0 + (v - 32.0) * k) as usize;
+                let p = &px[(at(y) * side + at(x)) * 4..][..4];
+                if template { p[3] < 80 } else { p[0] < 120 }
+            };
+            assert_eq!([20.0, 26.0, 32.0, 38.0, 44.0].map(|x| eye(&idle[i].0, x, 31.0)), [false, true, false, true, false], "two eyes");
+            assert_eq!([20.0, 26.0, 32.0, 38.0, 44.0].map(|x| eye(&working[i].0, x, 31.5)), [true, false, true, false, true], "three dots, and no eyes left behind");
+            assert!(!eye(&paused[i].0, 26.0, 28.2) || template, "closed: nothing above the line");
+            // The outline is the mark's own in all three, and a paused one is half as strong.
+            for (n, p) in idle[i].0.chunks(4).enumerate() {
+                let row = n / side;
+                if row < side / 3 {
+                    assert_eq!(&working[i].0[n * 4..n * 4 + 4], p);
+                    assert_eq!(paused[i].0[n * 4 + 3], (p[3] as f32 * super::PAUSED_ALPHA).round() as u8);
+                }
+            }
+            if template {
+                assert!(working[i].0.chunks(4).chain(paused[i].0.chunks(4)).all(|p| p[3] == 0 || p[..3].iter().all(|c| *c < 8)), "a template stays shape only");
+            }
+        }
+    }
+
+    #[test]
+    fn a_paused_mini_that_needs_the_person_keeps_a_dot_at_full_strength() {
+        use crate::glance::{TrayFace, TrayLook, TrayMark};
+        for (px, side, _) in both(TrayLook { face: TrayFace::Paused, mark: TrayMark::Waiting }) {
+            let c = (side as f32 * 0.17) as usize;
+            assert_eq!(px[(c * side as usize + side as usize - 1 - c) * 4 + 3], 255);
+        }
+    }
+
+    /// Writes every look on a light and a dark bar, enlarged, as `tray-looks.ppm`: `MINI_TRAY_LOOKS=<folder> cargo test -p mini-desktop --lib tray_looks -- --ignored`.
+    #[test]
+    #[ignore = "makes a picture for a person to look at"]
+    fn tray_looks() {
+        use crate::glance::{TrayFace, TrayLook, TrayMark};
+        let looks = [
+            (TrayFace::Idle, TrayMark::None),
+            (TrayFace::Working, TrayMark::None),
+            (TrayFace::Idle, TrayMark::Waiting),
+            (TrayFace::Working, TrayMark::Waiting),
+            (TrayFace::Idle, TrayMark::Urgent),
+            (TrayFace::Paused, TrayMark::None),
+            (TrayFace::Paused, TrayMark::Waiting),
+        ];
+        const CELL: usize = 160;
+        let (w, h) = (CELL * looks.len(), CELL * 4);
+        let mut out = vec![0u8; w * h * 3];
+        for (col, (face, mark)) in looks.into_iter().enumerate() {
+            for (art, (px, side, template)) in both(TrayLook { face, mark }).into_iter().enumerate() {
+                for (dark, ground) in [236.0f32, 40.0].into_iter().enumerate() {
+                    for y in 0..CELL {
+                        for x in 0..CELL {
+                            let inside = |v: usize| (8..CELL - 8).contains(&v).then(|| (v - 8) * side as usize / (CELL - 16));
+                            let p = inside(x).zip(inside(y)).map_or([0; 4], |(sx, sy)| px[(sy * side as usize + sx) * 4..][..4].try_into().unwrap());
+                            let a = p[3] as f32 / 255.0;
+                            for c in 0..3 {
+                                let ink = if template { [0.0, 255.0][dark] } else { p[c] as f32 };
+                                out[(((art * 2 + dark) * CELL + y) * w + col * CELL + x) * 3 + c] = (ground + (ink - ground) * a) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let dir = std::env::var("MINI_TRAY_LOOKS").expect("a folder in MINI_TRAY_LOOKS");
+        std::fs::write(std::path::Path::new(&dir).join("tray-looks.ppm"), [format!("P6 {w} {h} 255\n").into_bytes(), out].concat()).unwrap();
     }
 
     #[test]
