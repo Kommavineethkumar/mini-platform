@@ -207,7 +207,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
-          {!focusMode && <MenuItem icon="columns" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
+          {!focusMode && <MenuItem icon="window" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
           {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}

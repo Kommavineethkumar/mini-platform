@@ -154,7 +154,7 @@ function withList(rest: string, at: NameAt): { found: string[]; others: string[]
   return found.length ? { found, others, used } : null;
 }
 
-/** Names after "with" (and "@name"), matched only to people known here: the whole name, or a first name only one of them has. */
+/** Names after "with" or "w/" (and "@name"), matched only to people known here: the whole name, or a first name only one of them has. */
 function takePeople(text: string, names: string[], notes: string[]): { text: string; people: string[] } {
   const known = new Map<string, string>();
   for (const raw of names) { const n = spaced(raw); if (n && !n.includes(",") && !known.has(n.toLowerCase())) known.set(n.toLowerCase(), n); }
@@ -193,7 +193,7 @@ function takePeople(text: string, names: string[], notes: string[]): { text: str
     if (found) add(found.name);
     out = out.slice(0, i) + CUT + out.slice(i + 2 + (found?.used ?? 0));
   }
-  const start = /\bwith\s+/gi;
+  const start = /(?:\bwith\s+|(?<!\S)w\/\s*)/gi;
   for (let m = start.exec(out); m; m = start.exec(out)) {
     const list = withList(out.slice(m.index + m[0].length), at);
     if (!list) continue;
@@ -344,9 +344,11 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
       || cut(`${lead}${BEFORE}(\\d{1,2})m\\b`, ([m]) => lasting(Number(m))));
   }
   if (start === null) {
-    cut(`${said}${TIME}${UNITS}`, (g) => {
+    cut(`${said}${TIME}${UNITS}`, (g, m) => {
       const [dayBefore, word, sign] = g, c = clockOf(g.slice(3, 8));
-      if (!c || !(c.sure || sign || word?.toLowerCase() === "at")) return null;
+      // Beside a day "12.30" is a time, and so is a bare hour that ends the line: "Coffee Mon 10".
+      const after = text.slice(m.index + m[0].length), beside = g[4] === "." ? !!dayBefore || new RegExp(`^\\s*${DAY}`).test(after) : !!dayBefore && new RegExp(`^[\\s,.${CUT}]*$`).test(after);
+      if (!c || !(c.sure || sign || beside || word?.toLowerCase() === "at")) return null;
       start = readings(c, part)[0] ?? null;
       return dayBefore ? DAY : CUT;
     });
@@ -437,7 +439,7 @@ export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   const chips: Chip[] = [];
   // Any ordinary day tells a clock time: the real one may be a day on which clocks change.
   const at = (minute: number) => new Date(2001, 0, 1, 0, minute).getTime();
-  if (t.day !== null && t.dayNamed) chips.push({ icon: "clock", text: `${daySaid(t.day, now)}${t.last === undefined ? "" : ` to ${daySaid(t.last, now)}`}` });
+  if (t.day !== null && t.dayNamed) chips.push({ icon: "cal", text: `${daySaid(t.day, now)}${t.last === undefined ? "" : ` to ${daySaid(t.last, now)}`}` });
   if (t.start !== null) chips.push({ icon: "clock", text: t.ends && t.length !== null ? rangeLabel(at(t.start), at(t.start + t.length), hour12) : clock(at(t.start), hour12) });
   if (t.length !== null && !t.ends) chips.push({ icon: "clock", text: lengthSaid(t.length) });
   if (t.people.length) chips.push({ icon: "users", text: `With ${listed(t.people)}` });

@@ -9,7 +9,9 @@ import { Home } from "./Home";
 import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
-import { readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
+import { pictureBlob, readSentPicture } from "@mini/sdk/picture";
+import { shrinkPicture } from "./media";
+import { pictureArrival, readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
 import { AddToSession, type AddTo } from "./AddToSession";
 import { openCardSource } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
@@ -239,23 +241,25 @@ export function App() {
       }
       // Words and pages from any app (arrivals.ts). An intent carries no id, so one that comes with the view's first params, or
       // again, is checked against those already offered here; any other is a fresh press.
-      const words = readSent(params, parseIntentBack);
-      if (words) {
+      const picture = readSentPicture(params), words = picture ? null : readSent(params, parseIntentBack);
+      if (picture || words) {
         const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
         const order = ++delivery;
         let seen: string[] = [];
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
         if ((how?.initial || how?.redelivered) && seen.includes(id)) return;
-        const from = words.ok ? words.value.from : words.from;
+        const from = picture ? (picture === "unreadable" ? (params as { from?: string }).from : picture.from) : words?.ok ? words.value.from : words?.from;
         // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
         const apps = from && !senderName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
+        // A picture is drawn again here, small: that copy is all the session keeps of it.
+        const blob = picture && picture !== "unreadable" ? pictureBlob(picture) : null, media = blob && await shrinkPicture(blob);
         if (!mounted || order < accepted) return;
         accepted = order;
         setCarry(null);
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
-        const value = words.ok ? sentArrival(words.value, params, apps) : null;
+        const value = picture ? (picture !== "unreadable" && media ? pictureArrival(picture, media, apps) : null) : words?.ok ? sentArrival(words.value, params, apps) : null;
         if (value?.cards.length) ask(value);
-        else refuse(sentProblem(words.ok ? "empty" : words.reason, senderName(from, apps)));
+        else refuse(sentProblem(picture ? "picture" : !words || words.ok ? "empty" : words.reason, senderName(from, apps)));
         return;
       }
       const cards = readCardsArrival(params, Date.now());

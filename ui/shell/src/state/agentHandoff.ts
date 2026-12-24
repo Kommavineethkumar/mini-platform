@@ -40,11 +40,13 @@ const withoutProject = (params: Record<string, unknown>): Record<string, unknown
   const { forProject: _project, start: _start, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
+/** A picture sent to a board or a session is on it, or offered, from the first delivery; kept with the pane it would weigh down the saved layout. */
+const PICTURE_ONCE: ReadonlySet<string> = new Set(["dev.mini.canvas", "dev.mini.creative"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (PICTURE_ONCE.has(appId) && params.intent === "share.file") || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

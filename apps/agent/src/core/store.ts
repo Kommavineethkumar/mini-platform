@@ -6,6 +6,7 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
@@ -276,6 +277,9 @@ export const K = {
   tune: (runId: string) => `tune:${runId}`,
   /** Moments of a run that the person can go back to (core/liveboard/moments.ts). */
   moments: (runId: string) => `moments:${runId}`,
+  /** Pictures given on the board that the run has not taken yet: their message ids, and each picture (core/liveboard/pictures.ts). */
+  pictures: (runId: string) => `pictures:${runId}`,
+  picture: (runId: string, id: string) => `picture:${runId}:${id}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -2221,6 +2225,7 @@ export class AgentStore {
       await this.deleteKey(K.ctl(rid));
       await this.deleteKey(K.tune(rid));
       await this.deleteKey(K.moments(rid));
+      await dropPictures(this.kv, rid);
     }
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
@@ -2286,7 +2291,7 @@ export class AgentStore {
         // A run is gone once its record is the permanent run tombstone (a missing record is not proof: a save in flight
         // could still land it untracked) and its flags are gone.
         if (!isRunTombstone(await this.kv.get<unknown>(K.run(rid)))) { left.push(rid); continue; }
-        for (const k of [K.stop(rid), K.ctl(rid), K.tune(rid), K.moments(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
+        for (const k of [K.stop(rid), K.ctl(rid), K.tune(rid), K.moments(rid), K.pictures(rid)]) if ((await this.kv.get<unknown>(k)) !== undefined) { left.push(rid); break; }
       }
       const index = await this.rawRuns();
       const registry = await this.registeredRuns(id);
@@ -2551,6 +2556,7 @@ export class AgentStore {
           await this.deleteKey(K.ctl(rid));
           await this.deleteKey(K.tune(rid));
           await this.deleteKey(K.moments(rid));
+          await dropPictures(this.kv, rid);
         }
         if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
         await this.unregisterRuns(id, runs);
@@ -3031,6 +3037,7 @@ export class AgentStore {
         await this.kv.delete(K.ctl(old.id));
         await this.kv.delete(K.tune(old.id));
         await this.kv.delete(K.moments(old.id));
+        await dropPictures(this.kv, old.id);
         this.indexed.delete(old.id);
       } catch {
         // Best effort: a record left behind costs space, never correctness.

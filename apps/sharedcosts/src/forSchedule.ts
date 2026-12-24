@@ -6,11 +6,12 @@ import { dayName, isDay } from "./days";
 import { type Entry, type Group, isPayment } from "./group";
 import { comingUp, nextOf } from "./monthly";
 
-export function costDates(groups: readonly { group: Pick<Group, "id" | "name">; entries: readonly Entry[] }[], { to }: DatesInput, today: string): DateItem[] {
-  return groups.flatMap(({ group: { id, name }, entries }): DateItem[] => {
-    const open = { view: "main", params: { group: id } }, coming = comingUp(entries);
+/** In a group that a team shares, only the costs that the person has a part in: the others are nothing to think of for them. */
+export function costDates(groups: readonly { group: Pick<Group, "id" | "name" | "people" | "team">; entries: readonly Entry[] }[], { to }: DatesInput, today: string): DateItem[] {
+  return groups.flatMap(({ group: { id, name, people, team }, entries }): DateItem[] => {
+    const open = { view: "main", params: { group: id } }, coming = comingUp(entries), me = people.find((p) => p.me)?.id;
     return entries.flatMap((last): DateItem[] => {
-      if (isPayment(last) || !coming.has(last.id)) return [];
+      if (isPayment(last) || !coming.has(last.id) || (team && ![...last.paid, ...last.of].some(([p]) => p === me))) return [];
       const title = `${keptLine(last.what, DATES_LIMITS.title - name.length - 2) ?? ""}, ${name}`, out: DateItem[] = [];
       // The first one waits until it is added, so once its day is over it is something for today. Of the others only those still ahead count.
       for (let c = nextOf(last), first = true; c && isDay(c.date) && (first || c.date <= to); c = nextOf({ ...c, at: 0 }), first = false) {

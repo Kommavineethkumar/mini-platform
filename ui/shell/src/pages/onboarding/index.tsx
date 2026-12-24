@@ -229,10 +229,10 @@ export function OnboardingPage(props: PageProps) {
   const pack = picked ?? offered.filter((e) => e.installed || installedIds.includes(e.packageId) || defaultSelection(offered).includes(e.packageId)).map((e) => e.packageId);
   const drawn: PreviewApp[] = offered.filter((e) => e.installed || installedIds.includes(e.packageId) || pack.includes(e.packageId)).map((e) => {
     const has = e.installed || installedIds.includes(e.packageId) || rows[e.packageId] === "installed";
-    return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> };
+    return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={64} /> };
   });
 
-  const inHand = step === "done" && goal ? { id: goal.id, panes: goal.open.flatMap((o) => { const e = offered.find((x) => x.packageId === o.app); return e ? [{ id: o.app, name: e.name, art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> }] : []; }) } : undefined;
+  const inHand = step === "done" && goal ? { id: goal.id, panes: goal.open.flatMap((o) => { const e = offered.find((x) => x.packageId === o.app); return e ? [{ id: o.app, name: e.name, art: <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={64} /> }] : []; }) } : undefined;
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
@@ -513,7 +513,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
                 return (
                   <button key={e.packageId} type="button" class={`onb-app${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
                     onClick={() => { if (!e.installed) toggle(e.packageId); }}>
-                    <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={26} />
+                    <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={26} />
                     <span class="tx"><span class="nm">{e.name}</span><span class="ds">{appLine(e)}</span></span>
                     <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
                   </button>
@@ -1461,7 +1461,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           const st = rows[e.packageId]!;
           return (
             <div class="onb-row" data-state={st} data-app={e.packageId}>
-              <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
+              <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={44} />
               <span class="onb-row-nm" title={e.name}>{e.name}</span>
               <span class="onb-st">
                 {st === "installing" ? <Breath size={6} />
@@ -1509,7 +1509,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     </>
   );
   if (goals.length > 0) {
-    const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} name={e?.name ?? id} category={e?.category} size={32} />; };
+    const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} packId={id} name={e?.name ?? id} category={e?.category} size={32} />; };
     return (
       <Frame title="What do you want to do first?" sub="Pick one and Mini opens it, ready to work."
         left={<span class="onb-count">{busy ? (total ? `Adding your starter apps, ${settled} of ${total}` : "Adding your starter apps") : "You’re all set"}</span>}
