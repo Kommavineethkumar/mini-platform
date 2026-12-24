@@ -426,7 +426,7 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
   | "filefinder" | "fileflags" | "foldersetup" | "newhere"
@@ -2657,6 +2657,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
   {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
+  },
+  {
     id: "notepictures",
     name: "Pictures in notes",
     sentence: "The picture is saved in your Pictures folder, and the note stays plain text with a line that names it. Pictures on the web stay links.",
@@ -2732,6 +2739,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
   },
   {
     id: "notecomments",

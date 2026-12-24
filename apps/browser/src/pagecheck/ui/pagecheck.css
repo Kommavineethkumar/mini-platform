@@ -80,6 +80,7 @@
 .pc-report { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-meta); }
 .pc-big { display: block; width: 100%; height: auto; border-radius: var(--r-md); }
 .pc-errors { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pc-h + .pc-errors { margin-top: var(--sp-1); }
 .pc-past { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
 .pc-past > .pc-mark { width: 12px; justify-content: center; }
 .pc-past > span:last-child { margin-left: var(--sp-15); }
@@ -107,9 +108,12 @@
   .pc-title span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pc-title h2 { flex: 0 1 auto; }
   .pc-head-acts { order: 1; flex: 1 0 100%; }
+  /* One control alone is not a line of its own. */
+  .pc-head-acts:has(> :only-child) { order: 0; flex: none; }
+  .pc-title:has(+ .pc-head-acts > :only-child) { flex: 1 1 0; }
 }
 @media (max-width: 560px) {
-  .pc-bar { flex-wrap: wrap; row-gap: 0; }
+  .pc-bar { flex-wrap: wrap; row-gap: var(--sp-1); padding-block: var(--sp-15); }
   .pc-now { flex: 1 1 60%; }
-  .pc-acts { flex: 1 1 100%; justify-content: flex-end; padding-bottom: var(--sp-1); }
+  .pc-acts { flex: 1 1 100%; justify-content: flex-end; }
 }

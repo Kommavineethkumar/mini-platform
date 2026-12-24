@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.51.0",
+    "version": "1.52.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.51.0",
+      "version": "1.52.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46205,14 +46205,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.43.0",
-    "sha256": "dfc70d2f33cb844a9dafc7c6ccd1cf1b8fc2631faeccba3b71ab4e0a8a4c9b40",
-    "size": 842384,
+    "version": "1.44.0",
+    "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
+    "size": 866737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49112,7 +49112,7 @@
         },
         {
           "id": "model",
-          "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
+          "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
         },
         {
           "id": "storage.kv",
@@ -49269,6 +49269,13 @@
           "default": false
         },
         {
+          "key": "labsKeptLists",
+          "type": "boolean",
+          "title": "Labs: Lists you keep",
+          "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPictures",
           "type": "boolean",
           "title": "Labs: Pictures in notes",
@@ -49301,6 +49308,13 @@
           "type": "boolean",
           "title": "Labs: Format the words you choose",
           "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReword",
+          "type": "boolean",
+          "title": "Labs: Reword what you choose",
+          "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Models, once you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -60070,14 +60084,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.44.0",
+    "version": "0.45.0",
     "sha256": "21b6bbbed1aa7362e9deec21aadc1d326740931c8c92ed699d38b9ed203575bb",
     "size": 439904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.44.0",
+      "version": "0.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
