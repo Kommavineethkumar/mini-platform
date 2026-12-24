@@ -86,6 +86,7 @@
 @media (forced-colors: active) { .sw-dot::before { background: CanvasText; } .sw-dot[aria-selected="true"]::before { background: Highlight; } }
 .sw-status { display: flex; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
 .sw-status .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sw-failed { flex: none; align-items: center; padding: 0 var(--sp-2) var(--sp-1); }
 .sw-status.warn { color: var(--warn-ink); } .sw-status.danger { color: var(--danger-ink); }
 .sw-status button { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
 .sw-fix { min-height: var(--hit-sm); border: 0; background: var(--sb-fill2); color: var(--sb-label); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-meta); padding: 1px 7px; flex: none; }
