@@ -56,13 +56,13 @@ function readableCheckpoint(value: unknown): boolean {
 type CheckpointScope = { workspace?: string; preview?: number; list: number };
 type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
-type NameMode = "create" | "rename" | "copy";
+type NameMode = "create" | "folder" | "rename" | "copy";
 
 type Filter = "all" | "files" | "folders" | "pictures" | "recent" | "blocked";
 
 export const APP_NAME = "Files";
 /** Saved folders shown in the bar's More before "More…": with the sort and Trash rows the menu stays at about ten rows. */
-const BOOKMARKS_SHOWN = 3;
+const BOOKMARKS_SHOWN = 2;
 
 /** Shorten the middle of a long name, keeping the start and the end (the extension): a title band has a fixed width. */
 export function middleEllipsis(text: string, max: number): string {
@@ -312,6 +312,7 @@ export function App() {
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const workspaceVisit = useRef(0);
+  const pointWhenListed = useRef<string>();
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
@@ -992,7 +993,7 @@ export function App() {
   };
   // A painted toolbar names a folder in the workspace that rendered it, not whatever workspace a delayed click reaches.
   const folderActionWorkspace = mini.context?.workspace;
-  const openFolderName = (mode: "create" | "rename") => {
+  const openFolderName = (mode: "create" | "folder" | "rename") => {
     const current = () => mounted.current && folderActionWorkspace === mini.context?.workspace && pathRef.current === path;
     if (!current()) return;
     const open = () => { if (current()) openNameDialog(mode, path); };
@@ -1276,6 +1277,27 @@ export function App() {
         if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
           void openFile(created.path, true);
         }
+      } else if (nameDialog.mode === "folder") {
+        const folder = nameDialog.target, workspace = nameDialog.workspace;
+        const sameWorkspace = () => mounted.current && workspace === mini.context?.workspace;
+        if (!sameWorkspace()) throw new Error("The workspace changed. Reopen New folder in the workspace you want.");
+        const destination = joinPath(folder, name);
+        const made = await api.createFolder(destination);
+        if (made?.path !== destination) {
+          if (sameWorkspace()) setNameError("Files could not confirm the new folder. Check the list before trying again.");
+          else setNameDialog(null);
+          return;
+        }
+        setNameDialog(null);
+        if (!sameWorkspace()) return;
+        mini.ui.toast(`Created the folder ${name}`);
+        if (pathRef.current !== folder) return;
+        // The open file, and an edit in it, stay as they are. The list shows the new folder, whatever it was filtered to.
+        setQuery(""); setFilter("all");
+        if (!edit) setShowPreview(false);
+        pointWhenListed.current = made.path;
+        const listed = await loadFolder(folder, true, true);
+        if (pointWhenListed.current === made.path && !listed.some((row) => row.path === made.path && !row.hidden)) pointWhenListed.current = undefined;
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;
@@ -1646,6 +1668,15 @@ export function App() {
     return focusedRow(event)?.path ?? (cursor === undefined ? selection : cursor);
   };
   const rowCursor = (path: string) => pointAtRow({ rows: shown, path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
+  // A folder just made here: once the list shows it, its row has the keyboard, so Enter goes in.
+  useLayoutEffect(() => {
+    const made = pointWhenListed.current;
+    if (!made || !shownPaths.includes(made)) return;
+    pointWhenListed.current = undefined;
+    rowCursor(made);
+    listRef.current?.focus({ preventScroll: true });
+    listRef.current?.ownerDocument.getElementById(rowId(shownPaths.indexOf(made)))?.scrollIntoView?.({ block: "nearest" });
+  }, [shownPaths]);
   const picking = usePicking({
     folder: path, workspace: itemWorkspace, view: JSON.stringify([filter, query]), shown,
     available: itemsAvailable, run: runItem, holdsDraft, guard, refuse: setError, copy: copyText,
@@ -1855,9 +1886,10 @@ export function App() {
   }
   const bookmarkReady = bookmarkRead.kind === "ready" && bookmarkRead.workspace === mini.context?.workspace;
   const folderRows: MoreRow[] = [
+    { key: "new-folder", label: "New folder", icon: "folder", onSelect: () => openFolderName("folder") },
     { key: "checkpoints", label: "Open checkpoints", icon: "clock", shortcut: formatShortcut("Mod+Shift+Z"), onSelect: openCheckpoints },
     { key: "bookmark", label: bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder", icon: "star", selected: bookmarks.includes(path), disabled: !canToggleFolderBookmark || bookmarkPending || !bookmarkReady, onSelect: () => void toggleBookmark() },
-    ...(path ? [{ key: "rename-folder", label: "Rename folder", icon: "folder", disabled: savingFile || renamingFile.current, onSelect: () => openFolderName("rename") }] : []),
+    ...(path ? [{ key: "rename-folder", label: "Rename folder", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: () => openFolderName("rename") }] : []),
   ];
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
@@ -2037,7 +2069,7 @@ export function App() {
       </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
-    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} />{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} />{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints" sub={selection ? basename(selection) : "All files"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>

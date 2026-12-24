@@ -27,6 +27,7 @@ vi.mock("../src/api", () => {
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
       write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
+      createFolder: (path: string) => worker["files.folder.create.v1"]({ path }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
       checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
@@ -40,11 +41,11 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
   view: { params: {}, slot: "full-page" },
-  on: () => () => {},
+  on: (event: string, fn: (data: unknown) => void) => { const all = sdk.heard.get(event) ?? new Set(); sdk.heard.set(event, all.add(fn)); return () => { all.delete(fn); }; },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
   kv: {
@@ -279,4 +280,92 @@ it("sorts by name, date and size, folders first, and remembers the choice", asyn
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]));
   expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");
+});
+
+const field = (scope: ParentNode | null, label: string) => scope?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ?? null;
+const write = (input: HTMLInputElement | HTMLTextAreaElement | null, text: string) => act(() => {
+  if (!input) throw new Error("missing the field");
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const key = (target: EventTarget | null, init: KeyboardEventInit) => act(() => { target?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+
+it("makes a new folder from More, says so and puts the keyboard on its row", async () => {
+  await mount({ "README.md": "r", "archive/a.md": "a" });
+  await press(moreRow(root, "New folder"));
+  const ask = () => modal("New folder");
+  expect(ask()?.textContent).toContain("Created in the workspace root.");
+  await write(field(ask(), "Name"), "  Plans ");
+  await press(buttonIn(ask(), "Create folder"));
+  await settle();
+  expect(ask()).toBeNull();
+  expect(disk.fake.dirs.has("Plans")).toBe(true);
+  expect(rows()).toEqual(["archive", "Plans", "README.md"]);
+  expect(toasts()).toContain("Created the folder Plans");
+  const list = root.querySelector('[role="listbox"]');
+  expect(document.activeElement).toBe(list);
+  expect(document.getElementById(list?.getAttribute("aria-activedescendant") ?? "")?.textContent).toContain("Plans");
+  await key(list, { key: "Enter" });
+  await settle();
+  expect(root.querySelector("h1")?.textContent).toBe("Plans");
+  expect(root.textContent).toContain("Folder is empty");
+});
+
+it("keeps the New folder dialog open when the name is empty or in use, and changes nothing", async () => {
+  await mount({ "archive/a.md": "a" });
+  await press(moreRow(root, "New folder"));
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(modal("New folder")?.querySelector('[role="alert"]')?.textContent).toContain("Enter a name.");
+  await write(field(modal("New folder"), "Name"), "archive");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(modal("New folder")?.querySelector('[role="alert"]')?.textContent).toContain('"archive" already exists in this folder.');
+  expect(rows()).toEqual(["archive"]);
+  expect(disk.fake.dirs.size).toBe(0);
+});
+
+it("leaves an edit that is not saved alone while a folder is made", async () => {
+  await mount({ "README.md": "# Hello" });
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]'), "# Changed");
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect(rows()).toEqual(["Plans", "README.md"]);
+  expect(modal("Discard unsaved changes?")).toBeNull();
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+it("moves a file into a folder made on the way there", async () => {
+  await mount({ "README.md": "mine", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  const picker = () => modal("Move README.md");
+  await press(buttonIn(picker(), "New folder"));
+  expect(document.activeElement).toBe(field(picker(), "Folder name"));
+  expect(buttonIn(picker(), "Move here")?.disabled).toBe(true);
+  // A name in use is refused in place; Escape then puts away the name, not the whole chooser.
+  await write(field(picker(), "Folder name"), "archive");
+  await press(buttonIn(picker(), "Create"));
+  await settle();
+  expect(picker()?.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+  await key(field(picker(), "Folder name"), { key: "Escape" });
+  expect(picker()).not.toBeNull();
+  expect(field(picker(), "Folder name")).toBeNull();
+  expect(picker()?.contains(document.activeElement)).toBe(true);
+
+  await press(buttonIn(picker(), "New folder"));
+  await write(field(picker(), "Folder name"), "Plans");
+  await key(field(picker(), "Folder name"), { key: "Enter" });
+  await settle();
+  expect(picker()?.textContent).toContain("In Plans");
+  expect(picker()?.textContent).toContain("No folders inside Plans.");
+  await press(buttonIn(picker(), "Move here"));
+  await settle();
+  expect(disk.fake.files.get("Plans/README.md")?.content).toBe("mine");
+  expect(rows()).toEqual(["archive", "Plans"]);
 });
