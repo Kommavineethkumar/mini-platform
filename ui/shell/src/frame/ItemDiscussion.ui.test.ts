@@ -792,6 +792,20 @@ describe("a question with answers", () => {
     expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} Blue or green?\n1. Blue\n2. Green", subject: "question" });
   });
 
+  it("says beside a name in a question who has the item, as it does beside one in a comment", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const c = talk("launch", ["Hi"]);
+    note("launch", { conversation: c.id, with: { to: "u_dev", toName: "Dev", by: "u_priya", byName: "Priya", at: 1 } });
+    await show(); await act(async () => { wireStatus(); }); await open(); await flush(200);
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await type(box(), "@pri"); await flush(200); await press(box(), "Tab");
+    const beside = hint();
+    expect(beside).toMatch(/^Priya says: Back on Monday\. Dev has .+\.$/);
+    await askWithAnswers();
+    await type(field("Question"), "@Priy"); await press(field("Question"), "Enter");
+    expect(hint()).toBe(beside);
+  });
+
   it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
     talk("launch", ["Hi"]);
     await show(); await open();
