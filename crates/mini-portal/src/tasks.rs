@@ -3596,6 +3596,8 @@ const TAKEN: &str = "I have this.";
 const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
 /// How the request itself starts (`readyBody`).
 const ASKED_TO_LOOK: &str = "Ready for review.";
+/// What a rule of the team wrote for whoever set it off (`RULE_VIA` in `sdk/types/teamRules.ts`): not that person's answer to anybody.
+const BY_RULE: &str = "Team rule";
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     add_comment_to(tx, user, id, input, None)
@@ -3634,13 +3636,14 @@ fn add_comment_to(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn, answ
         from,
     };
     tx.insert_task_comment(&c)?;
-    if c.from.is_none() {
+    let in_person = c.from.is_none() && c.via.as_deref() != Some(BY_RULE);
+    if in_person {
         tx.notifications_answered(&t.id, &user.id)?;
     }
-    if c.from.is_none() && c.body.starts_with(TAKEN) {
+    if in_person && c.body.starts_with(TAKEN) {
         tx.notifications_taken(&t.id, &user.id)?;
     }
-    if c.from.is_none() && LOOKED.iter().any(|w| c.body.starts_with(w)) {
+    if in_person && LOOKED.iter().any(|w| c.body.starts_with(w)) {
         // An answer to an earlier request says nothing of what was asked since.
         tx.notifications_reviewed(&t.id, &user.id, answered.filter(|a| a.body.starts_with(ASKED_TO_LOOK)).map(|a| a.created_at))?;
     }

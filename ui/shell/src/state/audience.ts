@@ -9,7 +9,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { audiencePolicyFromOrg, redactWidgetOutput, type AudienceContext, type AudiencePolicy, type RedactedWidget, type WidgetSurface, type WidgetsWhenLocked } from "@mini/types";
 import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
-import { eventTaps, failToast, toast } from "./store";
+import { eventTaps, failToast } from "./store";
 import { protection, showsLock } from "./lock";
 import { PRESENTING_KEY, WHEN_LOCKED_KEY, audienceSettings } from "./audienceModel";
 

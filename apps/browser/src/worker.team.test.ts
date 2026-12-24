@@ -116,7 +116,7 @@ describe("the Team pages widget", () => {
 
   it("holds six rows of any length, and says so when all is read, nobody shared, or there is no list here", async () => {
     const d = device();
-    expect(shown(await d.widget({ context: { workspace: "local" } })).empty.text).toContain("personal workspace");
+    expect(shown(await d.widget({ context: { workspace: "local" } })).empty.text).toBe("Pages a team shares show up here, in a team’s workspace.");
     expect(shown(await d.widget()).empty.text).toBe("Open the Browser here once to see what the team shares.");
     await keepMe(d.cap, scope, asha.id, "Harbour", NOW);
     expect(shown(await d.widget()).empty.text).toBe("Nobody in Harbour has shared a page yet.");
