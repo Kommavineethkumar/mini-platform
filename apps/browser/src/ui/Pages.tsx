@@ -32,6 +32,8 @@ import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
 import { focusFell, useFocusBack } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { setLaterReading } from "../readLater";
+import { StartTeam } from "./StartTeam";
 import { StartLater } from "./StartLater";
 import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
@@ -837,8 +839,9 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
-      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
-        onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
+      {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
+      {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => { if (viewer?.id) setLaterReading(viewer.id, null); onOpen("mini://readlater"); }} middle={(url) => middleOpens(onOpenBackground, url)}
+        onOpen={(url, e, copy) => openPage(url, undefined, e, copy && viewer?.id ? () => { if (viewer.id) setLaterReading(viewer.id, copy); onOpen("mini://readlater"); } : onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />

@@ -40,7 +40,7 @@ async function foldersIn(path: string): Promise<string[]> {
 }
 
 /** The field at rest, and the panel under it while it is open. */
-function Closed({ label, shown, empty, icon, onClear, children }: { label: string; shown: string; empty: string; icon: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
+export function Closed({ label, shown, empty, icon, onClear, children }: { label: string; shown: string; empty: string; icon: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -69,7 +69,7 @@ function Panel({ children }: { children: ComponentChildren }) {
 }
 
 /** `on`: whether it is the one chosen; absent on a row that only moves to another folder. */
-const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onClick }: { icon: string; title: string; sub?: string; on?: boolean; mark?: string; onClick: () => void }) => (
+export const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onClick }: { icon: string; title: string; sub?: string; on?: boolean; mark?: string; onClick: () => void }) => (
   <button type="button" class="tf-row" aria-pressed={on} onClick={onClick}>
     <Icon name={icon} size={13} /><span class="tf-t">{title}</span>{sub && <span class="rc-sub">{sub}</span>}{mark && <Icon name={mark} size={13} />}
   </button>

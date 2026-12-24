@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
+  "description": "Agree on check-in days, share project check-ins, reply to them, see what is in the way and who is helping, turn a blocker into a task, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -285,6 +285,39 @@
       "handler": "worker"
     },
     {
+      "id": "checkin.days.remind.v1",
+      "title": "Remind on a check-in day",
+      "description": "Runs on the timer a person turned on for a project's check-in days: half an hour before, it shows one line in Mini unless they have checked in or said Not today. Called any other way it does nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "zone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "checkin.check.remove.v1",
       "title": "Remove a recurring project check",
       "description": "Removes a recurring project check and its schedule.",
@@ -442,7 +475,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",
@@ -450,7 +483,7 @@
     },
     {
       "id": "schedule",
-      "reason": "Run your weekly project check on time with no window open, and catch the newest window missed while Mini was closed"
+      "reason": "Run your weekly project check on time with no window open, and catch the newest window missed while Mini was closed, and your own check-in reminder when you turned it on"
     }
   ],
   "roles": [

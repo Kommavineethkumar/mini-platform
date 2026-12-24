@@ -13,5 +13,7 @@
 .term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
 @container (max-width: 520px) { .term .after-fold { display: none; } }
+/* Beside the errors there is room for half of the words: the sign and the errors say it. */
+@container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
 @container (max-width: 280px) { .term .after-words { display: none; } }
 @media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }

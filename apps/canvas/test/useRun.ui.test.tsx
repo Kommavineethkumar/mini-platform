@@ -19,7 +19,7 @@ const host = (o: Partial<RunHost> = {}): RunHost => ({
   film: film({ state: "working" }), board: chatBoard(CHAT), blocked: false, stage: { current: stage }, vp: { x: 0, y: 0, zoom: 1 }, picked: null,
   bounds: (id) => (id === "s:1" ? { x: 100, y: 100, w: 200, h: 100 } : { x: 400, y: 100, w: 200, h: 100 }) as never, title: (id) => (id === "s:1" ? "Reader" : "Orders"),
   call: async (a, i) => { calls.push([a, i as Record<string, unknown>]); return answer(a); },
-  shell: { answer: answers, review: (id) => { reviewed.push(id); } }, openChat: (id) => { chats.push(id); }, leave: () => { away++; }, newId: () => `b.${++ids}`, now: () => 100, ...o,
+  shell: { answer: answers, review: (id) => { reviewed.push(id); } }, openChat: (id) => { chats.push(id); }, leave: () => { away++; }, newId: () => `b.${++ids}`, path: () => undefined, now: () => 100, ...o,
 });
 function Probe(p: { host: RunHost }) { view = useRun(p.host); return <>{view.layer}<div id="tools">{view.tools}</div></>; }
 const show = async (h: RunHost) => { await act(async () => { render(<Probe host={h} />, root); }); };

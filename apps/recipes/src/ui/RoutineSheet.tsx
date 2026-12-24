@@ -12,25 +12,26 @@ import { useHeld } from "./drafts";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
+import type { RoutineStart } from "../offer";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
 export { tzName };
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, presetInputs, start, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
-  const sug: ScheduleForm = routine?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
-  const [label, paintLabel] = useState(routine?.label ?? recipe.title);
+  const sug: ScheduleForm = routine?.schedule ?? start?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
+  const [label, paintLabel] = useState(routine?.label ?? start?.label ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
   const sched = useScheduleFields(sug, routine, { every: 30, at: "08:30" });
   const { kind, every, unit, at, days, cron, form, tz } = sched;
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
-  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
-  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
-  const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" ? "event" : "schedule");
-  const [fill, setFill] = useState<Record<string, string>>(() => fillFor(routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs));
+  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? start?.event ?? "");
+  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (start?.event ? eventCooldown(start.event) : 30)));
+  const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" || (!routine && start?.event) ? "event" : "schedule");
+  const [fill, setFill] = useState<Record<string, string>>(() => (routine || !start?.event ? fillFor(routine?.triggerOnEvent, recipe.inputs, routine?.eventInputs) : fillFor(start.event, recipe.inputs, start.eventInputs)));
   const [notify, setNotify] = useState<Routine["notify"]>(routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"));
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
@@ -70,10 +71,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     setError(null);
   };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
-  // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed.
+  // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill]);
   const words = wordsWith(values);
-  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
+  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 

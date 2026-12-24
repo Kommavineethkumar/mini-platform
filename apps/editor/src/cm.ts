@@ -14,6 +14,7 @@ import { matchCount } from "./matchCount";
 import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
+import { runErrorsSlot } from "./runerrors/runErrorsField";
 import { rewindGhostExtension } from "./rewindGhostField";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runSlot } from "./run/runField";
@@ -115,6 +116,8 @@ export interface EditorCallbacks extends IndentCallbacks {
   onTabOut?(leaves: boolean): void;
   /** Format document (Alt+Shift+F). */
   onFormat?(): void;
+  /** The caret was put on another line by a jump (Go to line, a part, a problem), not by the arrows, the mouse or an edit. */
+  onJump?(from: { line: number; column: number; text: string }): void;
   /** Whether the file takes Markdown's marks (Mod+B, Mod+I); elsewhere the keys do what they did. */
   marks?(): boolean;
 }
@@ -199,6 +202,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    runErrorsSlot.of([]),
     guidesSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
@@ -222,6 +226,10 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
         cb.onEdits(u.view, edits, u.startState.doc, u.state.doc);
       }
       if (u.docChanged) cb.onChange(u.view);
+      if (cb.onJump && u.selectionSet && !u.docChanged && u.transactions.some((tr) => tr.selection && !tr.isUserEvent("select"))) {
+        const at = u.startState.selection.main.head, line = u.startState.doc.lineAt(at);
+        if (line.number !== u.state.doc.lineAt(u.state.selection.main.head).number) cb.onJump({ line: line.number, column: at - line.from + 1, text: line.text.trim() });
+      }
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),
     indentListener(cb),

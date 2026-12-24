@@ -1,0 +1,108 @@
+# Builder: showing an app to the team while it is being made
+
+An app in Builder could be seen by its maker only, until it was given to people (`builder-share.md`). This page says what was hard,
+what a person can do now, and what goes where.
+
+## What was hard
+
+| Side | What happened |
+| --- | --- |
+| Maker | To get an opinion they had to share a version, which puts it in the Library as something to add |
+| Maker | What people thought came back somewhere else: a chat, a board, a review session on this device |
+| Teammate | To try an app that was not finished they had to add it and give it permissions |
+| Teammate | "The button in the middle" was the only way to say which part they meant |
+| Teammate | A good start could not become an app of their own |
+
+## The path
+
+It is there where Builder is open in a workspace or project, and nothing about it shows in a person's own copy.
+
+1. **Show to the team…** in the app's More menu. The window says what teammates get, takes one optional question ("Is the first
+   screen clear?") and has one button, **Show it**. Nothing is sent before that press.
+2. Teammates find the app on Builder's first screen under **Shown in Garden**, with who shows it and what was said about it.
+3. They try it in Builder's sealed preview, with the comments beside it. **Select a part** lets them press a part of the app, and the
+   comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
+4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
+   **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
+   **Reply** answers it: the answer stands under the comment, for the maker and for the team. On a teammate's first screen, an app says
+   "1 new reply" when someone answered them, and "new version" when the maker showed another one since they last opened it.
+5. **Show version 5** gives the team the version on screen, with a word on what is new in it. That starts with what the maker asked
+   for since the version that the team has, and is theirs to change or empty before anything is sent. A teammate who has the older one open is told and presses **Show it**, so
+   the app does not change under their hands. A comment keeps the number of the version that it was written on.
+6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
+   it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
+   It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
+7. **Make my own copy** starts an app of the teammate's own from the page they see. The maker's app does not change.
+8. **Suggest to Asha…** is in that copy's More menu. The note to the maker starts with what was asked for since the copy was made, and
+   can be changed before anything is sent. The maker reads "Ben suggests a version of this app", tries it beside their own (a switch in
+   the header goes between the two), and sees what more it would ask people for. **Use this version** makes it the next version in the
+   maker's own chat, under the app's own name and icon, and Undo goes back. If the maker changed the app after the copy was made, the
+   switch also has **Both**: the app with what each of them changed, to try and then to use with **Use both**. When they changed the
+   same part there is no such version; the screen says so, and that the maker's changes are not in the suggested one. The teammate reads "Asha used the version you suggested", and what they suggest next
+   starts from there. A copy can also be shown as an app of its own.
+9. A copy hears of the maker's newer version: "Asha shows version 5 of Habits, which you copied", with what is new in it. **See it**
+   opens that version beside the copy, with the same switch. **Use both** puts what the maker changed into the copy and keeps what was
+   changed there; **Use this version** takes the maker's as it is. Either is the next version in the copy's own chat, Undo takes it out
+   again, and what is suggested after it starts from there. The line shows once; **Suggest to Asha…** goes on saying which version the
+   copy has and which one Asha shows.
+10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+
+### Asking for an app
+
+Under the apps shown, **Asked for in Garden** has what someone needs an app for and has not made.
+
+1. **Ask for an app** takes a sentence or two. Everyone there reads it, with who asked. Until someone asks, that button and one line
+   are all there is, and a viewer sees nothing.
+2. **I want this too** adds a teammate's name. What most people want comes first.
+3. **Make this** puts the words in the box above, with "Asha asked the team for this". The teammate reads them, changes what they like
+   and presses **Make it** as for any app of their own. Only then does the team read "Ben is making it". Two people may make the
+   same one. Closing the note first makes an app that has nothing to do with the ask.
+4. When Ben shows that app, the ask has **Try Keys**, and Asha finds it at the top of the list. The window where he shows it says who
+   waits for it.
+5. **Take back**, or **Remove** once there is an app, is for the person who asked, and takes along what the others said to it.
+
+The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
+to a teammate. Only an app that its maker shows is ever named there.
+
+## What goes where
+
+| Part | Where |
+| --- | --- |
+| The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
+| What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
+| What the answers say, in words | `src/core/teamAnswers.ts` |
+| Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
+| Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
+| A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
+| Two people's changes in one page | `src/core/teamMerge.ts` |
+| Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
+
+- One room, `team-apps`, has a card for each app, the comments, the answers, the maker's ticks and what is asked for. A
+  suggested version is such a card too, with the app and the version that it started from. Each app's page is in a room of its own in
+  pieces, because a page can be larger than one entry. The card names the pieces and what they add up to, so a page that is half
+  there is never shown.
+- The team gets the page and its header (name, description, icon, what it asks for). It never gets the chat with Builder, the older
+  versions, or anything kept in the app. Words written into the page itself do go along, and the window says so.
+
+## What is enforced, and where
+
+- **Who may read and write:** Portal, by the workspace's or project's roles. A viewer can try an app and read the comments.
+- **Whose word it is:** every id ends with the account that wrote it, and an entry that Portal says someone else wrote is left out. So
+  nobody can show an app as another person, tick off a comment for its maker or change what someone said.
+- **What an app can do:** in the preview it has no network, no model, no files and none of the person's records, whatever its header
+  asks for. A copy asks for its permissions as any app does when it is added.
+- **What is read:** names, comments, icons and headers are checked and cut to length, and a page that does not match its card is not run.
+
+## Limits
+
+- An ask says that someone is making it until they say otherwise or show the app. That they stopped is not noticed by itself.
+- What a person has read is kept on each device, so an app can be new again on another one.
+- Showing needs a connection. A comment written offline waits on the device and says so.
+- The team has one version of each app at a time, and one suggested version from each copy.
+- Two people's changes go together line by line, from the version that both started from. Lines that both changed, or that lie beside
+  each other, and a name that both added, are not put together: nothing is guessed. That the two work well together is not checked, so
+  the screen asks people to try it first. When the version that both started from is no longer kept, there is only the other person's
+  version to use. A copy keeps one page of the maker's beside its own versions, the last that it took in.
+- A copy that took in a version doesn't know what the maker's app asked for then. When the next one is put together with it, everything
+  that either asks for stays, also what one of them took away.
+- Someone who may arrange a workspace can remove any entry in its rooms, as in every room.
