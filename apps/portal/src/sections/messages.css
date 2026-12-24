@@ -42,6 +42,9 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-group-head > .mini-badge { margin-inline-start: auto; }
 /* A row the keyboard reaches never stops behind that line. */
 .msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
+/* What was written, found by its words: under the conversations, in rows of the same shape with two lines of the message. */
+.msg-found-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.msg-found-words mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .msg-list > .msg-note { padding-inline-start: var(--pt-page-x); }
 
@@ -160,6 +163,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 @media (prefers-reduced-motion: reduce) { .msg-row { transition: none; } }
 :root[data-motion="reduced"] .msg-row { transition: none; }
 @media (forced-colors: active) {
+  .msg-found-words mark { background: Highlight; color: HighlightText; }
   .msg-row[aria-current="true"] { outline: 1px solid CanvasText; }
   .msg-notice, .msg-mention, .msg-people { border: 1px solid CanvasText; }
   .msg-people li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }

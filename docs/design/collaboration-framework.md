@@ -206,6 +206,15 @@ Added 2026-12-24. Portal's Messages opens a conversation where its new messages 
 - Reading further up, "Newest" goes to the end, and says "2 new messages" when others wrote meanwhile. Nothing moves under the reader.
 - Nothing new is sent or stored: it is the read mark the portal already keeps. A brief (Labs) has its own days and its own line.
 
+### Finding what was written
+
+Added 2026-12-24. The search in Portal's Messages looks in the messages too, not only in titles and members (`apps/portal/src/foundMessages.ts`, `useFoundMessages.ts` and `sections/FoundMessages.tsx`), with the portal's own search (docs/PORTAL_API.md, "Search messages").
+
+- The messages found stand under the conversations whose names match: who wrote it, where and when, and two lines around the words, which are marked. A press opens the conversation at that message, and what was found stays in the list.
+- It asks once the typing rests, from two letters on. All, Channels, Direct and Mail narrow both. While only unread conversations show, messages are not looked for.
+- The newest 20 are shown, then up to 50. It says when there are more than that, and when the oldest were not looked at.
+- It finds nothing the person could not read by opening the conversation. A message that is corrected or taken back is looked for again. A portal that cannot search messages leaves the list as it was.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
