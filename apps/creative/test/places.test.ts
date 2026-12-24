@@ -1,6 +1,7 @@
 // The order people give a lane's cards by hand (places.ts).
 import { describe, expect, it } from "vitest";
-import { boardOf, keepViews, laneText, veil, type CardView, type Item } from "../src/model";
+import { boardOf, keepViews, veil, type CardView, type Item } from "../src/model";
+import { partText, recapParts } from "../src/recapOrder";
 import { arranged, byPlace, NO_PLACES, placeAt, placeIn, placesAt, placesOf, PLACE_STEP } from "../src/places";
 
 const by = { id: "me", name: "Rico" };
@@ -33,7 +34,7 @@ describe("places", () => {
     expect(veil(now).lanes[0]?.cards.map(placeIn)).toEqual([0, 1, 2]);
     const next = keepViews(board(), now);
     expect(ideas(next)).toEqual(["c", "a", "b"]);
-    expect(laneText(now, "ideas")).toBe("## Ideas\n\n- c\n- a\n- b\n");
+    expect(recapParts("brainstorm", now).filter((p) => p.id === "ideas").map((p) => partText(p))).toEqual(["## Ideas\n\n- c\n- a\n- b\n"]);
   });
 
   const place = (cards: CardView[], id: string, index: number) => {

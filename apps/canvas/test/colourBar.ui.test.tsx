@@ -126,6 +126,34 @@ describe("the colour bar on the board", () => {
     await tick();
     expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "ok" });
   });
+
+  it("offers the size of the words beside the colours, for a text box alone too, and sets it for all as one step", async () => {
+    const text = (o: Partial<BoxShape>) => rect({ kind: "text", fill: "none", stroke: "none", text: "Title", w: 200, h: 40, ...o });
+    await open({ "me1:1": text({ x: 100, y: 200 }), "me1:2": rect({ x: 400, y: 200, text: "Two", textSize: "small", parent: { id: "root", pos: "W" } }) });
+    const size = () => el.querySelector<HTMLButtonElement>(".colour-bar .size-chip");
+    await press("pointerdown", 150, 250);
+    await press("pointerup", 150, 250);
+    expect(bar()?.getAttribute("aria-label")).toBe("Text size");
+    expect(bar()?.querySelectorAll("button")).toHaveLength(1);
+    expect(size()?.getAttribute("aria-label")).toBe("Text size: Normal");
+    await press("pointerdown", 60, 150);
+    await press("pointermove", 700, 400);
+    await press("pointerup", 700, 400);
+    expect(size()?.getAttribute("aria-label")).toBe("Text size: mixed");
+    await act(async () => { size()?.click(); });
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Text size"] [role="menuitem"]')];
+    await vi.waitFor(() => expect(rows().map((r) => r.textContent)).toEqual(["Small", "Normal", "Large"]));
+    await act(async () => { rows()[2]?.click(); });
+    const sizes = () => (active?.entries() ?? []).map((e) => (e.value as BoxShape).textSize);
+    await vi.waitFor(() => { expect(sizes()).toEqual(["large", "large"]); expect(size()?.getAttribute("aria-label")).toBe("Text size: Large"); });
+    const undo = await vi.waitFor(() => {
+      const b = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((x) => x.getAttribute("aria-label") === "Undo");
+      expect(b?.disabled).toBe(false);
+      return b as HTMLButtonElement;
+    });
+    await act(async () => { undo.click(); });
+    await vi.waitFor(() => expect(sizes()).toEqual([undefined, "small"]));
+  });
 });
 
 describe("the colour bar on its own", () => {
