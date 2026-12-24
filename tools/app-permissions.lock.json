@@ -104,7 +104,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -253,7 +253,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
