@@ -64,10 +64,12 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, [appKey]);
 
-  const run = async (kind: "copy" | "say" | "use", work: () => Promise<void>) => {
+  const run = async (kind: "copy" | "say" | "use", work: () => Promise<void>): Promise<boolean> => {
+    let went = false;
     setBusy(kind); setSaid(undefined);
-    try { await work(); } catch (e) { if (live.current) setSaid(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
+    try { await work(); went = true; } catch (e) { if (live.current) setSaid(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
     if (live.current) setBusy(null);
+    return went;
   };
   const app = now ?? open?.app;
   const canSay = Boolean(now && open) && team.canWrite();
@@ -143,7 +145,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
             <div class="bd-team-list">
               {comments.length
                 ? <TeamComments comments={comments} number={number} onPart={(c) => { if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
-                  {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)) } : {})} />
+                  {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>
             {team.canWrite() && !app.mine && (

@@ -6,7 +6,7 @@
 // behind, and it goes the next day the app opens once no record names it any more, so Undo still finds it.
 //
 // `fileKeeper` is serialised into the page with `toString()`: it may not reference anything outside its own body.
-import type { AppRecord, TableSpec } from "./records";
+import type { AppRecord, TableSpec, Trouble } from "./records";
 
 /** kv prefix of a file's content, a data address in pieces: `fl:<id>:<0, 1, 2>`. */
 export const FILE_PREFIX = "fl:";
@@ -38,7 +38,7 @@ export const hasFiles = (tables: readonly TableSpec[]): boolean => tables.some((
 type FileHost = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null;
 
 /** What keeps the files of the page's records. */
-export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_LIMITS, newId: () => string, trouble: (message: string) => void) {
+export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_LIMITS, newId: () => string, trouble: Trouble) {
   /** Read from the person's disk, and not yet named by a saved record. */
   const waiting = new Map<string, string>();
   /** On their way to storage: still answered from here. */
@@ -81,10 +81,13 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
     const pieces: Record<string, string> = {};
     for (let i = 0; i * limits.piece < address.length; i++) pieces[`${prefix}${id}:${i}`] = address.slice(i * limits.piece, (i + 1) * limits.piece);
     void call("setMany", { entries: pieces }).then(
-      () => void going.delete(id),
+      () => {
+        going.delete(id);
+        trouble(`file:${id}`, null);
+      },
       (err: unknown) => {
-        if (tries === 0) trouble(`Could not save a file: ${err instanceof Error ? err.message : String(err)}`);
-        if (tries < 5) setTimeout(() => save(id, tries + 1), 1000 * 2 ** tries);
+        trouble(`file:${id}`, "save", err);
+        setTimeout(() => save(id, tries + 1), Math.min(30_000, 1000 * 2 ** tries));
       },
     );
   };
