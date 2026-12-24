@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.54.0",
+    "version": "1.54.1",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.54.0",
+      "version": "1.54.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14874,14 +14874,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.43.0",
+    "version": "1.44.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20502,6 +20502,16 @@
           "intent": "share.url",
           "title": "Put on a board",
           "view": "main"
+        },
+        {
+          "intent": "share.file",
+          "title": "Put on a board",
+          "view": "main",
+          "types": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
         }
       ],
       "capabilities": [
@@ -30057,14 +30067,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
     "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30274,6 +30284,16 @@
           "intent": "share.url",
           "title": "Add to a Creative session",
           "view": "main"
+        },
+        {
+          "intent": "share.file",
+          "title": "Add to a Creative session",
+          "view": "main",
+          "types": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
         }
       ],
       "capabilities": [
@@ -30470,7 +30490,7 @@
           "key": "labsCarry",
           "type": "boolean",
           "title": "Labs: Take a session to another project",
-          "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+          "description": "Take cards: select them and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. Bring cards: choose Bring cards from another project in the same menu, pick a session there and tick the cards you want. You see everything before it is added. Names and votes never come along. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -55952,14 +55972,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.17.0",
+    "version": "0.20.0",
     "sha256": "39c04719b16192026cce99843a53582c92ba4b73c85d6b5ea761582f816b6427",
     "size": 831482,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.17.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56352,7 +56372,7 @@
         {
           "id": "portal.launcher.search.v1",
           "title": "Find in your organisation in the launcher",
-          "description": "Projects, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
+          "description": "Projects, what your teams work from, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.",
           "input": {
             "type": "object",
             "properties": {
@@ -56381,7 +56401,7 @@
           {
             "id": "find",
             "title": "Find in your organisation",
-            "subtitle": "Projects, people and shared pages",
+            "subtitle": "Projects, boards, notes and people",
             "icon": "org",
             "keywords": [
               "project",
@@ -56392,6 +56412,9 @@
               "workspace",
               "shared page",
               "snapshot",
+              "board",
+              "note",
+              "file",
               "portal"
             ],
             "mode": "screen",
@@ -56771,14 +56794,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
     "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

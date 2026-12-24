@@ -179,7 +179,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     if (!alive.current) return;
     if (v.withdrawal?.digest === expected.digest) {
       setCounterReview(v); setCounterAttempt(undefined);
-      setNotice("This revision was withdrawn. Your decision was not recorded.");
+      setNotice("This version was withdrawn. Your decision was not recorded.");
       return;
     }
     if (v.decision?.counterDigest !== expected.digest) {
@@ -198,8 +198,8 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     const confirmed = await confirmDialog({
       title: `${label} these revised terms?`,
       body: choice === "accept"
-        ? "This accepts only revision 2. It does not start work or grant access."
-        : "This declines revision 2 without reopening the original proposal.",
+        ? "This accepts only version 2. It does not start work or grant access."
+        : "This declines version 2 without reopening the original proposal.",
       confirmLabel: `Confirm ${label.toLowerCase()} counteroffer`,
       danger: choice === "decline",
     });
@@ -236,7 +236,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   }
   function recordWithdrawal(expected: api.PartnerWithdrawalPreview, actual: api.PartnerWithdrawal | null) {
     if (!validWithdrawal(actual) || actual.revision !== expected.revision || actual.digest !== expected.digest) {
-      throw new Error("Portal has not confirmed withdrawal of this exact revision. Nothing was repeated.");
+      throw new Error("Portal has not confirmed withdrawal of this exact version. Nothing was repeated.");
     }
     setWithdrawalReview({ ...expected, canWithdraw: false, withdrawal: actual });
     setWithdrawalAttempt(undefined);
@@ -249,7 +249,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     const v = exactWithdrawal(next, expected.requestId, expected.recipient);
     if (v.revision !== expected.revision || v.digest !== expected.digest || (v.withdrawal === null && !v.canWithdraw)) {
       setWithdrawalAttempt(undefined); setWithdrawalReview(v);
-      setNotice("The proposal changed or closed. Withdrawal of the previously reviewed revision was not confirmed.");
+      setNotice("The proposal changed or closed. Withdrawal of the previously reviewed version was not confirmed.");
       return;
     }
     recordWithdrawal(expected, v.withdrawal);
@@ -257,7 +257,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   async function confirmWithdrawal(v: api.PartnerWithdrawalPreview) {
     if (!v.canWithdraw || v.withdrawal || withdrawalAttempt || counterAttempt) return;
     const ok = await confirmDialog({
-      title: `Withdraw revision ${v.revision}?`,
+      title: `Withdraw version ${v.revision}?`,
       body: "This closes the proposal. The original message will not be recalled and may still arrive. No work will start.",
       confirmLabel: "Confirm withdrawal",
       danger: true,
@@ -277,7 +277,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         await refreshHistory();
         throw e;
       }
-      setProblem("Portal did not confirm withdrawal. Check the exact revision instead of submitting again.");
+      setProblem("Portal did not confirm withdrawal. Check the exact version instead of submitting again.");
     }
   }
 
@@ -389,20 +389,20 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             </div>}
             {page && (!p.accepted || validWithdrawal(p.withdrawal)) && <Button label={`Review withdrawal for ${p.recipient}, ${fmtTime(p.proposedAt)}`}
               disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => reviewWithdrawal(p.requestId, p.recipient))}>Review withdrawal</Button>}
-            {withdrawalReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title={`Withdrawal review · Revision ${withdrawalReview.revision}`}>
+            {withdrawalReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title={`Withdrawal review · Version ${withdrawalReview.revision}`}>
               <p>Recipient: {withdrawalReview.recipient}</p>
               <CounterTerms terms={withdrawalReview} />
               {withdrawalReview.withdrawal
                 ? <p role="status">Proposal withdrawn. The original message was not recalled.</p>
                 : !withdrawalReview.canWithdraw && <p role="status">A decision already closed this proposal. It cannot be withdrawn.</p>}
               {withdrawalReview.canWithdraw && !withdrawalAttempt && <Button kind="danger" disabled={busy}
-                onClick={() => void act(() => confirmWithdrawal(withdrawalReview))}>Withdraw reviewed revision</Button>}
+                onClick={() => void act(() => confirmWithdrawal(withdrawalReview))}>Withdraw reviewed version</Button>}
             </Section></div>}
             {counterReview?.requestId === p.requestId && <div style={{ flex: "0 0 100%", minWidth: 0 }}><Section title="Partner counteroffer">
               {counterReview.counter ? <>
-                <h4>Original terms · Revision 1</h4>
+                <h4>Original terms · Version 1</h4>
                 <CounterTerms terms={counterReview.original} />
-                <h4>Revised terms · Revision 2</h4>
+                <h4>Revised terms · Version 2</h4>
                 <CounterTerms terms={counterReview.counter} />
                 {counterReview.counter.state === "accepted" && <p role="status">Revised terms accepted. No work started.</p>}
                 {counterReview.counter.state === "declined" && <p role="status">Counteroffer declined. The original proposal remains closed.</p>}
