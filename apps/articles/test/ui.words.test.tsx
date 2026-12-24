@@ -35,6 +35,7 @@ it("reads what people type as an address", () => {
 it("reads where a link leads, and ignores what it does not know", () => {
   expect(placeOf({ post: { siteId: "a", id: "b" } })).toEqual({ tab: "new", reading: { kind: "post", siteId: "a", id: "b" } });
   expect(placeOf({ page: "p" })).toEqual({ tab: "saved", reading: { kind: "page", id: "p" } });
+  expect(placeOf({ tab: "sites", site: "a" })).toEqual({ tab: "sites", site: "a" });
   expect(placeOf({ add: true })).toEqual({ add: { url: "", page: false } });
   expect(placeOf({ intent: "share.url", data: { url: "https://a.example/" } })).toEqual({ add: { url: "https://a.example/", page: true } });
   for (const bad of [null, [], {}, { tab: "other" }, { post: { id: 1 } }, { intent: "share.url", data: {} }]) expect(placeOf(bad)).toBeNull();

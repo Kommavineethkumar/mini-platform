@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
   "icon": "icon.svg",
@@ -57,6 +57,15 @@
       "handler": "worker"
     },
     {
+      "id": "tables.launcher.find.v1",
+      "title": "Find a table in the launcher",
+      "description": "The table files opened lately, by name, for Mini's launcher and for the person only.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "tables.forget.v1",
       "title": "Remove a table from the recent list",
       "description": "Takes a file off the list of tables opened lately. The file itself is never touched.",
@@ -68,6 +77,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "tables.launcher.find.v1" },
     "commands": [
       {
         "id": "open",
