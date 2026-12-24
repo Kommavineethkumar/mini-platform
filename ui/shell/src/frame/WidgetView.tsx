@@ -27,7 +27,7 @@ export interface WidgetViewProps {
   /** Buttons and links are drawn as plain text when false (the gallery's previews are never interactive). */
   interactive?: boolean;
   onOpen?: (open: NonNullable<WidgetItem["open"]>) => void;
-  onAction?: (action: NonNullable<WidgetItem["action"]>) => void;
+  onAction?: (action: NonNullable<WidgetItem["action"]>) => unknown;
   /** The widget's app id: its buttons then show their `mini call` line while ⌥ is held (Copy as call). */
   app?: string;
 }
@@ -40,7 +40,7 @@ export function widgetCallLine(appId: string, actionId: string): ScopedCall | nu
 
 export function WidgetView(p: WidgetViewProps) {
   const id = `wg-call-${useId()}`;
-  const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => void) | undefined } : undefined;
+  const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => unknown) | undefined } : undefined;
   const body = <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} />;
   const app = p.app;
   if (!act?.run || !app) return body;

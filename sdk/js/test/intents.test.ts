@@ -148,6 +148,11 @@ describe("mini.widgets", () => {
   it("checkWidgetData mirrors the host's rules", () => {
     expect(checkWidgetData({ kind: "list", items: [{ title: "A", tint: "ok", open: { app: "x" }, action: { id: "a.b.v1", label: "Go" } }] })).toBeNull();
     expect(checkWidgetData({ kind: "list", items: [{ title: "" }] })).toMatch(/title/);
+    const go = { id: "a.b.v1", label: "Go", icon: "check", done: "Done", undo: { id: "a.c.v1" } };
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [go], add: { id: "a.b.v1", label: "Add", field: "text", input: {} } })).toBeNull();
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [go, go, go, go] })).toMatch(/at most 3/);
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [{ ...go, undo: {} }] })).toMatch(/actions\[0\]/);
+    expect(checkWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add" } })).toMatch(/field/);
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [["Mon", 1]] }] })).toBeNull();
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [[1]] }] })).toMatch(/points/);
     expect(checkWidgetData({ kind: "table", columns: ["a"], rows: [[1, "x"]] })).toBeNull();

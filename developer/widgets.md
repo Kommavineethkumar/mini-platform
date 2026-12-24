@@ -47,6 +47,31 @@ await ctx.widgets.update("recent", await recentWidget(ctx));   // in a worker
 
 A push is checked like a pulled result, accepted at most once every 5 seconds per widget, and dropped while no placement is showing the widget. It is a nudge, not a stream: keep pulling working too.
 
+## Let people act in place
+
+A widget is most useful when the person does not have to open your app for the small thing they came to do. Any `WidgetData` may carry:
+
+```ts
+return {
+  kind: "list", title: "Due today",
+  items: tasks.map((t) => ({
+    id: t.id, title: t.title,
+    // The icon "check" draws this button as a tick box at the start of the row.
+    action: { id: "board.complete.v1", label: "Done", icon: "check", input: { id: t.id },
+              done: "Marked done", undo: { id: "board.reopen.v1", input: { id: t.id } } },
+  })),
+  actions: [{ id: "board.today.plan.v1", label: "Plan my day", icon: "sparkle" }],
+  add: { id: "board.create.v1", label: "Add a task", field: "title", input: { due: today }, done: "Task added" },
+};
+```
+
+- **`items[].action`** is one button for the row.
+- **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first.
+- **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
+- **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
+
+Each one names an action **your own app** declares. It runs as the person who pressed it, with the usual approvals, and the widget refreshes after it. Mini draws none of them while it is locked or Presenting. Do not offer an action that deletes something without a way back.
+
 ## Suggest your widget
 
 You can ask Mini to suggest one of your widgets to the person. Mini shows it; the person decides.

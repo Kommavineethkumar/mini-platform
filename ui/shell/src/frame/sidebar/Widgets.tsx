@@ -24,17 +24,25 @@ import { SectionHead, useOpen } from "./rows";
 
 const HOLDER = "sidebar";
 
-/** Run a button a widget drew: only an action the widget's own app declared (a widget cannot call anything else). */
-export async function runWidgetButton(appId: string, action: NonNullable<WidgetItem["action"]>, refresh: () => void): Promise<void> {
-  if (!buttonAllowed(appById.value.get(appId), action.id)) { toast("That button runs an action its app does not declare, so Mini did not run it.", { icon: "warn" }); return; }
+/**
+ * Run a button a widget drew: only an action the widget's own app declared (a widget cannot call anything else). Answers whether it ran.
+ * A button that says what it did (`done`) says it once it worked, with Undo when the button names one.
+ */
+export async function runWidgetButton(appId: string, action: NonNullable<WidgetItem["action"]>, refresh: () => void): Promise<boolean> {
+  if (!buttonAllowed(appById.value.get(appId), action.id)) { toast("That button runs an action its app does not declare, so Mini did not run it.", { icon: "warn" }); return false; }
   try {
     const r = await api.invoke({ action: action.id, input: action.input });
     if (r.status === "denied") toast(r.error.message, { icon: "warn" });
     else if (r.status === "pending") toast("Waiting for your approval in Requests.");
-    else refresh();
+    else {
+      refresh();
+      const back = action.undo;
+      if (action.done) toast(action.done.slice(0, 80), { icon: "check", private: true, ...(back ? { undo: true, action: "Undo", onAction: () => { void runWidgetButton(appId, { id: back.id, input: back.input, label: "Undo" }, refresh); } } : {}) });
+    }
     // A button that ran (or waits for approval) is a use of the widget (Apps that grow counts it on this device; nothing is sent).
     if (r.status !== "denied") recordWidgetUse(appId);
-  } catch (e) { failToast(e); }
+    return r.status !== "denied";
+  } catch (e) { failToast(e); return false; }
 }
 
 function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
@@ -44,7 +52,7 @@ function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClos
   const f = st?.data ? audienceFilter(st.data, appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.privacy, "sidebar") : null;
   return (
     <Sheet title={title} onClose={onClose} width={420}>
-      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
+      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
     </Sheet>
   );
 }
@@ -125,7 +133,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}

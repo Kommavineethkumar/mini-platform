@@ -233,3 +233,51 @@ describe("an empty list", () => {
     }
   });
 });
+
+describe("doing things in place", () => {
+  const list: WgData = { kind: "list", items: [{ id: "a", title: "Send the invoice", icon: "check", action: { id: "t.done.v1", label: "Done", icon: "check", input: { id: "a" }, done: "Marked done", undo: { id: "t.open.v1" } } }] };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("draws an item's check action as a tick box named after the row, and runs it with its undo", () => {
+    const run = vi.fn(async () => true);
+    render(<WidgetBody data={list} act={{ run }} />, root);
+    const b = root.querySelector<HTMLButtonElement>("button.wv-tick") as HTMLButtonElement;
+    expect(b.getAttribute("aria-label")).toBe("Done: Send the invoice");
+    expect(root.querySelector(".wv-act")).toBeNull();
+    b.click();
+    expect(run).toHaveBeenCalledWith(list.items?.[0]?.action);
+  });
+
+  it("draws at most three buttons for the widget, one in the small form, and words only in a preview", () => {
+    const d: WgData = { kind: "metric", value: "12 min", actions: [1, 2, 3, 4].map((n) => ({ id: `f.${n}.v1`, label: `Go ${n}` })) };
+    render(<WidgetBody data={d} act={{ run: () => true }} />, root);
+    expect([...root.querySelectorAll("button.wv-act")].map((b) => b.textContent)).toEqual(["Go 1", "Go 2", "Go 3"]);
+    render(<WidgetBody data={d} size="s" act={{ run: () => true }} />, root);
+    expect(root.querySelectorAll("button.wv-act")).toHaveLength(1);
+    render(<WidgetBody data={d} />, root);
+    expect(root.querySelectorAll("button")).toHaveLength(0);
+    expect(root.querySelectorAll(".wv-act-t")).toHaveLength(3);
+  });
+
+  it("sends the typed line as the action's field, empties the box when it worked and keeps the words when it did not", async () => {
+    const run = vi.fn<(a: unknown) => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label: "Add a task", field: "title", input: { due: "today" }, done: "Added" } }} act={{ run }} />, root);
+    const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+    expect(input.getAttribute("aria-label")).toBe("Add a task");
+    const type = async (v: string) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); await tick(); };
+    const send = async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await tick(); await tick(); };
+    await send();
+    expect(run).not.toHaveBeenCalled();
+    await type("  Call Priya ");
+    await send();
+    expect(run).toHaveBeenCalledWith({ id: "t.add.v1", label: "Add a task", input: { due: "today", title: "Call Priya" }, done: "Added" });
+    expect(input.value.trim()).toBe("Call Priya");
+    await send();
+    expect(input.value).toBe("");
+  });
+
+  it("offers no box where nothing can be pressed", () => {
+    render(<WidgetBody data={{ kind: "list", items: [{ title: "A" }], add: { id: "t.add.v1", label: "Add", field: "title" } }} />, root);
+    expect(root.querySelector("form")).toBeNull();
+  });
+});

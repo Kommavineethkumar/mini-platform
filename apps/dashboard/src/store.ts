@@ -46,6 +46,8 @@ export class Store {
   readonly toastN = signal(0);
   /** What the toast's button offers: to take back the change it speaks of, or to do it again. */
   readonly toastOffer = signal<"undo" | "redo" | undefined>(undefined);
+  /** The toast's Undo takes back what a widget's button did in its app, not a change to the layout. */
+  readonly toastBack = signal<(() => void) | undefined>(undefined);
   /** What the person changed on this dashboard since it opened here, for Undo and Redo. */
   readonly history = signal<History>(NO_HISTORY);
   readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
@@ -428,7 +430,7 @@ export class Store {
 
   say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo"): void {
     this.kept = false;
-    batch(() => { this.toastOffer.value = offer; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
+    batch(() => { this.toastBack.value = undefined; this.toastOffer.value = offer; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
   }
   /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
   did(text: string): void { if (!this.fixed.value) this.say(text, "check", this.kept ? "undo" : undefined); }
@@ -782,6 +784,11 @@ export class Store {
     try {
       await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
+      if (a.done) {
+        this.say(a.done);
+        const back = a.undo;
+        if (back) this.toastBack.value = () => { this.toastText.value = undefined; void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); };
+      }
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
   }

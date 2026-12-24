@@ -9,7 +9,8 @@ export type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 export const TINTS: Tint[] = ["accent", "agent", "ok", "warn", "danger"];
 
 export interface OpenTarget { app: string; view?: string; params?: unknown }
-export interface ActionRef { id: string; input?: unknown; label: string }
+export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
+export interface AddRef { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
@@ -29,6 +30,7 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: OpenTarget };
   empty?: { text: string; action?: ActionRef };
+  actions?: ActionRef[]; add?: AddRef;
   /** AK9: marks and glance, kept as the app sent them; `redactWidgetOutput` decides what is drawn. */
   private?: boolean;
   glance?: { text?: string; icon?: string; tint?: Tint };

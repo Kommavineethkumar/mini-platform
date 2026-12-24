@@ -76,16 +76,17 @@ const TOAST_MS = 4200, OFFER_MS = 8000;
 
 function ToastLine({ store }: { store: Store }) {
   const offer = store.toastOffer.value;
+  const back = store.toastBack.value;
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held) return;
-    const h = setTimeout(() => { store.toastText.value = undefined; }, offer ? OFFER_MS : TOAST_MS);
+    const h = setTimeout(() => { store.toastText.value = undefined; }, offer || back ? OFFER_MS : TOAST_MS);
     return () => clearTimeout(h);
-  }, [held, offer]);
+  }, [held, offer, back]);
   const act = () => { const tile = store.history.value[offer ?? "undo"].at(-1)?.tile; if (offer === "redo") store.redo(true); else store.undo(true); if (!tile) toBar(); };
   return (
     <div class="toast-pos" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
-      <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
+      <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : back ? { action: "Undo", onAction: back } : {})} />
     </div>
   );
 }
