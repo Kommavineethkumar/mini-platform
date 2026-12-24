@@ -316,7 +316,8 @@ function island(ended?: Job): void {
     if (!up) return;
     up = false;
     const done = ended?.state === "done";
-    send(() => act.end(ISLAND, !ended || ended.state === "stopped" ? { dismissAfterMs: 0 }
+    // With the Browser on screen the card under the page says it, and the band would only say it again.
+    send(() => act.end(ISLAND, !ended || ended.state === "stopped" || isVisible() ? { dismissAfterMs: 0 }
       : { final: { title: done ? "Your answer is ready" : "A job in the Browser did not finish", subtitle: "Open Browser to see it", icon: done ? "check" : "warn", tint: done ? "ok" : "warn" } }));
     return;
   }

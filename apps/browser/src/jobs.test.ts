@@ -5,15 +5,15 @@ import { JOBS_AT_ONCE, PRIVATE_JOB, jobPrompt, jobSource, type Job } from "./cor
 
 const KEY = "browser.jobs";
 const store = new Map<string, unknown>();
-const handlers = new Map<string, (e: any) => void>();
+const handlers = new Map<string, (e: unknown) => void>();
 const S = {
-  tabs: signal<{ tabs: any[]; activeId: string | null }>({ tabs: [], activeId: "mine" }),
-  activeTab: signal<any>({ id: "mine", url: "https://news.example/", private: false, agent: false }),
-  allHistory: signal<any[]>([]), agentSteps: signal<Record<string, { text: string; at: number }>>({}),
+  tabs: signal<{ tabs: Record<string, unknown>[]; activeId: string | null }>({ tabs: [], activeId: "mine" }),
+  activeTab: signal<Record<string, unknown>>({ id: "mine", url: "https://news.example/", private: false, agent: false }),
+  allHistory: signal<Record<string, unknown>[]>([]), agentSteps: signal<Record<string, { text: string; at: number }>>({}),
   visible: true, closed: [] as string[], island: [] as unknown[][],
 };
 /** The Agent: its runs by id, and the asks that wait for an answer. */
-const agent = { runs: [] as any[], asks: [] as { input: any; answer(v: unknown): void; fail(e: unknown): void }[], cancelled: [] as string[] };
+const agent = { runs: [] as Record<string, unknown>[], asks: [] as { input: unknown; answer(v: unknown): void; fail(e: unknown): void }[], cancelled: [] as string[] };
 const ui = { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() };
 const notice = vi.fn(async () => {});
 
@@ -27,17 +27,17 @@ vi.mock("./mini", () => ({
     app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, ui, notify: { toast: notice },
     activities: {
       start: async (a: unknown) => { S.island.push(["start", a]); }, update: async (_i: string, a: unknown) => { S.island.push(["update", a]); }, end: async (_i: string, a: unknown) => { S.island.push(["end", a]); },
-      onAction: (f: (e: any) => void) => { handlers.set("action", f); return () => {}; }, onDismiss: () => () => {},
+      onAction: (f: (e: unknown) => void) => { handlers.set("action", f); return () => {}; }, onDismiss: () => () => {},
     },
-    on: (name: string, f: (e: any) => void) => { handlers.set(name, f); return () => {}; },
+    on: (name: string, f: (e: unknown) => void) => { handlers.set(name, f); return () => {}; },
     activeInterval: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); } },
-    cap: async (_c: string, _op: string, a: any) => {
+    cap: async (_c: string, _op: string, a: { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } }) => {
       const same = a.expected.present ? JSON.stringify(store.get(a.key)) === JSON.stringify(a.expected.value) : !store.has(a.key);
       if (same) store.set(a.key, JSON.parse(JSON.stringify(a.replacement.value)));
       return { swapped: same };
     },
-    call: async (action: string, input: any) => {
+    call: async (action: string, input: { task: string }) => {
       if (action === "agent.ask.v1") return new Promise((answer, fail) => { agent.asks.push({ input, answer, fail }); });
       if (action === "agent.runs.list.v1") return { runs: agent.runs };
       if (action === "agent.run.cancel.v1") { agent.cancelled.push(input.task); return { cancelled: true }; }
@@ -95,7 +95,7 @@ describe("a job from the address field", () => {
     expect(saved()[0]).toEqual(only());
     expect(S.closed).toEqual(["a"]);
     expect(notice).not.toHaveBeenCalled();
-    expect(S.island.at(-1)).toMatchObject(["end", { final: { title: "Your answer is ready" } }]);
+    expect(S.island.at(-1)).toEqual(["end", { dismissAfterMs: 0 }]);
   });
 
   it("tells the person elsewhere in Mini, without the words", async () => {
@@ -104,6 +104,7 @@ describe("a job from the address field", () => {
     agent.asks[0]?.answer({ text: "Yes.", status: "done", runId: "run_1" });
     await settled();
     expect(notice).toHaveBeenCalledTimes(1);
+    expect(S.island.at(-1)).toMatchObject(["end", { final: { title: "Your answer is ready" } }]);
     expect(JSON.stringify([notice.mock.calls, S.island])).not.toContain("private matter");
   });
 
@@ -129,7 +130,7 @@ describe("a job from the address field", () => {
     S.agentSteps.value = { a: { text: "Reading the page", at: 5 }, zz: { text: "Another run's step", at: 9 } };
     expect(J.jobLine(job)).toBe("Reading the page");
     expect(J.jobTab(job)).toBe("a");
-    Object.assign(agent.runs[0], { status: "waiting", card: { waiting: true, current: 0, steps: [{ title: "Book" }] } });
+    Object.assign(agent.runs[0] ?? {}, { status: "waiting", card: { waiting: true, current: 0, steps: [{ title: "Book" }] } });
     await J.lookAtJobs();
     expect(J.jobLine(job)).toBe("It needs your answer to go on.");
   });
@@ -198,7 +199,7 @@ describe("a job that does not work out", () => {
   it("says why, and leaves its tabs to look at", async () => {
     await begin();
     S.tabs.value = { activeId: "mine", tabs: [agentTab("a", "run_1")] };
-    Object.assign(agent.runs[0], { status: "error", error: "No model is set up. Add one in Settings > Models." });
+    Object.assign(agent.runs[0] ?? {}, { status: "error", error: "No model is set up. Add one in Settings > Models." });
     agent.asks[0]?.fail(Object.assign(new Error("No model is set up. Add one in Settings > Models."), { code: "upstream_error" }));
     await settled();
     expect(only()).toMatchObject({ state: "failed", problem: "No model is set up. Add one in Settings > Models." });
@@ -218,7 +219,7 @@ describe("a job that does not work out", () => {
     agent.asks[0]?.fail(new TypeError("Failed to fetch"));
     await settled();
     expect(only().state).toBe("working");
-    Object.assign(agent.runs[0], { status: "done", text: "Open 9 to 5." });
+    Object.assign(agent.runs[0] ?? {}, { status: "done", text: "Open 9 to 5." });
     await J.lookAtJobs();
     await settled();
     expect(only()).toMatchObject({ state: "done", answer: "Open 9 to 5." });

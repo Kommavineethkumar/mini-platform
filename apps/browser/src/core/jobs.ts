@@ -152,7 +152,10 @@ export const isWorking = (j: Pick<Job, "state">): boolean => j.state === "workin
 /** A new job on top. The oldest finished ones make room; one that is still working is never dropped. */
 export function addJob(list: readonly Job[], job: Job): Job[] {
   const out = [job, ...list];
-  for (let i = out.length - 1; out.length > JOBS_KEPT && i > 0; i--) if (!isWorking(out[i]!)) out.splice(i, 1);
+  for (let i = out.length - 1; out.length > JOBS_KEPT && i > 0; i--) {
+    const old = out[i];
+    if (old && !isWorking(old)) out.splice(i, 1);
+  }
   return out;
 }
 /** Change one job. The same list comes back when it is not there or nothing changed. */

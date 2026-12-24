@@ -73,7 +73,7 @@ export function JobStrip({ onOpen, onShowTab, onAll }: { onOpen: OpenPage; onSho
   const others = list.filter((j) => j.id !== job.id && (isWorking(j) || !j.seen)).length;
   const working = isWorking(job), asks = working && waiting.has(job.id);
   return (
-    <section ref={strip} class="job-strip" data-state={asks ? "waiting" : job.state} role="region" aria-label="Job for Mini" data-mini-region="job" data-mini-region-label="Job for Mini">
+    <section ref={strip} class="job-strip" data-state={asks ? "waiting" : job.state} aria-label="Job for Mini" data-mini-region="job" data-mini-region-label="Job for Mini">
       <KeepPlace within={strip} />
       <span class="job-mark" aria-hidden="true">{working && !asks ? <Spinner size={14} label="" /> : <Icon name={asks ? "hand" : job.state === "done" ? "check" : "warn"} size={14} />}</span>
       <div class="job-main">
