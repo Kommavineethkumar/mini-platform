@@ -3,7 +3,7 @@ import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, M
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, runFailed, runFailure } from "../core";
 import { followersOf, goneWords } from "../chain";
 import { FINISHED, eventPast, fillFor, needsEvent, suggestedFill } from "../events";
 import { eventOf, waitWords } from "../when";
@@ -51,6 +51,7 @@ import { focusFell } from "./focus";
 import { waitingIn } from "../question";
 import { ended, nextRunOf, skipping } from "../skip";
 import { type Cover, dayWords } from "../teamCover";
+import { useCoverWords } from "./Cover";
 import { AnswerSheet } from "./RunQuestion";
 import { isOnce, onceLine, onceOver } from "../once";
 import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
@@ -59,6 +60,8 @@ import { searchRecipes } from "../gallery";
 import { useModel } from "./setup";
 import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
+import { howItWent, ownWords, pausedByFailing } from "../whyStopped";
+import { FIX_ICON, type FixButton, type Fixing, OwnWords, doFix as goFix } from "./FixIt";
 import { canUndo } from "../runDid";
 import { type Begin, RoutineOffers, StartsFold, StartsFound } from "./RoutineOffers";
 import { openSwitch } from "./AskToRead";
@@ -95,7 +98,7 @@ type Panel =
   /** A run that stopped to ask, waiting for the person. */
   | { kind: "answer"; runId: string; routineId?: string }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
-  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number }
+  | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string>; start?: RoutineStart; at?: number; /** Opened to change the answer its last run stopped at. */ fixing?: Fixing }
   /** A ready-made automation, not saved yet (../ready/starts.ts). */
   | { kind: "start"; start: Start }
   /** A teammate's ask for cover, looked over before the person says yes to it. */
@@ -144,6 +147,10 @@ export function App() {
   const held = useRef((): boolean => false);
   held.current = () => panelHeld.current || !!sharingNow;
   const shareResult = (recipe: Recipe, run: RunRecord) => { if (team) setSharing({ team: team.id, recipe, run }); };
+  // Between a yes to cover and the routine it turns on, there is nothing to tell of it yet.
+  const saying = useRef<string | null>(null);
+  if (d.routines?.some((r) => r.enabled && r.cover?.ask === saying.current)) saying.current = null;
+  useCoverWords(team, d.routineError ? null : d.routines, saying);
   const pauseAll = usePauseAll(d.routines, d.refresh);
   const ready = useReady(team, d.recipes, d.routineError ? null : d.routines);
   const [asking, setAsking] = useState(false);
@@ -481,10 +488,11 @@ export function App() {
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
             </>) : <Routines away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
               share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
-              onEdit={(r) => {
+              installed={d.installed} onLookDeleted={() => setShowDeleted(true)}
+              onEdit={(r, fixing) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
-                else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id });
+                else setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id, ...(fixing ? { fixing } : {}) });
               }}
               onNew={() => setTab("recipes")} onOffer={(r) => setPanel({ kind: "routine", recipeId: r.id })} onAnswer={(run) => setPanel({ kind: "answer", runId: run.id, ...(run.routineId ? { routineId: run.routineId } : {}) })}
               onDeleted={(d) => { undo.current = () => undoDelete(d); mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />}
@@ -555,11 +563,11 @@ export function App() {
           onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "routine" && !looking && find(panel.recipeId) && (
-        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs} team={team}
+        <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} fixing={panel.fixing} presetInputs={panel.inputs} team={team}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
       {panel.kind === "cover" && team && covered && (
-        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { await team.coverFor(panel.cover); return () => team.stopCovering(panel.cover); }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
+        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { saying.current = panel.cover.id; try { await team.coverFor(panel.cover); } catch (e) { saying.current = null; throw e; } return async () => { await team.stopCovering(panel.cover); saying.current = null; }; }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "start" && (
@@ -609,8 +617,9 @@ const HEAD_MENU_WIDTH = 240;
 /** With this many recipes or fewer, there is nowhere to go to that is not in sight. */
 const GROUPS_FROM = 12;
 
-function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted }: {
-  away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: readonly Begin[]; onStart: (s: Begin) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted, installed, onLookDeleted }: {
+  /** The apps with an action here; empty while it is not known. */ installed: ReadonlySet<string>; /** Open Recently deleted. */ onLookDeleted: () => void;
+  away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: readonly Begin[]; onStart: (s: Begin) => void; onEdit: (r: RoutineRow, fixing?: Fixing) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -655,6 +664,12 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     try {
       const res = await showHere<{ skipped?: boolean; record?: RunRecord }>(r.id, () => (on ? api.runAgain(r.id, on.id).then((record) => ({ record })) : api.runNow(r.id)));
       if (res.record?.status === "waiting") { onAnswer(res.record); await refresh(); return; }
+      // It was off only because it kept failing, and now it worked: it runs by itself again, and says so.
+      if (res.record && pausedByFailing(r) && !runFailed(res.record) && res.record.status !== "skipped" && !onceOver(r, Date.now())) {
+        const { failures: _in, ...ok } = r;
+        await api.saveRoutine({ ...ok, enabled: true, pausedReason: undefined, updatedAt: Date.now() });
+        mini.ui.toast(`“${r.label}” worked, so it is turned back on`);
+      }
       // Its history opens at the run, which says how it went. A pop-up is for when it does not.
       const shows = version === historyVersion.current;
       if (shows) { setOpen(r.id); if (res.record) onShowRun(res.record.id); }
@@ -705,19 +720,22 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     const recipe = isHeartbeat(r) || r.note ? undefined : recipes.find((x) => x.id === r.recipeId);
     const editable = isHeartbeat(r) || !!recipe || !!r.note;
     const last = lastRan(r.history), failed = waitingIn(r.history, Date.now()) ? null : runFailure(last);
-    const fix = failed && editable ? fixStep(failed, recipe) : null;
+    const step = failed && (editable || failed.fail?.cause === "recipe") ? fixStep(failed, recipe, { inputs: r.inputs, installed }) : null;
+    /** Nothing here helps, and another try would stop at the same thing: no button is offered under the sentence. */
+    const stuck = step?.kind === "none";
+    const fix: FixButton | null = step?.kind === "none" ? null : step;
     /** The last run did not finish, and what it was for is still there to run on. */
     const on = last?.again ? last : undefined;
     // it takes an answer from what happens, so there is nothing to run it with by hand
     const waits = !on && !!recipe && needsEvent(eventOf(r), recipe.inputs, r.inputs, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) !== null;
-    const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix?.kind === "switch") openSwitch(fix); else if (fix) onEdit(r); };
-    return { recipe, editable, failed, fix, on, waits, doFix };
+    const doFix = () => { if (fix) goFix(fix, { edit: (input) => onEdit(r, input ? { input, was: failed?.fail?.value ?? "", at: Date.now() } : undefined), deleted: onLookDeleted }); };
+    return { recipe, editable, failed, fix, stuck, last, on, waits, doFix };
   };
   /** The same one step as in the routine's own row, which leaves it out while the section on top has it. */
   const putRight = (r: RoutineRow) => {
-    const { fix, on, waits, doFix } = aboutRow(r), going = runningRows.has(r.id);
+    const { fix, stuck, on, waits, doFix } = aboutRow(r), going = runningRows.has(r.id);
     if (fix) return { label: fix.label, icon: FIX_ICON[fix.kind], press: doFix };
-    return waits ? null : { label: going ? "Running…" : "Run again", icon: "refresh", busy: going, press: () => void runNow(r, on) };
+    return waits || stuck ? null : { label: going ? "Running…" : "Run again", icon: "refresh", busy: going, press: () => void runNow(r, on) };
   };
   const told = new Set(away.news?.rows.flatMap((x) => (x.failed ? [x.routine.id] : [])));
 
@@ -732,20 +750,19 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
         const mutating = togglePending.has(r.id) || otherBusy === r.id;
         const hb = isHeartbeat(r);
         const note = r.note;
-        const { recipe, editable, failed, fix, on, waits, doFix } = aboutRow(r);
+        const { recipe, editable, failed, fix, stuck, last, on, waits, doFix } = aboutRow(r);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
         const heldNow = !!r.held && r.enabled && (r.held.until === undefined || r.held.until > Date.now());
         const skipped = heldNow ? undefined : skipping(r, Date.now());
         const next = nextRunOf(r, Date.now());
         const expanded = open === r.id;
-        const last = lastRan(r.history);
-        const lastStatus = last?.status ?? r.host?.lastStatus;
+        const lastStatus = (last && howItWent(last)) ?? r.host?.lastStatus;
         // Files that arrive together are one start for the host and a run each here.
         const kept = r.history.filter((h) => !h.missed).length, runs = r.when ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const asks = waitingIn(r.history, Date.now());
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
-        const why = failed && plainWhy(failed.reason);
+        const why = failed && (failed.say ?? plainWhy(failed.reason));
         const again = failed || on;
         const runLabel = again ? "Run again" : "Run now";
         const did = menu?.id === r.id && last ? changedOf(last, actions) : null;
@@ -804,21 +821,22 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
               <div class="rc-row-fix">
                 <span>{why}</span>
                 {fix ? <Button size="sm" icon={FIX_ICON[fix.kind]} label={`${fix.label}, for ${r.label}`} onClick={doFix}>{fix.label}</Button>
-                  : !waits && <Button size="sm" icon="refresh" label={`Run ${r.label} again`} onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
+                  : !waits && !stuck && <Button size="sm" icon="refresh" label={`Run ${r.label} again`} onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
               </div>
             )}
             {expanded && failed && (
               <section class="rc-fail mini-settle-sm" aria-label={`Why ${r.label} did not finish`}>
                 <div class="rc-fail-t">{failed.step ? `Step ${failed.step} ${failed.denied ? "was not allowed" : "failed"}: ${failed.label}` : "The run did not finish"}</div>
                 <div class="rc-fail-why">{why}</div>
-                {failed.action && failed.action !== failed.label && (
-                  <details class="rc-more"><summary>Technical details</summary><code class="rc-mono">{failed.action}</code></details>
-                )}
-                <div class="rc-fail-acts">
+                <OwnWords words={failed.fail && last ? ownWords(last) : ""} action={failed.action !== failed.label ? failed.action : undefined} />
+                {failed.fail ? (fix || (!waits && !stuck)) && <div class="rc-fail-acts">{fix
+                  ? <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>
+                  : <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}</div>
+                : <div class="rc-fail-acts">
                   {fix && fix.kind !== "edit" && <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>}
                   {!waits && <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}
                   <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
-                </div>
+                </div>}
               </section>
             )}
             {expanded && (
@@ -828,7 +846,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
                 {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => {
                   const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
-                    <StatusPill status={h.status} />
+                    <StatusPill status={howItWent(h)} />
                     <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.status === "error" ? h.summary.replace(/^Failed: /, "") : h.summary}{h.why || h.missed || h.via === "schedule" ? "" : h.event ? ` · ${h.after ? `after “${h.after.title}”` : eventPast(h.event)}` : " · run by hand"}{h.why && <span class="rc-why">{h.why}</span>}</span>
                   </>;
                   const row = runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined} share={recipe && share(recipe, h)}>{line}</RunRow>
@@ -876,8 +894,6 @@ function lastLine(run: RunRecord): string {
   const when = ago(run.at, Math.max(Date.now(), run.at)), how = lastRunWords(run);
   return `Last run ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}${how ? `, ${how}` : ""}`;
 }
-
-const FIX_ICON = { open: "popout", library: "search", edit: "edit", switch: "gear" } as const;
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

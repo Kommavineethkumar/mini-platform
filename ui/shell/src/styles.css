@@ -487,7 +487,7 @@ a.btn { text-decoration: none; }
 .shot { display: block; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); display: flex; align-items: center; justify-content: center;
+.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); animation: mini-fade var(--dur-base) var(--ease); display: flex; align-items: center; justify-content: center;
   padding: calc(40px + var(--safe-top)) calc(64px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(64px + var(--safe-left)); }
 .lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
@@ -549,6 +549,8 @@ a.btn { text-decoration: none; }
   .set-layout .set-row .tx { flex-basis: 100%; }
 }
 .set-layout > nav { background: var(--fill); }
+/* The list grows with larger text, so its longest name is read whole. */
+@container (min-width: 760px) { .set-layout > nav { min-width: calc(204px * var(--text-scale)); } }
 .set-layout > nav:has(.set-hits) > .mini-subnav-items { display: none; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }

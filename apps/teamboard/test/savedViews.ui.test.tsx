@@ -160,6 +160,17 @@ it("renames and removes for everyone, each with Undo, and does not give two view
   expect(h.command.size).toBe(listening);
 });
 
+it("leaves the name a teammate gave since when a rename is undone", async () => {
+  await mount();
+  const asha = await keep();
+  await press(byText("Filters")); await pick("Stand-up");
+  await pick("Rename…"); await name("Daily"); await press(byText("Rename"));
+  await act(async () => { const now = asha.get(ID); if (now) await asha.patch(ID, { name: "Morning" }, now.value); }); await settle();
+  await undo();
+  expect(stored().map((v) => v.name)).toEqual(["Morning"]);
+  expect(h.toastError).toHaveBeenCalledWith(expect.stringMatching(/^Somebody changed this view meanwhile/));
+});
+
 it("lets someone who can only view open one, and nothing else", async () => {
   await as(ASHA, "viewer");
   await press(byText("Filters")); await press(chip("Blocked"));

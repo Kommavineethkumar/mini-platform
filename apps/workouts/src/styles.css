@@ -99,7 +99,7 @@ body { background: var(--ground); color: var(--ink); }
 .set-last { text-align: start; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 :is([data-kind="reps"], [data-kind="time"]) > .set-last { grid-column: 2 / 4; }
 .last-line { display: none; }
-.step { display: grid; grid-template-columns: var(--icon-hit) minmax(0, 1fr) var(--icon-hit); align-items: stretch; min-height: max(34px, var(--hit)); border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); }
+.step { display: grid; grid-template-columns: var(--icon-hit) minmax(0, 1fr) var(--icon-hit); align-items: stretch; min-height: max(34px, var(--hit)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: 16px clamp so a large field radius cannot make this box, which can grow, a stadium */ background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); }
 .step input { min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-title)); font-variant-numeric: tabular-nums; text-align: center; outline: none; }
 .step input::placeholder { color: var(--muted); }
 .step:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -1px; }

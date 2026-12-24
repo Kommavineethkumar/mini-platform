@@ -5,7 +5,8 @@
 // When the person changes a trip here, its days on their Schedule go along. When an assistant does, it is told what is left to change,
 // as calls that are ready to run (`also`): each goes through the person's own rules for what an assistant may do.
 //
-// Only a trip of the person's own is followed: a shared one also changes on teammates' computers, where nothing of theirs is asked.
+// A shared trip goes along when the person changes it themselves. After a teammate's change its page says that their Schedule shows it as it was,
+// and one press puts that right: nothing on anybody's Schedule moves because of what somebody else did.
 import type { Trip } from "./core";
 import { addDays, daysBetween, localDay } from "./days";
 
@@ -41,14 +42,16 @@ export function eventsFor({ from, to }: Pick<Trip, "from" | "to">, today: string
 }
 const addInput = ({ id, name }: Dated, days: Days): Record<string, unknown> => ({ title: name, ...days, from: { app: ME, title: name, view: "main", params: { trip: id } } });
 
-const midnight = (ts: number): boolean => { const d = new Date(ts); return ts === new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+const HOUR = 3_600_000, DAY = 24 * HOUR;
+/** Whole days, also where the clock went an hour forward or back in between. Told by how long it is and not by midnight: the person may be in another time zone by now. */
+const wholeDays = ({ start, end }: { start: number; end: number }): boolean => { const days = Math.round((end - start) / DAY); return days > 0 && Math.abs(end - start - days * DAY) <= HOUR; };
 /** The days of a trip that are on or still to come there. An hour that the person set aside for something of the trip leads back to it
  *  too (Schedule's "Time for your dates"). It is theirs, so only whole days count. Undefined when Schedule cannot say. */
 export async function onSchedule(invoke: Invoke | undefined, trip: string): Promise<OnSchedule[] | undefined> {
   const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } });
   if (!Array.isArray(r?.events)) return undefined;
-  // The last moment of a whole day is still that day.
-  return r.events.filter((e) => !e.repeats && midnight(e.start) && midnight(e.end)).map((e) => ({ id: e.id, date: localDay(e.start), until: localDay(e.end - 1), ...(e.title ? { title: e.title } : {}) })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  // Noon of the first and of the last day: the same day in most time zones that the person may be in by now.
+  return r.events.filter((e) => !e.repeats && wholeDays(e)).map((e) => ({ id: e.id, date: localDay(e.start + DAY / 2), until: localDay(e.end - DAY / 2), ...(e.title ? { title: e.title } : {}) })).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 const sameDays = (a: readonly Days[], b: readonly Days[]): boolean => a.length === b.length && a.every((x, i) => x.date === b[i]?.date && x.until === b[i]?.until);
 

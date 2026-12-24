@@ -160,7 +160,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         <MenuButton iconOnly icon="more" label="More" width={280}>
           {(close) => (
             <>
-              <MenuItem shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
+              <MenuItem icon="play" shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>

@@ -100,6 +100,7 @@ import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpene
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
 import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
+import { currentRecipes, placeSaid, withoutSaid } from "./palette/recipeRows";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
 import { liveAppOn } from "../state/liveSessions";
@@ -1130,7 +1131,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           id: `sysapp:${sys.path}`,
           kind: "sysapp",
           title: sys.name,
-          sub: sys.about ?? sys.path,
+          // What the system says the app is; where it is kept is beside the list, once.
+          sub: sys.about,
           keywords: ["app", "application", sys.bundleId ?? "", ...(sys.keywords ?? [])],
           icon: "laptop",
           data: sys,
@@ -1167,9 +1169,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // own command found of the same item stands behind it.
     const theirs = team ? teamRows(team, teamFound, Date.now(), (i) => { const row = shelfRowOf(i); return alias?.item.id === row || pinned.some((p) => p.id === row); }) : [];
     const ownWord = hitOfRow(alias?.item);
+    const said = currentRecipes(things.rows, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
-    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(crossShown), ...withoutThings(things.rows, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
+    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
     // What takes any words: commands that say so, and the apps that are looked in only when asked to. One of them that does what
     // a quick row of Mini's does stands in for it.
     const typed = everything ? typedRows({ query, rows: all, listed: [...pinned, ...standard], aliases: custom.aliases, searches, actions, usage }) : [];
@@ -1237,7 +1240,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
     // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
-    if (!reelFocus) gs = liftNamed(gs, instead ?? q, named);
+    if (!reelFocus) gs = placeSaid(liftNamed(gs, instead ?? q, named), q);
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
     if ("goals" in ranked && ranked.goals?.length) gs = withGoals(gs, ranked.goals, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
@@ -1864,7 +1867,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     if (mention.offering || mention.verb(it) === "add") return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
-    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "history", run: () => run(it) }];
+    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "undo", run: () => run(it) }];
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? (it.kind === "app" || it.kind === "view" ? "window" : "zap"), run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];
     const ownWord = locked ? [] : hitWordActions(it, ws, wordMenu);
@@ -1938,7 +1941,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], ...(own?.do === "snooze" ? { key: "Tab" } : {}), run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
     ];
   };
-  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
+  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now(), r.action), submit: "Snooze it", done: (given) => {
     const next = rowFromPick(r, given, Date.now());
     if (typeof next === "string") return next;
     run(next, { fromList: true });
@@ -2616,7 +2619,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       <ThingDetail it={cur} />
       {(() => { const s = sortOf(cur); return s ? <SortDetail item={s} find={(id) => actions.find((a) => a.id === id)} /> : null; })()}
       <InProjectDetail it={cur} />
-      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : linkCur.do === "snooze" && linkCur.repeat ? "The page is not opened now. Close it when you are done, and it comes back next time." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && !sortOf(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
@@ -2685,7 +2688,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {canNarrow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} workspace={scopedOn ? wsName || "this workspace" : undefined} />}
-      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="history" onClick={() => run(cur)}>Undo</Button></div>}
+      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="undo" onClick={() => run(cur)}>Undo</Button></div>}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}

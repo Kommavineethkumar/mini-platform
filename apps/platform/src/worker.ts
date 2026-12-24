@@ -2,7 +2,8 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
-import { logAnswer, logPlan, type LogAsk } from "./commits";
+import { logAnswer, logPlan, type LogAsk, noProject } from "./commits";
+import { notForOtherApps } from "./teamCallers";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
@@ -24,13 +25,13 @@ import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamM
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
 import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
-import { addGoal, teamGoals, type TeamGoals } from "./teamGoals";
+import { addGoal, linkGoal, teamGoals, type TeamGoals } from "./teamGoals";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
-type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout };
+type Reminder = { id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[]; /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string; /** What it is about, to open again. */ about?: ReminderAbout; };
 
 type ProgramInput = { command: string; args?: string[]; cwd?: string; timeoutMs?: number };
 type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean };
@@ -115,6 +116,7 @@ export type Actions = {
   "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
   "platform.team.goals.v1": { input: { limit?: number }; output: TeamGoals };
   "platform.team.goal.add.v1": { input: { title: string; due?: string; work?: string[] }; output: { added: true; goal: string; done: number; total: number } };
+  "platform.team.goal.link.v1": { input: { goal: string; title: string; work: string[] }; output: { linked: number; goal: string; done: number; total: number } };
   "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
   "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
@@ -179,7 +181,7 @@ async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", in
   return { ...ran(r), ...(r.putBack?.length ? { putBack: r.putBack, ...(r.note ? { note: r.note } : {}) } : {}) };
 }
 
-export default defineWorker<Actions>({
+export default defineWorker<Actions>(notForOtherApps({
   async "platform.guide.v1"(input) {
     if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
     const one = capabilityGuide(input.capability);
@@ -249,7 +251,7 @@ export default defineWorker<Actions>({
   },
   async "platform.git.log.v1"(input, ctx) {
     const plan = logPlan(input, Date.now());
-    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }), plan);
+    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }).catch((e: unknown) => { throw noProject(e); }), plan);
   },
   async "platform.git.commit.v1"(input, ctx) {
     const message = text(input.message, "A commit message", 5000);
@@ -444,6 +446,7 @@ export default defineWorker<Actions>({
   "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
   "platform.team.goals.v1": (input, ctx) => teamGoals(ctx, input),
   "platform.team.goal.add.v1": (input, ctx) => addGoal(ctx, input),
+  "platform.team.goal.link.v1": (input, ctx) => linkGoal(ctx, input),
   "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
   "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),
@@ -451,4 +454,4 @@ export default defineWorker<Actions>({
   "platform.team.meeting.move.v1": (input, ctx) => moveMeeting(ctx, input),
   "platform.team.meeting.cancel.v1": (input, ctx) => callOffMeeting(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
-});
+}));

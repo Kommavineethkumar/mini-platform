@@ -1,5 +1,7 @@
 import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
+import { openRules, RULES_UNREADABLE } from "./person-rule-run";
+import { rulesBlock } from "./person-rules";
 import { parseAddress } from "@mini/types";
 import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
@@ -17,9 +19,10 @@ import { ChildJobs, type ChildLifetime } from "./child-jobs";
 import { loadHooks, loadHooksForRun } from "./hook-config";
 import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
-import { prepareToolCall, virtualActionId } from "./gate";
+import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
+import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, toolContentText, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -49,6 +52,7 @@ import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
+import { DOCUMENT_TOOLS, DOCUMENT_WRITE, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords } from "./document";
 import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
 import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
@@ -75,17 +79,18 @@ import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, pan
 import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
-import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
+import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
-import { addSources, attachmentSources, extractSources } from "./sources";
+import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FailedCalls, changedNothing, failureForModel, inputHint, inputProblems, mayHaveLanded, readFailure, saidItFailed } from "./step-failure";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, hostTries, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { type BackupPick, backAt, backupFor, chatModel, lateTrouble, moveCost, nameOf, noteAnswered, noteTrouble, tookOver, troubleOf } from "./backup-model";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock, usable } from "./skills";
@@ -108,15 +113,17 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
+import { limitsNote } from "./apps-used";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
 import { briefHeader, briefResult } from "./brief-result";
+import { RECIPE_OFFER, foundRecipes } from "./recipeOffer";
 import { RESULT_INLINE_CHARS } from "./prompt";
 import { changedLines, linesChanged, nearlySameNote } from "./same-result";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
-import { PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
+import { BIG_SPREAD, PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
 import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, claimsChange, claimNote, ownsUp, overclaimNote, withNotice, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, stuckNote, stuckWordsNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
@@ -151,6 +158,7 @@ import {
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
   REPORT_ISSUE,
+  RUN_SCRIPT,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
   PROJECT_ASK,
@@ -215,6 +223,9 @@ import type {
   ToolResultContentBlock,
   Usage,
   WaitResult,
+  ModelInfo,
+  ModelTrouble,
+  RunAttempt,
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
@@ -348,7 +359,7 @@ const RECEIPT_TOOL = sanitizeToolName(RECEIPT_REVIEW);
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, CHANGE_TOGETHER,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, CHANGE_TOGETHER, RUN_SCRIPT,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
@@ -398,6 +409,11 @@ function errorCode(error: unknown): string | undefined {
   const e = error as { code?: unknown; error?: { code?: unknown } };
   return typeof e.code === "string" ? e.code : typeof e.error?.code === "string" ? e.error.code : undefined;
 }
+
+/** What the host answers `denied` with when only this one input was wrong, not when somebody or some rule said no. */
+const NOT_A_NO = new Set<string | undefined>(["invalid_input", "invalid_argument", "not_found", "conflict"]);
+/** A call that a script makes (`execScript`): the step it belongs to, and what came of it. */
+interface ScriptCall extends Partial<CallEnd> { step: string }
 
 function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap): { parallel: boolean; entries: { use: ToolUse; index: number }[] }[] {
   const browserUses = uses.filter((u) => {
@@ -586,7 +602,7 @@ export function lastWordsOf(history: readonly ModelMessage[]): string {
   return said.length ? `The end of your chat with them, as data:\n${JSON.stringify(said)}` : "";
 }
 /** The loop's own tools a look has no use for: every tool offered is paid for at each step. */
-const NOT_FOR_A_LOOK = new Set<string>([...BG_NAMES, "agent_status", "agent_cancel", "agent_send", "agent_wait", TODO_TOOL, TODO_UPDATE_TOOL, REPORT_ISSUE]);
+const NOT_FOR_A_LOOK = new Set<string>([...BG_NAMES, "agent_status", "agent_cancel", "agent_send", "agent_wait", TODO_TOOL, TODO_UPDATE_TOOL, REPORT_ISSUE, RUN_SCRIPT]);
 
 /** Close any assistant tool_use without a result (crash or stop mid-call) so the history stays valid. */
 export function repairHistory(history: ModelMessage[]): void {
@@ -674,6 +690,12 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!input.options.parent) {
     const shared = await readWorkspaceRules(p.store);
     if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+    // The person's own rules hold in every kind of run, whoever started it. Read here so that members and helpers get the same list.
+  }
+  // A helper started by its parent has the parent's list; one started through an action has none, and reads it itself.
+  if (!input.options.hooks?.rules) {
+    const rules = await openRules(p, { tzOffsetMinutes: input.options.tzOffsetMinutes, quiet: !!input.options.dryRun || !!input.options.ephemeral });
+    if (rules) input = { ...input, options: { ...input.options, hooks: { ...input.options.hooks, rules } } };
   }
   if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral)) {
@@ -1212,6 +1234,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
     if (opts.hooks?.notice) run.segments.push({ type: "notice", kind: "info", text: opts.hooks.notice });
   }
+  if (!isSub && opts.hooks?.rules?.broken) run.segments.push({ type: "notice", kind: "info", text: RULES_UNREADABLE, rules: true });
+  /** Says once in the chat that a rule of the person's stopped a step, or is why they are asked. */
+  const ruleNotice = (cause: StepCause | undefined) => {
+    if (cause?.kind !== "rule" || !cause.text || run.segments.some((s) => s.type === "notice" && s.text === cause.text)) return;
+    run.segments.push({ type: "notice", kind: "info", text: cause.text, rules: true });
+  };
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
     if (!skill || conv?.bot) return;
@@ -1247,18 +1275,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (ask) run.comparing = ask;
   }
   const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
+  // What a message carries was read where the person is; what a step reads, where the run works (below).
+  if (attachments && !input.resume) attachments = attachmentsPlaced(attachments, opts.context);
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
   }) });
   // Sources gathered in a note or on a board: this answer, and the ones that follow it, rest on them alone (askSet.ts).
   const set = !input.resume && !isSub ? askedSet(conv.items) : null;
   if (set) run.askedIn = set.askedIn;
   if (!input.resume) {
     addSources(run.sources, set ? set.sources : attachmentSources(attachments));
+    if (attachments?.some((a) => a.private)) run.private = true;
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
@@ -1433,7 +1464,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let blockedFree = 0;
   /** Tool calls the Browser refused because of an open dialog: not attempts, so they never count as going in circles. */
   const dialogBlocked = new Set<string>();
-  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked && s.countsTowardLimit !== false).length;
+  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.batch && !s.blocked && s.countsTowardLimit !== false).length;
   const island = (state: "working" | "needs" | "done" | "rest", text: string) =>
     // a look says nothing on the way: only what it brings comes to the person (core/bot-look-tell.ts)
     !isSub && !opts.look &&
@@ -1594,14 +1625,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
+  let rulesSent = opts.hooks?.rules?.rules ?? [];
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting], rules: rulesSent };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
     if (gate.consumed.blocked) contextBlocked = blockedMessage(gate.consumed);
     projectInfo = sendableProject(loadedProjectInfo, reviewScope, gate.allowed);
     pinnedSent = sendablePinned(pinnedSource, reviewScope, gate.allowed);
+    rulesSent = sendableRules(rulesSent, reviewScope, gate.allowed);
     botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
@@ -1728,7 +1761,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1899,6 +1932,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const ownSystem = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
     person: labels?.person,
+    rules: rulesBlock(rulesSent),
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
@@ -1911,6 +1945,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
+    limits: limitsNote(actions),
     // An agent that Mini starts has its own way to Mini's tools: it is told all of it at once.
     later: progressive && !activeProvider?.startsWith("acp_"),
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "") + (board?.prompt() ? `\n\n${board.prompt()}` : "");
@@ -2059,6 +2094,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (!isSub) offCostLimit(opts);
     run.status = status;
     run.reason = reason;
+    delete run.modelWait;
     run.endedAt = now();
     if (error) run.error = error;
     for (const s of run.steps) {
@@ -2111,6 +2147,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const result = finalJsonBlock(text);
       if (result !== undefined) run.result = result;
     }
+    if (status === "done" && text) await opts.hooks?.rules?.followed(text, run);
     offGuard();
     // A bot that looked around by itself said nothing in the chat: what it brought is kept beside it (core/bot-updates.ts), and
     // its run in the ledger. Nobody typed its prompt, so neither the thread nor the next turn carries it.
@@ -2533,6 +2570,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const canvas = /\b(?:draw|diagram|canvas)/i.test(queries.join(" ")) && offered.some((a) => actionNamespace(a) === "canvas");
       return loadedWith(canvas ? `${said} ${canvasHint()}` : said, loaded, told);
     }
+    if (tu.name === RUN_SCRIPT) return execScript(tu);
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
       const reported = isPlain(tu.input) ? tu.input : {};
@@ -3601,6 +3639,59 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
   const invokeKeys = new Map<string, string>();
+  /** Calls the loop makes inside one of the model's own (a document reads its facts): any tool of the run, loaded or not. */
+  const within = new Set<string>();
+  /**
+   * A document from facts (./document): each app is read by a call of its own, then the note is saved by the model's call
+   * itself, as Notes' action. So every read and the write go through the same gate, hooks, walls and approval as any other, the
+   * person is asked once, with the finished words, and undo is Notes' own.
+   */
+  const execDocument = async (tu: ToolUse, doc: ActionInfo, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    const no = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    const toolWords = (b: ContentBlock) => (b.type === "tool_result" ? toolContentText(b.content) : "");
+    const gated = await prepareToolCall({ action: doc.id, info: doc, schema: doc.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+    if (gated.kind === "denied") return no(`Denied (policy): ${gated.reason}`);
+    const input = gated.call.input;
+    let nth = 0, orders = "";
+    const call = async (id: string, args: Record<string, unknown>, use?: string): Promise<{ result: ContentBlock; output?: unknown }> => {
+      const name = allTools.nameOf.get(id), at = use ?? `${tu.id}~${++nth}`;
+      if (!name) return { result: no(`${id} can't be used in this run.`) };
+      stallResults.delete(at);
+      within.add(at);
+      const result = await (use ? execTool({ ...tu, name, input: args }, stopReason, reattach, retried) : execTool({ id: at, name, input: args })).finally(() => within.delete(at));
+      const words = toolWords(result);
+      if (/^<untrusted /.test(words)) orders ||= words.includes(' flagged="true"') ? "flagged" : "untrusted";
+      return { result, ...(stallResults.has(at) ? { output: stallResults.get(at) } : {}) };
+    };
+    const reader: Reader = {
+      actions: offered, now: now(), tz: opts.tzOffsetMinutes ?? 0,
+      read: async (a, args) => { const { result, output } = await call(a.id, args); return output !== undefined ? { output } : { why: toolWords(result).slice(0, 400) || `${a.id} did not answer.` }; },
+    };
+    const id = isPlain(input) ? input.id : undefined, record = await readRecord(p.store, id);
+    const said = isSub ? "" : [run.prompt, ...conv!.items.flatMap((i) => (i.kind === "user" ? [i.text] : [])), ...run.segments.flatMap((x) => (x.type === "steer" ? [x.text] : []))].join("\n");
+    // What was read may hold somebody's orders, and the values are given back to the model.
+    const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
+    if (doc.id === DOCUMENT_WRITE) {
+      const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      if ("error" in made) return no(made.error);
+      if (signal?.aborted) return no("Stopped by the person.");
+      const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
+      if (typeof note !== "string" || (result.type === "tool_result" && result.isError)) return result;
+      await saveRecord(p.store, made.record(note));
+      return { type: "tool_result", toolUseId: tu.id, content: told(writtenWords(note, made)) };
+    }
+    if (!record) return no("Mini has no record of where the facts of that note come from: it was not written with agent.report.write.v1, or on another computer.");
+    const got = await call(NOTE_GET, { id: record.note }), note = (got.output as { note?: { text?: unknown; updatedAt?: unknown } } | undefined)?.note;
+    if (typeof note?.text !== "string") return no(toolWords(got.result) || "That note could not be read.");
+    const { next, record: after, troubles } = await refreshed(record, note.text, reader);
+    if (signal?.aborted) return no("Stopped by the person.");
+    if (next.text !== note.text) {
+      const saved = await call(NOTE_UPDATE, { id: record.note, text: next.text, ...(typeof note.updatedAt === "number" ? { expectedUpdatedAt: note.updatedAt } : {}) }, tu.id);
+      if (saved.output === undefined || (saved.result.type === "tool_result" && saved.result.isError)) return saved.result;
+    }
+    await saveRecord(p.store, after);
+    return { type: "tool_result", toolUseId: tu.id, content: told(refreshedWords({ changed: next.changed, kept: next.kept, troubles, facts: after.facts.length })) };
+  };
   /** What the call to an app carries: the model's input, and what only the run knows. */
   const callInput = (action: ActionInfo, input: unknown): unknown => {
     let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
@@ -3609,6 +3700,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (opts.tzOffsetMinutes !== undefined && takes(action, "tzOffsetMinutes") && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
     }
+    // The look at the days ahead takes the zone by name as well, as the distance from UTC changes with the clocks.
+    if (action.id === COMING_UP && opts.timeZone && isPlain(scoped)) scoped = { ...(scoped as Record<string, unknown>), timeZone: opts.timeZone };
     // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
     // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
     if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
@@ -3629,6 +3722,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         p, run, action: virtualActionId(CHANGE_TOGETHER), mode: () => guard.mode, ctx: runContext, recorder, signal, now, newId, dryRun: !!dryRun, asksEach: guard.wary,
         find: (name) => {
           const action = resolveTool(tools, name);
+          // A report reads its apps while it is written, so it can't be on a list that is approved before that.
+          if (action && DOCUMENT_TOOLS.has(action.id)) return { error: `call ${name} by itself, after these changes.` };
           if (action) return { tool: tools.nameOf.get(action.id) ?? name, action };
           const hidden = allTools.byName.get(name);
           if (!hidden) return { error: `there is no tool "${name}".` };
@@ -3682,7 +3777,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       lastChange = undefined;
     }
   };
-  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false, forScript?: ScriptCall): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {
       return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
     }
@@ -3698,13 +3793,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content, isError: true };
     }
     const virtual = VIRTUAL_TOOLS.has(tu.name);
-    const action = resolveTool(tools, tu.name);
+    const action = resolveTool(tools, tu.name) ?? (within.has(tu.id) ? resolveTool(allTools, tu.name) : undefined);
+    if (action && DOCUMENT_TOOLS.has(action.id)) return execDocument(tu, action, stopReason, reattach, retried);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) {
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
       // the real name, through the same gate and approval as if it had been spelled right.
       const near = repairToolName(tu.name, specs.map((s) => s.name));
-      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried);
+      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried, forScript);
       // A tool that exists but whose schema is not loaded yet is a different mistake from a made-up name: say how to load it.
       const hidden = progressive ? allTools.byName.get(tu.name) : undefined;
       if (hidden) {
@@ -3735,7 +3831,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content: `Error (invalid_input): ${error}${inputHint(input, schema)}`, isError: true };
     }
     const denial = gated.kind === "denied" ? gated.reason : undefined;
-    const changes = planGate && !denial && !reattach && !group ? changeKey(tu.name, action, input) : undefined;
+    // The list a script's change stands on was held against the plan as a whole (`execScript`).
+    const changes = planGate && !denial && !reattach && !group && !forScript ? changeKey(tu.name, action, input) : undefined;
     const waits = planGate?.holds(changes, run.todo);
     if (waits) {
       const content = waits === "waiting" ? PLAN_WAITS : holdForPlan();
@@ -3753,6 +3850,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (virtual) {
       if (denial) {
+        ruleNotice(gated.call.cause);
         const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: toolNameWords(tu.name), status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
@@ -3783,6 +3881,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (!action) return { type: "tool_result", toolUseId: tu.id, content: "Tool unavailable.", isError: true };
     if (denial) {
+      ruleNotice(gated.call.cause);
       const t = now();
       const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "denied", error: denial, risk, startedAt: t, endedAt: t };
       run.steps.push(step);
@@ -3987,8 +4086,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
     const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
+    ruleNotice(gated.call.cause);
     const callStop = group?.stop ?? signal;
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(forScript ? { batch: forScript.step } : {}), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -4147,6 +4247,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "error";
       step.error = errMessage(e);
+      if (code === "invalid_input" || code === "invalid_argument") step.malformed = true;
       step.endedAt = now();
       await saveRun();
       const failure = readFailure(e);
@@ -4245,7 +4346,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      const src = extractSources(action.id, res.output, input);
+      const src = sourcesPlaced(extractSources(action.id, res.output, input), run.skillsContext ?? opts.context);
       if (src.length) {
         step.sources = src;
         addSources(run.sources, src);
@@ -4286,7 +4387,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       // Did it hold? The app's answer says so for nothing; only a file is read back, by Mini, and no text of it goes to the model.
-      if (!simulated && !blocked && !step.unsettled) {
+      if (!simulated && !blocked && !failedInside && !step.unsettled) {
         const answer = withoutEnvelope(res.output);
         if (action.sideEffect !== "none") {
           const sent = before?.kind === "path" && afterText !== undefined ? afterText : undefined;
@@ -4313,10 +4414,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       // An app's list is made short for the model, never for whoever else calls the app. What was cut is kept to be read back:
       // where it could not be kept, nothing is cut. A page's result stays as it is (core/stain.ts reads it).
-      let brief = web.web || action.sideEffect !== "none" || extracted.images.length ? undefined : briefResult(action.id, input, extracted.output);
+      let brief = forScript || web.web || action.sideEffect !== "none" || extracted.images.length ? undefined : briefResult(action.id, input, extracted.output);
       if (brief && !brief.cut && brief.text.length > RESULT_INLINE_CHARS) brief = undefined;
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
-      const hint = brief && !brief.cut ? undefined : await spillOutput(p.store, runId, step, extracted.output, { ...(web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {}), ...(brief?.cut ? { inlineBudget: 0 } : {}) });
+      const hint = forScript || (brief && !brief.cut) ? undefined : await spillOutput(p.store, runId, step, extracted.output, { ...(web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {}), ...(brief?.cut ? { inlineBudget: 0 } : {}) });
       if (brief?.cut && !hint) brief = undefined;
       const shown = brief?.text ?? resultForModel(extracted.output, { json: web.web });
       let content = shown;
@@ -4353,9 +4454,23 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
-        if (web.flagged) content += flagOrders(web);
+        const warning = web.flagged ? flagOrders(web) : "";
+        content += warning;
+        if (forScript) Object.assign(forScript, { check: web, warning });
       } else if (planted) {
-        content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
+        const warning = flagOrders(planted);
+        content = wrapUntrusted(action.id, planted, content) + warning;
+        if (forScript) Object.assign(forScript, { check: planted, warning });
+      }
+      // The script takes the answer itself: the model never reads it, so nothing of it is shortened or kept aside.
+      if (forScript) {
+        // A change that did not take is none: the script's count and its list of what was not made say so (change-held.ts).
+        const held = !step.check || step.check.state === "silent";
+        if (step.check) content = checkNote(step.check, !!web.web || !!planted);
+        Object.assign(forScript, { ok: !blocked && held, output: cleanOutput.output });
+        await afterResult(action.id, input, res, step);
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
       }
       if (action.id === COMING_UP && isPlain(scoped) && scoped.unattended === false && comingUpOf(step.output)) content += `\n${CARD_NOTE}`;
       if (hint && step.outputRef) {
@@ -4402,7 +4517,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const resultContent: string | ToolResultContentBlock[] = extracted.images.length
         ? [{ type: "text", text: content }, ...extracted.images]
         : content;
-      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked || failedInside ? { isError: true } : {}) };
+      // A recipe was found: the tool that offers it comes with the answer (core/recipeOffer.ts).
+      const next = progressive && !blocked && !failedInside && foundRecipes(action.id, res.output) ? activateActions(offered.filter((a) => a.id === RECIPE_OFFER), allTools, tools, activeActionIds) : [];
+      if (next.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked || failedInside ? { isError: true } : {}), ...(next.length ? { tools: next } : {}) };
     }
     // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
     const replayed = replayOutcome(res);
@@ -4411,15 +4532,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (replayed.isError) step.error = replayed.reason ?? replayed.content;
       else step.summary = "Already ran; not run again";
       if (res.invocation) step.invocation = res.invocation;
+      if (forScript) forScript.ok = !replayed.isError;
       await saveRun();
       return { type: "tool_result", toolUseId: tu.id, content: replayed.content, ...(replayed.isError ? { isError: true } : {}) };
     }
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
+      if (["invalid_input", "invalid_argument"].includes(errorCode(res.error) ?? "")) step.malformed = true;
       await afterResult(action.id, input, res, step);
       await saveRun();
       const code = errorCode(res.error);
+      if (forScript) forScript.refused = !NOT_A_NO.has(code);
       const failure = readFailure(res.error);
       failedCalls.note(action.id, input, failure, now());
       if (failure.kind === "input" || failure.kind === "missing") return { type: "tool_result", toolUseId: tu.id, content: failureForModel({ action, input, message: step.error, failure, offered }), isError: true };
@@ -4437,6 +4561,90 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     step.error = "Still waiting for a decision.";
     await saveRun();
     return { type: "tool_result", toolUseId: tu.id, content: "No decision was made in time.", isError: true };
+  };
+
+  // ---- one script over many items (core/script.ts)
+  /** Every call of the script goes through `execTool`, like a step of the model's own. This only shows the list and asks about it. */
+  const execScript = async (tu: ToolUse): Promise<ContentBlock> => {
+    const given = tu.input as { title: string; script: string };
+    const step: Step = { id: newId("step"), kind: "tool", action: SCRIPT_ACTION, toolUseId: tu.id, title: given.title.replace(/\s+/g, " ").trim().slice(0, 80) || toolNameWords(RUN_SCRIPT), input: { script: given.script.slice(0, 8000) }, status: "running", risk: "read", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    await saveRun();
+    let calls = 0, made = 0, asked = false;
+    const listed = async (changes: readonly ListedChange[]): Promise<string | undefined> => {
+      step.listed = changes.map((c) => c.line);
+      step.input = storable({ changes: changes.map((c) => ({ action: c.action.id, ...c.input })), script: given.script }, 16_000);
+      step.summary = `0 of ${changes.length} done`;
+      await saveRun();
+      if (!planGate || planGate.started || dryRun) return undefined;
+      const keys = [...new Set(changes.flatMap((c) => changeKey(c.name, c.action, c.input) ?? []))];
+      const big = keys.length >= BIG_SPREAD;
+      if (big && !p.ask) planGate.batch(keys);
+      const waits = planGate.holds(keys[0], run.todo);
+      if (waits) return waits === "waiting" ? PLAN_WAITS : holdForPlan();
+      // A job this big shows a plan first. The whole list, word for word, says more than one: the person is asked about that.
+      if (!big) return undefined;
+      asked = true;
+      const { res: r, error } = await askPerson({ prompt: listQuestion(step.title, changes), choices: [{ id: "allow", label: `Make ${changes.length} changes` }, { id: "deny", label: "Don't make them" }], allowText: false }, `Asked you: make ${changes.length} changes?`, false);
+      if (error) return error;
+      return r?.status === "answered" && r.choiceId === "allow" ? undefined : "The person said no to the list, so nothing was changed. Do not try it another way: ask what they want instead, or go on without it.";
+    };
+    const r = await runScript({ script: given.script }, {
+      signal,
+      engine: p.runScript,
+      tool: (name) => {
+        const at = tools.byName.has(name) ? name : tools.nameOf.get(name) ?? repairToolName(name, tools.specs.map((s) => s.name)).name;
+        const action = at ? resolveTool(tools, at) : undefined;
+        if (at && action) return { name: at, action };
+        return progressive && (allTools.byName.has(name) || allTools.nameOf.has(name)) ? `"${name}" is not loaded. Load it with ${FIND_TOOLS} first, then run the script again` : `there is no tool "${name.slice(0, 80)}"`;
+      },
+      title: (action, i) => stepTitle(action, action.id, i),
+      halted: () => (signal?.aborted ? "the person stopped the task" : ownsSteers && control?.hasSteers() ? "the person sent a new message" : turnHeld || spendOver || undefined),
+      listed,
+      call: async (tool, i, change) => {
+        const id = `${tu.id}.${++calls}`, mine: ScriptCall = { step: step.id };
+        if (change) {
+          // What is done so far is on record before the next change goes out, and a change keeps one key for this script however
+          // the list comes out when it is run again: one that was made is then not made twice.
+          await execution?.dispatched(tu.id);
+          const key = invokeKeys.get(tu.id);
+          if (key) invokeKeys.set(id, `${key}:${sha256Hex(stableKey(change.action.id, i)).slice(0, 16)}`);
+        }
+        const out = await execTool({ ...tu, id, name: tool.name, input: i }, undefined, undefined, false, mine);
+        const last = run.steps.filter((s) => s.toolUseId === id).pop();
+        if (last) last.batch = step.id;
+        if (change) {
+          if (mine.ok) {
+            made++;
+            if (!asked) planGate?.note(changeKey(tool.name, change.action, i));
+          }
+          step.summary = `${made} of ${step.listed!.length} done`;
+          saveRunThrottled();
+        }
+        const said = out.type === "tool_result" ? (typeof out.content === "string" ? out.content : "") : "";
+        return { ok: mine.ok === true, output: mine.output, content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
+      },
+    });
+    step.endedAt = now();
+    step.status = signal?.aborted && !r.ok ? "stopped" : r.ok ? "ok" : "error";
+    step.summary = r.summary;
+    if (!r.ok) step.error = r.summary;
+    step.output = storable(r.output);
+    stallResults.set(tu.id, r.output);
+    const sources = [...new Set(r.checks.map((c) => c.source))];
+    const check = r.checks.length ? { web: r.checks.some((c) => c.web), source: sources.slice(0, 3).join(", "), flagged: r.checks.some((c) => c.flagged), reasons: [...new Set(r.checks.flatMap((c) => c.reasons))], notice: "", envelope: false } : undefined;
+    let content = resultForModel(r.output, { json: true });
+    if (check) content = wrapUntrusted(RUN_SCRIPT, check, content) + r.warnings.join("");
+    const hint = await spillOutput(p.store, runId, step, r.output, check ? { untrusted: { source: check.source, flagged: check.flagged } } : {});
+    if (hint && step.outputRef) {
+      content = `${spillHeader(step.outputRef, step.outputChars ?? 0)}\n${content}\n${hint}`;
+      knownOutputRefs.add(step.outputRef);
+    }
+    await saveRun();
+    return { type: "tool_result", toolUseId: tu.id, content, ...(r.ok ? {} : { isError: true }) };
   };
 
   // ---- context and budget checks, before each model call
@@ -4832,14 +5040,62 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 
   // ---- retries and fallback for a failed model call
   let onFallback = false;
+  /** The models this account has, asked for when one fails. Undefined: this host cannot say. */
+  let listed: Promise<ModelInfo[] | undefined> | undefined;
+  const modelList = (): Promise<ModelInfo[] | undefined> => {
+    if (!p.listModels) return Promise.resolve(undefined);
+    return listed ??= (async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // No answer: the backup cannot be held to where the chat may go, so it is not used.
+      try { return await Promise.race([p.listModels!(), new Promise<ModelInfo[]>((r) => { timer = setTimeout(() => { listed = undefined; r([]); }, MODEL_LIST_MS); })]); }
+      catch { listed = undefined; return []; }
+      finally { clearTimeout(timer); }
+    })();
+  };
+  /** The person's backup model, when it may take over from the one in use now. */
+  const backup = async (trouble?: ModelTrouble): Promise<BackupPick | undefined> => {
+    if (!opts.fallbackModel || onFallback) return undefined;
+    const models = await modelList();
+    if (!models) { const fb = parseModelKey(opts.fallbackModel); return { model: { id: fb.model ?? opts.fallbackModel, provider: fb.provider ?? activeProvider } }; }
+    return backupFor({ choice: opts.fallbackModel, models, from: { provider: activeProvider, model: activeModel }, trouble });
+  };
   /**
-   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (the fallback model
-   * takes over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose goes on trying
-   * for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and most outages end.
+   * Another model goes on with the run, from here to its end: going back would pay for reading the chat a third time. What
+   * the move costs is counted and said, and the chat is summarised first when it does not fit the new model.
+   */
+  const moveTo = async (to: ModelInfo, why: { trouble?: ModelTrouble; asked?: true }): Promise<{ note: string; reread: NonNullable<RunAttempt["reread"]> }> => {
+    const from = chatModel((await modelList()) ?? [], { provider: activeProvider, model: activeModel }), was = nameOf(from ?? activeModel);
+    const tokens = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage), usd = moveCost({ tokens, to, from: activeModel, modelPrices: opts.modelPrices })?.usd;
+    if (!why.asked) onFallback = true;
+    activeModel = to.id;
+    activeProvider = to.provider ?? activeProvider;
+    lastUsage = undefined;
+    foundWindow = undefined;
+    // An unknown window is found when the provider refuses a request as too long.
+    if (p.listModels) opts.contextWindow = to.contextWindow;
+    if (shouldCompact(tokens, opts.contextWindow, AUTO_COMPACT_AT) && opts.autoCompact !== false && compactable(conv!.history, undefined, true, turnStart)) {
+      await compactNow(undefined, "threshold", foldInside(conv!.history, opts.contextWindow! * COMPACT_TO - overhead, turnStart), false);
+      ownSettle = modelCalls();
+    }
+    return { note: why.asked ? `${nameOf(to)} goes on from here, as you chose.` : tookOver({ from: was, to: nameOf(to), trouble: why.trouble, usd }), reread: { tokens, ...(usd !== undefined ? { usd } : {}) } };
+  };
+  /** The run waits for its model: the thread says so, and until when. */
+  const holdOn = async (ms: number, trouble: ModelTrouble | undefined, tries: number) => {
+    const at = Date.now();
+    run.modelWait = { model: activeModel, trouble: trouble ?? run.modelWait?.trouble, since: run.modelWait?.since ?? at, until: at + ms, tries };
+    await saveRun();
+  };
+  /**
+   * What to do about a model call that failed: "retry" (after waiting or compacting), "fallback" (another model takes
+   * over), or undefined (give up). Records each try on `run.attempts`. A run that has work to lose, or that nobody sits
+   * by, goes on trying for some minutes when the model gave no sign at all (`silent`): such a call costs nothing, and
+   * most outages end.
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
-    const cls = classifyError(failure);
-    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
+    const cls = classifyError(failure), trouble = troubleOf(failure), until = backAt(failure, Date.now());
+    const next = trouble ? await backup(trouble) : undefined, spare = next && !("refused" in next) ? next.model : undefined;
+    // With another model to turn to, the host's own tries count: a person should not wait through three rounds of them.
+    const decision = trouble === "spent" || trouble === "gone" ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, spare ? Math.max(sameModelAttempt, hostTries(failure)) : sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
@@ -4855,46 +5111,78 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
     } else if (decision.retry) {
       remedy = "retry";
-    } else if (decision.useFallback && opts.fallbackModel && !onFallback) {
+    } else if (decision.useFallback && spare) {
       remedy = "fallback";
     }
     const asked = retryAfterMs(failure);
     outage.since ??= Date.now();
     let delayMs = asked ?? decision.delayMs;
-    const worked = run.steps.some((s) => s.status === "ok");
+    const worked = !!opts.triggerSource || run.steps.some((s) => s.status === "ok");
     // The quick tries are used up, or the provider asks for more time than a quick try takes.
     if ((worked && remedy === undefined) || (remedy === "retry" && delayMs > (worked ? QUICK_WAIT_MS : FIRST_CALL_WAIT_MS))) {
       const patient = worked && silent && !compacted ? patientDelayMs(cls, failure, { tried: outage.waits, waitedMs: Date.now() - outage.since, wait: asked }) : undefined;
       // A worker's call ends at the host's deadline: a wait that would pass it is no use.
       const fits = patient !== undefined && (p.deadlineAt === undefined || Date.now() + patient < p.deadlineAt - 10_000);
       if (fits) { remedy = "retry"; delayMs = patient; outage.waits++; }
-      else if (remedy === "retry" && !compacted) remedy = opts.fallbackModel && !onFallback ? "fallback" : undefined;
+      else if (remedy === "retry" && !compacted) remedy = spare ? "fallback" : undefined;
     }
     const t = now();
     run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: startedAt }];
     const last = run.attempts[run.attempts.length - 1];
-    Object.assign(last, { endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300) });
+    Object.assign(last, {
+      endedAt: t, errorClass: cls, error: errMessage(failure).slice(0, 300), ...(trouble ? { trouble } : {}), ...(until !== undefined ? { until } : {}),
+      ...(next && "refused" in next && next.refused !== "same" ? { notUsed: { model: next.model ? nameOf(next.model) : opts.fallbackModel!, why: next.refused } } : {}),
+    });
+    if (trouble && remedy !== "retry") noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now(), until);
     if (!remedy) return undefined;
-    if (remedy === "fallback") {
-      const fb = parseModelKey(opts.fallbackModel!);
-      activeModel = fb.model ?? opts.fallbackModel;
-      activeProvider = fb.provider ?? activeProvider;
-      onFallback = true;
-    }
+    const moved = remedy === "fallback" ? await moveTo(spare!, { trouble }) : undefined;
+    if (signal?.aborted) return undefined;
+    if (moved) moveNote = moved.note;
     if (run.attempts.length >= MAX_KEPT_ATTEMPTS) run.attempts.splice(1, run.attempts.length - MAX_KEPT_ATTEMPTS + 1);
-    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(remedy === "fallback" ? { fallback: true } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, ...(compacted ? { compacted: true } : {}), ...(moved ? { fallback: true, reread: moved.reread } : {}), ...(outage.waits ? { waits: outage.waits } : {}) });
     // The person sees that it is tried again, not a run that only thinks (`retryWords`).
-    await saveRun();
     if (remedy === "retry" && !compacted) {
-      // A message sent meanwhile ends the wait: it is read at once.
+      await holdOn(delayMs, trouble, run.attempts.length);
+      // A message sent meanwhile ends the wait: it is read at once. So does another model that the person picks.
       const wake = new AbortController();
       const link = anySignal(signal, wake.signal);
-      const off = ownsSteers && control ? control.onSteer(() => wake.abort()) : () => {};
+      const offs = [ownsSteers && control ? control.onSteer(() => wake.abort()) : undefined, control?.onModel?.(() => wake.abort())];
       await sleep(delayMs, link.signal);
-      off();
+      for (const off of offs) off?.();
       link.dispose();
+      if (!signal?.aborted && (await takePick())) return "fallback";
+    } else {
+      delete run.modelWait;
+      await saveRun();
     }
     return signal?.aborted ? undefined : remedy;
+  };
+  /** What the thread says of a move, put after what the reply before it had shown. */
+  let moveNote: string | undefined;
+  const sayMove = () => {
+    if (!moveNote) return;
+    run.segments.push({ type: "notice", kind: "info", text: moveNote });
+    moveNote = undefined;
+    textSeg = undefined;
+    thinkSeg = undefined;
+  };
+  /** The person pressed another model while the run waited for its own: it goes on from here. */
+  const takePick = async (): Promise<boolean> => {
+    const m = control?.takeModel?.();
+    if (!m || (m.model === activeModel && (m.provider ?? activeProvider) === activeProvider)) return false;
+    const to = chatModel((await modelList()) ?? [], m) ?? { id: m.model, provider: m.provider };
+    const t = now();
+    run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt }];
+    const last = run.attempts[run.attempts.length - 1], trouble = run.modelWait?.trouble;
+    last.endedAt ??= t;
+    if (trouble) last.trouble ??= trouble;
+    if (trouble) noteTrouble({ provider: activeProvider, model: activeModel }, trouble, Date.now());
+    const moved = await moveTo(to, { asked: true });
+    moveNote = moved.note;
+    run.attempts.push({ attempt: last.attempt + 1, model: activeModel, provider: activeProvider, startedAt: t, asked: true, reread: moved.reread });
+    delete run.modelWait;
+    await saveRun();
+    return true;
   };
 
   // ---- pause and steer (H3, H2)
@@ -4957,7 +5245,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
-      addSources(run.sources, attachmentSources(st.attachments));
+      addSources(run.sources, attachmentSources(st.attachments && attachmentsPlaced(st.attachments, opts.context)));
+      if (st.attachments?.some((a) => a.private)) run.private = true;
       for (const a of ordersInAttachments(st.attachments)) guard.flag(a.source, a.reasons);
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
@@ -4992,6 +5281,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return await finish("error", "context_blocked", contextBlocked);
   }
   try {
+    // The model failed a moment ago, for another message or for the run that started this one: the backup begins at once.
+    const late = opts.fallbackModel && !restoredTurn ? lateTrouble({ provider: activeProvider, model: activeModel }, Date.now()) : undefined;
+    const ready = late ? await backup(late) : undefined;
+    if (ready && !("refused" in ready)) {
+      const t = now(), n = run.attempts?.at(-1)?.attempt ?? 1;
+      run.attempts ??= [{ attempt: 1, model: activeModel, provider: activeProvider, startedAt: t, endedAt: t, trouble: late }];
+      const moved = await moveTo(ready.model, { trouble: late });
+      run.attempts.push({ attempt: n + 1, model: activeModel, provider: activeProvider, startedAt: t, fallback: true, reread: moved.reread });
+      moveNote = moved.note;
+      sayMove();
+      await saveRun();
+    }
     for (;;) {
       if (signal?.aborted) return await finish("stopped", "stopped");
       await checkpoint();
@@ -5174,6 +5475,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
+          tellWaits: true as const,
+          ...(opts.fallbackModel && !onFallback ? { maxWaitMs: QUICK_WAIT_MS } : {}),
           ...(project ? { project } : {}),
           stream: true as const,
         };
@@ -5189,7 +5492,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const idle = new AbortController();
-        const link = anySignal(signal, reply.signal, idle.signal);
+        // The person moves the run to another model while the host still waits for this one.
+        const pick = new AbortController();
+        const offPick = control?.onModel?.(() => { if (firstChunk) pick.abort(); });
+        const link = anySignal(signal, reply.signal, idle.signal, pick.signal);
+        // Neither Stop nor a pick waits for the host to close the stream: before the first words there is nothing to lose.
+        const leave = anySignal(signal, pick.signal);
         // The last reply runs without tools, so it could not act on a new message: that waits for a run of its own.
         const steerable = ownsSteers && !lastWords;
         const offSteer = steerable && control ? control.onSteer(() => reply.abort()) : () => {};
@@ -5204,7 +5512,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // The host registers local agents under acp_* (agent_autoreg::model_providers).
         // A headless adapter may lose its entire buffered stream, including the first report.
         let externalAgent = req.provider?.startsWith("acp_") === true;
-        const reader = new StreamChunkReader(link.signal, signal);
+        const reader = new StreamChunkReader(link.signal, leave.signal);
         try {
           chunks = pricedPlatform.complete(req, link.signal)[Symbol.asyncIterator]();
           for (;;) {
@@ -5222,8 +5530,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             }
             if (next.done) drained = true;
             if (next.done || link.signal.aborted) break;
-            firstChunk = false;
             let chunk = next.value;
+            if (isWaiting(chunk)) { await holdOn(chunk.waitMs, chunk.trouble, chunk.attempt); continue; }
+            if (firstChunk && run.modelWait) { delete run.modelWait; saveRunSoon(); }
+            firstChunk = false;
             const type = (chunk as { type?: unknown }).type;
             // Not every agent ends its line before it works, and a board block only opens on a line of its own.
             if (words && type === "text" && (chunk as { text?: string }).text) {
@@ -5256,8 +5566,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           // A stall is billed as a failed call; a Stop or steer (the signal is aborted) as the usage the stream reported.
           if (chunks && !drained) closeDetached(chunks, stalled ? "stalled" : link.signal.aborted ? "stopped" : undefined);
           offSteer();
+          offPick?.();
           link.dispose();
+          leave.dispose();
           settleAgentTools();
+        }
+        if (pick.signal.aborted && firstChunk && !externalAgent && !signal?.aborted && !reply.signal.aborted && (await takePick())) {
+          sayMove();
+          sameModel = 0;
+          mStep.action = activeModel ?? "model";
+          mStep.attempt = run.attempts?.length;
+          continue;
         }
         // A lost reply, cancellation or silent end of stream does not prove an external action
         // stopped. Never steer, retry or release a bot claim as if the operation had settled.
@@ -5274,7 +5593,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
-        if (failure === undefined) { if (asm.done && !link.signal.aborted) answeredWithout(); if (words) appendText(words.end()); break; }
+        if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
         if (lastWords && !signal?.aborted) {
@@ -5308,7 +5627,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           textSeg = undefined;
           thinkSeg = undefined;
         }
-        if (remedy === "fallback") sameModel = 0;
+        if (remedy === "fallback") { sayMove(); sameModel = 0; }
         mStep.action = activeModel ?? "model";
         mStep.attempt = run.attempts?.length;
         await saveRun();
@@ -5353,7 +5672,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // summary mid-run shortens the history and a later turn could land on an earlier turn's length.
       for (const u of uses) {
         const tool = resolveTool(tools, u.name);
-        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, run.steps.length, u.id) : undefined;
+        // A script's own key is what the keys of its changes are made from.
+        const key = (tool && tool.sideEffect !== "none") || u.name === RUN_SCRIPT ? invokeKey(runId, run.steps.length, u.id) : undefined;
         if (key) invokeKeys.set(u.id, key);
       }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
@@ -5509,7 +5829,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // that came out other than asked, is written once more; what it still leaves out, the notice at the end says.
         if (!claimNudged && specs.length > 0 && !lastWords && !activeProvider?.startsWith("acp_") && (turn.stopReason ?? "end_turn") === "end_turn") {
           const off = openChangeSteps().filter((s) => s.check && s.check.state !== "silent");
-          const note = off.length && !ownsUp(turn.text) ? overclaimNote(unresolvedLabels(off))
+          const note = off.length && !ownsUp(turn.text) ? overclaimNote(off)
             : madeNothing() && claimsChange(turn.text, offered.map((a) => a.appName ?? "")) ? claimNote() : "";
           if (note) {
             claimNudged = true;
@@ -5790,6 +6110,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
 }
 
 class StopError extends Error {}
+
+/** How long the host may take to say which models there are, once one has failed. */
+const MODEL_LIST_MS = 3_000;
+/** The host says that it waits before it asks the service again. */
+function isWaiting(chunk: unknown): chunk is { waitMs: number; trouble: ModelTrouble; attempt: number } {
+  const c = chunk as { type?: unknown; reason?: unknown; waitMs?: unknown; attempt?: unknown };
+  if (c?.type !== "waiting") return false;
+  Object.assign(c, { waitMs: typeof c.waitMs === "number" ? c.waitMs : 0, attempt: typeof c.attempt === "number" ? c.attempt : 1, trouble: c.reason === "rate_limit" ? "limit" : c.reason === "unreachable" ? "down" : "busy" });
+  return true;
+}
 
 /** Closes an abandoned iterator without waiting for it: a rejection is swallowed and a hang cannot hold the caller. */
 function closeDetached(it: AsyncIterator<unknown>, reason?: AbandonReason): void {

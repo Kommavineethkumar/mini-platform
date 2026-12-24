@@ -11,7 +11,7 @@ import type { Terminal } from "@xterm/xterm";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import type { Runs, Said } from "./afterFail";
-import type { CmdEntry } from "./cmdLog";
+import { tookOf, type CmdEntry } from "./cmdLog";
 import { cmdPill } from "./cmdStatus";
 import type { LastCommand } from "./lastCommand";
 import type { Clash } from "./clash";
@@ -155,7 +155,7 @@ export class AfterFail {
     this.seen = e.n;
     // No end time: the screen was replayed. That is news only when the command began while this pane was here, or the shell is its own.
     if (e.endedAt === null && e.startedAt === null && !this.d.openedFor(e.command)) return;
-    void this.look(e, e.startedAt === null || e.endedAt === null ? null : e.endedAt - e.startedAt);
+    void this.look(e, tookOf(e));
   }
 
   private async look(e: CmdEntry, ms: number | null): Promise<void> {

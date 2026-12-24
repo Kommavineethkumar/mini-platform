@@ -93,7 +93,7 @@ const MAX_BOT_INSTRUCTIONS = 8_000;
 const isMode = (v: unknown): v is Mode => v === "read" || v === "ask" || v === "full";
 const isThinking = (v: unknown): v is Thinking => v === "off" || v === "on" || v === "hard";
 
-export type BotRoleSource = Pick<Conversation, "id" | "title" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botThinking" | "botMaxSteps">;
+export type BotRoleSource = Pick<Conversation, "id" | "title" | "botRole" | "botInstructions" | "botMode" | "botModel" | "botFallbackModel" | "botThinking" | "botMaxSteps">;
 
 /** A bot as a sub-agent role: its persona and instructions, with its mode, model, effort and step limit when it sets them. */
 export function roleFromBot(bot: BotRoleSource): RoleSpec {
@@ -113,6 +113,7 @@ export function roleFromBot(bot: BotRoleSource): RoleSpec {
     ...(isMode(bot.botMode) ? { mode: bot.botMode } : {}),
     ...(isThinking(bot.botThinking) ? { thinking: bot.botThinking } : {}),
     ...(bot.botModel ? { model: bot.botModel } : {}),
+    ...(bot.botFallbackModel ? { fallbackModel: bot.botFallbackModel } : {}),
     ...(maxSteps ? { maxSteps } : {}),
     instructions,
   };

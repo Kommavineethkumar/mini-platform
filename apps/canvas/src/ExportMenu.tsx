@@ -9,12 +9,12 @@ import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSlides, downloadSvg, pngSizeWords, type ExportResult } from "./exportImage";
-import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { useRestInPlace } from "./boardMenus";
 import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
+import { slidesIn } from "./slides";
 import { FRAME_LABEL } from "./textLayout";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ThingsNow } from "./thingDraw";
@@ -44,6 +44,8 @@ export interface ExportMenuProps {
   keepAs?: ((frame: ShapeId | null) => { icon: string; label: string; run(): void }[]) | null;
   /** Open the Save to Files dialog (useSaveToFiles.tsx) for these shapes; `clear`: a see-through ground. Absent: the item is not offered. */
   onSaveFiles?: (scope: ExportScope, clear: boolean) => void;
+  /** Given: no button is drawn, and this opens the menu under another one (the toolbar's More, in the narrowest pane). */
+  opener?: { current: ((under: HTMLElement) => void) | null };
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -87,7 +89,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles, opener }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol; /** See-through when the menu opened. */ clear: boolean } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -149,9 +151,9 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     setAt(null);
     return true;
   };
-  const open = (e: MouseEvent) => {
+  const open = (under: HTMLElement) => {
     if (close(openReview.current)) return;
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const r = under.getBoundingClientRect();
     const opened = doc();
     const ids = selection.filter(id => opened.has(id));
     setPicked(ids.length ? "selection" : "board", null, ids);
@@ -163,6 +165,11 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     rest.fold();
     setAt({ x: r.left, y: r.bottom + 4, id, clear: latestBackground.current });
   };
+  useLayoutEffect(() => {
+    if (!opener) return;
+    opener.current = open;
+    return () => { opener.current = null; };
+  });
 
   const scopeNow = (d: Doc): ExportScope | null => {
     const ids = selection.filter(id => d.has(id));
@@ -194,8 +201,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     };
     const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name, team?.(), current)
       : what === "png" ? downloadPng(d, scope, opts, name, current)
-      : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
-    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
+      : what === "svg" ? downloadSvg(d, scope, opts, name, current) : copyPng(d, scope, opts, current);
+    // Written at once: there is nothing to wait for, so the menu simply closes.
     if (typeof done === "string") { close(id); finish(done); return; }
     setBusy({ what, id });
     void done.then((result) => {
@@ -264,7 +271,7 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
 
   return (
     <>
-      <IconButton icon="download" label="Export" title="Export as a picture or slides" expanded={at !== null} haspopup="menu" onClick={open} />
+      {!opener && <IconButton icon="download" label="Export" title="Export as a picture or slides" expanded={at !== null} haspopup="menu" onClick={(e) => open(e.currentTarget as HTMLElement)} />}
       {at && (
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
           {offer.selection && <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}

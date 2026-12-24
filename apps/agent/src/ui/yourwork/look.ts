@@ -56,8 +56,10 @@ export class WorkLook {
     if (!this.over) this.changedTo(this.work);
   }
 
-  rows(): WorkRow[] {
-    const { run, changed, front } = this.work;
+  /** `beside`: the files the menu offers already as open beside the chat. The one in front is not offered twice, unless this row says more of it. */
+  rows(beside: ReadonlySet<string> = new Set()): WorkRow[] {
+    const { run, changed } = this.work, at = this.work.front;
+    const front = at && beside.has(at.path) && !at.selection && !at.unsaved ? null : at;
     return [
       ...(run ? [{ id: RUN_CHIP, icon: "term", kind: "terminal" as const, label: "Last errors in Terminal", sub: runSub(run), read: () => this.held(() => this.readRun()) }] : []),
       ...(changed.length ? [{ id: "work:changes", icon: "layers", kind: "file" as const, label: "Changes since last commit", sub: filesLabel(changed.length), read: async () => (await import("./changesChip")).readChanges(this.c) }] : []),

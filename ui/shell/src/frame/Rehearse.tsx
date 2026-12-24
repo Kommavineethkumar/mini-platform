@@ -17,7 +17,7 @@
 import { effect as effectOf, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { MiniEvent } from "@mini/types";
-import { Icon, Portal, SPRINGS, formatShortcut, reducedMotion, springAnimator, useOverlayHold } from "@mini/kit";
+import { Icon, Portal, SPRINGS, formatShortcut, reducedMotion, springAnimator, useOverlayHold, useExit } from "@mini/kit";
 import { announce } from "../state/announce";
 import { columns } from "../state/layout";
 import { labRehearse } from "../state/labSignals";
@@ -267,6 +267,7 @@ function RehearseList() {
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   const [cardTop, setCardTop] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
+  useExit(wrap);
   const rows = useRef(new Map<StepId, HTMLButtonElement>());
   const shown = active ?? pinned;
 

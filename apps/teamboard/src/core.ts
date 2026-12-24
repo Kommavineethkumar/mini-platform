@@ -441,6 +441,8 @@ export interface SlimTask {
   id: string;
   title: string;
   notes?: string;
+  /** Its notes are longer than this: read the whole task before they are changed. */
+  notesCut?: true;
   column: string;
   columnId: string;
   assignee: string | null;
@@ -448,6 +450,10 @@ export interface SlimTask {
   labels: string[];
   /** Custom fields by field name, in words: option labels, people's names. Empty values are left out. */
   fields: Record<string, unknown>;
+  /** The id of the milestone it counts towards, if any. */
+  milestone?: string;
+  /** Left out when it is low or was never said. */
+  risk?: "medium" | "high";
   comments: number;
   createdBy: string;
   updatedAt: number;
@@ -475,6 +481,9 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
     updatedAt: t.updatedAt,
   };
   if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
+  if (t.notes && t.notes.length > notesMax) out.notesCut = true;
+  if (t.milestoneId) out.milestone = t.milestoneId;
+  if (t.risk === "medium" || t.risk === "high") out.risk = t.risk;
   return out;
 }
 
@@ -483,13 +492,34 @@ function slimAssignee(t: Assigned): string | null {
   return k === "user" ? assigneeName(t) : k === "bot" ? t.assignee : k === "agent" ? `agent:${t.assigneeLabel}` : null;
 }
 
+/** The open milestone a person or agent named, by its id or its name. `null` for none; `undefined` means "leave as is". */
+export async function resolveMilestone(input: unknown, read: () => Promise<Milestone[]>): Promise<string | null | undefined> {
+  if (input === undefined || input === null) return input;
+  if (typeof input !== "string") throw new Error('"milestone" must be a milestone’s id or name.');
+  const want = input.trim(), open = want ? (await read()).filter((m) => m.status !== "closed") : [];
+  if (!want) return null;
+  const byId = open.find((m) => m.id === want), named = open.filter((m) => m.title.trim().toLowerCase() === want.toLowerCase());
+  if (byId) return byId.id;
+  if (named.length > 1) throw new Error(`More than one milestone is called "${want}". Use its id, from teamboard.fields.list.v1.`);
+  if (named[0]) return named[0].id;
+  throw new Error(`There is no open milestone "${want}" on this board. Milestones: ${open.map((m) => m.title).join(", ") || "none yet (they are added in Board)"}.`);
+}
+
+/** How risky an agent or app says a task is; anything but the three words is refused. */
+export function riskOf(v: unknown): Risk | undefined {
+  if (v === undefined) return undefined;
+  const risk = (["low", "medium", "high"] as const).find((r) => typeof v === "string" && r === v.trim().toLowerCase());
+  if (!risk) throw new Error('"risk" must be low, medium or high.');
+  return risk;
+}
+
 /** Column id for what a person or agent typed: an id (`doing`) or a name (`In progress`), any case. */
 export function resolveColumn(columns: Column[], input: unknown): string | undefined {
   if (input === undefined || input === null || input === "") return undefined;
   if (typeof input !== "string") throw new Error('"column" must be a string.');
   const l = input.trim().toLowerCase();
   const hit = columns.find((c) => c.id.toLowerCase() === l) ?? columns.find((c) => c.name.toLowerCase() === l);
-  if (!hit) throw new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`);
+  if (!hit) throw Object.assign(new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`), { code: "not_found", detail: { reason: "no_column", column: input.trim() } });
   return hit.id;
 }
 

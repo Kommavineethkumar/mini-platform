@@ -11,8 +11,8 @@
 //   --exit-scale          the scale it shrinks to (default 1)
 // Reduced motion keeps the fade and drops travel and scale; motion off leaves no copy. Only out-of-flow elements
 // (fixed or absolute) leave one: a copy of an in-flow element would push its neighbours about.
-import type { RefObject } from "preact";
-import { useLayoutEffect } from "preact/hooks";
+import type { RefCallback, RefObject } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { copyLeaves } from "./flight";
 import { motionLevel } from "./motion";
 
@@ -36,7 +36,7 @@ function toMs(raw: string, fallback: number): number {
 function neuter(ghost: HTMLElement): void {
   const all = [ghost, ...ghost.querySelectorAll<HTMLElement>("*")];
   for (const n of all) {
-    for (const a of ["id", "name", "for", "autofocus", "data-testid", "aria-live", "aria-labelledby", "aria-describedby", "aria-controls", "aria-activedescendant"]) n.removeAttribute(a);
+    for (const a of ["id", "name", "for", "autofocus", "data-testid", "aria-live", "aria-labelledby", "aria-describedby", "aria-modal", "aria-controls", "aria-activedescendant"]) n.removeAttribute(a);
     const tag = n.tagName;
     if (tag === "IFRAME" || tag === "EMBED" || tag === "OBJECT" || tag === "VIDEO" || tag === "AUDIO") { n.removeAttribute("src"); n.removeAttribute("srcdoc"); n.removeAttribute("data"); n.removeAttribute("autoplay"); }
   }
@@ -73,7 +73,9 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   if (cs.getPropertyValue("--exit").trim() !== "on") return null;
   if (cs.display === "none" || cs.visibility === "hidden" || (cs.position !== "fixed" && cs.position !== "absolute")) return null;
   // A menu sits in its own portal host, which goes with it: the copy goes beside the host instead (same stacking context).
-  const at = el.parentElement?.classList.contains("mini-portal") ? el.parentElement : el;
+  // Any other plain box that goes with what it holds says so with `data-exit-host`.
+  const host = el.parentElement;
+  const at = host && (host.classList.contains("mini-portal") || host.hasAttribute("data-exit-host")) ? host : el;
   const parent = at.parentElement;
   if (!parent) return null;
 
@@ -219,4 +221,19 @@ export function useExit(ref: RefObject<HTMLElement | null>): void {
     const first = ref.current;
     return () => { const el = ref.current ?? first; if (el) leaveGhost(el); };
   }, []);
+}
+
+/**
+ * The same for a surface its component only sometimes draws (`{open && <div ref={leaving} … />}`): the element this ref is on leaves
+ * its copy when it goes, whether the component stays or goes with it. One per element. `ref` is filled too, for a component that
+ * also needs the element.
+ */
+export function useLeaving<T extends HTMLElement>(ref?: { current: T | null }): RefCallback<T> {
+  const cb = useRef<RefCallback<T> | null>(null);
+  cb.current ??= (el) => {
+    if (ref) ref.current = el;
+    if (!el) return;
+    return () => { leaveGhost(el); if (ref) ref.current = null; };
+  };
+  return cb.current;
 }

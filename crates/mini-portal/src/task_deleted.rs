@@ -123,7 +123,8 @@ pub fn restore(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     tx.insert_kept(Kept::Task, &row)?;
     compact(tx, &board, &column)?;
     let rows = |k: &str| body[k].as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect::<Vec<_>>();
-    for (key, what) in [("comments", Kept::Comment), ("replies", Kept::Reply)] {
+    // Only a manager resumes a paused work order, so bringing its task back does not.
+    for (key, what) in [("comments", Kept::Comment), ("replies", Kept::Reply), ("pause", Kept::Pause)] {
         for r in rows(key) {
             tx.insert_kept(what, &r)?;
         }

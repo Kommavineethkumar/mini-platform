@@ -832,14 +832,16 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** A session offers to find a card only when its board holds more cards than this. */
 export const FIND_FROM = 12;
 /** What someone is looking for on a board: words, and one label or any. */
-export interface CardFind { words: string; label: Label | null; /** The id of the person who wrote it. */ by?: string | null }
+export interface CardFind { words: string; label: Label | null; /** The id of the person who wrote it. */ by?: string | null; /** Only questions nobody has answered yet. */ open?: boolean }
 export const NO_FIND: CardFind = { words: "", label: null };
-/** Whether the board is narrowed to a label or to a person's cards. */
-export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by;
+/** Whether the board is narrowed to a label, to a person's cards or to open questions. */
+export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by || !!f.open;
 export const finding = (f: CardFind): boolean => filtering(f) || f.words.trim() !== "";
 
-/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name. */
-export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind): boolean {
+/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name.
+ *  `waits`: it asks something and nobody has answered. */
+export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind, waits = false): boolean {
+  if (f.open && !waits) return false;
   if (f.label !== null && card.label !== f.label) return false;
   if (f.by && card.by?.id !== f.by) return false;
   const words = fold(f.words).split(" ").filter(Boolean);
@@ -849,10 +851,10 @@ export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label"
 }
 
 /** The ids of the cards that match, or null while nothing is being looked for. */
-export function findCards(board: Board, f: CardFind): ReadonlySet<string> | null {
+export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false): ReadonlySet<string> | null {
   if (!finding(f)) return null;
   const out = new Set<string>();
-  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f)) out.add(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id))) out.add(c.id);
   return out;
 }
 

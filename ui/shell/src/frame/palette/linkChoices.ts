@@ -1,17 +1,18 @@
 // A web link in the launcher: what can be done with it without opening the Browser first. Pasted alone it is opened, watched or
 // snoozed: opening leads, the one of the others this person uses most stands under it, and the rest are in the rows' Actions menu.
-// "snooze <link> friday 9am" and "watch <link> when it says “Book now”" name the job. Pure: Palette.tsx runs a row through its own
+// "snooze <link> friday 9am", "snooze <link> every monday 9am" and "watch <link> when it says “Book now”" name the job. Pure: Palette.tsx runs a row through its own
 // `verb` path, only on the person's press, and the Browser's action does the work.
 //
 // A choice is offered only while the app that does it lists its action, so nothing here is a promise. A link that may hold a sign-in
 // code can be opened and is never kept (`carriesSignIn`; the Browser's action checks it again).
 import type { ActionInfo } from "@mini/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
+import { nextRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { clockSaid, dateOrder, parseQuickAdd, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem, UsageCounts } from "../../state/rank";
 import type { Field, FormValues } from "../../state/schema";
 import { snoozeChoices, type SnoozeChoice } from "../../state/sidebarModel";
-import { checkPick, defaultPick } from "../../state/snoozePick";
+import { checkDraft, defaultPick, timeValue, type RepeatKind } from "../../state/snoozePick";
 import { selectionUrl } from "./barRows";
 import { dayName } from "./glance";
 import { shortAddress } from "./plainWords";
@@ -44,7 +45,7 @@ export function readLink(typed: string): LinkAsk | null {
  * What a row does: `snooze` and `watch` run as they are (a watch asks once first, as it sends requests out), `pick` a time first, or
  * `say` why it cannot be done. `action`, `input`: as every `verb` row has them.
  */
-export type SnoozeRow = { do: "snooze"; url: string; until: number; action: ActionInfo; input: Record<string, unknown>; made: QuickMade };
+export type SnoozeRow = { do: "snooze"; url: string; until: number; /** Comes back on this rule, again and again; `until` is the first time. */ repeat?: SnoozeRepeat; action: ActionInfo; input: Record<string, unknown>; made: QuickMade };
 export type WatchRow = { do: "watch"; url: string; ask: string; every: Every; action: ActionInfo; input: Record<string, unknown>; made: QuickMade };
 export type LinkRow = SnoozeRow | WatchRow | { do: "pick"; url: string; action: ActionInfo; says?: string } | { do: "say"; url: string; says: string };
 export const linkOf = (it: PaletteItem | undefined): LinkRow | null => (it?.id.startsWith(PREFIX) ? (it.data as LinkRow) : null);
@@ -67,16 +68,21 @@ export function untilSaid(until: number, now: number): string {
 
 const NAMED: Record<string, SnoozeChoice["id"]> = { tonight: "tonight", tomorrow: "tomorrow", weekend: "weekend", "this weekend": "weekend", "the weekend": "weekend", "next week": "nextweek" };
 let order: ReturnType<typeof dateOrder> | null = null;
-/** The one time the words name, or null: they name none, a time that comes again and again, or something else as well. */
-export function readUntil(words: string, now: number): number | null {
+/** When a page comes back: once, or on a rule whose first time is `until`. */
+export interface Back { until: number; repeat?: SnoozeRepeat }
+/** What the words name, or null: they name no time, one a snooze cannot keep (every hour, every year), or something else as well. */
+export function readUntil(words: string, now: number): Back | null {
   const w = words.trim().replace(/^(?:until|till|to|for)\s+(?=\S)/i, (m) => (/^for/i.test(m) ? "in " : "")).replace(/^in (?=(?:the|this|next)\b)/i, "");
   const named = NAMED[w.toLowerCase()];
-  if (named) return snoozeChoices(now).find((c) => c.id === named)?.until ?? null;
+  if (named) { const c = snoozeChoices(now).find((x) => x.id === named); return c ? { until: c.until } : null; }
   order ??= dateOrder();
   // Read as a reminder is, so a time means the same in both. "Page" stands for the link: any other word left over was not a time.
   const q = parseQuickAdd(`remind me to page ${w}`, { now, order });
-  if (q?.kind !== "reminder" || q.needsTime || q.repeat || q.title.toLowerCase() !== "page") return null;
-  return q.at > now ? q.at : null;
+  if (q?.kind !== "reminder" || q.needsTime || q.title.toLowerCase() !== "page") return null;
+  if (!q.repeat) return q.at > now ? { until: q.at } : null;
+  const r = q.repeat;
+  const repeat: SnoozeRepeat | null = "daily" in r ? { at: r.daily, ...(r.days?.length ? { days: r.days } : {}) } : "repeats" in r && r.repeats === "month" ? { at: timeValue(q.at), monthDay: r.day } : null;
+  return repeat ? { until: nextRepeat(repeat, now), repeat } : null;
 }
 
 // ---------------------------------------------------------------- the rows
@@ -87,8 +93,14 @@ const clip = (s: string, max = 60): string => (s.length > max ? `${s.slice(0, ma
 /** An app's action for this link, or undefined: nobody here does it, or the link is not one to keep. */
 const actionFor = (id: string, url: string, actions: readonly ActionInfo[]): ActionInfo | undefined => (url.length > LINK_MAX || carriesSignIn(url) ? undefined : actions.find((a) => a.id === id));
 
-export function snoozeRow(url: string, id: string, until: number, action: ActionInfo, now: number): PaletteItem {
+/** Whether the Browser that is here can bring a link back again and again. */
+const canRepeat = (a: ActionInfo): boolean => !!(a.input as { properties?: Record<string, unknown> } | undefined)?.properties?.repeat;
+
+export function snoozeRow(url: string, id: string, { until, repeat }: Back, action: ActionInfo, now: number): PaletteItem {
   const said = untilSaid(until, now);
+  if (repeat) return row(`snooze:${id}`, `Bring it back ${repeatSaid(repeat)}`, `As a tab, first ${said}`, "clock", {
+    do: "snooze", url, until, repeat, action, input: { url, until: new Date(until).toISOString(), repeat }, made: { made: `Comes back ${repeatSaid(repeat)}: ${clip(shortAddress(url))}`, kind: "link", appId: action.appId },
+  });
   return row(`snooze:${id}`, `Snooze until ${said}`, "Comes back as a tab", "clock", {
     do: "snooze", url, until, action, input: { url, until: new Date(until).toISOString() }, made: { made: `Snoozed until ${said}: ${clip(shortAddress(url))}`, kind: "link", appId: action.appId },
   });
@@ -102,11 +114,12 @@ export function snoozeRows(url: string, actions: readonly ActionInfo[], now: num
   const times = snoozeChoices(now).sort((a, b) => Number(b.id === "tomorrow") - Number(a.id === "tomorrow"))
     // On a Friday "the weekend" is tomorrow: one row for one moment.
     .filter((c, i, all) => all.findIndex((x) => x.until === c.until) === i);
-  return [...times.map((c) => snoozeRow(url, c.id, c.until, action, now)), pickRow(url, action)];
+  return [...times.map((c) => snoozeRow(url, c.id, { until: c.until }, action, now)), pickRow(url, action)];
 }
 
 // ---------------------------------------------------------------- watching
 
+const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 export const EVERY = ["hour", "day", "week", "month"] as const;
 export type Every = (typeof EVERY)[number];
 const OFTEN = /(?:^|[\s,]+)(?:every\s+(hour|day|week|month)|(hourly|daily|weekly|monthly))$/i;
@@ -120,7 +133,8 @@ export function readWatch(rest: string): { ask: string; every: Every } {
 export function watchRow(url: string, w: { ask: string; every: Every }, action: ActionInfo): PaletteItem {
   const page = clip(shortAddress(url));
   return row("watch", w.ask ? `Watch this page: ${clip(w.ask, 48)}` : "Watch this page for changes", `Checked every ${w.every}, also with the Browser closed`, "eye", {
-    do: "watch", url, ...w, action, input: { url, ...(w.ask ? { ask: w.ask } : {}), every: w.every },
+    do: "watch", url, ...w, action, // Certain words are one moment the person waits for, so they hear right away, as in the Browser's own form.
+    input: { url, ...(w.ask ? { ask: w.ask, tell: "notice" } : {}), every: w.every },
     made: { made: `Watching ${page}, every ${w.every}.`, starts: `Looking at ${page} for the first time…`, kind: "watch", appId: action.appId },
   });
 }
@@ -132,8 +146,8 @@ export interface WatchPlan { means?: unknown; needsModel?: unknown; modelReady?:
 export function watchQuestion(r: WatchRow, plan: WatchPlan | null): { sentence: string; input: Record<string, unknown> } | string {
   let host = r.url;
   try { host = new URL(r.url).host; } catch { /* kept whole */ }
-  const looks = `Mini looks at this page on ${host} every ${r.every}, as a visitor who is not signed in, for 90 days or until you stop it.`;
-  if (!r.ask) return { sentence: `${looks} It tells you when something on it changes.`, input: r.input };
+  const looks = `Mini looks at this page on ${host} every ${r.every}, as a visitor who is not signed in, for 90 days or until you stop it in Watched pages.`;
+  if (!r.ask) return { sentence: `${looks} It tells you of anything new in the daily summary.`, input: r.input };
   const means = typeof plan?.means === "string" ? plan.means : "";
   if (!means) return "Mini could not read what to look for. Try other words.";
   if (plan?.needsModel !== true) return { sentence: `${looks} ${means}`, input: r.input };
@@ -143,7 +157,7 @@ export function watchQuestion(r: WatchRow, plan: WatchPlan | null): { sentence: 
 
 /** What to look for, in a form. */
 export const watchForm = (r: Pick<WatchRow, "ask" | "every">): { fields: Field[]; values: FormValues } => ({
-  fields: [{ key: "ask", label: "Tell me when", type: "string", required: false, description: "Such as: it says “Book now”. Leave it empty for any change." }, { key: "every", label: "How often", type: "enum", required: true, options: EVERY.map((e) => ({ value: e, label: `Every ${e}` })) }],
+  fields: [{ key: "ask", label: "What should Mini look for?", type: "string", required: false, description: "Such as: when it says “Book now”. Leave it empty for anything new." }, { key: "every", label: "Check every", type: "enum", required: true, options: EVERY.map((e) => ({ value: e, label: capital(e) })) }],
   values: { ask: r.ask, every: r.every },
 });
 export function watchFromForm(r: WatchRow, given: Record<string, unknown>): PaletteItem {
@@ -169,18 +183,29 @@ export function linkRows(ask: LinkAsk, actions: readonly ActionInfo[], now: numb
   }
   if (ask.job === "watch") return [watchRow(ask.url, readWatch(ask.rest), action), open];
   if (!ask.rest) return [...snooze, open];
-  const until = readUntil(ask.rest, now);
-  return [until === null || until > now + 365 * 86_400_000 ? pickRow(ask.url, action, "Mini could not read one time in what you typed") : snoozeRow(ask.url, "typed", until, action, now), open];
+  const back = readUntil(ask.rest, now);
+  return [!back || back.until > now + 365 * 86_400_000 || (back.repeat && !canRepeat(action)) ? pickRow(ask.url, action, "Mini could not read a time in what you typed") : snoozeRow(ask.url, "typed", back, action, now), open];
 }
 
 // ---------------------------------------------------------------- choosing a time
 
-export const pickForm = (now: number): { fields: Field[]; values: FormValues } => {
-  const p = defaultPick(now);
-  return { fields: [{ key: "day", label: "Day", type: "string", required: true, format: "mini-day" }, { key: "time", label: "Time", type: "string", required: true, format: "mini-time" }], values: { day: p.date, time: p.time } };
+/** The rules a form offers. Several days of one's own are typed: "every monday and thursday 9am". */
+const REPEATS: readonly { value: Exclude<RepeatKind, "days">; label: string }[] = [
+  { value: "once", label: "Never" }, { value: "day", label: "Every day" }, { value: "weekday", label: "Every weekday (Mon to Fri)" }, { value: "week", label: "Every week on that day" }, { value: "month", label: "Every month on that day" },
+];
+export const pickForm = (now: number, action: ActionInfo): { fields: Field[]; values: FormValues } => {
+  const p = defaultPick(now), repeats = canRepeat(action);
+  return {
+    fields: [
+      { key: "day", label: "Day", type: "string", required: true, format: "mini-day" }, { key: "time", label: "Time", type: "string", required: true, format: "mini-time" },
+      ...(repeats ? [{ key: "repeat", label: "Repeat", type: "enum", required: true, options: REPEATS.map((o) => ({ ...o })) } satisfies Field] : []),
+    ],
+    values: { day: p.date, time: p.time, ...(repeats ? { repeat: "once" } : {}) },
+  };
 };
 /** The row for the time that was chosen, or one sentence for why it cannot be that one. */
 export function rowFromPick(r: { url: string; action: ActionInfo }, given: Record<string, unknown>, now: number): PaletteItem | string {
-  const p = checkPick(String(given.day ?? ""), String(given.time ?? ""), now);
-  return p.ok ? snoozeRow(r.url, "picked", p.until, r.action, now) : p.line;
+  const kind = (canRepeat(r.action) && REPEATS.find((o) => o.value === given.repeat)?.value) || "once";
+  const p = checkDraft({ date: String(given.day ?? ""), time: String(given.time ?? ""), kind, days: [] }, now);
+  return p.ok ? snoozeRow(r.url, "picked", { until: p.until, ...(p.repeat ? { repeat: p.repeat } : {}) }, r.action, now) : p.line;
 }

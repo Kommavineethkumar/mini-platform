@@ -78,12 +78,30 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one table, two people in it and one who
     await ben.press("More"); await inMenu("Undo");
     await vic.showing(["Train||120", "Tent|Asha|95", "Food and drinks||"]);
 
+    // Asha removes a row. Ben, who had no part in it, finds it in the list and brings it back for all three.
+    asha.root.querySelectorAll(".tb-row")[1]?.querySelector(".tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await inMenu("Remove row");
+    for (const p of [ben, vic]) await p.showing(["Train||120", "Food and drinks||"]);
+    await ben.press("More"); await inMenu("Recently deleted");
+    await until("who removed it", () => document.querySelector("[role=dialog]")?.textContent?.includes("Deleted by Asha"));
+    await inDialog("Bring back");
+    for (const p of [asha, ben, vic]) await p.showing(["Train||120", "Tent|Asha|95", "Food and drinks||"]);
+    await until("nothing left to bring back", () => document.querySelector("[role=dialog]")?.textContent?.includes("Nothing was deleted"));
+    await inDialog("Close");
+
     // Ben did not share it, so he cannot take it off. Asha does.
     await ben.press("More");
     await until("Ben's menu", () => document.querySelector("[role=menuitem]"));
     expect([...document.querySelectorAll("[role=menuitem]")].some((m) => m.textContent?.includes("Take it off"))).toBe(false);
     await ben.press("More");
     await until("no menu", () => !document.querySelector("[role=menuitem]"));
+    // Ben, who did not share it, gives it a better name, and the others have it.
+    await ben.press("More"); await inMenu("Rename");
+    const name = await until("the name's field", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
+    name.value = "Trip costs in May"; name.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 40));
+    await inDialog("Rename");
+    for (const p of [asha, vic]) await p.says("Trip costs in May");
     await asha.press("More"); await inMenu("Take it off"); await inDialog("Take it off");
     for (const p of [ben, vic]) await p.says("Somebody may have taken it off.");
     const left = await vic.mini.collab.room("tables", { presenceMs: 0 });
