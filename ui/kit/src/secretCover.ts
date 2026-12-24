@@ -6,16 +6,16 @@
 
 export type Range = readonly [from: number, to: number];
 
-/** Keys and tokens that tell what they are by their first letters. */
+/** Keys and tokens that tell what they are by their first letters. What may be tried again from each start is bounded, so a hostile line cannot hang it. */
 const KNOWN = new RegExp(`(?<![A-Za-z0-9_])(?:${[
   "gh[pousr]_[A-Za-z0-9]{20,}", "github_pat_[A-Za-z0-9_]{20,}", "gl(?:pat|dt|rt|cbt|ptt|ft|soat|agent|imt)-[A-Za-z0-9_-]{16,}",
   "(?:AKIA|ASIA)[A-Z0-9]{16}",
-  "(?:sk|rk|whsec)[-_](?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{16,}",
+  "(?:sk|rk|whsec)[-_](?=[A-Za-z_-]{0,200}[0-9])[A-Za-z0-9_-]{16,}",
   "xox[a-z]-[A-Za-z0-9-]{10,}", "xapp-[A-Za-z0-9-]{10,}", String.raw`https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,}`,
   "AIza[A-Za-z0-9_-]{30,}", String.raw`ya29\.[A-Za-z0-9_.-]{20,}`, "GOCSPX-[A-Za-z0-9_-]{16,}",
   "npm_[A-Za-z0-9]{30,}", "pypi-[A-Za-z0-9_-]{30,}", "hf_[A-Za-z0-9]{20,}", "do[opr]_v1_[a-f0-9]{32,}", "shp[a-z]{2}_[a-fA-F0-9]{24,}",
   String.raw`SG\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}`, "AGE-SECRET-KEY-1[A-Z0-9]{20,}",
-  String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?`,
+  String.raw`eyJ[A-Za-z0-9_-]{8,2000}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?`,
 ].join("|")})`, "g");
 
 const URL_PASSWORD = /:\/\/[^\s/:@]*:([^\s/@]+)@/g;
@@ -107,16 +107,21 @@ export function secretRanges(line: string): Range[] {
     if (v && !NOT_A_VALUE.test(line.slice(...v))) out.push(v);
   }
   named(line, out);
-  if (out.length < 2) return out;
-  out.sort((a, b) => a[0] - b[0]);
-  const merged: Range[] = [];
-  for (const r of out) {
-    const last = merged[merged.length - 1];
-    if (last && r[0] <= last[1]) merged[merged.length - 1] = [last[0], Math.max(last[1], r[1])]; else merged.push(r);
-  }
-  return merged;
+  return mergeRanges(out);
 }
 
+/** The same places in order, those that touch made one. */
+export function mergeRanges(ranges: readonly Range[]): Range[] {
+  const out: Range[] = [];
+  for (const r of [...ranges].sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1];
+    if (last && r[0] <= last[1]) out[out.length - 1] = [last[0], Math.max(last[1], r[1])]; else out.push(r);
+  }
+  return out;
+}
+
+/** Every key that starts on a line, up to its end or the line's. */
+const KEYS_ON_LINE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(.*?)(?=-----END [A-Z0-9 ]*PRIVATE KEY|$)/g;
 const KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/;
 const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/;
 
@@ -164,7 +169,9 @@ export function coverLines(lines: readonly string[], inside = false, one: (line:
     const begin = KEY_BEGIN.exec(line), end = line.search(KEY_END);
     const from = begin && (end < 0 || begin.index < end) ? begin.index + begin[0].length : line.length - line.trimStart().length;
     const to = end >= 0 ? end : line.trimEnd().length;
-    return to > from ? [[from, to]] : [];
+    // What else is on the line is read too: a service account's JSON has more in it than its key, and may hold two.
+    const more = begin ? [...line.matchAll(KEYS_ON_LINE)].map((m): Range => [m.index + m[0].length - (m[1] ?? "").trimStart().length, m.index + m[0].trimEnd().length]) : [];
+    return mergeRanges([...(to > from ? [[from, to] as const] : []), ...more.filter((r) => r[1] > r[0]), ...one(line)]);
   });
 }
 
