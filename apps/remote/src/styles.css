@@ -630,6 +630,29 @@ button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .fc-text { display: flex; flex-direction: column; -webkit-user-select: text; user-select: text; }
 .fc-text.clipped { mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent); }
 .fc-line { margin: 0; min-height: 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Today on your phone (labs.phonetoday) */
+.td { gap: var(--sp-2); }
+.td-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.td-head h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.td-date, .td-when, .td-where, .td-note { font-size: var(--fs-sm); color: var(--muted); }
+.td-note { margin: 0; }
+.td-next { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); }
+.td-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.td-name { overflow-wrap: anywhere; }
+.td-next .td-name { font-weight: var(--fw-semibold); }
+.td-next > .tb-btn { flex: none; text-decoration: none; }
+.td-later { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.td-later li { display: flex; gap: var(--sp-2); }
+.td-at { flex: none; min-width: 5.5em; color: var(--muted); }
+.td-due { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: var(--sp-1); }
+.td-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 40px; }
+.td-row > :first-child { flex: 1; min-width: 0; }
+.td-row.done .td-name { color: var(--muted); text-decoration: line-through; }
+.td-where { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-where.late { color: var(--warn-ink); }
+.td-more { align-self: flex-start; }
+.td-needs > span { flex: 1; text-align: start; }
+@media (forced-colors: active) { .td-next { border: 1px solid CanvasText; } }
 .fc-line.head { font-weight: var(--fw-semibold); }
 .fc-tick > label { padding-block: var(--sp-25); /* style-ok: a thumb-sized row */ overflow-wrap: anywhere; }
 .fc-off { color: var(--muted); text-decoration: line-through; }
