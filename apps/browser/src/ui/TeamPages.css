@@ -1,5 +1,6 @@
 /* The team's reading list (TeamPages.tsx), its dialog and the line over a page. The rows are Read later's (ReadLater.css). Tokens only. */
-.hist-row.tp-row .lnk { gap: 1px; }
+/* Always one line under another: the history page puts a narrow row on a grid of two (styles.css), which has no place for a third line. */
+.hist-row.tp-row .lnk { display: flex; gap: 1px; }
 /* The reason is why the row is there, so it is read in full on two lines before it is cut. */
 .tp-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tp-row.read .tp-why { color: var(--muted); }

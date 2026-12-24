@@ -9,7 +9,7 @@ export function StartTeam({ onAll }: { onAll(): void }) {
   return (
     <div class="start-picks" data-flip-key="team-pages">
       <div class="start-picks-head">
-        <button type="button" class="start-link" onClick={() => { laterSide.value = "team"; onAll(); }}>
+        <button type="button" class="start-link lead" onClick={() => { laterSide.value = "team"; onAll(); }}>
           <Icon name="users" size={14} />{`${fresh} new ${fresh === 1 ? "page" : "pages"} on the team reading list`}<Icon name="right" size={12} />
         </button>
       </div>
