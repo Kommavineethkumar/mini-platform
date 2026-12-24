@@ -1,0 +1,55 @@
+/* Changes teammates should look at (Labs, looks/): one over the text in the Diff view's look, the list in Comments, and the question before it is shared. The bar and the cover are the review's (gitchanges/review.css). */
+.ed .ed-lk-title { outline: none; }
+.ed .ed-lk-body { padding-bottom: var(--sp-4); }
+.ed .ed-lk-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.ed .ed-lk-body > .ed-lk-note { padding: var(--sp-2) var(--sp-3) 0; }
+.ed .ed-lk-words { margin: 0; padding: var(--sp-3) var(--sp-3) 0; max-width: 72ch; color: var(--ink); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ed .ed-lk-said { padding: var(--sp-3); }
+.ed .ed-lk-h { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.ed :is(.ed-lk-people, .ed-lk-comments) { list-style-type: ""; margin: 0; padding: 0; }
+.ed .ed-lk-people { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ed .ed-lk-person { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
+.ed .ed-lk-name { min-width: 0; font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+.ed .ed-lk-says { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.ed .ed-lk-says[data-says="good"] { color: var(--ok-ink); }
+.ed .ed-lk-says[data-says="changes"] { color: var(--warn-ink); }
+.ed .ed-lk-line { flex: 1 1 100%; color: var(--ink2); overflow-wrap: anywhere; }
+
+/* The lines: the Diff view's rows, whose long lines break here, so that both sides stay beside each other and nothing is out of sight. */
+.ed .ed-lk-diff { min-width: 0; padding: 0; border-block: 1px solid var(--hair); tab-size: 2; }
+.ed .ed-lk-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ed .ed-lk-diff.two .ed-lk-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ed .ed-lk-diff .dr { min-width: 0; white-space: pre-wrap; }
+.ed .ed-lk-diff.two .ed-lk-row > .dr + .dr { border-left: 1px solid var(--hair); }
+.ed .ed-lk-diff .tx { flex: 1; min-width: 0; padding-right: var(--sp-2); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ed .ed-lk-diff .ed-lk-none { background: var(--fill2); }
+.ed .ed-lk-no { display: flex; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .ed-lk-no:hover .ln { color: var(--ink); text-decoration: underline; }
+.ed .ed-lk-no:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-xs); }
+.ed .ed-lk-notes { grid-column: 1 / -1; min-width: 0; margin: var(--sp-1) var(--sp-2) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-family: var(--sans); font-size: var(--fs-sm); white-space: normal; }
+@media (forced-colors: active) { .ed .ed-lk-notes { border: 1px solid CanvasText; } }
+.ed .ed-lk-comments { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ed .ed-lk-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: var(--hit-sm); color: var(--muted); font-size: var(--fs-meta); }
+.ed .ed-lk-text { margin: 0; color: var(--ink); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ed .ed-lk-acts { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); }
+.ed :is(.ed-lk-notes, .ed-lk-form) .ed-lk-acts { margin-top: var(--sp-15); }
+.ed .ed-lk-before { padding: var(--sp-3); font-size: var(--fs-sm); }
+.ed .ed-lk-quote { display: block; margin: var(--sp-05) 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .ed-lk-foot { flex: none; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+.ed .ed-lk-answer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-15) var(--sp-3); }
+.ed .ed-lk-form { flex: 1; min-width: 0; }
+
+/* The list in Comments. */
+.ed .ed-lk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ed .ed-lk-item[aria-current="true"] { background: var(--sel); }
+.ed .ed-lk-top { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.ed .ed-lk-top .ed-lk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .ed-lk-ver { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.ed .ed-lk-sub { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* The question before it is shared: a dialog, so outside of the Editor's own box. */
+.ed-lk-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ed-lk-first { margin: 0; font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+.ed-lk-set { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.ed-lk-peek { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.ed-lk-links { display: flex; flex-wrap: wrap; gap: var(--sp-3); }

@@ -41,6 +41,7 @@ import { askMark, LastWorkStore } from "./lastWork";
 import { spotNow, spotOf } from "./sameLine";
 import { WelcomeFiles } from "./WelcomeFiles";
 import { COMMENT_KEY, useComments } from "./comments/useComments";
+import type { Base, Change } from "./looks/model";
 import { folderFiles } from "./folderFiles";
 import { useTogether } from "./together/useTogether";
 import type { FindMemory } from "./findMemory";
@@ -137,6 +138,9 @@ const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) =
 /** Comments on a line (Labs, ./comments): loads with its switch, in a team workspace or project. */
 const LazyCommentsPanel = lazyModule(() => import("./comments/Comments").then((m) => m.CommentsPanel));
 const LazyCommentCount = lazyModule(() => import("./comments/Comments").then((m) => m.CommentCount));
+/** Changes teammates should look at (the same switch, ./looks): one over the text, and the question before one is shared. */
+const LazyChangePane = lazyModule(() => import("./looks/ChangePane").then((m) => m.ChangePane));
+const LazyAskToLook = lazyModule(() => import("./looks/AskDialog").then((m) => m.AskDialog));
 const LazyCommentPeople = lazyModule(() => import("./comments/Comments").then((m) => m.CommentPeople));
 const LazyTogetherBar = lazyModule(() => import("./together/Together").then((m) => m.TogetherBar));
 const LazyTogetherDialog = lazyModule(() => import("./together/Together").then((m) => m.TogetherDialog));
@@ -433,7 +437,8 @@ export function App() {
   /** Review and commit, once it is made below: with both switches on it asks git for the two of them, and its list is the one that shows. */
   const commitSide = useRef<CommitView>(null);
   const git = useGitChanges({ commit: commitSide, front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || versions !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); } });
-  const leaveReview = git.look.leave;
+  const leaveLook = useRef(() => {});
+  const leaveReview = () => { git.look.leave(); leaveLook.current(); };
   useEffect(() => setVersions((v) => (v === active ? v : null)), [active]);
   const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
@@ -2532,7 +2537,7 @@ export function App() {
   const showEditor = isText && shown === "edit";
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const pageCommands = usePageCommands(tab, isMd, neighbours);
-  const { desk: comments, open: commentsOpen, forMe: commentsForMe, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
+  const { desk: comments, open: commentsOpen, forMe: commentsForMe, looks, looking, mayShare, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
   /** Change a buffer for Edit together (Labs, ./together), in front or not. One that is not in front is kept and marked as an edit in the view would be. */
   const changeBuffer = (path: string, spec: TransactionSpec) => {
     if (activeRef.current === path && view.current) {
@@ -2702,7 +2707,11 @@ export function App() {
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
   useFileShown(bodyRef, host, tab?.path ?? "", shown);
-  textShows.current = showEditor;
+  textShows.current = showEditor && !looking;
+  leaveLook.current = () => looks?.close();
+  // Both lie over the text: the one opened last stays.
+  useEffect(() => { if (looking) git.look.leave(); }, [looking]);
+  useEffect(() => { if (git.look.on || commits.open) looks?.close(); }, [git.look.on, commits.open]);
   /** "Spaces: 4" and "Python" in the status bar, which come with the text editor (./langs/KindItems.tsx). */
   const KindItems = loadedEditorCore()?.KindItems;
   const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
@@ -2719,6 +2728,21 @@ export function App() {
   // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
   const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
+  // A change teammates should look at (Labs, ./looks): what Diff shows is what is shared, so it is on screen first.
+  const [askLook, setAskLook] = useState<string | null>(null);
+  const mayAskLook = mayShare && !!looks?.mayAsk(frontFile);
+  const askToLook = (path: string, base?: Base) => {
+    const dirty = isEdited(path);
+    setDiffBase((base === "commit" && !git.ready) || !base ? (dirty ? "saved" : git.ready ? "commit" : "checkpoint") : base);
+    setMode("diff"); setAskLook(path);
+  };
+  const nextLook = async (c: Change) => {
+    const seq = contextSeq.current, { fileHere, notHere } = await import("./comments/sharedFile"), path = await fileHere(c.path);
+    if (!live(seq)) return;
+    if (path === null) { mini.ui.toast(notHere(c.path)); return; }
+    await openFile(path).then((p) => askToLook(p, c.from ?? undefined), () => { /* the Editor has said why */ });
+  };
+  useEffect(() => { if (askLook !== null && (askLook !== frontFile || shown !== "diff" || !looks)) setAskLook(null); }, [askLook, frontFile, shown, looks]);
   const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
   const pickMode = (next: Shown | "both") => {
@@ -2948,6 +2972,7 @@ export function App() {
                 <span class="what" title={diffBase === "checkpoint" && cp && "rows" in cp ? `${cp.label} → file on disk` : undefined}>{diffBase === "commit" ? `Last commit → saved file${dirtyTab ? ", without your unsaved edits" : ""}` : diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>
                 <span class="grow" />
                 {diffRows.length > 0 && <span class="num"><span class="add">+{stats.added}</span> <span class="del">−{stats.removed}</span></span>}
+                {mayAskLook && diffRows.length > 0 && <Button size="sm" icon="users" haspopup="dialog" onClick={() => setAskLook(tab.path)}>Ask teammates to look…</Button>}
               </div>
               <div class="pane-body">
                 {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
@@ -3006,9 +3031,12 @@ export function App() {
           <RunStatus run={run} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={12} />Saved</span>)}
         </div>
+        {looks && looking && !git.look.on && <LazyChangePane looks={looks} onNext={(c) => void nextLook(c)} onClosed={() => requestAnimationFrame(() => { const row = rootRef.current?.querySelector<HTMLElement>(".ed-lk-item"); if (row && commentsOpen) row.focus(); else view.current?.focus(); })} />}
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
-      {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} />}
+      {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} looks={looks} />}
+      {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={`${askLook}:${diffBase}`} looks={looks} people={comments} path={askLook} from={diffBase} unsaved={!!dirtyTab && diffBase !== "saved"}
+        rows={diffBase === "checkpoint" ? cpShown : diffRows} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
       {keysOpen && <LazyShortcuts tabLeaves={!!view.current && !!loadedEditorCore()?.tabLeaves(view.current)} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
@@ -3046,6 +3074,7 @@ export function App() {
           <Rare n={6}>{showEditor && changes.on && changes.count.now() > 0 && !changes.fromCommit() && <MenuItem icon="flag" onClick={() => { setMoreMenu(null); changes.beginHere(); }}>Start again from here</MenuItem>}</Rare>
           <Rare n={7}>{comments && showEditor && <MenuItem icon="plus" shortcut={formatShortcut(COMMENT_KEY)} onClick={() => { setMoreMenu(null); comments.compose(); }}>Comment on this line</MenuItem>}</Rare>
           <Rare n={commentsForMe ? 0 : 4}>{comments && <MenuItem icon="chat" check={commentsOpen} sub={commentsForMe ? `${commentsForMe} for you` : undefined} onClick={() => { setMoreMenu(null); comments.togglePanel(); }}>Comments</MenuItem>}</Rare>
+          <Rare n={5}>{mayAskLook && frontFile && <MenuItem icon="users" onClick={() => { setMoreMenu(null); askToLook(frontFile); }}>Ask teammates to look…</MenuItem>}</Rare>
           <Rare n={2}>{together.desk?.row && <MenuItem icon="users" onClick={() => { setMoreMenu(null); together.desk?.pressRow(); }}>{together.desk.row.words}</MenuItem>}</Rare>
           <Rare n={6}>{two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>}</Rare>
           <Rare n={1}>{two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="x" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>}</Rare>

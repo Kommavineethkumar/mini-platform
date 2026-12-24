@@ -5,6 +5,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { ago, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea } from "@mini/kit";
 import { copyText } from "../clipboard";
 import { DiffView } from "../DiffView";
+import { ChangesList } from "../looks/ChangesList";
+import type { Looks } from "../looks/desk";
 import { basename } from "../paths";
 import { Mentioning, Words } from "./Mentioning";
 import type { Desk, Elsewhere, Here, Snap, Unsent } from "./desk";
@@ -256,10 +258,12 @@ function NotSent({ list, desk, busy }: { list: Unsent[]; desk: Desk; busy: boole
   );
 }
 
-export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean }) {
+export function CommentsPanel({ desk, compact, looks }: { desk: Desk; compact: boolean; /** Changes teammates should look at, at its top. */ looks: Looks | null }) {
   const snap = useSnap(desk), root = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null);
   const [ask, setAsk] = useState<{ what: "delete"; here: Here; note: Note } | { what: "clear" } | null>(null);
   const [tasking, setTasking] = useState<string | null>(null);
+  // A comment is about the text, which an open change covers.
+  useEffect(() => { if (snap.active || snap.compose) looks?.close(); }, [snap.active, !!snap.compose]);
   // The form is about one comment of one place: leaving the place puts it away.
   useEffect(() => setTasking(null), [desk, snap.team]);
   // Asked for by a key, a mark or a menu: the focus goes to what was asked for, and only then.
@@ -294,6 +298,7 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
     </Banner>}
     <Composer desk={desk} snap={snap} />
     <NotSent list={snap.unsent} desk={desk} busy={snap.busy} />
+    {looks && !away && !snap.compose && <ChangesList looks={looks} onOpen={(c) => looks.open(c.id)} />}
     {away ? <section>
       <h3>{drawn(basename(away.path))}</h3>
       <p class="ed-cm-note">{notHere(away.path)}. {list.length ? "These are its comments." : "It has no open comments."}</p>

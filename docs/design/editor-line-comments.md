@@ -80,6 +80,45 @@ Everyone then sees "Task made" on the comment. The row is offered only to people
 
 `mini.shared.did`, once the change is saved and while that file is the item on show: "added a comment", "suggested a change", "resolved a comment", and in Edit together "opened it for typing together". Never a word of what was written. Something written offline is not reported later.
 
+## Ask teammates to look at a change
+
+`src/looks/`. Part of the same switch, only in a team workspace or project. The words are Reader's ("Who has looked", "Looks good", "Needs changes…"; [review-looks.md](review-looks.md)).
+
+### What a person sees
+
+- **Asking.** In Diff, or in More: **Ask teammates to look…**. From More the Editor goes to Diff first, so what is shared is on screen behind the dialog. The dialog says that teammates get the file's name and path, how many changed lines, and up to three lines around each. With more than one changed part, each can be left out, and teammates are told how many were. A part with a line that looks like a password or a key says so. Then "What to look at" (optional) and who should look; nobody chosen means everyone there. Nothing is sent before **Share**.
+- **Getting it.** Comments has **Changes to look at** at its top, those that wait for this person first, with "For you" when they were named. The count is also on Comments in More. Nobody gets a message.
+- **Looking.** A change opens over the editor's column, in the Diff view's look: the old and the new lines side by side when there is room, one column when not. Long lines break. A press on a line's number, or the arrow keys and Enter, writes a comment on that line. **Looks good** and **Needs changes…** (with a line of words) are at the bottom.
+- **The one who asked** sees who said what as it arrives, can share the next version from the same file, and can close it. A next version replaces the lines. Answers to an earlier one stay, marked "for version 1", and count as not given yet. Comments on earlier lines stay with the line they quote. One person has one open change for each file, so asking again about it is the next version.
+- **Closing** takes the lines away for everyone, after a question. The answers and comments stay for 30 days. The person can delete it at once.
+- **Only looking** (viewers, guests): all of it is shown, with no way to answer or comment, and one sentence says so. **Offline**: what was last seen stays, and nothing can be sent. A change sent in the moment the connection went says "Not sent yet".
+- **A teammate with an older Mini** sees nothing of this: their Editor does not open this shared space. A link to a change tells them that the file is not in their copy.
+
+Nobody's file is ever changed by any of this.
+
+### Data
+
+A shared space of its own, `change-looks`, so that changes never use up the room for comments, and an older Editor never meets an entry it does not know.
+
+| Entry | Holds |
+|---|---|
+| `c.<id>` | the change: path, version, the changed parts (where each begins on both sides, and its lines with their signs), what to look at, who is asked, what it was compared with, how many parts were left out, by whom and when; `closed` once it is, and then no parts |
+| `a.<id>.<person>` | what one person said, about which version and which lines (a hash of them) |
+| `m.<id>.<one>` | one comment on a line: version, side, line, its words, who and when |
+
+- An entry counts only when its last writer, as the portal recorded it, is the author it names; an answer also only when its id names that person. An answer whose hash is not that of the lines on show counts as one for an earlier version, so nobody can change the lines under an answer.
+- A change is at most 60 KB (the limit for one entry is 64). It is measured as the parts are chosen, and refused with words that say what to do before anything is sent.
+- Letters that hide or turn the text around are shown by their number ("⟨U+202E⟩"), since they matter in code that is being looked at.
+- When a person shares, what was closed over 30 days ago is taken out.
+
+As a shared item a change is `change:<id>`, so Mini shows who else has it open, its discussion and "Hand to a teammate", and a link opens it. `mini.shared.did`: "asked teammates to look", "shared a new version", "said it looks good", "said it needs changes", "commented on it", "closed it".
+
+### Not done
+
+- An agent action for the changes that wait.
+- Asking about several files at once, and a day to look by.
+- Taking a teammate's lines into one's own copy (a comment on a line can suggest a change).
+
 ## Data
 
 One shared space, `comments`, for the workspace or project (`mini.collab`).
