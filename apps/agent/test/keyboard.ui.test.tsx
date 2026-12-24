@@ -242,8 +242,7 @@ describe("the chat list", () => {
     await press(button("Delete…"));
     await settle(40);
     await press(button("Delete chat"));
-    await settle(80);
-    expect(rows().map(title)).toEqual(["One", "Three"]);
+    await vi.waitFor(async () => { await settle(); expect(rows().map(title)).toEqual(["One", "Three"]); }, 4000);
     expect(title(at())).toBe("Three");
   });
 
