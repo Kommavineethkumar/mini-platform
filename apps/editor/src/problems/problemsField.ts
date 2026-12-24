@@ -123,7 +123,19 @@ export function goToProblem(view: EditorView, dir: 1 | -1): void {
   const head = view.state.selection.main.head, { list, open } = s, at = open ? list.indexOf(open) : -1;
   const next = at >= 0 ? list[(at + dir + list.length) % list.length]
     : dir > 0 ? list.find((p) => p.to >= head) ?? list[0] : [...list].reverse().find((p) => p.from <= head) ?? list[list.length - 1];
-  if (!next) return;
-  view.dispatch({ selection: { anchor: placeOf(next) }, effects: [opened.of(next), EditorView.scrollIntoView(placeOf(next), { y: "center" })] });
+  if (next) openProblem(view, next);
+}
+
+/** What is listed for a buffer now, and the one whose sentence is open (Run and fix steps through both, ../run). */
+export const problemsNow = (state: EditorState): { list: readonly Problem[]; open: Problem | null } => { const s = shown(state); return { list: s?.list ?? [], open: s?.open ?? null }; };
+
+/** Put an open sentence away. */
+export function closeProblem(view: EditorView): void {
+  if (shown(view.state)?.open) view.dispatch({ effects: opened.of(null) });
+}
+
+/** Go to one of them and say what it is. */
+export function openProblem(view: EditorView, p: Problem): void {
+  view.dispatch({ selection: { anchor: placeOf(p) }, effects: [opened.of(p), EditorView.scrollIntoView(placeOf(p), { y: "center" })] });
   view.focus();
 }

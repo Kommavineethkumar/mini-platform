@@ -5,6 +5,8 @@ import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
 import type { NotePicture } from "./pictures/model";
+import { citesOf } from "./sources/parse";
+import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 export interface MarkdownProps {
@@ -34,6 +36,8 @@ export interface MarkdownProps {
    * of this workspace). Without it a picture is shown as its link, as it always was. Keep it the same object between renders.
    */
   pictures?: PictureDraw;
+  /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
+  onSource?: OpenSource;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
 }
@@ -46,7 +50,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -229,7 +233,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false })}</blockquote>);
+      const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
+      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -292,7 +297,9 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     const at = lines[i]?.n;
     while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !starts(i))) {
       if (para.length) para.push(<br />);
-      para.push(...inline(lines[i]!.text.trim(), c));
+      const cite = c.sources?.lines.get(lines[i]?.n ?? -1);
+      if (cite && c.onSource) para.push(<SourceLine cite={cite} onOpen={c.onSource} words={(t) => marked(t, c)} />);
+      else para.push(...inline(lines[i]!.text.trim(), c));
       i++;
     }
     out.push(<p data-block-line={at}>{para}</p>);
@@ -312,6 +319,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
+      next.onSource !== p.onSource ||
       next.stain !== p.stain ||
       next.pictures !== p.pictures ||
       next.note !== p.note
@@ -319,7 +327,7 @@ export class Markdown extends Component<MarkdownProps> {
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-    const out = blocks(lines, c);
+    const out = blocks(lines, c.onSource ? { ...c, sources: sourceMarks(citesOf(text)) } : c);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
   }
 }
