@@ -7,7 +7,8 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { CHECK_KEY, type Check, checkOf, type Seen, seenKey } from "./check";
-import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
+import { type Offer, offerKey } from "./keeper";
+import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, lookedAfterBy, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
 import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
@@ -63,6 +64,10 @@ export interface Equipment {
   endCheck: () => Promise<Back>;
   /** I looked for it, and it is there or it is not. */
   looked: (row: Row, found: boolean) => Promise<Back>;
+  /** Somebody else is wanted to look after these. */
+  offer: (rows: readonly Row[]) => Promise<Back>;
+  endOffer: (row: Row) => Promise<Back>;
+  lookAfter: (row: Row) => Promise<Back>;
   /** Said to the one who asks. They may ask again. */
   notNow: (who: AskRow) => Promise<void>;
 }
@@ -84,7 +89,7 @@ async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
 /** The thing first: when somebody changed it meanwhile it stays, with its picture. */
 async function gone(r: Room, key: string, ifSeq: number): Promise<void> {
   await r.remove(key, { ifSeq });
-  for (const id of [pictureKey(key), seenKey(key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever put it there clears it away */ });
+  for (const id of [pictureKey(key), seenKey(key), offerKey(key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever put it there clears it away */ });
 }
 
 /** Puts a change in the team's "What changed" list, under the name of the thing. Everybody there reads it: what was done, never who has it or a note. */
@@ -229,6 +234,25 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       if (!there) did(row.key, row.item, "did not find it");
       return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); });
     }),
+    offer: (all) => run(async (r) => {
+      const { id, name } = me, ops = all.map((row): Op => ({ op: "set", id: offerKey(row.key), value: { kind: "offer", id, name, on: today, of: row.item.owner.id } }));
+      await r.batch(ops);
+      const [one] = all, words = "asked for someone else to look after";
+      if (all.length === 1 && one) did(one.key, one.item, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} things`);
+      return () => run(async (q) => { for (const op of ops) if (q.get(op.id)) await q.remove(op.id); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
+    }),
+    endOffer: (row) => run(async (r) => {
+      const id = offerKey(row.key), was = r.get(id)?.value;
+      if (was) await r.remove(id);
+      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: q.get(id)?.seq ?? 0 })); };
+    }),
+    // The thing first: when a teammate was quicker, the ask that they answered is theirs to have cleared away.
+    lookAfter: async (row) => {
+      const n = now(row), was: Offer | undefined = row.offer;
+      const back = await put(n.item.owner.id === row.item.owner.id ? n : row, (item) => lookedAfterBy(item, me), "looks after it now");
+      await room?.remove(offerKey(row.key)).catch(() => { /* it counts no longer */ });
+      return async () => { await back(); if (was) await run((q) => q.update(offerKey(row.key), was)); };
+    },
     // Not told in "What changed": a no is between the two of them.
     notNow: (who) => run(async (r) => { await r.update(who.key, { kind: "ask", name: who.name, ...(who.note ? { note: who.note } : {}), no: me.name }, { ifSeq: who.seq }); }),
   };

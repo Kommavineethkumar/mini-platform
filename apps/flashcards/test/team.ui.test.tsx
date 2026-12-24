@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({
+const h = vi.hoisted(() => ({ discussed: 0,
   host: null as unknown as TestHost, shown: undefined as unknown, open: (_key: string): unknown => undefined, collab: undefined as unknown, workspace: "w1", calls: [] as string[], apps: [] as object[], events: [] as object[],
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<object>()), mini: {
     call: across, request: async () => h.apps, typed: () => ({ call }), on, settings: {}, get context() { return { workspace: h.workspace }; }, get collab() { return h.collab; },
     onViewParams: () => () => {}, updateSettings: async () => ({}), ui: { setTitle: () => {} },
-    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; } },
+    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; } },
   } };
 });
 import { App } from "../src/App";
@@ -392,6 +392,22 @@ describe("a card without an answer", () => {
     team.state.scope = team.team({ role: "viewer" }); asks("open00", "cuatro"); await start(); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Answer it")).toBe(false);
     await wait(); expect(open_()).toBeUndefined(); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false); await write("Front", ""); await press("Go back");
     await act(async () => team.say(team.team())); await settle(); await press("All decks"); await add("Mine", ["y"]); await heard(); await press("Mine"); await press("Add cards"); await write("Front", "x"); expect(has("Ask Studio for the answer")).toBe(false);
+  });
+  it("is asked for a whole list at once: the lines without a back, while the others stay to be added", async () => {
+    await start(); await change(() => asks("open00", "seis")); await press("Add cards"); await press("Paste a list"); const box = () => (find("Your list, one card on each line") as HTMLTextAreaElement).value;
+    const list = "cuatro - four\ncinco\nSeis\nUNO -\nCinco"; await write("Your list, one card on each line", list);
+    expect(text()).toContain("1 card to add. 4 lines without an answer."); expect(text()).not.toContain("could not be read"); expect(has("Add 1 card")).toBe(true);
+    team.state.refuse = new Error("no"); await press("Ask Studio for 4 answers"); expect(text()).toContain("Studio cannot be reached right now."); expect(box()).toBe(list); team.state.refuse = undefined;
+    await press("Ask Studio for 4 answers"); expect(text()).toContain("Studio is asked for 1 answer. Whoever knows it writes the answer. 3 lines left out: already there."); expect(box()).toBe("cuatro - four"); expect(text()).not.toContain("cannot be reached");
+    expect(team.entries(WAYS).map((e) => (e.value as { front: string }).front)).toEqual(["seis", "cinco"]);
+    await press("Undo"); expect(box()).toBe(list); expect(team.entries(WAYS)).toHaveLength(1);
+    // With nothing to add, asking is what is left to do; and none of these are new.
+    await write("Your list, one card on each line", "seis\nuno"); expect(has("Add cards")).toBe(false); await press("Ask Studio for 2 answers"); expect(text()).toContain("The deck has all of these already, or somebody asks for them."); expect(box()).toBe("seis\nuno");
+    await write("Your list, one card on each line", Array.from({ length: 101 }, (_, i) => `word ${i}`).join("\n")); await press("Ask Studio for 101 answers"); expect(text()).toContain("100 cards of a deck can wait for an answer. 1 waits already.");
+    await press("Clear list"); await press("Go back"); expect(text()).toContain("Asha asks for the answer to a card."); expect(has("Ask someone")).toBe(false);
+  });
+  it("can be put to one teammate, in Mini's discussion of the deck", async () => {
+    await start(); await change(() => asks("open00", "cuatro", "me1", "Ben")); const before = h.discussed; await press("Ask someone"); expect(h.discussed).toBe(before + 1); expect(h.shown).toMatchObject({ key: S });
   });
   it("says so when it cannot be sent, keeps what was written, and goes when the deck is not shared any more", async () => {
     await start(); await change(() => asks("open00", "cuatro")); await press("Add cards"); await write("Front", "cinco"); team.state.refuse = new Error("no"); await press("Ask Studio for the answer"); expect(text()).toContain("Studio cannot be reached right now."); expect((find("Front") as HTMLTextAreaElement).value).toBe("cinco");

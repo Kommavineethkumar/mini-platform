@@ -275,6 +275,51 @@ describe("when the price changes", () => {
   });
 });
 
+describe("how many seats are paid for", () => {
+  it("is typed once, stands beside who uses it, and goes and comes back with the subscription", async () => {
+    team.put("u1", "s:1", { ...hosting, name: "Design tool" }); team.put("u1", "u:1~u1", { kind: "use", name: "Asha", uses: true });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Design tool");
+    await press("More for Design tool");
+    await press("Change what Studio sees…");
+    await type("Seats paid for", "2.5");
+    await press("Save changes");
+    expect(text()).toContain("Type a whole number, 1 or more.");
+    await type("Seats paid for", "10");
+    expect(text()).toContain("The amount is for all 10.");
+    await press("Save changes");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 10 });
+    expect(group("Decide soon")).toContain("10 seats, 1 uses it");
+    expect(text()).toContain("10, ₹1,800 a year each");
+    expect(text()).toContain("As far as people have said, 9 of the 10 seats are not used.");
+    expect(shell.did).toEqual(["Design tool: changed how many seats there are"]);
+    await press("Undo");
+    expect(values()["n:1"]).toBeUndefined();
+    await does(() => { team.put("u1", "n:1", { kind: "seats", count: 4 }); });
+    await press("More for Design tool");
+    await press("Take it off Studio's list");
+    expect(values()["n:1"]).toBeUndefined();
+    await press("Undo");
+    expect(values()["n:1"]).toEqual({ kind: "seats", count: 4 });
+  });
+  it("is told with a new one, and with one that was asked for", async () => {
+    team.put("u1", "s:9", { kind: "wish", name: "Figma", amount: 1500, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" });
+    await mount();
+    await press("Studio");
+    await press("Figma");
+    await press("We pay for it now");
+    await type("Renews next", "2027-01-20");
+    await type("Seats paid for", "5");
+    await press("Add it");
+    expect(values()["n:9"]).toEqual({ kind: "seats", count: 5 });
+    expect(values()["s:9"]).toMatchObject({ kind: "sub", owner: me });
+    await press("Undo");
+    expect(Object.keys(values())).toEqual(["s:9"]);
+    expect(values()["s:9"]).toMatchObject({ kind: "wish" });
+  });
+});
+
 it("finds one in a long list, also among those that are over", async () => {
   for (let i = 1; i <= 7; i++) team.put("u1", `s:${i}`, { ...mail, name: `Tool ${i}` });
   await mount();
