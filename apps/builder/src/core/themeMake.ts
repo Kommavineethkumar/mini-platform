@@ -96,7 +96,7 @@ function readBackdrop(raw: unknown): MadeBackdrop | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-function readTheme(raw: unknown): MadeTheme | null {
+export function readTheme(raw: unknown): MadeTheme | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const light = readTokens(r.light);

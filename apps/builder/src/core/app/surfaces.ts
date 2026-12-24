@@ -19,8 +19,7 @@
 // (`bootSurfaces`, `appWorkerTable`, `reminderTools`, `widgetDataOf`) may reference anything outside its own body.
 // Everything an app stores is treated as untrusted: it is checked, cut to size and stripped of control characters before
 // it reaches a widget, a notification or the app's own callback.
-// Pure: no DOM at module level, no Preact. The only value import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
@@ -121,22 +120,6 @@ export function surfacesOf(html: string): AppSurfaces {
 }
 
 export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
-
-// ---- the icon -----------------------------------------------------------------------------------
-
-/** The four squares every generated app shipped with before, and the fallback for a name the kit does not have. */
-export const FALLBACK_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
-
-/** Kit icon bodies are plain shapes. Anything else (a script, a handler, a link) falls back, whatever the table holds. */
-const SAFE_ICON_BODY = /^(?:<\/?(?:path|circle|rect|line|polyline|polygon|ellipse|g)\b[^<>]*>)+$/;
-
-/** The package's `icon.svg`: the kit icon the app's header names, drawn on the kit's 24px grid. */
-export function appIcon(name: string): string {
-  const body = Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
-  if (!body || !SAFE_ICON_BODY.test(body) || /\bon[a-z]+\s*=|href\s*=/i.test(body)) return FALLBACK_ICON;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>\n`;
-}
 
 // ---- the widget summary ---------------------------------------------------------------------------
 

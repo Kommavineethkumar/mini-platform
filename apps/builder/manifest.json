@@ -6,6 +6,7 @@
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
+  "skills": "skills/",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
@@ -31,6 +32,47 @@
       "handler": "worker"
     },
     {
+      "id": "builder.drawing.look.v1",
+      "title": "Look at a drawing",
+      "description": "See a drawing you made for the person before you offer it: an app icon, a picture for inside an app, or a colour theme for Mini. Follow the skill for its kind first (draw-app-icon, draw-picture, design-theme). It answers with what is measurably wrong and a picture of the drawing on light and dark, for you to look at. It keeps nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["icon", "picture", "theme"] },
+          "hue": { "type": "number", "minimum": 0, "maximum": 360, "description": "For an icon: its colour, as a hue." },
+          "hue2": { "type": "number", "minimum": 0, "maximum": 360, "description": "For an icon: a second hue for one small accent, only when the idea needs it." },
+          "layers": {
+            "type": "array", "minItems": 2, "maxItems": 6,
+            "description": "The layers of an icon, back to front.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": { "type": "string", "enum": ["back", "body", "detail", "accent"] },
+                "shapes": { "type": "string", "maxLength": 6000, "description": "SVG shape elements on a 64 by 64 canvas, filled with tone names (light, mid, strong, deep, shade, white, lit). No colours, text, links or scripts." }
+              },
+              "required": ["role", "shapes"]
+            }
+          },
+          "shapes": { "type": "string", "maxLength": 6000, "description": "For a picture: SVG shape elements on a 240 by 160 canvas, filled with the tone names of the skill." },
+          "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "For a picture: the app's colour." },
+          "theme": { "type": "object", "description": "For a theme: name, radius, and the colours of light and dark, as the skill lists them." }
+        },
+        "required": ["kind"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sound": { "type": "boolean" },
+          "problems": { "type": "array", "items": { "type": "string" } },
+          "image": { "type": "string", "description": "The drawing on light and on dark." },
+          "next": { "type": "string" }
+        },
+        "required": ["sound", "problems", "next"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "builder.draft.create.v1",
       "title": "Start an app draft",
       "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. Do not use it to change an app that already exists. The answer also says which words a plain template made something from, for a Mini with no AI model.",
@@ -51,6 +93,27 @@
               },
               "required": ["kind"]
             }
+          },
+          "icon": {
+            "type": "object",
+            "description": "An icon you drew for this app with the draw-app-icon skill and looked at with builder.drawing.look.v1. Left out, Builder gives the app one.",
+            "properties": {
+              "hue": { "type": "number", "minimum": 0, "maximum": 360 },
+              "hue2": { "type": "number", "minimum": 0, "maximum": 360 },
+              "layers": {
+                "type": "array", "minItems": 2, "maxItems": 6,
+                "description": "The layers of an icon, back to front.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": { "type": "string", "enum": ["back", "body", "detail", "accent"] },
+                    "shapes": { "type": "string", "maxLength": 6000, "description": "SVG shape elements on a 64 by 64 canvas, filled with tone names (light, mid, strong, deep, shade, white, lit). No colours, text, links or scripts." }
+                  },
+                  "required": ["role", "shapes"]
+                }
+              }
+            },
+            "required": ["hue", "layers"]
           }
         }
       },

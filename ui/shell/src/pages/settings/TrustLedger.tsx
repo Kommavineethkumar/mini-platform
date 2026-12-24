@@ -76,11 +76,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { memo } from "preact/compat";
 import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, textPx, useFocusScope } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { keepHeld } from "../common/keepHeld";
 import { focusIsLost } from "../common/keepPlace";
 import { humanError } from "../common/errors";
@@ -448,6 +449,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   }, [trust.loading, all]);
   const groups = groupLines(shown);
   const { upTo, drawAll, listProps } = useRowFill(listLoading ? 0 : shown.length, 0, Boolean(focusLine || focusAreas));
+  // A struck yes goes down to the struck ones and a restored one comes back up; another view, sort or source is another list.
+  // Every line counts, not only the ones drawn so far, so filling a long ledger after its first paint moves nothing.
+  const groupsBox = useRef<HTMLDivElement>(null);
+  useRowMotion(groupsBox, listLoading ? undefined : groups.flatMap((g) => g.lines.map((l) => l.id)), { view: [view, query, sortBy, source].join("\u0003") });
   // The groups as drawn: their lines in reading order up to `upTo`, a group shown once its first line is.
   let budget = upTo;
   const drawnGroups = groups.flatMap((g) => {
@@ -833,7 +838,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const exportShown = async (ext: "json" | "csv") => {
     const at = Date.now();
     const lines = shown;
-    let text = ext === "csv" ? exportCsv(lines) : exportJson(lines, at);
+    let text = ext === "csv" ? csvForSaving(exportCsv(lines), platformKind()) : exportJson(lines, at);
     if (ext === "json" && fromHost) {
       const file = await api.trustExport().catch(() => null);
       if (file) text = exportHostJson(file, lines);
@@ -994,7 +999,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
-        <div class="tl-groups" onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
+        <div class="tl-groups" ref={groupsBox} onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
@@ -1073,7 +1078,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
   const runs = replay ? replayRuns(l) : [];
   const ticks = rewindTicks(l);
   return (
-    <li id={rowId} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
+    <li id={rowId} data-flip-key={l.id} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
       <div class="tl-main">
         <div class="tl-sentence" id={`${rowId}-sentence`}>{l.sentence}</div>
         {timed.leashLevel && (
@@ -1335,7 +1340,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
         <Field label="Action" mono value={f.action} placeholder="mail.send.v1" error={err("action")}
           onInput={(action) => set({ action, ...(kindSet ? {} : { kind: guessKind(action) }) }, "action")} />
         <Select label="Kind" value={f.kind} options={LINE_KIND_OPTIONS} onChange={(kind: ActionKind) => { setKindSet(true); set({ kind }); }} />
-        <Field label="Place" value={f.where} placeholder="northwind.example or ~/Projects" error={err("where")}
+        <Field label="Place" value={f.where} placeholder={`northwind.example or ${pathExample("~/Projects")}`} error={err("where")}
           hint={EXACT_KINDS.includes(f.kind) || risk === "high" ? "Required for this kind and risk." : "Leave empty for anywhere."}
           onInput={(where) => set({ where }, "where")} />
         <div>

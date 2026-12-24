@@ -28,6 +28,8 @@ const APP = `@@APP\n{"name":"Pots","description":"Which plant needs water.","ico
 const icon = (hue: number) => `@@IDEA a pot\n@@HUE ${hue}\n@@back\n<path d="M12 22H52V50Q52 60 42 60H22Q12 60 12 50Z" fill="deep"/>\n@@body\n<rect x="6" y="12" width="52" height="16" rx="7" fill="lit"/>\n@@detail\n<rect x="24" y="36" width="16" height="6" rx="3" fill="light"/>`;
 const scene = (tone: string) => `@@SCENE a pot\n@@SHAPES\n<ellipse cx="120" cy="84" rx="92" ry="60" fill="soft"/><rect x="80" y="60" width="80" height="70" rx="12" fill="${tone}"/><rect x="72" y="50" width="96" height="16" rx="8" fill="deep"/><circle cx="120" cy="34" r="14" fill="mid"/><rect x="40" y="130" width="160" height="6" rx="3" fill="light"/>`;
 
+const FROM_CHAT = { hue: 200, layers: [{ role: "back", shapes: '<rect x="8" y="14" width="40" height="40" rx="12" fill="deep"/>' }, { role: "body", shapes: '<rect x="16" y="8" width="42" height="42" rx="12" fill="lit"/>' }] };
+
 type Kind = "write" | "icon" | "picture";
 /** A model that writes, draws icons and draws pictures, each from its own list; "@@OK" once a list is used up. */
 function studio(replies: Partial<Record<Kind, (string | Error)[]>>) {
@@ -44,7 +46,7 @@ function studio(replies: Partial<Record<Kind, (string | Error)[]>>) {
 const start = (): Draft => ({ ...draftOf("focus"), app: undefined, visual: undefined }) as Draft;
 const turn = (r: Partial<TurnRequest> & Pick<TurnRequest, "model">) => {
   const lines: string[] = [];
-  return runTurn({ draft: start(), ask: "an app for my plants", signal: new AbortController().signal, emit: (l) => lines.push(l), draw: true, ...r }).then((result) => ({ ...result, lines }));
+  return runTurn({ draft: start(), ask: "an app for my plants", signal: new AbortController().signal, emit: (l) => lines.push(l), draw: true, drawIcon: true, ...r }).then((result) => ({ ...result, lines }));
 };
 const unzip = async (draft: Draft) => new TextDecoder().decode(await installPackage(draft));
 const made = async () => (await turn(studio({ write: [APP], icon: [icon(150)], picture: [scene("accent")] }))).draft;
@@ -81,6 +83,19 @@ describe("a new app is drawn while it is written", () => {
     await turn({ model: small.model, contextWindow: 8192 });
     await turn({ model: off.model, draw: false });
     expect([small.asked.icon.length, small.asked.picture.length, off.asked.icon.length]).toEqual([0, 0, 0]);
+  });
+  it("draws an icon only when the words ask for one, unless every app is to have one", async () => {
+    const quiet = studio({ write: [APP] }), asked = studio({ write: [APP], icon: [icon(150)] });
+    expect((await turn({ model: quiet.model, drawIcon: false })).draft.app?.header.drawn).toBeUndefined();
+    expect([quiet.asked.icon.length, quiet.asked.picture.length > 0]).toEqual([0, true]);
+    expect((await turn({ model: asked.model, drawIcon: false, ask: "an app for my plants, with a cactus for its icon" })).draft.app?.header.drawn?.hue).toBe(150);
+  });
+  it("keeps an icon the Agent drew for it in a chat, and draws no other", async () => {
+    const s = studio({ write: [APP] }), read = readIcon(FROM_CHAT);
+    if (!read.ok) throw new Error(read.problems.join());
+    const { draft } = await turn({ model: s.model, draft: { ...start(), drawn: read.art } });
+    expect(draft.app?.header.drawn).toEqual(read.art);
+    expect(s.asked.icon).toHaveLength(0);
   });
   it("draws another picture the page asks for by name", async () => {
     const two = APP.replace("</main>", '<svg class="art" viewBox="0 0 240 160"><use href="#art-herb-garden"></use></svg></main>');

@@ -127,11 +127,13 @@ export interface TurnRequest {
    */
   review?: boolean;
   /**
-   * Draw (draw/draw.ts): Mini draws a new app's icon and the picture its empty screen shows, beside the writing of the app, and
-   * later whichever of them a change asks for. Each drawing is looked at and corrected before it is kept, and one that does not come
+   * Draw (draw/draw.ts): Mini draws the picture a new app's empty screen shows, beside the writing of the app, its icon when the
+   * request asks for one, and later whichever of them a change asks for. Each drawing is looked at and corrected before it is kept, and one that does not come
    * out leaves the app with Mini's own. Never for a small-memory model. Absent: nothing is drawn.
    */
   draw?: boolean;
+  /** With `draw`: every new app gets a drawn icon, asked for or not. Absent: one that nobody asked for has its symbol on a tile (appIcon.ts). */
+  drawIcon?: boolean;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
@@ -517,10 +519,12 @@ interface Drawings { icon?: AppHeader["drawn"]; art: Art[] }
 /** A drawing that fails leaves nothing behind; the app is worth more than its picture. A stop ends the turn at its next check. */
 const orNull = <T>(p: Promise<T | null>): Promise<T | null> => p.catch(() => null);
 
+/** The words of a person who wants an icon drawn: "with a fox for its icon". */
+const ICON_ASKED = /\b(?:icon|logo)\b/i;
 /** The icon and the empty-screen picture of a new app, one after the other so that a local model is not asked three things at once. */
 async function drawNew(request: TurnRequest, brief: string | undefined, style: Style): Promise<Drawings> {
   const { accent, ...about } = subjectOf(request, undefined, brief, style);
-  const icon = await orNull(drawIcon(request.model, about, request.signal));
+  const icon = !request.draft.drawn && (request.drawIcon || ICON_ASKED.test(request.ask)) ? await orNull(drawIcon(request.model, about, request.signal)) : null;
   const empty = await orNull(drawPicture(request.model, { ...about, id: EMPTY_ART }, accent, request.signal));
   return { ...(icon ? { icon } : {}), art: empty ? [empty] : [] };
 }
@@ -532,7 +536,8 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   const made = (await early) ?? { art: [] };
   check(request.signal);
   const was = request.draft.app, about = subjectOf(request, candidate.header, was ? storedBrief(was) : undefined, style);
-  let icon = made.icon;
+  // An icon the Agent drew for this app in a chat came with the draft.
+  let icon = made.icon ?? (was ? undefined : request.draft.drawn);
   if (asked.some((a) => a.what === "icon")) {
     const drawn = await orNull(drawIcon(request.model, { ...about, wish: wish("icon"), ...(was?.header.drawn ? { was: was.header.drawn } : {}) }, request.signal));
     if (drawn) icon = drawn;

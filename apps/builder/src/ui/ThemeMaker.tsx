@@ -74,7 +74,7 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   const t = made ? made[mode] : null;
   return (
     <div class="stack" data-testid="start-theme">
-      <Field label={made ? "Try another way" : "Your theme"} value={ask} autoFocus
+      <Field label={made ? "Change this theme" : "Your theme"} value={ask} autoFocus
         placeholder={made ? "Say what to change, like warmer" : "Describe a theme, or paste a link to a site you like"}
         onInput={(v) => { setAsk(v); setError(undefined); }} onEnter={() => void make()} />
       {!made && !ask && !busy && (

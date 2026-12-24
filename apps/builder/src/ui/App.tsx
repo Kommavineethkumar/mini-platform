@@ -39,7 +39,8 @@ import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { afterTurn } from "../core/afterTurn";
-import { type AppMark, type AppPicture, markOf, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
+import { type AppMark, markOf } from "../core/appIcon";
+import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
@@ -865,7 +866,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
-        // Mini draws the app's icon and pictures itself, and looks at them, while the app is written.
+        // Mini draws the app's pictures itself, and the icon when it is asked for one, and looks at them, while the app is written.
         draw: true,
         // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
         // Never for a session's turn: the group is watching the stage, so Builder chooses.
@@ -945,7 +946,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setPins((now) => now.filter((p) => !lit.includes(p.path)));
           if (!editMode) setPointing(false);
         }
-        const next = afterTurn(base, result.draft, currentDraft.current);
+        const after = afterTurn(base, result.draft, currentDraft.current);
+        // A new drawing of the icon was asked for in words, so it takes the place of a symbol or a colour chosen before.
+        const next = after?.icon && after.app?.header.drawn !== base.app?.header.drawn ? { ...after, icon: undefined } : after;
         if (!next) {
           // Another app was opened meanwhile (outside Mini, where it cannot open in a view of its own): the change is kept with
           // the app it was made for, and nothing on screen moves.
@@ -1231,7 +1234,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
-  // Each app on Start shows its own icon and colour, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
+  // Each app on Start shows its own icon, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
   // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
   const [marks, setMarks] = useState<Record<string, AppMark>>({});
   const [pictures, setPictures] = useState<Record<string, AppPicture>>({});
@@ -1253,8 +1256,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     let live = true;
     void Promise.all(want.map(async ({ a, at }) => {
       try {
-        const { app, id } = await host.store.project(a.id);
-        return { a, at, id, mark: markOf(app), pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
+        const kept = await host.store.project(a.id);
+        const { app, id } = kept;
+        return { a, at, id, mark: app ? markOf(kept) : undefined, pic: at.endsWith(" picture") ? pictureOf(app?.html) : undefined };
       } catch { return { a, at, id: undefined, mark: undefined, pic: undefined }; }
     })).then((got) => {
       if (!live) return;
@@ -1271,9 +1275,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setMarks(put((g) => g.mark));
       setAppIds(put((g) => g.id));
       setPictures(put((g) => g.pic));
+      // Apps kept before the list noted icons: note theirs once, so the sidebar's rows have them too.
+      const lacking = got.filter((g) => g.mark && !g.a.mark);
+      if (lacking.length) void host.store.noteMarks(Object.fromEntries(lacking.map((g) => [g.a.id, g.mark as AppMark]))).then(refreshApps, () => {});
     });
     return () => { live = false; };
-  }, [picturesLab, atStart, apps, host.store]);
+  }, [picturesLab, atStart, apps, host.store, refreshApps]);
   const openApp = async (id: string) => {
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);

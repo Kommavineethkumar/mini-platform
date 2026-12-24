@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-// How a generated html app becomes part of Mini (core/app/surfaces.ts, docs/design/builder-app-surfaces.md): its own icon, a
+// How a generated html app becomes part of Mini (core/app/surfaces.ts, docs/design/builder-app-surfaces.md): a
 // home widget, an "Add to" action, reminders while closed, and file import and export. The worker is evaluated as the host
 // reads it (its default export) against a stub of `ctx.cap`; the page side runs in a fresh happy-dom window.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ICONS } from "@mini/kit/src/icons";
 import { checkWidgetData } from "@mini/sdk";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,13 +15,11 @@ import { type AppHost, KV_PREFIX, appBootSource } from "../src/core/app/runtime"
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
 import {
-  FALLBACK_ICON,
   INBOX_PREFIX,
   LS_PREFIX,
   REMINDED_PREFIX,
   SURFACE_LIMITS,
   WIDGET_TEXT,
-  appIcon,
   appWorkerSource,
   reminderTools,
   surfaceActionIds,
@@ -74,37 +71,6 @@ function appDraft(script: string, icon = "list", body?: string): Draft {
 
 const files = (d: Draft) => unzipStored(installPackage(d));
 const manifest = (d: Draft) => draftToManifest(d) as Record<string, any>;
-
-// ---------------------------------------------------------------------------------------------------- the icon
-
-describe("the app's own icon", () => {
-  it("draws the kit icon the header names on the kit's grid", () => {
-    const svg = appIcon("list");
-    expect(svg).toContain('viewBox="0 0 24 24"');
-    expect(svg).toContain(ICONS.list);
-    expect(svg).toContain('stroke="currentColor"');
-  });
-
-  it("falls back to the four squares for a name the kit does not have", () => {
-    expect(appIcon("nope")).toBe(FALLBACK_ICON);
-    expect(appIcon("")).toBe(FALLBACK_ICON);
-    expect(appIcon("constructor")).toBe(FALLBACK_ICON);
-    expect(appIcon("__proto__")).toBe(FALLBACK_ICON);
-  });
-
-  it("every icon the builder model may pick is drawn, and none carries script", () => {
-    for (const name of ["check", "cal", "users", "chart", "list", "note", "book", "star", "clock", "tag", "folder", "kanban", "bell", "mail", "flag", "zap", "box"]) {
-      const svg = appIcon(name);
-      expect(svg, name).not.toBe(FALLBACK_ICON);
-      expect(svg, name).not.toMatch(/<script|\bon[a-z]+=|href=/i);
-    }
-  });
-
-  it("ships in the package as icon.svg", () => {
-    expect(files(appDraft(PLAIN, "clock"))["icon.svg"]).toBe(appIcon("clock"));
-    expect(files(appDraft(PLAIN, "unknown-icon"))["icon.svg"]).toBe(FALLBACK_ICON);
-  });
-});
 
 // ---------------------------------------------------------------------------------------------------- switching on
 

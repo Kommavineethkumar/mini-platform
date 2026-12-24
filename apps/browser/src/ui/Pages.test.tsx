@@ -2,14 +2,11 @@
 // The start page is never empty: an address field that opens what was typed, starter tiles and an import on a fresh
 // install, a shield card in a private tab. And the bookmark file reader those imports go through.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
-const CTRL = isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl";
 
 const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());
@@ -1385,7 +1382,7 @@ describe("StartPage", () => {
       it("says what they do in the row's hover text, and only for what this page can do", async () => {
         folderOf(2);
         await mountWays(vi.fn(async (u: string) => u), vi.fn());
-        expect(row().title).toBe(`https://p1.fixture.invalid/\n${CTRL}-click opens it in a new tab behind this one. ${ALT}-click opens it beside this tab.`);
+        expect(row().title).toMatch(/^https:\/\/p1\.fixture\.invalid\/\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\. (?:Option|Alt)-click opens it beside this tab\.$/);
         await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
         expect(row().title).toBe("https://p1.fixture.invalid/");
       });

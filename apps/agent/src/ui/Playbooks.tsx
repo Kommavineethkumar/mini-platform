@@ -5,8 +5,9 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useActedSettle } from "./motion";
 import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -124,6 +125,11 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<"newest" | "name">("newest");
   useSlashFind("Find a playbook");
+  const shownList = useRef<HTMLUListElement>(null);
+  useListMotion(shownList, shownPlaybooks(list ?? [], query, order).map((p) => p.id), { view: query });
+  // A playbook picked, and back to the list.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useActedSettle(pageRef, picked?.id);
   useEffect(() => {
     let live = true;
     setList(undefined);
@@ -135,9 +141,9 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   }, [c, attempt]);
 
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
-  if (picked) return <div class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
+  if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
-    <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
+    <div ref={pageRef} class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
         {error ? <>
           <ErrorNote error={error} />
@@ -154,9 +160,9 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
           {shownPlaybooks(list, query, order).length === 0 ? (
             <div class="muted">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
           ) : (
-          <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <ul ref={shownList} class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             {shownPlaybooks(list, query, order).map((p) => (
-              <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
+              <li key={p.id} data-flip-key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: "var(--fw-semibold)" }}>{p.title}</div>
                   <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>

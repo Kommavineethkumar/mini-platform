@@ -512,7 +512,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   const lastConfirmed = work.loading || !!work.error;
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         {scheduled}
         <div class="ag-mail-bar">

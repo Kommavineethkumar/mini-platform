@@ -1,7 +1,7 @@
 // Shortcuts read the way each platform writes them (⌘K on Apple devices, Ctrl+K elsewhere) and the platform is detected
 // from what the browser reports, iPadOS pretending to be a Mac included.
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPlatform, ariaKeyShortcuts, enterWord, formatShortcut, inShell, isApplePlatform, localKeys, modKey, modPressed, platformKind, shortcutTitle } from "./platform";
+import { applyPlatform, ariaKeyShortcuts, fileManagerName, formatShortcut, inShell, isApplePlatform, keyClick, keyWord, modKey, modPressed, platformKind, shortcutTitle, systemName, trackpadName, enterWord, localKeys } from "./platform";
 
 const g = globalThis as any;
 afterEach(() => { delete g.__stubDoc; });
@@ -133,5 +133,18 @@ describe("ariaKeyShortcuts", () => {
     }
     expect(ariaKeyShortcuts(undefined)).toBeUndefined();
     expect(ariaKeyShortcuts(null)).toBeUndefined();
+  });
+});
+
+describe("words for a sentence, by platform", () => {
+  it("names keys as the keyboard prints them", () => {
+    expect(["Enter", "Alt", "Mod", "Backspace", "Space"].map((k) => keyWord(k, "windows"))).toEqual(["Enter", "Alt", "Ctrl", "Backspace", "Space"]);
+    expect(["Enter", "Alt", "Mod", "Backspace", "Space"].map((k) => keyWord(k, "mac"))).toEqual(["Return", "Option", "Command", "Delete", "Space"]);
+    expect([keyClick("Mod", "windows"), keyClick("Alt", "windows"), keyClick("Mod", "mac"), keyClick("Alt", "mac")]).toEqual(["Ctrl-click", "Alt-click", "⌘-click", "Option-click"]);
+  });
+  it("names the file manager, the system and the pad", () => {
+    expect([fileManagerName("windows"), fileManagerName("mac"), fileManagerName("linux")]).toEqual(["File Explorer", "Finder", "your file manager"]);
+    expect([systemName("windows"), systemName("mac"), systemName("linux")]).toEqual(["Windows", "macOS", "your system"]);
+    expect([trackpadName("windows"), trackpadName("mac")]).toEqual(["touchpad", "trackpad"]);
   });
 });

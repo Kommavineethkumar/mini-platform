@@ -48,7 +48,7 @@ export function readShapes(text: string, tones: readonly string[], paints: reado
   const problems: string[] = [];
   const say = (line: string) => { if (problems.length < 12 && !problems.includes(line)) problems.push(line); };
   const source = text.replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<title>[^<]*<\/title>|<desc>[^<]*<\/desc>/g, "").trim();
-  const bytes = new TextEncoder().encode(source).length;
+  const bytes = source.length; // what is allowed below is plain ASCII, and Mini's worker has no TextEncoder
   if (bytes > SHAPE_LIMITS.bytes) return { ok: false, problems: [`It is ${bytes} bytes of shapes; the most is ${SHAPE_LIMITS.bytes}. Use fewer, simpler shapes.`] };
   const left = source.replace(TAG, "").trim();
   if (left) return { ok: false, problems: [`This is not a shape: "${left.slice(0, 40)}". Write only shape elements, each closed, with every value in quotes.`] };

@@ -38,4 +38,4 @@ See both windows side by side. Do cards lift off the page? Is the side bar part 
 
 ## In a chat
 
-Send the theme to `builder.drawing.look.v1` with `kind` `theme` and look at the picture it gives you. Then tell the person to open Builder, choose New and then Theme, and give them one sentence to paste there that says the mood, the material and the accent.
+Send the theme to `builder.drawing.look.v1` with `kind` `theme` and `theme` `{ name, radius, light, dark }`. `light` and `dark` each hold `ground`, `raised`, `field`, `wash`, `hair`, `side`, `ink`, `muted`, `faint`, `accent` and `on-accent` as `#rrggbb`. Fix what the answer lists and what you see in the picture it gives you, three times at most. Then tell the person to open Builder, choose New and then Theme, and give them one sentence to paste there that says the mood, the material and the accent.
