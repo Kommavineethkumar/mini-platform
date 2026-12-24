@@ -29,7 +29,7 @@ export async function makeStack(tabs: readonly SbEntry[], name: string): Promise
   try {
     made = madeStack(await sidebarCommand(lead, "action", { action: MAKE_STACK_ACTION, with: tabs.slice(1).map((t) => t.id), name: clean }));
   } finally { busy = false; }
-  if (!made) { announce("No stack was made."); return false; }
+  if (!made) { announce("No group was made."); return false; }
   clearPicked();
   const words = madeWords(clean, made.ids.length);
   announce(words);
@@ -40,7 +40,7 @@ export async function makeStack(tabs: readonly SbEntry[], name: string): Promise
       // Asked through a tab of the stack that is still open (the Browser checks the group itself).
       const via = entries.peek().find((e) => e.appId === lead.appId && ids.includes(e.id)) ?? lead;
       void sidebarCommand(via, "action", { action: `${UNSTACK_ACTION}${groupId}`, expect: ids }).then((res) => {
-        if (res) announce("The stack was taken apart. Its tabs are where they were.");
+        if (res) announce("The tabs are ungrouped and back where they were.");
       });
     },
   });
@@ -64,7 +64,7 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
   const close = () => { makeStackAsk.value = null; };
   const go = async () => {
     if (!chosen.length) { setErr("Pick at least one tab."); return; }
-    if (!cleanStackName(name)) { setErr("Give the stack a name."); return; }
+    if (!cleanStackName(name)) { setErr("Give the group a name."); return; }
     setErr(""); setSending(true);
     const ok = await makeStack(chosen, name);
     setSending(false);
@@ -77,16 +77,16 @@ function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
   };
   const full = chosen.length >= MAKE_STACK_MAX;
   return (
-    <Dialog title="Make a stack" sub="Name it and pick its tabs. Pinned, private and grouped tabs stay where they are." width={440} onClose={close}
-      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={sending || !chosen.length} onClick={() => void go()}>{chosen.length > 1 ? `Stack ${chosen.length} tabs` : "Make stack"}</Button></>}>
+    <Dialog title="Make a group" sub="Name it and pick its tabs. Pinned, private and grouped tabs stay where they are." width={440} onClose={close}
+      footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={sending || !chosen.length} onClick={() => void go()}>{chosen.length > 1 ? `Group ${chosen.length} tabs` : "Make group"}</Button></>}>
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setTyped(v); setErr(""); }} autoFocus onEnter={() => void go()} /></div>
-      <fieldset class="mk-stack-tabs" aria-label="Tabs in the stack">
+      <fieldset class="mk-stack-tabs" aria-label="Tabs in the group">
         {choices.map((e) => {
           const on = picked.has(keyOf(e));
           return <Checkbox key={keyOf(e)} checked={on} disabled={!on && full} label={e.title} onChange={(v) => flip(e, v)} />;
         })}
       </fieldset>
-      {full && <div class="mk-stack-note">A stack holds {MAKE_STACK_MAX} tabs at most.</div>}
+      {full && <div class="mk-stack-note">A group holds {MAKE_STACK_MAX} tabs at most.</div>}
       <ErrorNote error={err} />
     </Dialog>
   );

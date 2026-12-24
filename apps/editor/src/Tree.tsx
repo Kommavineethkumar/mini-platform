@@ -2,6 +2,7 @@ import { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
+import { fileIcon } from "./fileIcon";
 import { dirname, join } from "./paths";
 
 export interface DirState { entries?: FsEntry[]; loading?: boolean; error?: string }
@@ -20,11 +21,13 @@ interface Props {
 
 function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   const st = p.dirs[dir];
+  // A line of words in the list starts where the rows' icons start; at the top level there is nothing to line up with.
+  const notePad = dir ? 24 + depth * 14 : 8;
   if (!st) return null;
-  if (!st.entries && !st.error) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}><Spinner /></div>;
+  if (!st.entries && !st.error) return <div class="tree-note" style={{ paddingLeft: notePad }}><Spinner /></div>;
   return (
     <>
-      {st.error && <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>
+      {st.error && <div class="tree-note" style={{ paddingLeft: notePad }}>
         <span role="status">{st.entries ? "Showing last loaded files. " : ""}{st.error}</span>
         {dir && p.onRetry && <Button size="sm" kind="ghost" label={`Retry reading ${dir}`} onClick={() => p.onRetry?.(dir)}>Retry</Button>}
       </div>}
@@ -37,15 +40,17 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
             <button type="button" class="trow" role="treeitem" aria-level={depth + 1} aria-posinset={i + 1} aria-setsize={all.length} data-path={path} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
               style={{ paddingLeft: 8 + depth * 14 }} onClick={() => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onOpen(path))} title={path}>
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
-              <Icon name={isDir ? "folder" : "file"} size={14} />
+              <Icon name={isDir ? "folder" : fileIcon(e.name)} size={14} />
               <span class="t">{e.name}</span>
               {p.dirty.has(path) && <span class="dirty" aria-label="Unsaved changes" />}
             </button>
-            {open && (p.dirs[path]?.loading && !p.dirs[path]?.entries ? <div class="tree-note" style={{ paddingLeft: 30 + depth * 14 }}><Spinner /></div> : <Level dir={path} depth={depth + 1} p={p} />)}
+            {open && <div class="tree-kids" style={{ "--guide-x": `${13 + depth * 14}px` }}>
+              {p.dirs[path]?.loading && !p.dirs[path]?.entries ? <div class="tree-note" style={{ paddingLeft: 38 + depth * 14 }}><Spinner /></div> : <Level dir={path} depth={depth + 1} p={p} />}
+            </div>}
           </div>
         );
       })}
-      {!st.error && st.entries?.length === 0 && <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>Empty folder</div>}
+      {!st.error && st.entries?.length === 0 && <div class="tree-note" style={{ paddingLeft: notePad }}>Empty folder</div>}
     </>
   );
 }

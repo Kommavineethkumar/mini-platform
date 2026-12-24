@@ -97,6 +97,8 @@ export function elbow(from: Anchor, to: Anchor): Pt[] {
   const ahead = (p: Pt, d: Pt, q: Pt) => (q.x - p.x) * d.x + (q.y - p.y) * d.y > 0;
   let mid: Pt[];
   if (!!d1.x === !!e.x) {
+    // Sides that face each other within a unit of level: one straight line, not two with a kink of a pixel between them.
+    if (d1.x === -e.x && d1.y === -e.y && ahead(a, d1, b) && Math.abs(d1.x ? b.y - a.y : b.x - a.x) <= 1) return tidy([a, d1.x ? { x: b.x, y: a.y } : { x: a.x, y: b.y }]);
     // Both along one axis. Written for horizontal ends; vertical ones are the same with x and y swapped.
     const flip = (p: Pt): Pt => (d1.x ? p : { x: p.y, y: p.x });
     const A = flip(a), B = flip(b), S1 = flip(s1), S2 = flip(s2), D1 = flip(d1).x, D2 = flip(e).x;

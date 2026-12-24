@@ -151,6 +151,6 @@ describe("progress, icons, addresses", () => {
     expect(securityOf("http://192.168.1.4/")).toBe("local");
     expect(securityOf("mini://history")).toBe("internal");
     expect(securityOf("")).toBe("none");
-    expect(pageTitle({ title: "", url: "https://a.example/x" })).toBe("a.example");
+    expect(pageTitle({ title: "", url: "https://a.example/x" })).toBe("a.example/x");
   });
 });

@@ -288,9 +288,10 @@ export const EMPTY_LIST: KeptList = { sources: [], items: [], total: 0 };
 
 /**
  * `portal.kept.list.v1` for the Notes app: the documents of the folders that apply where Notes is. With `query`, the
- * portal's own search (only folders the person may read) kept to those folders, with its snippets.
+ * portal's own search (only folders the person may read) kept to those folders, with its snippets. `pages`: the
+ * organisation's pages the person may open (orgPages.ts), a source of their own, listed even with no repository connected.
  */
-export async function keptList(input: KeptListInput, read: KeptReads, where: KeptWhere): Promise<KeptList> {
+export async function keptList(input: KeptListInput, read: KeptReads, where: KeptWhere, pages: { source: KeptSource; rows: KeptItem[] } | null = null): Promise<KeptList> {
   const p = isRecord(input) ? input : {};
   if (p.source !== undefined && p.source !== null && typeof p.source !== "string") throw invalid("source must be text.");
   if (p.query !== undefined && p.query !== null && typeof p.query !== "string") throw invalid("query must be text.");
@@ -301,23 +302,27 @@ export async function keptList(input: KeptListInput, read: KeptReads, where: Kep
   const query = typeof p.query === "string" ? p.query.trim().slice(0, MAX_QUERY) : "";
 
   const bases = await basesFor(read, where);
-  if (!bases) return EMPTY_LIST;
-  const all = (await walk(read, bases)).map(({ base, head }) => entryRow(head, base)).filter((r): r is KeptItem => !!r);
-  const sources: KeptSource[] = (["org", "team", "project"] as const)
+  const extra = pages?.rows ?? [];
+  if (!bases && !extra.length) return EMPTY_LIST;
+  const all = !bases ? [] : (await walk(read, bases)).map(({ base, head }) => entryRow(head, base)).filter((r): r is KeptItem => !!r);
+  const sources: KeptSource[] = !bases ? [] : (["org", "team", "project"] as const)
     .filter((s) => s === "org" || (s === "team" ? !!where.workspace : !!where.project))
     .map((s) => ({ ...SOURCE[s], count: all.filter((r) => r.source === s).length }));
+
+  if (pages && extra.length) sources.push({ ...pages.source, count: extra.length });
 
   let pool: KeptItem[];
   if (query) {
     const raw = await read.search(query, SEARCH_LIMIT);
     const hits = isRecord(raw) && Array.isArray(raw.results) ? raw.results.map(headOf).filter((h): h is Head => !!h) : [];
-    pool = [];
+    // The portal's search covers the repository; a page is found by its title.
+    pool = extra.filter((r) => r.title.toLowerCase().includes(query.toLowerCase()));
     for (const head of hits) {
-      const base = baseOf(head.path, bases);
+      const base = bases ? baseOf(head.path, bases) : undefined;
       const row = base ? entryRow(head, base) : undefined;
       if (row && !pool.some((r) => r.id === row.id)) pool.push(row);
     }
-  } else pool = all.sort(keptOrder);
+  } else pool = [...all, ...extra].sort(keptOrder);
   const hits = pool.filter((r) => source === undefined || r.source === source);
   const items = hits.slice(offset, offset + limit);
   const next = offset + limit;

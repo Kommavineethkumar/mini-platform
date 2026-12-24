@@ -13,10 +13,10 @@ mod workspace_access;
 mod project_access_request;
 mod webhook_inbox;
 
-use super::{Backend, BatchJobOut, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
+use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
 use crate::events::{MembershipDelta, StreamScopes};
 use crate::model::*;
-use super::review_coverage::{CoverageScope, ReviewCoverageTx};
+use super::review_coverage::CoverageScope;
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
@@ -1537,6 +1537,8 @@ CREATE INDEX IF NOT EXISTS collab_entries_tomb
   ON collab_entries(org_id, scope_kind, scope_id, app_id, room, at) WHERE tomb = 1;
 CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
 "# },
+    // An organisation page (D93) is a shared snapshot its author can bring up to date: which revision it is, and who changed it when.
+    Migration { name: "org_pages", hooks: &[org_page_columns], sql: "SELECT 1;" },
 ];
 
 fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
@@ -1946,6 +1948,18 @@ fn snapshot_pin_columns(c: &Connection) -> MiniResult<()> {
     )
 }
 
+/// An organisation page (D93): a snapshot of kind `page`, the one kind that can change after it was shared.
+fn org_page_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("snapshots", "revision", "ALTER TABLE snapshots ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"),
+            ("snapshots", "updated_at", "ALTER TABLE snapshots ADD COLUMN updated_at INTEGER NULL"),
+            ("snapshots", "updated_by", "ALTER TABLE snapshots ADD COLUMN updated_by TEXT NULL"),
+        ],
+    )
+}
+
 fn migrate_governance_columns(c: &Connection) -> MiniResult<()> {
     ensure_columns(
         c,
@@ -2210,8 +2224,8 @@ fn migrate_list(c: &Connection, list: &[Migration], until: Option<&str>) -> Mini
     Ok(())
 }
 
-impl Backend for SqliteBackend {
-    fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()> {
+impl SqliteBackend {
+    pub fn run(&self, write: bool, f: &mut dyn FnMut(&mut Tx<'_>) -> MiniResult<()>) -> MiniResult<()> {
         if write {
             // A closure that panicked while holding this lock unwound through its transaction, which
             // rolled back as it dropped: the connection is clean, so the poison flag carries no meaning.
@@ -2235,7 +2249,7 @@ impl Backend for SqliteBackend {
         tx.commit().map_err(db_err)
     }
 
-    fn run_write_batch(
+    pub fn run_write_batch(
         &self,
         jobs: &mut [super::WriteJob],
     ) -> Vec<BatchJobOut> {
@@ -2365,7 +2379,7 @@ pub fn db_err(e: rusqlite::Error) -> MiniError {
     MiniError::internal(format!("database error: {e}"))
 }
 
-pub(crate) struct SqliteTx<'a> {
+pub struct SqliteTx<'a> {
     tx: &'a Transaction<'a>,
     /// Audit rows inserted in this transaction (see [`Tx::take_audit_log`]).
     audit_log: Vec<AuditRow>,
@@ -2826,7 +2840,7 @@ fn fed_share_row(r: &Row) -> rusqlite::Result<crate::federation::share::ShareRow
         last_opened_at: r.get(12)?,
     })
 }
-const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
+const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by, revision, updated_at, updated_by";
 const PACKET_COLS: &str = "revision,author_id,snapshot_id,published_at,content_hash";
 fn packet_revision_row(r: &Row) -> rusqlite::Result<PacketRevision> {
     Ok(PacketRevision { revision: r.get(0)?, author_id: r.get(1)?, snapshot_id: r.get(2)?,
@@ -2842,6 +2856,21 @@ fn playbook_row(r: &Row) -> rusqlite::Result<PlaybookRow> {
             rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e)))?,
         published_at: r.get(7)?, retired_at: r.get(8)?,
     })
+}
+
+/// Is there room for `more` bytes of shared content under the organisation's allowance, when it set one?
+fn snapshot_storage_room(tx: &mut SqliteTx<'_>, org_id: &str, more: u64) -> MiniResult<()> {
+    let limit = tx.policy_published(org_id, PolicyArea::Data)?
+        .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
+        .filter(|n| *n > 0);
+    if let Some(limit) = limit.filter(|_| more > 0) {
+        if tx.snapshot_payload_bytes(org_id)?.saturating_add(more) > limit {
+            return Err(MiniError::new(ErrorCode::Conflict,
+                "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
+                .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
+        }
+    }
+    Ok(())
 }
 
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
@@ -2862,6 +2891,9 @@ fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
         revoked_by: r.get(13)?,
         pinned_at: r.get(14)?,
         pinned_by: r.get(15)?,
+        revision: r.get(16)?,
+        updated_at: r.get(17)?,
+        updated_by: r.get(18)?,
     })
 }
 
@@ -2958,7 +2990,7 @@ fn webhook_event_name(action: &str) -> &str {
         "milestone.create" => "milestone.created", "milestone.update" => "milestone.updated", "milestone.delete" => "milestone.deleted",
         "project_update.create" => "project_update.created", "project_update.delete" => "project_update.deleted",
         "policy.publish" => "policy.published", "skill.publish" => "skill.published", "skill.retract" => "skill.retracted",
-        "snapshot.create" => "snapshot.created", "snapshot.revoke" => "snapshot.revoked",
+        "snapshot.create" => "snapshot.created", "snapshot.update" => "snapshot.updated", "snapshot.revoke" => "snapshot.revoked",
         "board.columns" => "board.updated", "board.template.apply" => "board.template.applied",
         "appconfig.update" => "appconfig.updated", "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => "listing.decided",
         "device.approve" | "device.revoke" => "device.decided", "agent_request.create" => "agent_request.created",
@@ -3474,8 +3506,9 @@ fn packet_correction_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PacketCorrec
     })
 }
 
-impl Tx for SqliteTx<'_> {
-    fn setup_code_put(
+// --- Tx methods ---
+impl SqliteTx<'_> {
+    pub fn setup_code_put(
         &mut self,
         code_hash: &str,
         created_at: i64,
@@ -3488,42 +3521,42 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn setup_code_get(&mut self) -> MiniResult<Option<(String, i64)>> {
+    pub fn setup_code_get(&mut self) -> MiniResult<Option<(String, i64)>> {
         self.one(
             "SELECT code_hash, expires_at FROM setup_code WHERE id = 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn setup_code_delete(&mut self) -> MiniResult<()> {
+    pub fn setup_code_delete(&mut self) -> MiniResult<()> {
         self.exec("DELETE FROM setup_code", [])?;
         Ok(())
     }
-    fn user_count(&mut self) -> MiniResult<i64> {
+    pub fn user_count(&mut self) -> MiniResult<i64> {
         self.count("SELECT COUNT(*) FROM users")
     }
-    fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()> {
+    pub fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO users(id, email, name, password_hash, is_operator, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
             params![u.id, u.email, u.name, password_hash, u.is_operator as i64, u.created_at],
         )?;
         Ok(())
     }
-    fn user_by_id(&mut self, id: &str) -> MiniResult<Option<User>> {
+    pub fn user_by_id(&mut self, id: &str) -> MiniResult<Option<User>> {
         self.one(
             &format!("SELECT {USER_COLS} FROM users WHERE id = ?1"),
             [id],
             user_row,
         )
     }
-    fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>> {
+    pub fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>> {
         self.one(
             &format!("SELECT {USER_COLS}, password_hash FROM users WHERE email = ?1"),
             [email],
             |r| Ok((user_row(r)?, r.get(5)?)),
         )
     }
-    fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()> {
+    pub fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()> {
         self.exec_dirty(
             true,
             "UPDATE users SET is_operator = ?2 WHERE id = ?1",
@@ -3535,25 +3568,25 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn recovery_put(&mut self, user_id: &str, hash: &str, expires_at: i64) -> MiniResult<()> {
+    pub fn recovery_put(&mut self, user_id: &str, hash: &str, expires_at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO recovery_codes(user_id,code_hash,expires_at) VALUES(?1,?2,?3)
             ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at",
             params![user_id,hash,expires_at])?;
         Ok(())
     }
-    fn recovery_get(&mut self, user_id: &str) -> MiniResult<Option<(String, i64)>> {
+    pub fn recovery_get(&mut self, user_id: &str) -> MiniResult<Option<(String, i64)>> {
         self.one("SELECT code_hash,expires_at FROM recovery_codes WHERE user_id=?1", [user_id], |r| Ok((r.get(0)?,r.get(1)?)))
     }
-    fn recovery_delete(&mut self, user_id: &str) -> MiniResult<()> {
+    pub fn recovery_delete(&mut self, user_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM recovery_codes WHERE user_id=?1",[user_id])?;
         Ok(())
     }
-    fn set_password_hash(&mut self, user_id: &str, hash: &str) -> MiniResult<()> {
+    pub fn set_password_hash(&mut self, user_id: &str, hash: &str) -> MiniResult<()> {
         self.exec_dirty(true, "UPDATE users SET password_hash=?2 WHERE id=?1",params![user_id,hash])?;
         Ok(())
     }
 
-    fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()> {
+    pub fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO tokens(id, user_id, token_hash, device_id, kind, created_at, expires_at, last_used_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -3561,54 +3594,54 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>> {
+    pub fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>> {
         self.one(
             &format!("SELECT {TOKEN_COLS} FROM tokens WHERE token_hash = ?1"),
             [token_hash],
             token_row,
         )
     }
-    fn touch_token(&mut self, id: &str, now: i64, expires_at: i64) -> MiniResult<()> {
+    pub fn touch_token(&mut self, id: &str, now: i64, expires_at: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE tokens SET last_used_at = ?2, expires_at = ?3 WHERE id = ?1",
             params![id, now, expires_at],
         )?;
         Ok(())
     }
-    fn touch_device(&mut self, id: &str, now: i64) -> MiniResult<()> {
+    pub fn touch_device(&mut self, id: &str, now: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE devices SET last_seen_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
         Ok(())
     }
-    fn delete_token(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_token(&mut self, id: &str) -> MiniResult<()> {
         self.delete_tokens_returning("DELETE FROM tokens WHERE id = ?1 RETURNING token_hash", [id])?;
         Ok(())
     }
-    fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
+    pub fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
         self.delete_tokens_returning("DELETE FROM tokens WHERE user_id = ?1 RETURNING token_hash", [user_id])
     }
-    fn delete_user_tokens_except(&mut self, user_id: &str, keep_id: &str) -> MiniResult<u64> {
+    pub fn delete_user_tokens_except(&mut self, user_id: &str, keep_id: &str) -> MiniResult<u64> {
         self.delete_tokens_returning(
             "DELETE FROM tokens WHERE user_id = ?1 AND id <> ?2 RETURNING token_hash",
             [user_id, keep_id],
         )
     }
-    fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
+    pub fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
         self.delete_tokens_returning("DELETE FROM tokens WHERE device_id = ?1 RETURNING token_hash", [device_id])
     }
-    fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64> {
+    pub fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64> {
         self.delete_tokens_returning(
             "DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE expires_at <= ?1 LIMIT ?2) RETURNING token_hash",
             params![now, limit as i64],
         )
     }
-    fn any_token_expired(&mut self, now: i64) -> MiniResult<bool> {
+    pub fn any_token_expired(&mut self, now: i64) -> MiniResult<bool> {
         self.one("SELECT 1 FROM tokens WHERE expires_at <= ?1 LIMIT 1", [now], |_| Ok(())).map(|r| r.is_some())
     }
 
-    fn insert_device(&mut self, d: &Device) -> MiniResult<()> {
+    pub fn insert_device(&mut self, d: &Device) -> MiniResult<()> {
         self.exec(
             "INSERT INTO devices(id, user_id, name, os, mini_version, status, created_at, last_seen_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -3616,14 +3649,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn device_by_id(&mut self, id: &str) -> MiniResult<Option<Device>> {
+    pub fn device_by_id(&mut self, id: &str) -> MiniResult<Option<Device>> {
         self.one(
             &format!("SELECT {DEVICE_COLS} FROM devices d WHERE d.id = ?1"),
             [id],
             device_row,
         )
     }
-    fn update_device(&mut self, d: &Device) -> MiniResult<()> {
+    pub fn update_device(&mut self, d: &Device) -> MiniResult<()> {
         let n = self.exec_dirty_targeted(
             true,
             "UPDATE devices SET name = ?2, os = ?3, mini_version = ?4, status = ?5, last_seen_at = ?6 WHERE id = ?1",
@@ -3644,7 +3677,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn devices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<Device>> {
+    pub fn devices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<Device>> {
         self.many(
             &format!(
                 "SELECT {DEVICE_COLS} FROM devices d WHERE d.user_id = ?1 ORDER BY d.created_at"
@@ -3653,7 +3686,7 @@ impl Tx for SqliteTx<'_> {
             device_row,
         )
     }
-    fn devices_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Device>> {
+    pub fn devices_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Device>> {
         self.many(
             &format!(
                 "SELECT {DEVICE_COLS} FROM devices d JOIN org_members m ON m.user_id = d.user_id \
@@ -3664,7 +3697,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_org(&mut self, o: &Org) -> MiniResult<()> {
+    pub fn insert_org(&mut self, o: &Org) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "INSERT INTO orgs(id, slug, name, logo_svg, color, created_at, created_by, shared_bots) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -3672,21 +3705,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>> {
+    pub fn org_by_id(&mut self, id: &str) -> MiniResult<Option<Org>> {
         self.one(
             &format!("SELECT {ORG_COLS} FROM orgs o WHERE o.id = ?1"),
             [id],
             org_row,
         )
     }
-    fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>> {
+    pub fn org_by_slug(&mut self, slug: &str) -> MiniResult<Option<Org>> {
         self.one(
             &format!("SELECT {ORG_COLS} FROM orgs o WHERE o.slug = ?1"),
             [slug],
             org_row,
         )
     }
-    fn update_org(&mut self, o: &Org) -> MiniResult<()> {
+    pub fn update_org(&mut self, o: &Org) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "UPDATE orgs SET slug = ?2, name = ?3, logo_svg = ?4, color = ?5, shared_bots = ?6 WHERE id = ?1",
@@ -3694,19 +3727,19 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>> {
+    pub fn portal_setting(&mut self, key: &str) -> MiniResult<Option<String>> {
         self.one("SELECT value FROM portal_settings WHERE key = ?1", [key], |r| r.get(0))
     }
-    fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()> {
+    pub fn put_portal_setting(&mut self, key: &str, value: &str) -> MiniResult<()> {
         self.exec("INSERT INTO portal_settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
         Ok(())
     }
-    fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>> {
+    pub fn rollouts_in_org(&mut self, org_id: &str) -> MiniResult<Vec<Rollout>> {
         let rows: Vec<String> =
             self.many("SELECT body FROM rollouts WHERE org_id = ?1 ORDER BY created_at DESC, id DESC", [org_id], |r| r.get(0))?;
         rows.iter().map(|b| rollout_from(b)).collect()
     }
-    fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>> {
+    pub fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>> {
         let rows: Vec<String> = self.many(
             "SELECT body FROM rollouts WHERE subject_id = ?1 ORDER BY created_at DESC, id DESC",
             [subject_id],
@@ -3714,40 +3747,40 @@ impl Tx for SqliteTx<'_> {
         )?;
         rows.iter().map(|b| rollout_from(b)).collect()
     }
-    fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>> {
+    pub fn rollout_by_id(&mut self, id: &str) -> MiniResult<Option<Rollout>> {
         let row: Option<String> = self.one("SELECT body FROM rollouts WHERE id = ?1", [id], |r| r.get(0))?;
         row.as_deref().map(rollout_from).transpose()
     }
-    fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>> {
+    pub fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>> {
         self.one("SELECT actor_id,expected_review,offered_version,promoted_at FROM rollout_reviewed_promotion_receipts WHERE rollout_id=?1",
             params![id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))
     }
 
-    fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO rollout_reviewed_promotion_receipts(rollout_id,actor_id,expected_review,offered_version,promoted_at) VALUES (?1,?2,?3,?4,?5)",
             params![id,actor,review,version,at])?;
         Ok(())
     }
 
-    fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>> {
+    pub fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>> {
         self.one("SELECT expected_review,offered_version,recorded,decided_at FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND attempt_id=?3",
             params![rollout,actor,attempt], |row| Ok(RolloutPromotionOutcome {
                 review: row.get(0)?, version: row.get(1)?, recorded: row.get(2)?, decided_at: row.get(3)?,
             }))
     }
 
-    fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()> {
+    pub fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()> {
         self.exec("INSERT INTO rollout_promotion_attempt_outcomes(rollout_id,actor_id,attempt_id,expected_review,offered_version,recorded,decided_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![rollout,actor,attempt,outcome.review,outcome.version,outcome.recorded,outcome.decided_at])?;
         Ok(())
     }
 
-    fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64> {
+    pub fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64> {
         Ok(self.one("SELECT COUNT(*) FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND recorded=0",
             params![rollout,actor], |r| r.get(0))?.unwrap_or(0))
     }
 
-    fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
+    pub fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
         let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
         self.exec(
             "INSERT INTO rollouts(id, org_id, subject_kind, subject_id, stage, body, created_at, updated_at) \
@@ -3757,14 +3790,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
+    pub fn all_orgs(&mut self) -> MiniResult<Vec<Org>> {
         self.many(
             &format!("SELECT {ORG_COLS} FROM orgs o ORDER BY o.created_at"),
             [],
             org_row,
         )
     }
-    fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>> {
+    pub fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>> {
         self.many(
             &format!(
                 "SELECT {ORG_COLS}, {MEMBER_COLS} FROM orgs o JOIN org_members m ON m.org_id = o.id \
@@ -3774,7 +3807,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((org_row(r)?, member_row_at(r, 8)?)),
         )
     }
-    fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
+    pub fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
         let changed = self.org_member(&m.org_id, &m.user_id)?
             .is_some_and(|old| old.role != m.role || old.status != m.status);
         let n = self.exec_dirty_targeted(
@@ -3801,7 +3834,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>> {
+    pub fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>> {
         self.one(
             &format!(
                 "SELECT {MEMBER_COLS} FROM org_members m WHERE m.org_id = ?1 AND m.user_id = ?2"
@@ -3810,7 +3843,7 @@ impl Tx for SqliteTx<'_> {
             |r| member_row_at(r, 0),
         )
     }
-    fn active_org_members_of(
+    pub fn active_org_members_of(
         &mut self,
         org_id: &str,
         user_ids: &[&str],
@@ -3827,7 +3860,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(rows.into_iter().collect())
     }
-    fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>> {
+    pub fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>> {
         self.many(
             &format!(
                 "SELECT {MEMBER_COLS}, u.id, u.email, u.name, u.is_operator, u.created_at FROM org_members m \
@@ -3848,7 +3881,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn org_members_after(&mut self, org_id: &str, after: &str, limit: usize) -> MiniResult<Vec<(OrgMember, User)>> {
+    pub fn org_members_after(&mut self, org_id: &str, after: &str, limit: usize) -> MiniResult<Vec<(OrgMember, User)>> {
         self.many(
             &format!(
                 "SELECT {MEMBER_COLS}, u.id, u.email, u.name, u.is_operator, u.created_at FROM org_members m \
@@ -3864,7 +3897,7 @@ impl Tx for SqliteTx<'_> {
             })),
         )
     }
-    fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>> {
+    pub fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>> {
         self.many(
             &format!(
                 "SELECT {MEMBER_COLS} FROM org_members m WHERE m.status = 'offboarding' AND m.offboard_at <= ?1 ORDER BY m.offboard_at, m.org_id, m.user_id"
@@ -3874,7 +3907,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
+    pub fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "INSERT INTO workspaces(id, org_id, slug, name, created_at, created_by, description, lead_user_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -3882,21 +3915,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn workspace_by_id(&mut self, id: &str) -> MiniResult<Option<Workspace>> {
+    pub fn workspace_by_id(&mut self, id: &str) -> MiniResult<Option<Workspace>> {
         self.one(
             &format!("SELECT {WS_COLS} FROM workspaces WHERE id = ?1"),
             [id],
             ws_row,
         )
     }
-    fn workspaces_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Workspace>> {
+    pub fn workspaces_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Workspace>> {
         self.many(
             &format!("SELECT {WS_COLS} FROM workspaces WHERE org_id = ?1 ORDER BY name"),
             [org_id],
             ws_row,
         )
     }
-    fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
+    pub fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "UPDATE workspaces SET slug = ?2, name = ?3, description = ?4, lead_user_id = ?5 WHERE id = ?1",
@@ -3904,7 +3937,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
@@ -3914,7 +3947,7 @@ impl Tx for SqliteTx<'_> {
         self.exec_dirty(false, "DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
+    pub fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
         let n = self.exec_dirty_targeted(
             false,
             "INSERT INTO projects(id, workspace_id, slug, name, description, status, target_date, lead_user_id, health, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
@@ -3931,33 +3964,33 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>> {
+    pub fn project_by_id(&mut self, id: &str) -> MiniResult<Option<Project>> {
         self.one(
             &format!("{PROJECT_SELECT} WHERE p.id = ?1"),
             [id],
             project_row,
         )
     }
-    fn projects_for_workspace(&mut self, ws_id: &str) -> MiniResult<Vec<Project>> {
+    pub fn projects_for_workspace(&mut self, ws_id: &str) -> MiniResult<Vec<Project>> {
         self.many(
             &format!("{PROJECT_SELECT} WHERE p.workspace_id = ?1 ORDER BY p.name"),
             [ws_id],
             project_row,
         )
     }
-    fn project_member_counts_for_workspace(
+    pub fn project_member_counts_for_workspace(
         &mut self,
         workspace_id: &str,
     ) -> MiniResult<Vec<(String, i64)>> {
         self.many("SELECT p.id, COUNT(pm.user_id) FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id WHERE p.workspace_id = ?1 GROUP BY p.id", [workspace_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn project_updates_for_workspace(
+    pub fn project_updates_for_workspace(
         &mut self,
         workspace_id: &str,
     ) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE workspace_id = ?1 ORDER BY created_at DESC, id DESC"), [workspace_id], project_update_row)
     }
-    fn project_summary_dependency_edges(
+    pub fn project_summary_dependency_edges(
         &mut self,
         workspace_id: &str,
         project_id: Option<&str>,
@@ -3978,37 +4011,37 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn update_project(&mut self, p: &Project) -> MiniResult<()> {
+    pub fn update_project(&mut self, p: &Project) -> MiniResult<()> {
         self.exec_dirty(false, "UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
         Ok(())
     }
-    fn delete_project(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_project(&mut self, id: &str) -> MiniResult<()> {
         self.exec_dirty(false, "DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
         self.exec_dirty(false, "DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn milestones_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<Milestone>> {
+    pub fn milestones_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<Milestone>> {
         self.many(&format!("SELECT {MILESTONE_COLS} FROM milestones WHERE workspace_id = ?1 ORDER BY due_date, created_at, id"), [workspace_id], milestone_row)
     }
-    fn milestones_for_project(&mut self, project_id: &str) -> MiniResult<Vec<Milestone>> {
+    pub fn milestones_for_project(&mut self, project_id: &str) -> MiniResult<Vec<Milestone>> {
         self.many(&format!("SELECT {MILESTONE_COLS} FROM milestones WHERE project_id = ?1 ORDER BY due_date, created_at, id"), [project_id], milestone_row)
     }
-    fn milestone_by_id(&mut self, id: &str) -> MiniResult<Option<Milestone>> {
+    pub fn milestone_by_id(&mut self, id: &str) -> MiniResult<Option<Milestone>> {
         self.one(
             &format!("SELECT {MILESTONE_COLS} FROM milestones WHERE id = ?1"),
             [id],
             milestone_row,
         )
     }
-    fn insert_milestone(&mut self, m: &Milestone) -> MiniResult<()> {
+    pub fn insert_milestone(&mut self, m: &Milestone) -> MiniResult<()> {
         self.exec("INSERT INTO milestones(id, org_id, workspace_id, project_id, title, description, due_date, status, created_by, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)", params![m.id, m.org_id, m.workspace_id, m.project_id, m.title, m.description, m.due_date, m.status.as_str(), m.created_by, m.created_at, m.updated_at])?;
         Ok(())
     }
-    fn update_milestone(&mut self, m: &Milestone) -> MiniResult<()> {
+    pub fn update_milestone(&mut self, m: &Milestone) -> MiniResult<()> {
         self.exec("UPDATE milestones SET title = ?2, description = ?3, due_date = ?4, status = ?5, updated_at = ?6 WHERE id = ?1", params![m.id, m.title, m.description, m.due_date, m.status.as_str(), m.updated_at])?;
         Ok(())
     }
-    fn delete_milestone(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_milestone(&mut self, id: &str) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET milestone_id = NULL WHERE milestone_id = ?1",
             [id],
@@ -4016,7 +4049,7 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM milestones WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn insert_task_dependency(
+    pub fn insert_task_dependency(
         &mut self,
         task_id: &str,
         depends_on_task_id: &str,
@@ -4026,7 +4059,7 @@ impl Tx for SqliteTx<'_> {
         self.exec("INSERT INTO task_dependencies(task_id, depends_on_task_id, created_by, created_at) VALUES (?1,?2,?3,?4)", params![task_id, depends_on_task_id, created_by, created_at])?;
         Ok(())
     }
-    fn delete_task_dependency(
+    pub fn delete_task_dependency(
         &mut self,
         task_id: &str,
         depends_on_task_id: &str,
@@ -4037,20 +4070,20 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>> {
+    pub fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT task_id, depends_on_task_id FROM task_dependencies WHERE task_id = ?1 ORDER BY depends_on_task_id", [task_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>> {
+    pub fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>> {
         if task_ids.is_empty() {
             return Ok(Vec::new());
         }
         let ids = serde_json::to_string(task_ids).map_err(|e| MiniError::internal(e.to_string()))?;
         self.many(TASK_DEPENDENCIES_FOR, [ids], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>> {
+    pub fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT d.task_id, d.depends_on_task_id FROM task_dependencies d JOIN tasks a ON a.id = d.task_id JOIN tasks b ON b.id = d.depends_on_task_id WHERE a.org_id = ?1 AND b.org_id = ?1 ORDER BY d.task_id, d.depends_on_task_id", [org_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64> {
+    pub fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64> {
         self.one(
             "SELECT COUNT(*) FROM task_dependencies WHERE task_id = ?1",
             [task_id],
@@ -4058,7 +4091,7 @@ impl Tx for SqliteTx<'_> {
         )?
         .ok_or_else(|| MiniError::internal("dependency count query returned no row"))
     }
-    fn insert_portfolio(&mut self, p: &PortfolioRow) -> MiniResult<()> {
+    pub fn insert_portfolio(&mut self, p: &PortfolioRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO portfolios(id, org_id, name, lead_user_id, created_at) VALUES (?1,?2,?3,?4,?5)",
             params![p.id, p.org_id, p.name, p.lead_user_id, p.created_at],
@@ -4077,14 +4110,14 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn portfolio_ids_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<String>> {
+    pub fn portfolio_ids_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT id FROM portfolios WHERE org_id = ?1 AND (lead_user_id = ?2 OR id IN (SELECT portfolio_id FROM portfolio_viewers WHERE user_id = ?2)) ORDER BY name, id",
             [org_id, user_id],
             |r| r.get(0),
         )
     }
-    fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>> {
+    pub fn portfolio_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioRow>> {
         let head = self.one(
             "SELECT id, org_id, name, lead_user_id, created_at FROM portfolios WHERE id = ?1",
             [id],
@@ -4115,21 +4148,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(Some(row))
     }
-    fn insert_portfolio_share(&mut self, s: &PortfolioShare) -> MiniResult<()> {
+    pub fn insert_portfolio_share(&mut self, s: &PortfolioShare) -> MiniResult<()> {
         self.exec(
             "INSERT INTO portfolio_shares(id, portfolio_id, project_id, kind, item_id, shared_by, shared_at, withdrawn_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![s.id, s.portfolio_id, s.project_id, s.kind, s.item_id, s.shared_by, s.shared_at, s.withdrawn_at],
         )?;
         Ok(())
     }
-    fn portfolio_share_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioShare>> {
+    pub fn portfolio_share_by_id(&mut self, id: &str) -> MiniResult<Option<PortfolioShare>> {
         self.one(
             &format!("{SHARE_SELECT} WHERE id = ?1"),
             [id],
             share_row,
         )
     }
-    fn portfolio_share_by_item(
+    pub fn portfolio_share_by_item(
         &mut self,
         portfolio_id: &str,
         kind: &str,
@@ -4141,28 +4174,28 @@ impl Tx for SqliteTx<'_> {
             share_row,
         )
     }
-    fn portfolio_shares(&mut self, portfolio_id: &str) -> MiniResult<Vec<PortfolioShare>> {
+    pub fn portfolio_shares(&mut self, portfolio_id: &str) -> MiniResult<Vec<PortfolioShare>> {
         self.many(
             &format!("{SHARE_SELECT} WHERE portfolio_id = ?1 ORDER BY shared_at, id"),
             [portfolio_id],
             share_row,
         )
     }
-    fn set_portfolio_share_withdrawn(&mut self, id: &str, at: Option<i64>) -> MiniResult<()> {
+    pub fn set_portfolio_share_withdrawn(&mut self, id: &str, at: Option<i64>) -> MiniResult<()> {
         self.exec(
             "UPDATE portfolio_shares SET withdrawn_at = ?2 WHERE id = ?1",
             params![id, at],
         )?;
         Ok(())
     }
-    fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()> {
+    pub fn insert_portfolio_dependency(&mut self, d: &PortfolioDependency) -> MiniResult<()> {
         self.exec(
             "INSERT INTO portfolio_dependencies(id, portfolio_id, share_id, dependent_kind, dependent_id, dependent_project_id, created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![d.id, d.portfolio_id, d.share_id, d.dependent_kind, d.dependent_id, d.dependent_project_id, d.created_by, d.created_at],
         )?;
         Ok(())
     }
-    fn portfolio_dependencies(
+    pub fn portfolio_dependencies(
         &mut self,
         portfolio_id: &str,
     ) -> MiniResult<Vec<PortfolioDependency>> {
@@ -4183,7 +4216,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn portfolio_dependency_edges(
+    pub fn portfolio_dependency_edges(
         &mut self,
         org_id: &str,
     ) -> MiniResult<Vec<(String, String, String, String)>> {
@@ -4193,14 +4226,14 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
     }
-    fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()> {
+    pub fn insert_portfolio_review(&mut self, r: &PortfolioReview) -> MiniResult<()> {
         self.exec(
             "INSERT INTO portfolio_reviews(id, portfolio_id, reviewed_by, reviewed_at, snapshot) VALUES (?1,?2,?3,?4,?5)",
             params![r.id, r.portfolio_id, r.reviewed_by, r.reviewed_at, r.snapshot],
         )?;
         Ok(())
     }
-    fn latest_portfolio_review(
+    pub fn latest_portfolio_review(
         &mut self,
         portfolio_id: &str,
     ) -> MiniResult<Option<PortfolioReview>> {
@@ -4218,34 +4251,34 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn insert_project_update(&mut self, u: &ProjectUpdate) -> MiniResult<()> {
+    pub fn insert_project_update(&mut self, u: &ProjectUpdate) -> MiniResult<()> {
         self.exec("INSERT INTO project_updates(id, project_id, org_id, workspace_id, author_id, health, title, body, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![u.id, u.project_id, u.org_id, u.workspace_id, u.author_id, u.health.as_str(), u.title, u.body, u.created_at])?;
         Ok(())
     }
-    fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>> {
+    pub fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>> {
         self.one(
             &format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE id = ?1"),
             [id],
             project_update_row,
         )
     }
-    fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+    pub fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
     }
-    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
+    pub fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
         self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
             params![org, project, author, operation], |r| r.get(0))
     }
-    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()> {
+    pub fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()> {
         self.exec("INSERT INTO project_checkin_operations(org_id, project_id, author_id, operation_id, update_id) VALUES (?1,?2,?3,?4,?5)",
             params![update.org_id, update.project_id, update.author_id, operation, update.id])?;
         Ok(())
     }
-    fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM project_updates WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()> {
+    pub fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO decision_versions({DECISION_VERSION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
             params![
@@ -4255,14 +4288,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn decision_versions(&mut self, task_id: &str) -> MiniResult<Vec<DecisionVersion>> {
+    pub fn decision_versions(&mut self, task_id: &str) -> MiniResult<Vec<DecisionVersion>> {
         self.many(
             &format!("SELECT {DECISION_VERSION_COLS} FROM decision_versions WHERE task_id = ?1 ORDER BY version"),
             [task_id],
             decision_version_row,
         )
     }
-    fn decide_decision_version(
+    pub fn decide_decision_version(
         &mut self,
         task_id: &str,
         version: i64,
@@ -4276,27 +4309,27 @@ impl Tx for SqliteTx<'_> {
             params![task_id, version, status.as_str(), by, at],
         )? == 1)
     }
-    fn insert_decision_ref(&mut self, r: &DecisionRef) -> MiniResult<bool> {
+    pub fn insert_decision_ref(&mut self, r: &DecisionRef) -> MiniResult<bool> {
         Ok(self.exec(
             &format!("INSERT OR IGNORE INTO decision_refs({DECISION_REF_COLS}) VALUES (?1,?2,?3,?4,?5,?6)"),
             params![r.decision_task_id, r.ref_kind.as_str(), r.ref_id, r.version, r.created_by, r.created_at],
         )? == 1)
     }
-    fn decision_refs_for_work(&mut self, kind: DecisionLinkKind, id: &str) -> MiniResult<Vec<DecisionRef>> {
+    pub fn decision_refs_for_work(&mut self, kind: DecisionLinkKind, id: &str) -> MiniResult<Vec<DecisionRef>> {
         self.many(
             &format!("SELECT {DECISION_REF_COLS} FROM decision_refs WHERE ref_kind = ?1 AND ref_id = ?2 ORDER BY created_at, version"),
             params![kind.as_str(), id],
             decision_ref_row,
         )
     }
-    fn decision_refs_for_decision(&mut self, task_id: &str) -> MiniResult<Vec<DecisionRef>> {
+    pub fn decision_refs_for_decision(&mut self, task_id: &str) -> MiniResult<Vec<DecisionRef>> {
         self.many(
             &format!("SELECT {DECISION_REF_COLS} FROM decision_refs WHERE decision_task_id = ?1 ORDER BY created_at, version"),
             [task_id],
             decision_ref_row,
         )
     }
-    fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>> {
+    pub fn scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<Vec<ScopeMember>> {
         let (table, col) = member_table(scope);
         self.many(
             &format!(
@@ -4307,7 +4340,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok(ScopeMember { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: r.get(3)? }),
         )
     }
-    fn scope_member_role(
+    pub fn scope_member_role(
         &mut self,
         scope: MemberScope,
         id: &str,
@@ -4320,7 +4353,7 @@ impl Tx for SqliteTx<'_> {
             |r| r.get(0),
         )
     }
-    fn scope_roles_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>> {
+    pub fn scope_roles_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>> {
         self.many(
             "SELECT 'workspace', workspace_id, role FROM workspace_members WHERE user_id = ?1 \
              UNION ALL \
@@ -4333,7 +4366,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn set_scope_member(
+    pub fn set_scope_member(
         &mut self,
         scope: MemberScope,
         id: &str,
@@ -4360,7 +4393,7 @@ impl Tx for SqliteTx<'_> {
         }
         self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)
     }
-    fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
+    pub fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
         let (table, col) = member_table(scope);
         let mut st = self.prepare(&format!("DELETE FROM {table} WHERE {col} = ?1 RETURNING user_id"))?;
         let users: Vec<String> = st
@@ -4382,7 +4415,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64> {
+    pub fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64> {
         let (table,col)=member_table(scope);
         let changed = self.exec_dirty_targeted(false, &format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])?;
         if changed != 0 {
@@ -4399,7 +4432,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(changed)
     }
-    fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
+    pub fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
         let n1 = self.exec_dirty_targeted(
             false,
             "DELETE FROM project_members WHERE user_id = ?2 AND project_id IN \
@@ -4423,7 +4456,7 @@ impl Tx for SqliteTx<'_> {
         self.reconcile_review_coverage_access(CoverageScope::Org(org_id), user_id)
     }
 
-    fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()> {
+    pub fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO invites(id, org_id, email, role, workspace_ids_json, token_hash, message, created_by, \
              created_at, expires_at, accepted_at, accepted_by, revoked_at, project_ids_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
@@ -4446,21 +4479,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn invite_by_id(&mut self, id: &str) -> MiniResult<Option<Invite>> {
+    pub fn invite_by_id(&mut self, id: &str) -> MiniResult<Option<Invite>> {
         self.one(
             &format!("SELECT {INVITE_COLS} FROM invites WHERE id = ?1"),
             [id],
             invite_row,
         )
     }
-    fn invite_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<Invite>> {
+    pub fn invite_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<Invite>> {
         self.one(
             &format!("SELECT {INVITE_COLS} FROM invites WHERE token_hash = ?1"),
             [token_hash],
             invite_row,
         )
     }
-    fn invites_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Invite>> {
+    pub fn invites_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Invite>> {
         self.many(
             &format!(
                 "SELECT {INVITE_COLS} FROM invites WHERE org_id = ?1 ORDER BY created_at DESC"
@@ -4469,7 +4502,7 @@ impl Tx for SqliteTx<'_> {
             invite_row,
         )
     }
-    fn update_invite(&mut self, i: &Invite) -> MiniResult<()> {
+    pub fn update_invite(&mut self, i: &Invite) -> MiniResult<()> {
         self.exec(
             "UPDATE invites SET accepted_at = ?2, accepted_by = ?3, revoked_at = ?4 WHERE id = ?1",
             params![i.id, i.accepted_at, i.accepted_by, i.revoked_at],
@@ -4477,14 +4510,14 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>> {
+    pub fn package_by_id(&mut self, id: &str) -> MiniResult<Option<Package>> {
         self.one(
             &format!("SELECT {PACKAGE_COLS} FROM packages WHERE id = ?1"),
             [id],
             package_row,
         )
     }
-    fn catalog_packages(&mut self, ids: &[&str]) -> MiniResult<Vec<(Package, Option<String>)>> {
+    pub fn catalog_packages(&mut self, ids: &[&str]) -> MiniResult<Vec<(Package, Option<String>)>> {
         let list = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
         self.many(
             &format!("SELECT {PACKAGE_COLS}, (SELECT name FROM users WHERE id = packages.publisher_user_id) \
@@ -4493,7 +4526,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((package_row(r)?, r.get(9)?)),
         )
     }
-    fn versions_for_listings(&mut self, listing_ids: &[&str]) -> MiniResult<Vec<PackageVersion>> {
+    pub fn versions_for_listings(&mut self, listing_ids: &[&str]) -> MiniResult<Vec<PackageVersion>> {
         let list = serde_json::to_string(listing_ids).map_err(|e| MiniError::internal(e.to_string()))?;
         self.many(
             &format!("SELECT {VERSION_COLS} FROM package_versions WHERE (package_id, version) IN \
@@ -4502,7 +4535,7 @@ impl Tx for SqliteTx<'_> {
             version_row,
         )
     }
-    fn insert_package(&mut self, p: &Package) -> MiniResult<()> {
+    pub fn insert_package(&mut self, p: &Package) -> MiniResult<()> {
         self.exec(
             "INSERT INTO packages(id, name, description, category, icon_svg, publisher_user_id, publisher_org_id, \
              created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -4520,7 +4553,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn update_package(&mut self, p: &Package) -> MiniResult<()> {
+    pub fn update_package(&mut self, p: &Package) -> MiniResult<()> {
         self.exec(
             "UPDATE packages SET name = ?2, description = ?3, category = ?4, icon_svg = ?5, publisher_user_id = ?6, \
              publisher_org_id = ?7, updated_at = ?8 WHERE id = ?1",
@@ -4528,10 +4561,10 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn package_count(&mut self) -> MiniResult<i64> {
+    pub fn package_count(&mut self) -> MiniResult<i64> {
         self.count("SELECT COUNT(*) FROM packages")
     }
-    fn insert_version(&mut self, v: &PackageVersion) -> MiniResult<()> {
+    pub fn insert_version(&mut self, v: &PackageVersion) -> MiniResult<()> {
         self.exec(
             "INSERT INTO package_versions(package_id, version, manifest_json, sha256, size, blob_key, scan_json, \
              created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -4539,21 +4572,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>> {
+    pub fn version(&mut self, package_id: &str, version: &str) -> MiniResult<Option<PackageVersion>> {
         self.one(
             &format!("SELECT {VERSION_COLS} FROM package_versions WHERE package_id = ?1 AND version = ?2"),
             [package_id, version],
             version_row,
         )
     }
-    fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>> {
+    pub fn versions(&mut self, package_id: &str) -> MiniResult<Vec<PackageVersion>> {
         self.many(
             &format!("SELECT {VERSION_COLS} FROM package_versions WHERE package_id = ?1 ORDER BY created_at"),
             [package_id],
             version_row,
         )
     }
-    fn set_version_block(
+    pub fn set_version_block(
         &mut self,
         package_id: &str,
         version: &str,
@@ -4569,14 +4602,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn version_count(&mut self) -> MiniResult<(i64, i64)> {
+    pub fn version_count(&mut self) -> MiniResult<(i64, i64)> {
         let mut st = self
             .tx
             .prepare_cached("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM package_versions")
             .map_err(db_err)?;
         st.query_row([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)
     }
-    fn insert_listing(&mut self, l: &Listing) -> MiniResult<()> {
+    pub fn insert_listing(&mut self, l: &Listing) -> MiniResult<()> {
         self.exec(
             "INSERT INTO listings(id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
              requested_by, requested_at, decided_by, decided_at, note) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
@@ -4598,21 +4631,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>> {
+    pub fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>> {
         self.one(
             &format!("SELECT {LISTING_COLS} FROM listings WHERE id = ?1"),
             [id],
             listing_row,
         )
     }
-    fn update_listing(&mut self, l: &Listing) -> MiniResult<()> {
+    pub fn update_listing(&mut self, l: &Listing) -> MiniResult<()> {
         self.exec(
             "UPDATE listings SET availability = ?2, status = ?3, decided_by = ?4, decided_at = ?5, note = ?6 WHERE id = ?1",
             params![l.id, l.availability.as_str(), l.status.as_str(), l.decided_by, l.decided_at, l.note],
         )?;
         Ok(())
     }
-    fn listings(
+    pub fn listings(
         &mut self,
         status: Option<ListingStatus>,
         org_id: Option<&str>,
@@ -4626,7 +4659,7 @@ impl Tx for SqliteTx<'_> {
             listing_row,
         )
     }
-    fn listings_for_package(&mut self, package_id: &str) -> MiniResult<Vec<Listing>> {
+    pub fn listings_for_package(&mut self, package_id: &str) -> MiniResult<Vec<Listing>> {
         self.many(
             &format!(
                 "SELECT {LISTING_COLS} FROM listings WHERE package_id = ?1 ORDER BY requested_at"
@@ -4635,7 +4668,7 @@ impl Tx for SqliteTx<'_> {
             listing_row,
         )
     }
-    fn approved_listings_in(
+    pub fn approved_listings_in(
         &mut self,
         scopes: &[(ScopeKind, Option<String>)],
     ) -> MiniResult<Vec<Listing>> {
@@ -4663,7 +4696,7 @@ impl Tx for SqliteTx<'_> {
         );
         self.many(&sql, rusqlite::params_from_iter(args.iter()), listing_row)
     }
-    fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>> {
+    pub fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>> {
         self.many(
             &format!("SELECT {LISTING_COLS} FROM listings WHERE scope_kind = ?1 AND scope_id = ?2"),
             [scope_str(kind), scope_id],
@@ -4671,28 +4704,28 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
+    pub fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
         self.one(
             "SELECT template_id, created_at, closed FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
             params![org, actor, operation],
             |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)?, closed: r.get(2)? }),
         )
     }
-    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
+    pub fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, template_id, created_at) VALUES (?1,?2,?3,?4,?5)",
             params![t.org_id, t.updated_by, operation, t.id, t.updated_at],
         )?;
         Ok(())
     }
-    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()> {
+    pub fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()> {
         self.exec(
             "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, created_at, closed) VALUES (?1,?2,?3,?4,1)",
             params![org, actor, operation, at],
         )?;
         Ok(())
     }
-    fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
+    pub fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
         self.exec(
             "INSERT INTO templates(id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -4700,14 +4733,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>> {
+    pub fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>> {
         self.one(
             &format!("SELECT {TEMPLATE_COLS} FROM templates WHERE id = ?1"),
             [id],
             template_row,
         )
     }
-    fn update_template(&mut self, t: &Template) -> MiniResult<()> {
+    pub fn update_template(&mut self, t: &Template) -> MiniResult<()> {
         self.exec(
             "UPDATE templates SET scope_kind = ?2, scope_id = ?3, name = ?4, items_json = ?5, updated_by = ?6, \
              updated_at = ?7 WHERE id = ?1",
@@ -4715,18 +4748,18 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_template(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_template(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM templates WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn templates_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Template>> {
+    pub fn templates_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Template>> {
         self.many(
             &format!("SELECT {TEMPLATE_COLS} FROM templates WHERE org_id = ?1 ORDER BY updated_at"),
             [org_id],
             template_row,
         )
     }
-    fn delete_templates_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<()> {
+    pub fn delete_templates_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<()> {
         self.exec(
             "DELETE FROM templates WHERE scope_kind = ?1 AND scope_id = ?2",
             [scope_str(kind), scope_id],
@@ -4734,21 +4767,14 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn policies_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Policy>> {
-        self.many(
-            &format!("SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 ORDER BY area, version"),
-            [org_id],
-            policy_row,
-        )
-    }
-    fn policy_draft(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
+    pub fn policy_draft(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
         self.one(
             &format!("SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 AND area = ?2 AND is_draft = 1"),
             [org_id, area.as_str()],
             policy_row,
         )
     }
-    fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
+    pub fn policy_published(&mut self, org_id: &str, area: PolicyArea) -> MiniResult<Option<Policy>> {
         self.one(
             &format!(
                 "SELECT {POLICY_COLS} FROM policies WHERE org_id = ?1 AND area = ?2 AND is_draft = 0 \
@@ -4758,7 +4784,7 @@ impl Tx for SqliteTx<'_> {
             policy_row,
         )
     }
-    fn insert_policy(&mut self, p: &Policy) -> MiniResult<()> {
+    pub fn insert_policy(&mut self, p: &Policy) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "INSERT INTO policies(id, org_id, area, version, json, published_by, published_at, is_draft) \
@@ -4767,7 +4793,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn update_policy(&mut self, p: &Policy) -> MiniResult<()> {
+    pub fn update_policy(&mut self, p: &Policy) -> MiniResult<()> {
         self.exec_dirty(
             false,
             "UPDATE policies SET version = ?2, json = ?3, published_by = ?4, published_at = ?5, is_draft = ?6 WHERE id = ?1",
@@ -4775,7 +4801,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()> {
+    pub fn insert_policy_preview(&mut self, p: &crate::policy_preview::PreviewRow) -> MiniResult<()> {
         let report = serde_json::to_string(&p.report).map_err(|e| MiniError::internal(e.to_string()))?;
         self.exec(
             "INSERT INTO policy_previews(id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report) \
@@ -4784,7 +4810,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>> {
+    pub fn policy_preview(&mut self, org_id: &str, id: &str) -> MiniResult<Option<crate::policy_preview::PreviewRow>> {
         let row = self.one(
             "SELECT id, org_id, area, draft_hash, draft_version, base_version, created_by, created_at, report \
              FROM policy_previews WHERE org_id = ?1 AND id = ?2",
@@ -4810,7 +4836,7 @@ impl Tx for SqliteTx<'_> {
         .transpose()
     }
 
-    fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
+    pub fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
             "INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, \
              decided_by, decided_at, note, created_at, expires_at, allowed_for) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
@@ -4833,21 +4859,21 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn agent_request_by_id(&mut self, id: &str) -> MiniResult<Option<AgentRequest>> {
+    pub fn agent_request_by_id(&mut self, id: &str) -> MiniResult<Option<AgentRequest>> {
         self.one(
             &format!("SELECT {AREQ_COLS} FROM agent_requests WHERE id = ?1"),
             [id],
             areq_row,
         )
     }
-    fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
+    pub fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
             "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5, allowed_for = ?6 WHERE id = ?1",
             params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note, r.allowed_for],
         )?;
         Ok(())
     }
-    fn agent_requests_for_org(
+    pub fn agent_requests_for_org(
         &mut self,
         org_id: &str,
         status: Option<AgentRequestStatus>,
@@ -4862,7 +4888,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()> {
+    pub fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO audit(id, org_id, actor_user_id, actor_kind, action, target_kind, target_id, detail_json, at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -4897,26 +4923,26 @@ impl Tx for SqliteTx<'_> {
         self.audit_log.push(a.clone());
         Ok(())
     }
-    fn audit_day_counts(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(i64, i64)>> {
+    pub fn audit_day_counts(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(i64, i64)>> {
         self.many(
             "SELECT (at / 86400000) AS day_bucket, COUNT(*) FROM audit WHERE org_id = ?1 AND at >= ?2 GROUP BY day_bucket ORDER BY day_bucket",
             params![org_id, since],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx {
+    pub fn pool(&mut self) -> &mut Self {
         self
     }
-    fn take_audit_log(&mut self) -> Vec<AuditRow> {
+    pub fn take_audit_log(&mut self) -> Vec<AuditRow> {
         std::mem::take(&mut self.audit_log)
     }
-    fn dirty_flags(&mut self) -> (bool, bool) {
+    pub fn dirty_flags(&mut self) -> (bool, bool) {
         (self.auth_dirty.get(), self.perm_dirty.get())
     }
-    fn take_dirty_info(&mut self) -> DirtyInfo {
+    pub fn take_dirty_info(&mut self) -> DirtyInfo {
         std::mem::take(&mut *self.dirty.borrow_mut())
     }
-    fn user_stream_scopes(
+    pub fn user_stream_scopes(
         &mut self,
         org_id: &str,
         user_id: &str,
@@ -4983,7 +5009,7 @@ impl Tx for SqliteTx<'_> {
             conversations,
         })
     }
-    fn board_task_stats(&mut self, board_id: &str, column_id: &str) -> MiniResult<(usize, i64)> {
+    pub fn board_task_stats(&mut self, board_id: &str, column_id: &str) -> MiniResult<(usize, i64)> {
         let (count, next_pos): (i64, i64) = self
             .one(
                 "SELECT COUNT(*), COALESCE(MAX(CASE WHEN column_id = ?2 THEN position + 1 END), 0) \
@@ -4994,7 +5020,7 @@ impl Tx for SqliteTx<'_> {
             .unwrap_or((0, 0));
         Ok((count.max(0) as usize, next_pos))
     }
-    fn task_comment_count(&mut self, task_id: &str) -> MiniResult<i64> {
+    pub fn task_comment_count(&mut self, task_id: &str) -> MiniResult<i64> {
         Ok(self
             .one(
                 "SELECT COUNT(*) FROM task_comments WHERE task_id = ?1",
@@ -5003,7 +5029,7 @@ impl Tx for SqliteTx<'_> {
             )?
             .unwrap_or(0))
     }
-    fn task_positions_for_board(&mut self, board_id: &str) -> MiniResult<Vec<(String, String, i64, i64)>> {
+    pub fn task_positions_for_board(&mut self, board_id: &str) -> MiniResult<Vec<(String, String, i64, i64)>> {
         self.many(
             "SELECT id, column_id, position, created_at FROM tasks WHERE board_id = ?1 \
              ORDER BY column_id, position, created_at",
@@ -5011,7 +5037,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
     }
-    fn mentioned_org_users(
+    pub fn mentioned_org_users(
         &mut self,
         org_id: &str,
         author: &str,
@@ -5069,7 +5095,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(out)
     }
-    fn users_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<User>> {
+    pub fn users_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<User>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -5081,7 +5107,7 @@ impl Tx for SqliteTx<'_> {
             user_row,
         )
     }
-    fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
+    pub fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
         if conv_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -5103,7 +5129,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn fed_message_meta_of(
+    pub fn fed_message_meta_of(
         &mut self,
         msg_ids: &[&str],
     ) -> MiniResult<(
@@ -5132,14 +5158,14 @@ impl Tx for SqliteTx<'_> {
             .collect();
         Ok((keys, notices))
     }
-    fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
+    pub fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
         let (sql, args) = audit_sql(q);
         let mut st = self.prepare(&sql)?;
         let rows = st.query_map(rusqlite::params_from_iter(args), audit_row).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
     }
 
-    fn reviewed_completion_at(&mut self, org: &str, actor: &str, task: &str, task_rev: &str, workflow_rev: &str) -> MiniResult<Option<i64>> {
+    pub fn reviewed_completion_at(&mut self, org: &str, actor: &str, task: &str, task_rev: &str, workflow_rev: &str) -> MiniResult<Option<i64>> {
         self.one(
             "SELECT at FROM audit WHERE org_id = ?1 AND actor_user_id = ?2 AND target_id = ?3 \
              AND target_kind = 'task' AND action = 'task.review.complete' \
@@ -5150,14 +5176,14 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn board_by_key(&mut self, key: &str) -> MiniResult<Option<Board>> {
+    pub fn board_by_key(&mut self, key: &str) -> MiniResult<Option<Board>> {
         self.one(
             &format!("SELECT {BOARD_COLS} FROM task_boards WHERE scope_key = ?1"),
             [key],
             board_row,
         )
     }
-    fn insert_board(&mut self, b: &Board) -> MiniResult<()> {
+    pub fn insert_board(&mut self, b: &Board) -> MiniResult<()> {
         self.exec(
             "INSERT INTO task_boards(id, scope_key, org_id, workspace_id, project_id, columns_json, created_at, updated_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -5165,30 +5191,23 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn update_board(&mut self, b: &Board) -> MiniResult<()> {
-        self.exec(
-            "UPDATE task_boards SET columns_json = ?2, updated_at = ?3 WHERE id = ?1",
-            params![b.id, js(&b.columns), b.updated_at],
-        )?;
-        Ok(())
-    }
-    fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE board_id = ?1 ORDER BY position, created_at, id"), [board_id], task_row)
     }
-    fn tasks_for_org(&mut self, org_id: &str, assignee: Option<&Address>) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_for_org(&mut self, org_id: &str, assignee: Option<&Address>) -> MiniResult<Vec<TaskRow>> {
         self.many(
             &format!("SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1 AND (?2 IS NULL OR assignee = ?2) ORDER BY created_at DESC, id"),
             params![org_id, assignee.map(Address::to_string)],
             task_row,
         )
     }
-    fn tasks_for_org_query(&mut self, org_id: &str, q: &OrgTaskQuery) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_for_org_query(&mut self, org_id: &str, q: &OrgTaskQuery) -> MiniResult<Vec<TaskRow>> {
         let (sql, args) = org_task_sql(org_id, q);
         let mut st = self.prepare(&sql)?;
         let rows = st.query_map(rusqlite::params_from_iter(args), task_row).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
     }
-    fn workshop_publication(&mut self, board: &str, author: &str, key: &str) -> MiniResult<Option<(String, String)>> {
+    pub fn workshop_publication(&mut self, board: &str, author: &str, key: &str) -> MiniResult<Option<(String, String)>> {
         self.one(
             "SELECT digest, receipt_json FROM workshop_publications WHERE board_id=?1 AND author_id=?2 AND workshop_key=?3",
             params![board, author, key],
@@ -5196,7 +5215,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_workshop_publication(&mut self, board: &str, author: &str, key: &str, digest: &str, receipt: &str) -> MiniResult<()> {
+    pub fn insert_workshop_publication(&mut self, board: &str, author: &str, key: &str, digest: &str, receipt: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO workshop_publications (board_id,author_id,workshop_key,digest,receipt_json) VALUES (?1,?2,?3,?4,?5)",
             params![board, author, key, digest, receipt],
@@ -5204,14 +5223,14 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>> {
+    pub fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>> {
         self.one(
             &format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"),
             [id],
             task_row,
         )
     }
-    fn tasks_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<TaskRow>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -5219,10 +5238,10 @@ impl Tx for SqliteTx<'_> {
         // Not a join: `json_each` has an `id` column of its own and `TASK_COLS` is unqualified.
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE id IN (SELECT value FROM json_each(?1))"), [list], task_row)
     }
-    fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE workspace_id = ?1 ORDER BY created_at DESC, id"), [workspace_id], task_row)
     }
-    fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>> {
+    pub fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(
             &format!(
                 "SELECT {TASK_COLS} FROM tasks WHERE project_id = ?1 ORDER BY created_at DESC, id"
@@ -5231,7 +5250,7 @@ impl Tx for SqliteTx<'_> {
             task_row,
         )
     }
-    fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+    pub fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
             &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37)"),
@@ -5247,7 +5266,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()> {
+    pub fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
              held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11, assigned_app = ?12 WHERE id = ?1",
@@ -5261,10 +5280,10 @@ impl Tx for SqliteTx<'_> {
         // a new assignee starts over: no report waits any more
         self.delete_held_report(id)
     }
-    fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>> {
+    pub fn held_report_text(&mut self, task_id: &str, run: &str, hash: &str) -> MiniResult<Option<String>> {
         self.one("SELECT body FROM task_held_reports WHERE task_id = ?1 AND run = ?2 AND hash = ?3", params![task_id, run, hash], |r| r.get(0))
     }
-    fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()> {
+    pub fn put_held_report(&mut self, task_id: &str, run: &str, hash: &str, body: &str, at: i64) -> MiniResult<()> {
         self.exec(
             "INSERT INTO task_held_reports(task_id, run, hash, body, created_at) VALUES (?1,?2,?3,?4,?5) \
              ON CONFLICT(task_id) DO UPDATE SET run = excluded.run, hash = excluded.hash, body = excluded.body, created_at = excluded.created_at",
@@ -5272,18 +5291,18 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()> {
+    pub fn delete_held_report(&mut self, task_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM task_held_reports WHERE task_id = ?1", [task_id])?;
         Ok(())
     }
-    fn held_reports_before(&mut self, before: i64, limit: usize) -> MiniResult<Vec<(String, String, String)>> {
+    pub fn held_reports_before(&mut self, before: i64, limit: usize) -> MiniResult<Vec<(String, String, String)>> {
         self.many(
             "SELECT task_id, run, hash FROM task_held_reports WHERE created_at < ?1 ORDER BY created_at LIMIT ?2",
             params![before, limit as i64],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
     }
-    fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
+    pub fn task_work_swap(&mut self, id: &str, from: WorkState, fence: WorkFence<'_>, next: &TaskWork, at: i64) -> MiniResult<bool> {
         let (mode, host, before, held) = match fence {
             WorkFence::Any => (0, None, None, None),
             WorkFence::Host(h) => (1, Some(h), None, None),
@@ -5305,14 +5324,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n == 1)
     }
-    fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool> {
+    pub fn task_work_renew(&mut self, id: &str, host: &str, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE tasks SET claimed_at = ?3 WHERE id = ?1 AND work_state IN ('claimed','running') AND claimed_by_host = ?2",
             params![id, host, at],
         )?;
         Ok(n == 1)
     }
-    fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>> {
+    pub fn work_for_owner(&mut self, org_id: &str, owner: &str) -> MiniResult<Vec<TaskRow>> {
         // `bot:<owner>/…` and never a remote address that only names the owner (`…@host`).
         let prefix = format!("bot:{owner}/");
         self.many(
@@ -5324,13 +5343,13 @@ impl Tx for SqliteTx<'_> {
             task_row,
         )
     }
-    fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>> {
+    pub fn dispatch_pause(&mut self, task_id: &str) -> MiniResult<Option<DispatchPause>> {
         self.one(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE task_id = ?1"), [task_id], pause_row)
     }
-    fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>> {
+    pub fn dispatch_pauses_for_org(&mut self, org_id: &str) -> MiniResult<Vec<DispatchPause>> {
         self.many(&format!("SELECT {PAUSE_COLS} FROM p56_dispatch_pauses WHERE org_id = ?1 ORDER BY task_id"), [org_id], pause_row)
     }
-    fn dispatch_pause_swap(&mut self, n: &DispatchPause, expect: i64) -> MiniResult<bool> {
+    pub fn dispatch_pause_swap(&mut self, n: &DispatchPause, expect: i64) -> MiniResult<bool> {
         let rows = if expect == 0 {
             self.exec(
                 "INSERT OR IGNORE INTO p56_dispatch_pauses(task_id, org_id, paused, revision, reason, paused_by, paused_at, resumed_by, resumed_at) \
@@ -5346,7 +5365,7 @@ impl Tx for SqliteTx<'_> {
         };
         Ok(rows == 1)
     }
-    fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
+    pub fn adopt_legacy_bot_tasks(&mut self, org_id: &str, creator: &str, label: &str, address: &Address) -> MiniResult<Vec<String>> {
         let ids: Vec<String> = self.many(
             "SELECT id FROM tasks WHERE org_id = ?1 AND created_by = ?2 AND assignee IS NULL AND assignee_label = ?3 ORDER BY id",
             params![org_id, creator, label],
@@ -5358,20 +5377,20 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(ids)
     }
-    fn rename_bot_tasks(&mut self, org_id: &str, address: &Address, name: &str) -> MiniResult<()> {
+    pub fn rename_bot_tasks(&mut self, org_id: &str, address: &Address, name: &str) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET assignee_label = ?3 WHERE org_id = ?1 AND assignee = ?2 AND COALESCE(assignee_label, '') <> ?3",
             params![org_id, address.to_string(), name],
         )?;
         Ok(())
     }
-    fn bot_members(&mut self, org_id: &str) -> MiniResult<Vec<BotMember>> {
+    pub fn bot_members(&mut self, org_id: &str) -> MiniResult<Vec<BotMember>> {
         self.many(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 ORDER BY name COLLATE NOCASE, address"), [org_id], bot_member_row)
     }
-    fn bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<Option<BotMember>> {
+    pub fn bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<Option<BotMember>> {
         self.one(&format!("SELECT {BOT_MEMBER_COLS} FROM org_bot_members WHERE org_id = ?1 AND address = ?2"), params![org_id, address.to_string()], bot_member_row)
     }
-    fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()> {
+    pub fn put_bot_member(&mut self, m: &BotMember) -> MiniResult<()> {
         self.exec(
             &format!(
                 "INSERT INTO org_bot_members({BOT_MEMBER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
@@ -5382,10 +5401,10 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool> {
+    pub fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool> {
         Ok(self.exec("DELETE FROM org_bot_members WHERE org_id = ?1 AND address = ?2", params![org_id, address.to_string()])? == 1)
     }
-    fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
+    pub fn update_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET title = ?2, notes = ?3, column_id = ?4, position = ?5, assignee = ?6, assignee_label = ?7, \
              due = ?8, labels_json = ?9, updated_at = ?10, updated_by = ?11, fields_json = ?12, milestone_id = ?13,
@@ -5394,14 +5413,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()> {
+    pub fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET column_id = ?2, position = ?3 WHERE id = ?1",
             params![id, column, position],
         )?;
         Ok(())
     }
-    fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>> {
+    pub fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many(
             "SELECT 'blocks' AS side, task_id AS related FROM task_dependencies WHERE depends_on_task_id=?1
              UNION ALL SELECT 'needs', depends_on_task_id FROM task_dependencies WHERE task_id=?1
@@ -5410,25 +5429,25 @@ impl Tx for SqliteTx<'_> {
             [id], |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
-    fn delete_task(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_task(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM tasks WHERE id = ?1", [id])?;
         Ok(())
     }
-    fn discussion_meta(&mut self, comment: &str) -> MiniResult<Value> {
+    pub fn discussion_meta(&mut self, comment: &str) -> MiniResult<Value> {
         let parent: Option<String> = self.one("SELECT parent_id FROM task_comment_threads WHERE comment_id=?1", [comment], |r| r.get(0))?;
         let reactions = self.many("SELECT emoji,user_id FROM task_reactions WHERE comment_id=?1 ORDER BY emoji,user_id", [comment], |r| Ok(serde_json::json!({"emoji":r.get::<_,String>(0)?,"userId":r.get::<_,String>(1)?})))?;
         Ok(serde_json::json!({"parentId":parent,"reactions":reactions}))
     }
-    fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()> {
+    pub fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()> {
         self.exec("INSERT INTO task_comment_threads(comment_id,parent_id) VALUES(?1,?2)", params![comment,parent])?; Ok(())
     }
-    fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()> {
+    pub fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()> {
         let exists: Option<i64> = self.one("SELECT 1 FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3", params![comment,user,emoji], |r| r.get(0))?;
         if exists.is_some() { self.exec("DELETE FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3",params![comment,user,emoji])?; }
         else { self.exec("INSERT INTO task_reactions(comment_id,user_id,emoji) VALUES(?1,?2,?3)",params![comment,user,emoji])?; }
         Ok(())
     }
-    fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+    pub fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
         let (kind, task, comment, conversation, message, address, state) = match about {
             NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
@@ -5465,7 +5484,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
+    pub fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<Value>> {
         self.many(
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state \
@@ -5514,29 +5533,29 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
+    pub fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;Ok(())
     }
-    fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
+    pub fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
         self.one("SELECT task_id,state FROM org_notifications
                   WHERE org_id=?1 AND recipient_id=?2 AND id=?3 AND kind=?4",
             params![org,recipient,id,kind], |r| Ok((r.get(0)?,r.get(1)?)))
     }
-    fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
+    pub fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
             "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
             [task_id],
             comment_row,
         )
     }
-    fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()> {
+    pub fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()> {
         self.exec(
             "INSERT INTO task_comments(id, task_id, author_id, via, body, created_at, from_address) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![c.id, c.task_id, c.author_id, c.via, c.body, c.created_at, c.from.as_ref().map(Address::to_string)],
         )?;
         Ok(())
     }
-    fn task_comment_counts(
+    pub fn task_comment_counts(
         &mut self,
         board_id: Option<&str>,
         org_id: Option<&str>,
@@ -5550,7 +5569,7 @@ impl Tx for SqliteTx<'_> {
             (None, None) => self.many("SELECT task_id, COUNT(*) FROM task_comments GROUP BY task_id", [], count),
         }
     }
-    fn task_comment_counts_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, i64)>> {
+    pub fn task_comment_counts_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, i64)>> {
         if task_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -5562,7 +5581,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn boards_in_scope(
+    pub fn boards_in_scope(
         &mut self,
         org_id: &str,
         workspace_id: Option<&str>,
@@ -5578,7 +5597,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn app_config(
+    pub fn app_config(
         &mut self,
         org_id: &str,
         app_id: &str,
@@ -5591,7 +5610,7 @@ impl Tx for SqliteTx<'_> {
             appcfg_row,
         )
     }
-    fn put_app_config(&mut self, row: &AppConfigRow) -> MiniResult<()> {
+    pub fn put_app_config(&mut self, row: &AppConfigRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO app_config(id, org_id, app_id, level, scope_id, values_json, updated_by, updated_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8) \
@@ -5601,7 +5620,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_app_config(
+    pub fn delete_app_config(
         &mut self,
         org_id: &str,
         app_id: &str,
@@ -5614,17 +5633,17 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn app_configs_for_app(&mut self, org_id: &str, app_id: &str) -> MiniResult<Vec<AppConfigRow>> {
+    pub fn app_configs_for_app(&mut self, org_id: &str, app_id: &str) -> MiniResult<Vec<AppConfigRow>> {
         self.many(
             &format!("SELECT {APPCFG_COLS} FROM app_config WHERE org_id = ?1 AND app_id = ?2 ORDER BY level, scope_id"),
             params![org_id, app_id],
             appcfg_row,
         )
     }
-    fn app_configs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AppConfigRow>> {
+    pub fn app_configs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AppConfigRow>> {
         self.many(&format!("SELECT {APPCFG_COLS} FROM app_config WHERE org_id = ?1 ORDER BY app_id, level, scope_id"), [org_id], appcfg_row)
     }
-    fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()> {
+    pub fn delete_app_config_scope(&mut self, level: &str, scope_id: &str) -> MiniResult<()> {
         self.exec(
             "DELETE FROM app_config WHERE level = ?1 AND scope_id = ?2",
             params![level, scope_id],
@@ -5632,7 +5651,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn skills_latest(&mut self, org_id: &str) -> MiniResult<Vec<SkillRow>> {
+    pub fn skills_latest(&mut self, org_id: &str) -> MiniResult<Vec<SkillRow>> {
         self.many(
             &format!(
                 "SELECT {SKILL_COLS} FROM skills s WHERE org_id = ?1 AND retracted_at IS NULL \
@@ -5643,14 +5662,14 @@ impl Tx for SqliteTx<'_> {
             skill_row,
         )
     }
-    fn skill_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<SkillRow>> {
+    pub fn skill_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<SkillRow>> {
         self.many(
             &format!("SELECT {SKILL_COLS} FROM skills WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL ORDER BY version DESC"),
             [org_id, name],
             skill_row,
         )
     }
-    fn skill_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
+    pub fn skill_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
         let rows = self.many(
             "SELECT MAX(version) FROM skills WHERE org_id = ?1 AND name = ?2",
             [org_id, name],
@@ -5658,7 +5677,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(rows.into_iter().flatten().next().unwrap_or(0))
     }
-    fn insert_skill(&mut self, s: &SkillRow) -> MiniResult<()> {
+    pub fn insert_skill(&mut self, s: &SkillRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO skills(org_id, name, version, description, body, created_by, created_at, retracted_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,NULL)",
@@ -5666,19 +5685,19 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+    pub fn retract_skill(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
         self.exec(
             "UPDATE skills SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
             params![org_id, name, at],
         )
     }
     // org model gateway
-    fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>> {
+    pub fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>> {
         self.one("SELECT org_id, config_json, updated_by, updated_at FROM org_gateway_config WHERE org_id = ?1", [org_id], |r| {
             Ok(GatewayConfigRow { org_id: r.get(0)?, config: json_col(r, 1)?, updated_by: r.get(2)?, updated_at: r.get(3)? })
         })
     }
-    fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()> {
+    pub fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO org_gateway_config(org_id, config_json, updated_by, updated_at) VALUES (?1,?2,?3,?4) \
              ON CONFLICT(org_id) DO UPDATE SET config_json = excluded.config_json, updated_by = excluded.updated_by, \
@@ -5687,7 +5706,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn gateway_usage_record(&mut self, org_id: &str, workspace_id: &str, user_id: &str, month_ym: &str, day_ymd: &str, add: &UsageTotals) -> MiniResult<()> {
+    pub fn gateway_usage_record(&mut self, org_id: &str, workspace_id: &str, user_id: &str, month_ym: &str, day_ymd: &str, add: &UsageTotals) -> MiniResult<()> {
         self.exec(
             "INSERT INTO org_gateway_usage(org_id, workspace_id, user_id, month_ym, day_ymd, input_tokens, output_tokens, cost_micros, requests_count) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) \
@@ -5698,7 +5717,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals> {
+    pub fn gateway_usage_sum(&mut self, org_id: &str, filter: &UsageFilter) -> MiniResult<UsageTotals> {
         // NULL parameters switch a condition off, so one statement serves every combination.
         let rows = self.many(
             "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_micros),0), COALESCE(SUM(requests_count),0) \
@@ -5709,7 +5728,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(rows.into_iter().next().unwrap_or_default())
     }
-    fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
+    pub fn gateway_usage_by_workspace(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
         self.many(
             "SELECT workspace_id, SUM(input_tokens), SUM(output_tokens), SUM(cost_micros), SUM(requests_count) \
              FROM org_gateway_usage WHERE org_id = ?1 AND month_ym = ?2 GROUP BY workspace_id ORDER BY SUM(cost_micros) DESC, workspace_id",
@@ -5717,7 +5736,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? })),
         )
     }
-    fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
+    pub fn gateway_usage_by_user(&mut self, org_id: &str, month_ym: &str) -> MiniResult<Vec<(String, UsageTotals)>> {
         self.many(
             "SELECT user_id, SUM(input_tokens), SUM(output_tokens), SUM(cost_micros), SUM(requests_count) \
              FROM org_gateway_usage WHERE org_id = ?1 AND month_ym = ?2 GROUP BY user_id ORDER BY SUM(cost_micros) DESC, user_id",
@@ -5725,7 +5744,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? })),
         )
     }
-    fn gateway_request_insert(&mut self, g: &GatewayRequestRow) -> MiniResult<()> {
+    pub fn gateway_request_insert(&mut self, g: &GatewayRequestRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO org_gateway_requests(id, org_id, workspace_id, user_id, at, client_request_id, run_id, model, provider_kind, state, reason, scope, \
              input_tokens, output_tokens, cost_micros, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
@@ -5736,7 +5755,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, u: &UsageTotals, at: i64) -> MiniResult<bool> {
+    pub fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, u: &UsageTotals, at: i64) -> MiniResult<bool> {
         let n = self.exec(
             "UPDATE org_gateway_requests SET state = ?2, reason = COALESCE(?3, reason), input_tokens = ?4, output_tokens = ?5, cost_micros = ?6, updated_at = ?7 \
              WHERE id = ?1 AND state = 'waiting'",
@@ -5744,14 +5763,14 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n > 0)
     }
-    fn gateway_note_usage_reference(&mut self, id: &str, provider_reference: &str) -> MiniResult<()> {
+    pub fn gateway_note_usage_reference(&mut self, id: &str, provider_reference: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO org_gateway_usage_review_refs(request_id, provider_reference) VALUES (?1, ?2)",
             params![id, provider_reference],
         )?;
         Ok(())
     }
-    fn gateway_estimate_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateReview>> {
+    pub fn gateway_estimate_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateReview>> {
         self.one(
             "SELECT r.workspace_id, r.model, r.provider_kind, r.updated_at, r.input_tokens, r.output_tokens, r.cost_micros,
                     e.provider_reference, r.user_id FROM org_gateway_requests r
@@ -5765,14 +5784,14 @@ impl Tx for SqliteTx<'_> {
             }),
         )
     }
-    fn gateway_estimate_correction(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateCorrection>> {
+    pub fn gateway_estimate_correction(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateCorrection>> {
         self.one(
             "SELECT receipt_json FROM org_gateway_estimate_corrections WHERE org_id = ?1 AND request_id = ?2",
             params![org, id], |r| serde_json::from_str(&r.get::<_, String>(0)?)
                 .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))),
         )
     }
-    fn gateway_correct_estimate(&mut self, org: &str, c: &GatewayEstimateCorrection) -> MiniResult<bool> {
+    pub fn gateway_correct_estimate(&mut self, org: &str, c: &GatewayEstimateCorrection) -> MiniResult<bool> {
         let changed = self.exec(
             "UPDATE org_gateway_requests SET reason = 'usage_attested_correction',
                 input_tokens = ?10, output_tokens = ?11, cost_micros = ?12
@@ -5812,7 +5831,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(true)
     }
-    fn gateway_note_usage_unconfirmed(&mut self, id: &str, at: i64, provider_reference: Option<&str>) -> MiniResult<()> {
+    pub fn gateway_note_usage_unconfirmed(&mut self, id: &str, at: i64, provider_reference: Option<&str>) -> MiniResult<()> {
         let changed = self.exec(
             "UPDATE org_gateway_requests SET reason = 'usage_unconfirmed', updated_at = ?2
              WHERE id = ?1 AND state = 'waiting' AND reason IS NULL",
@@ -5823,7 +5842,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn gateway_usage_hold_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldReview>> {
+    pub fn gateway_usage_hold_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldReview>> {
         self.one(
             "SELECT r.workspace_id, r.model, r.provider_kind, r.cost_micros, r.updated_at, evidence.provider_reference, r.user_id
              FROM org_gateway_requests r LEFT JOIN org_gateway_usage_review_refs evidence ON evidence.request_id = r.id
@@ -5835,7 +5854,7 @@ impl Tx for SqliteTx<'_> {
             }),
         )
     }
-    fn gateway_usage_review_closure(&mut self, org: &str, id: &str, revision: i64) -> MiniResult<Option<GatewayUsageReviewClosure>> {
+    pub fn gateway_usage_review_closure(&mut self, org: &str, id: &str, revision: i64) -> MiniResult<Option<GatewayUsageReviewClosure>> {
         self.one(
             "SELECT d.request_id, d.reviewed_updated_at, d.next_reviewed_updated_at, d.held_micros, d.provider_reference,
                     d.closed_by, d.closed_at
@@ -5848,7 +5867,7 @@ impl Tx for SqliteTx<'_> {
             }),
         )
     }
-    fn gateway_close_usage_review(&mut self, org: &str, closure: &GatewayUsageReviewClosure) -> MiniResult<bool> {
+    pub fn gateway_close_usage_review(&mut self, org: &str, closure: &GatewayUsageReviewClosure) -> MiniResult<bool> {
         // The existing CAS token must advance even for clients that don't know about closure receipts.
         // A waiting hold is counted by its admission time and reason, not by this review timestamp.
         let changed = self.exec(
@@ -5869,7 +5888,7 @@ impl Tx for SqliteTx<'_> {
         Ok(true)
     }
 
-    fn gateway_usage_hold_release_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldRelease>> {
+    pub fn gateway_usage_hold_release_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldRelease>> {
         self.one(
             "SELECT d.request_id, d.reviewed_updated_at, d.released_micros, d.provider_reference,
                     d.evidence_reference, d.released_by, d.released_at
@@ -5882,7 +5901,7 @@ impl Tx for SqliteTx<'_> {
             }),
         )
     }
-    fn gateway_release_usage_hold(&mut self, org: &str, release: &GatewayUsageHoldRelease) -> MiniResult<bool> {
+    pub fn gateway_release_usage_hold(&mut self, org: &str, release: &GatewayUsageHoldRelease) -> MiniResult<bool> {
         let changed = self.exec(
             "UPDATE org_gateway_requests SET state = 'failed', reason = 'usage_hold_released', cost_micros = 0, updated_at = ?6
              WHERE org_id = ?1 AND id = ?2 AND state = 'waiting' AND reason = 'usage_unconfirmed'
@@ -5899,7 +5918,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(true)
     }
-    fn gateway_usage_hold_charge_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldCharge>> {
+    pub fn gateway_usage_hold_charge_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldCharge>> {
         self.one(
             "SELECT request_id, reviewed_updated_at, held_micros, provider_reference, provider_kind,
                     evidence_reference, recorded_by, recorded_at, input_tokens, output_tokens, cost_micros
@@ -5912,7 +5931,7 @@ impl Tx for SqliteTx<'_> {
             }),
         )
     }
-    fn gateway_book_usage_hold(&mut self, org: &str, charge: &GatewayUsageHoldCharge) -> MiniResult<bool> {
+    pub fn gateway_book_usage_hold(&mut self, org: &str, charge: &GatewayUsageHoldCharge) -> MiniResult<bool> {
         let changed = self.exec(
             "UPDATE org_gateway_requests SET state = 'allowed', reason = 'usage_attested_charge',
                 cost_micros = ?6, input_tokens = ?7, output_tokens = ?8, updated_at = ?9
@@ -5939,7 +5958,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(true)
     }
-    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<super::GatewayIdempotencyCandidate>> {
+    pub fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<super::GatewayIdempotencyCandidate>> {
         self.many(
             "SELECT id, state, at, reason FROM org_gateway_requests \
              WHERE org_id = ?1 AND user_id = ?2 AND client_request_id = ?3 AND (state IN ('waiting', 'allowed') OR reason = 'usage_hold_released') \
@@ -5948,7 +5967,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
     }
-    fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
+    pub fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
         let v: Option<i64> = self.one(
             "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND (at >= ?2 OR reason = 'usage_unconfirmed') \
              AND (?3 IS NULL OR workspace_id = ?3) AND (?4 IS NULL OR user_id = ?4)",
@@ -5957,7 +5976,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(v.unwrap_or(0))
     }
-    fn gateway_inflight_by_workspace(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(String, i64, i64)>> {
+    pub fn gateway_inflight_by_workspace(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(String, i64, i64)>> {
         self.many(
             "SELECT workspace_id, COALESCE(SUM(cost_micros), 0),
                  COALESCE(SUM(cost_micros) FILTER (WHERE reason = 'usage_unconfirmed'), 0)
@@ -5966,14 +5985,14 @@ impl Tx for SqliteTx<'_> {
             params![org_id, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
     }
-    fn gateway_booked_estimates_by_workspace(&mut self, org_id: &str, from: i64, through: i64) -> MiniResult<Vec<(String, i64)>> {
+    pub fn gateway_booked_estimates_by_workspace(&mut self, org_id: &str, from: i64, through: i64) -> MiniResult<Vec<(String, i64)>> {
         self.many(
             "SELECT workspace_id, COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests \
              WHERE org_id = ?1 AND state = 'allowed' AND reason = 'usage_estimated' AND updated_at BETWEEN ?2 AND ?3 GROUP BY workspace_id",
             params![org_id, from, through], |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
+    pub fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
         let limit = if f.limit > 0 { f.limit.min(1000) } else { 200 };
         let run = if f.run_id.is_some() { "AND run_id = ?5" } else { "" };
         self.many(
@@ -6002,7 +6021,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn gateway_run_totals(&mut self, org_id: &str, run_id: &str, user_id: Option<&str>) -> MiniResult<Vec<GatewayRunMemberTotals>> {
+    pub fn gateway_run_totals(&mut self, org_id: &str, run_id: &str, user_id: Option<&str>) -> MiniResult<Vec<GatewayRunMemberTotals>> {
         self.many(
             "SELECT user_id,
                 COALESCE(SUM(input_tokens) FILTER (WHERE state = 'allowed'), 0),
@@ -6025,20 +6044,20 @@ impl Tx for SqliteTx<'_> {
     }
 
     // shared team bots
-    fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>> {
+    pub fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>> {
         self.many(&format!("SELECT {BOT_COLS} FROM org_bots WHERE org_id = ?1 ORDER BY name COLLATE NOCASE, created_at"), [org_id], bot_row)
     }
-    fn bot_by_id(&mut self, id: &str) -> MiniResult<Option<BotRow>> {
+    pub fn bot_by_id(&mut self, id: &str) -> MiniResult<Option<BotRow>> {
         self.one(&format!("SELECT {BOT_COLS} FROM org_bots WHERE id = ?1"), [id], bot_row)
     }
-    fn insert_bot(&mut self, b: &BotRow) -> MiniResult<()> {
+    pub fn insert_bot(&mut self, b: &BotRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO org_bots({BOT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"),
             params![b.id, b.org_id, b.workspace_id, b.name, b.role, b.instructions, b.default_mode, b.recommended_model, b.schedule_hint, js(&b.allowed_actions), b.created_by, b.created_at, b.updated_at, b.tagline, b.look_json],
         )?;
         Ok(())
     }
-    fn update_bot(&mut self, b: &BotRow) -> MiniResult<()> {
+    pub fn update_bot(&mut self, b: &BotRow) -> MiniResult<()> {
         self.exec(
             "UPDATE org_bots SET workspace_id = ?2, name = ?3, role = ?4, instructions = ?5, default_mode = ?6, recommended_model = ?7, \
              schedule_hint = ?8, allowed_actions_json = ?9, updated_at = ?10, tagline = ?11, look_json = ?12 WHERE id = ?1",
@@ -6046,16 +6065,16 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn delete_bot(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_bot(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM org_bots WHERE id = ?1", [id])?;
         Ok(())
     }
 
     // org access
-    fn org_access(&mut self, org_id: &str) -> MiniResult<Option<OrgAccessRow>> {
+    pub fn org_access(&mut self, org_id: &str) -> MiniResult<Option<OrgAccessRow>> {
         self.one("SELECT org_id, config_json, updated_by, updated_at FROM org_access WHERE org_id = ?1", [org_id], access_row)
     }
-    fn put_org_access(&mut self, row: &OrgAccessRow) -> MiniResult<()> {
+    pub fn put_org_access(&mut self, row: &OrgAccessRow) -> MiniResult<()> {
         let mode = row.config.get("joinMode").and_then(Value::as_str).unwrap_or("invite_only").to_string();
         self.exec(
             "INSERT INTO org_access(org_id, join_mode, config_json, updated_by, updated_at) VALUES (?1,?2,?3,?4,?5) \
@@ -6065,27 +6084,27 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn auto_join_access(&mut self) -> MiniResult<Vec<OrgAccessRow>> {
+    pub fn auto_join_access(&mut self) -> MiniResult<Vec<OrgAccessRow>> {
         self.many("SELECT org_id, config_json, updated_by, updated_at FROM org_access WHERE join_mode = 'domain_auto_join'", [], access_row)
     }
 
-    fn insert_playbook_revision(&mut self, r: &PlaybookRow) -> MiniResult<()> {
+    pub fn insert_playbook_revision(&mut self, r: &PlaybookRow) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO project_playbook_revisions ({PLAYBOOK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
             params![r.project_id, r.publisher_id, r.playbook_id, r.revision, r.method_hash, r.title, r.method.to_string(), r.published_at, r.retired_at])?;
         Ok(())
     }
-    fn playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64) -> MiniResult<Option<PlaybookRow>> {
+    pub fn playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64) -> MiniResult<Option<PlaybookRow>> {
         self.one(&format!("SELECT {PLAYBOOK_COLS} FROM project_playbook_revisions WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4"),
             params![project, publisher, id, revision], playbook_row)
     }
-    fn live_playbook_revisions(&mut self, project: &str, title: &str, limit: usize, after: Option<(i64, &str, &str, i64)>) -> MiniResult<Vec<PlaybookRow>> {
+    pub fn live_playbook_revisions(&mut self, project: &str, title: &str, limit: usize, after: Option<(i64, &str, &str, i64)>) -> MiniResult<Vec<PlaybookRow>> {
         // Discovery is metadata-only: do not load method bodies just to build the list.
         self.many("SELECT project_id,publisher_id,playbook_id,revision,method_hash,title,'null',published_at,retired_at FROM project_playbook_revisions WHERE project_id=?1 AND retired_at IS NULL AND (?2='' OR instr(lower(title), lower(?2)) > 0)
             AND (?4 IS NULL OR published_at < ?4 OR (published_at = ?4 AND (publisher_id,playbook_id,revision) > (?5,?6,?7)))
             ORDER BY published_at DESC,publisher_id,playbook_id,revision LIMIT ?3",
             params![project, title, limit as i64, after.map(|r|r.0), after.map(|r|r.1), after.map(|r|r.2), after.map(|r|r.3)], playbook_row)
     }
-    fn retired_playbook_revisions(&mut self, project: &str, publisher: &str, title: &str, limit: usize,
+    pub fn retired_playbook_revisions(&mut self, project: &str, publisher: &str, title: &str, limit: usize,
         after: Option<(i64, &str, i64)>) -> MiniResult<Vec<PlaybookRow>> {
         self.many("SELECT project_id,publisher_id,playbook_id,revision,method_hash,title,'null',published_at,retired_at
             FROM project_playbook_revisions WHERE project_id=?1 AND publisher_id=?2 AND retired_at IS NOT NULL
@@ -6094,7 +6113,7 @@ impl Tx for SqliteTx<'_> {
             ORDER BY published_at DESC,playbook_id,revision LIMIT ?4",
             params![project, publisher, title, limit as i64, after.map(|r|r.0), after.map(|r|r.1), after.map(|r|r.2)], playbook_row)
     }
-    fn playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<Option<PlaybookSuccessor>> {
+    pub fn playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<Option<PlaybookSuccessor>> {
         self.one("SELECT next_publisher_id,next_playbook_id,next_revision,next_hash,comparison_json FROM playbook_successors
                   WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4",
             params![r.project_id, r.publisher_id, r.playbook_id, r.revision],
@@ -6104,139 +6123,139 @@ impl Tx for SqliteTx<'_> {
                 comparison: row.get::<_, Option<String>>(4)?.and_then(|v| serde_json::from_str(&v).ok()),
             }))
     }
-    fn delete_playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<()> {
+    pub fn delete_playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<()> {
         self.exec("DELETE FROM playbook_successors WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4",
             params![r.project_id, r.publisher_id, r.playbook_id, r.revision])?;
         Ok(())
     }
-    fn insert_playbook_successor(&mut self, r: &PlaybookRow, n: &PlaybookRef, comparison: &Value) -> MiniResult<()> {
+    pub fn insert_playbook_successor(&mut self, r: &PlaybookRow, n: &PlaybookRef, comparison: &Value) -> MiniResult<()> {
         self.exec("INSERT INTO playbook_successors (project_id,publisher_id,playbook_id,revision,next_publisher_id,
                   next_playbook_id,next_revision,next_hash,comparison_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![r.project_id, r.publisher_id, r.playbook_id, r.revision,
                 n.publisher_id, n.playbook_id, n.revision, n.method_hash, comparison.to_string()])?;
         Ok(())
     }
-    fn retire_playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64, at: i64) -> MiniResult<()> {
+    pub fn retire_playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64, at: i64) -> MiniResult<()> {
         self.exec("UPDATE project_playbook_revisions SET retired_at=?5,method_json='null' WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4 AND retired_at IS NULL",
             params![project,publisher,id,revision,at])?;
         Ok(())
     }
 
-    fn insert_packet_revision(&mut self, project: &str, packet: &str, submission: &str, r: &PacketRevision) -> MiniResult<()> {
+    pub fn insert_packet_revision(&mut self, project: &str, packet: &str, submission: &str, r: &PacketRevision) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO research_packet_revisions (project_id,packet_id,submission_id,{PACKET_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![project, packet, submission, r.revision, r.author_id, r.snapshot_id, r.published_at, r.content_hash])?;
         Ok(())
     }
 
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn insert_agent_progress(&mut self, c: &AgentProgress) -> MiniResult<()> {
+    pub fn insert_agent_progress(&mut self, c: &AgentProgress) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO agent_progress_checkpoints ({AGENT_PROGRESS_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
             params![c.id,c.project_id,c.from_user_id,c.to_user_id,c.request_key,c.status,c.observed_at,c.shared_at,c.revoked_at])?;
         Ok(())
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn agent_progress_by_id(&mut self, project: &str, id: &str) -> MiniResult<Option<AgentProgress>> {
+    pub fn agent_progress_by_id(&mut self, project: &str, id: &str) -> MiniResult<Option<AgentProgress>> {
         self.one(&format!("SELECT {AGENT_PROGRESS_COLS} FROM agent_progress_checkpoints WHERE project_id=?1 AND id=?2"),
             params![project,id], agent_progress_row)
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn agent_progress_receipt(&mut self, project: &str, author: &str, key: &str) -> MiniResult<Option<AgentProgress>> {
+    pub fn agent_progress_receipt(&mut self, project: &str, author: &str, key: &str) -> MiniResult<Option<AgentProgress>> {
         self.one(&format!("SELECT {AGENT_PROGRESS_COLS} FROM agent_progress_checkpoints WHERE project_id=?1 AND from_user_id=?2 AND request_key=?3"),
             params![project,author,key], agent_progress_row)
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn agent_progress_limit_at(&mut self, project: &str, author: &str, cutoff: i64, cap: usize) -> MiniResult<Option<i64>> {
+    pub fn agent_progress_limit_at(&mut self, project: &str, author: &str, cutoff: i64, cap: usize) -> MiniResult<Option<i64>> {
         // Include revoked rows: revoke followed by share must not defeat the write bound.
         self.one("SELECT shared_at FROM agent_progress_checkpoints WHERE project_id=?1 AND from_user_id=?2 AND shared_at>?3 ORDER BY shared_at DESC LIMIT 1 OFFSET ?4",
             params![project,author,cutoff,cap.saturating_sub(1) as i64], |row| row.get(0))
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn any_agent_progress_expired(&mut self, cutoff: i64) -> MiniResult<bool> {
+    pub fn any_agent_progress_expired(&mut self, cutoff: i64) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM agent_progress_checkpoints WHERE shared_at<=?1 LIMIT 1", params![cutoff], |_| Ok(()))?.is_some())
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn delete_expired_agent_progress(&mut self, cutoff: i64, limit: usize) -> MiniResult<u64> {
+    pub fn delete_expired_agent_progress(&mut self, cutoff: i64, limit: usize) -> MiniResult<u64> {
         self.exec("DELETE FROM agent_progress_checkpoints WHERE id IN (SELECT id FROM agent_progress_checkpoints WHERE shared_at<=?1 ORDER BY shared_at,id LIMIT ?2)",
             params![cutoff,limit as i64])
     }
     #[cfg(feature = "agent-progress-checkpoints")]
-    fn revoke_agent_progress(&mut self, project: &str, id: &str, at: i64) -> MiniResult<()> {
+    pub fn revoke_agent_progress(&mut self, project: &str, id: &str, at: i64) -> MiniResult<()> {
         self.exec("UPDATE agent_progress_checkpoints SET revoked_at=?3 WHERE project_id=?1 AND id=?2 AND revoked_at IS NULL",
             params![project,id,at])?;
         Ok(())
     }
 
-    fn insert_packet_correction(&mut self, row: &PacketCorrection) -> MiniResult<()> {
+    pub fn insert_packet_correction(&mut self, row: &PacketCorrection) -> MiniResult<()> {
         self.exec("INSERT INTO research_packet_corrections(project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![row.project_id,row.packet_id,row.revision,row.snapshot_id,row.id,row.author_id,row.requester_id,row.request_key,row.note,row.created_at])?;
         Ok(())
     }
-    fn packet_correction_by_request(&mut self, project: &str, packet: &str, requester: &str, request: &str) -> MiniResult<Option<PacketCorrection>> {
+    pub fn packet_correction_by_request(&mut self, project: &str, packet: &str, requester: &str, request: &str) -> MiniResult<Option<PacketCorrection>> {
         self.one("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND requester_id=?3 AND request_key=?4",
             params![project,packet,requester,request], packet_correction_row)
     }
-    fn packet_correction_by_id(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketCorrection>> {
+    pub fn packet_correction_by_id(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketCorrection>> {
         self.one("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND id=?3",
             params![project,packet,id], packet_correction_row)
     }
-    fn packet_correction_response(&mut self, id: &str) -> MiniResult<Option<(String, i64)>> {
+    pub fn packet_correction_response(&mut self, id: &str) -> MiniResult<Option<(String, i64)>> {
         self.one("SELECT action,recorded_at FROM research_packet_correction_responses WHERE correction_id=?1",
             params![id], |r| Ok((r.get(0)?,r.get(1)?)))
     }
-    fn insert_packet_correction_response(&mut self, id: &str, action: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_packet_correction_response(&mut self, id: &str, action: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO research_packet_correction_responses(correction_id,action,recorded_at) VALUES (?1,?2,?3)",
             params![id,action,at])?;
         Ok(())
     }
-    fn packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str) -> MiniResult<Option<(i64, String, i64)>> {
+    pub fn packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str) -> MiniResult<Option<(i64, String, i64)>> {
         self.one("SELECT target_revision,target_snapshot_id,closed_at FROM research_packet_correction_follow_up_closures WHERE correction_id=?1 AND attempt_id=?2",
             params![id,attempt], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)))
     }
 
-    fn packet_correction_follow_up_closure_count(&mut self, id: &str) -> MiniResult<i64> {
+    pub fn packet_correction_follow_up_closure_count(&mut self, id: &str) -> MiniResult<i64> {
         self.one("SELECT COUNT(*) FROM research_packet_correction_follow_up_closures WHERE correction_id=?1",
             params![id], |row| row.get(0)).map(|count| count.unwrap_or(0))
     }
 
-    fn insert_packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO research_packet_correction_follow_up_closures(correction_id,attempt_id,target_revision,target_snapshot_id,closed_at) VALUES (?1,?2,?3,?4,?5)",
             params![id,attempt,revision,snapshot,at])?;
         Ok(())
     }
 
-    fn packet_correction_follow_up(&mut self, id: &str) -> MiniResult<Option<(i64, String, i64)>> {
+    pub fn packet_correction_follow_up(&mut self, id: &str) -> MiniResult<Option<(i64, String, i64)>> {
         self.one("SELECT target_revision,target_snapshot_id,recorded_at FROM research_packet_correction_follow_ups WHERE correction_id=?1",
             params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
     }
 
-    fn insert_packet_correction_follow_up(&mut self, id: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_packet_correction_follow_up(&mut self, id: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO research_packet_correction_follow_ups(correction_id,target_revision,target_snapshot_id,recorded_at) VALUES (?1,?2,?3,?4)",
             params![id,revision,snapshot,at])?;
         Ok(())
     }
 
-    fn packet_corrections(&mut self, project: &str, packet: &str, revision: i64, actor: &str) -> MiniResult<Vec<PacketCorrection>> {
+    pub fn packet_corrections(&mut self, project: &str, packet: &str, revision: i64, actor: &str) -> MiniResult<Vec<PacketCorrection>> {
         self.many("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND revision=?3 AND (author_id=?4 OR requester_id=?4) ORDER BY created_at DESC,id DESC LIMIT 51",
             params![project,packet,revision,actor], packet_correction_row)
     }
-    fn packet_revisions(&mut self, project: &str, packet: &str, before: i64, limit: usize) -> MiniResult<Vec<PacketRevision>> {
+    pub fn packet_revisions(&mut self, project: &str, packet: &str, before: i64, limit: usize) -> MiniResult<Vec<PacketRevision>> {
         self.many(&format!("SELECT {PACKET_COLS} FROM research_packet_revisions WHERE project_id=?1 AND packet_id=?2 AND revision<?3 ORDER BY revision DESC LIMIT ?4"),
             params![project, packet, before, limit as i64], packet_revision_row)
     }
 
-    fn packet_lineage(&mut self, project: &str, snapshot: &str) -> MiniResult<Option<(String, i64)>> {
+    pub fn packet_lineage(&mut self, project: &str, snapshot: &str) -> MiniResult<Option<(String, i64)>> {
         self.one("SELECT packet_id,revision FROM research_packet_revisions WHERE snapshot_id=?1 AND project_id=?2",
             params![snapshot, project], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    fn live_packet_lineages(&mut self, project: &str, now: i64) -> MiniResult<Vec<(String, String)>> {
+    pub fn live_packet_lineages(&mut self, project: &str, now: i64) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT r.snapshot_id,r.packet_id FROM research_packet_revisions r
             JOIN snapshots s ON s.id=r.snapshot_id WHERE r.project_id=?1 AND s.project_id=?1
             AND s.revoked_at IS NULL AND s.expires_at>?2",
             params![project, now], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    fn packet_snapshot_live(&mut self, project: &str, snapshot: &str, now: i64) -> MiniResult<bool> {
+    pub fn packet_snapshot_live(&mut self, project: &str, snapshot: &str, now: i64) -> MiniResult<bool> {
         let exists: Option<i64> = self.one(
             "SELECT 1 FROM snapshots WHERE id=?1 AND project_id=?2 AND visibility='org' AND revoked_at IS NULL AND expires_at>?3",
             params![snapshot, project, now], |r| r.get(0),
@@ -6244,18 +6263,18 @@ impl Tx for SqliteTx<'_> {
         Ok(exists.is_some())
     }
 
-    fn packet_reservation(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketReservation>> {
+    pub fn packet_reservation(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketReservation>> {
         self.one("SELECT author_id,base_revision,expires_at,closed_at FROM research_packet_reservations WHERE id=?1 AND project_id=?2 AND packet_id=?3",
             params![id, project, packet], |r| Ok(PacketReservation { author_id:r.get(0)?, base_revision:r.get(1)?, expires_at:r.get(2)?, closed_at:r.get(3)? }))
     }
 
-    fn packet_prepare_receipt(&mut self, actor: &str, key: &str) -> MiniResult<Option<PreparedPacket>> {
+    pub fn packet_prepare_receipt(&mut self, actor: &str, key: &str) -> MiniResult<Option<PreparedPacket>> {
         self.one("SELECT id,project_id,packet_id,base_revision,expires_at,closed_at FROM research_packet_reservations WHERE author_id=?1 AND prepare_key=?2",
             params![actor, key], |r| Ok(PreparedPacket { id:r.get(0)?, project_id:r.get(1)?, packet_id:r.get(2)?,
                 base_revision:r.get(3)?, expires_at:r.get(4)?, closed_at:r.get(5)? }))
     }
 
-    fn reserve_packet_submission(&mut self, project: &str, packet: &str, id: &str, key: Option<&str>, row: &PacketReservation, now: i64) -> MiniResult<bool> {
+    pub fn reserve_packet_submission(&mut self, project: &str, packet: &str, id: &str, key: Option<&str>, row: &PacketReservation, now: i64) -> MiniResult<bool> {
         // Keep expired receipts bounded; a missing managed ID never becomes usable again.
         self.exec("DELETE FROM research_packet_reservations WHERE expires_at<=?1 AND (closed_at IS NULL OR closed_at<=?1)",
             [now - 7 * 24 * 60 * 60 * 1_000])?;
@@ -6268,76 +6287,67 @@ impl Tx for SqliteTx<'_> {
         Ok(true)
     }
 
-    fn close_packet_reservation(&mut self, id: &str, now: i64) -> MiniResult<()> {
+    pub fn close_packet_reservation(&mut self, id: &str, now: i64) -> MiniResult<()> {
         self.exec("UPDATE research_packet_reservations SET closed_at=?2 WHERE id=?1 AND closed_at IS NULL", params![id, now])?;
         Ok(())
     }
 
-    fn delete_packet_reservation(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_packet_reservation(&mut self, id: &str) -> MiniResult<()> {
         // Keyed rows remain during the receipt window. Replaying a prepare must not allocate again.
         self.exec("DELETE FROM research_packet_reservations WHERE id=?1 AND prepare_key IS NULL", [id])?;
         Ok(())
     }
 
-    fn packet_submission(&mut self, project: &str, packet: &str, submission: &str) -> MiniResult<Option<PacketRevision>> {
+    pub fn packet_submission(&mut self, project: &str, packet: &str, submission: &str) -> MiniResult<Option<PacketRevision>> {
         self.one(&format!("SELECT {PACKET_COLS} FROM research_packet_revisions WHERE project_id=?1 AND packet_id=?2 AND submission_id=?3"),
             params![project, packet, submission], packet_revision_row)
     }
 
-    fn snapshot_payload_bytes(&mut self, org_id: &str) -> MiniResult<u64> {
+    pub fn snapshot_payload_bytes(&mut self, org_id: &str) -> MiniResult<u64> {
         let bytes: Option<i64> = self.one(
             "SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM snapshots WHERE org_id = ?1",
             [org_id], |r| r.get(0),
         )?;
         Ok(bytes.unwrap_or(0).max(0) as u64)
     }
-    fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
+    pub fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
         // Every publishing route writes here in the same immediate transaction as its other records.
-        let limit = self.policy_published(&s.org_id, PolicyArea::Data)?
-            .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
-            .filter(|n| *n > 0);
-        if let Some(limit) = limit {
-            let used = self.snapshot_payload_bytes(&s.org_id)?;
-            if used.saturating_add(s.content.len() as u64) > limit {
-                return Err(MiniError::new(ErrorCode::Conflict,
-                    "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
-                    .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
-            }
-        }
+        snapshot_storage_room(self, &s.org_id, s.content.len() as u64)?;
         self.exec(
-            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
+            &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)"),
             params![
                 s.id, s.org_id, s.token_hash, s.title, s.kind, s.content, s.visibility, s.workspace_id, s.project_id,
-                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by
+                s.created_by, s.created_at, s.expires_at, s.revoked_at, s.revoked_by, s.pinned_at, s.pinned_by,
+                s.revision, s.updated_at, s.updated_by
             ],
         )?;
         Ok(())
     }
-    fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>> {
+    pub fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>> {
         self.one(
             &format!("SELECT {SNAP_COLS} FROM snapshots WHERE id = ?1"),
             [id],
             snap_row,
         )
     }
-    fn snapshot_lifecycle_dates(&mut self, id: &str) -> MiniResult<Option<(i64, Option<i64>)>> {
+    pub fn snapshot_lifecycle_dates(&mut self, id: &str) -> MiniResult<Option<(i64, Option<i64>)>> {
         self.one(
             "SELECT expires_at,revoked_at FROM snapshots WHERE id=?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>> {
+    pub fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>> {
         self.one(
             &format!("SELECT {SNAP_COLS} FROM snapshots WHERE token_hash = ?1"),
             [token_hash],
             snap_row,
         )
     }
-    fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
+    pub fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
         self.many(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC"), [org_id], snap_row)
     }
-    fn task_edit_proposals(&mut self, org: &str, project: &str, task: &str, base: &str, now: i64) -> MiniResult<Vec<SnapshotRow>> {
+    pub fn task_edit_proposals(&mut self, org: &str, project: &str, task: &str, base: &str, now: i64) -> MiniResult<Vec<SnapshotRow>> {
         self.many(
             &format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id=?1 AND project_id=?2
                 AND visibility='org' AND kind=?6 AND revoked_at IS NULL AND expires_at>?5
@@ -6348,7 +6358,7 @@ impl Tx for SqliteTx<'_> {
             snap_row,
         )
     }
-    fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>> {
+    pub fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>> {
         self.many(
             &format!(
                 "SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 AND project_id = ?2 AND visibility = 'org' \
@@ -6358,37 +6368,48 @@ impl Tx for SqliteTx<'_> {
             snap_row,
         )
     }
-    fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
+    pub fn update_page(&mut self, id: &str, from: i64, title: &str, content: &str, expires_at: i64, at: i64, by: &str) -> MiniResult<bool> {
+        let was: Option<(String, i64)> =
+            self.one("SELECT org_id, length(CAST(content AS BLOB)) FROM snapshots WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let Some((org, bytes)) = was else { return Ok(false) };
+        snapshot_storage_room(self, &org, (content.len() as u64).saturating_sub(bytes.max(0) as u64))?;
+        Ok(self.exec(
+            "UPDATE snapshots SET title = ?3, content = ?4, expires_at = ?5, updated_at = ?6, updated_by = ?7, revision = revision + 1
+             WHERE id = ?1 AND revision = ?2 AND kind = 'page' AND revoked_at IS NULL",
+            params![id, from, title, content, expires_at, at, by],
+        )? > 0)
+    }
+    pub fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
     }
-    fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
+    pub fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
         let (at, by) = pin.map_or((None, None), |(at, by)| (Some(at), Some(by)));
         Ok(self.exec("UPDATE snapshots SET pinned_at = ?2, pinned_by = ?3 WHERE id = ?1", params![id, at, by])? > 0)
     }
-    fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
+    pub fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
     }
-    fn snapshots_expired_before(&mut self, before: i64) -> MiniResult<bool> {
+    pub fn snapshots_expired_before(&mut self, before: i64) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM snapshots WHERE expires_at < ?1 LIMIT 1", [before], |_| Ok(()))?.is_some())
     }
 
-    fn insert_handoff_preparation(&mut self, p: &HandoffPreparation) -> MiniResult<()> {
+    pub fn insert_handoff_preparation(&mut self, p: &HandoffPreparation) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO handoff_preparations ({PREPARATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)"),
             params![p.id, p.handoff_id, p.request_id, p.instruction, p.prepared_at, p.canceled_at, p.dispatch_id, p.started_at, p.finished_at, p.output])?;
         Ok(())
     }
 
-    fn handoff_preparation(&mut self, handoff: &str) -> MiniResult<Option<HandoffPreparation>> {
+    pub fn handoff_preparation(&mut self, handoff: &str) -> MiniResult<Option<HandoffPreparation>> {
         self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE handoff_id=?1 AND canceled_at IS NULL"),
             [handoff], handoff_preparation_row)
     }
 
-    fn handoff_preparation_by_request(&mut self, handoff: &str, request: &str) -> MiniResult<Option<HandoffPreparation>> {
+    pub fn handoff_preparation_by_request(&mut self, handoff: &str, request: &str) -> MiniResult<Option<HandoffPreparation>> {
         self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE handoff_id=?1 AND request_id=?2"),
             params![handoff, request], handoff_preparation_row)
     }
 
-    fn closed_handoff_attempt(&mut self, handoff: &str, id: Option<&str>) -> MiniResult<Option<HandoffPreparation>> {
+    pub fn closed_handoff_attempt(&mut self, handoff: &str, id: Option<&str>) -> MiniResult<Option<HandoffPreparation>> {
         let closed = "handoff_id=?1 AND canceled_at IS NOT NULL AND dispatch_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NULL";
         match id {
             Some(id) => self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE {closed} AND id=?2"),
@@ -6399,32 +6420,32 @@ impl Tx for SqliteTx<'_> {
         }
     }
 
-    fn close_handoff_attempt(&mut self, handoff: &str, id: &str, at: i64) -> MiniResult<bool> {
+    pub fn close_handoff_attempt(&mut self, handoff: &str, id: &str, at: i64) -> MiniResult<bool> {
         // Release the live slot but retain dispatch and request identity. The same canceled_at fence excludes late results.
         Ok(self.exec("UPDATE handoff_preparations SET canceled_at=?3, instruction='' WHERE handoff_id=?1 AND id=?2
             AND canceled_at IS NULL AND dispatch_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NULL",
             params![handoff, id, at])? == 1)
     }
 
-    fn cancel_handoff_preparation(&mut self, handoff: &str, id: &str, now: i64) -> MiniResult<bool> {
+    pub fn cancel_handoff_preparation(&mut self, handoff: &str, id: &str, now: i64) -> MiniResult<bool> {
         // Keep the request identity as a tombstone, but no longer retain the canceled instruction.
         Ok(self.exec("UPDATE handoff_preparations SET canceled_at=?3, instruction='' WHERE handoff_id=?1 AND id=?2 AND canceled_at IS NULL AND dispatch_id IS NULL",
             params![handoff, id, now])? == 1)
     }
 
-    fn start_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, at: i64) -> MiniResult<bool> {
+    pub fn start_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE handoff_preparations SET dispatch_id=?3, started_at=?4
             WHERE handoff_id=?1 AND id=?2 AND canceled_at IS NULL AND dispatch_id IS NULL",
             params![handoff, id, dispatch, at])? == 1)
     }
 
-    fn finish_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, output: &str, at: i64) -> MiniResult<bool> {
+    pub fn finish_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, output: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE handoff_preparations SET output=?4, finished_at=?5
             WHERE handoff_id=?1 AND id=?2 AND dispatch_id=?3 AND canceled_at IS NULL AND finished_at IS NULL",
             params![handoff, id, dispatch, output, at])? == 1)
     }
 
-    fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
+    pub fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO run_handoffs({HANDOFF_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)"),
             params![
@@ -6435,31 +6456,31 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
+    pub fn handoff_by_id(&mut self, id: &str) -> MiniResult<Option<HandoffRow>> {
         self.one(&format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE id = ?1"), [id], handoff_row)
     }
-    fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
+    pub fn open_handoff_for_run(&mut self, from_user_id: &str, run_id: &str) -> MiniResult<Option<HandoffRow>> {
         self.one(
             &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE from_user_id = ?1 AND run_id = ?2 AND status = 'offered'"),
             [from_user_id, run_id],
             handoff_row,
         )
     }
-    fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+    pub fn handoffs_sent(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
         self.many(
             &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND from_user_id = ?2 ORDER BY created_at DESC, id DESC"),
             [org_id, user_id],
             handoff_row,
         )
     }
-    fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
+    pub fn handoffs_received(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<HandoffRow>> {
         self.many(
             &format!("SELECT {HANDOFF_COLS} FROM run_handoffs WHERE org_id = ?1 AND to_user_id = ?2 ORDER BY created_at DESC, id DESC"),
             [org_id, user_id],
             handoff_row,
         )
     }
-    fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
+    pub fn decide_handoff(&mut self, d: &HandoffDecision) -> MiniResult<bool> {
         let changed = self.exec(
             "UPDATE run_handoffs SET status = ?3, version = version + 1, decided_at = ?4, decided_by = ?5, choice = ?6, \
              continue_step = ?7, reason = ?8 WHERE id = ?1 AND version = ?2 AND status = 'offered'",
@@ -6467,7 +6488,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(changed > 0)
     }
-    fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
+    pub fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>> {
         let due: Vec<String> = self.many(
             "SELECT id FROM run_handoffs WHERE status = 'offered' AND expires_at <= ?1 ORDER BY expires_at, id",
             [now],
@@ -6486,42 +6507,42 @@ impl Tx for SqliteTx<'_> {
         Ok(expired)
     }
 
-    fn latest_service_transfer(&mut self, service: &str) -> MiniResult<Option<ServiceTransfer>> {
+    pub fn latest_service_transfer(&mut self, service: &str) -> MiniResult<Option<ServiceTransfer>> {
         self.one(&format!("SELECT {TRANSFER_COLS} FROM agent_service_transfers WHERE service_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1"),
             [service], service_transfer)
     }
-    fn service_transfer(&mut self, id: &str) -> MiniResult<Option<ServiceTransfer>> {
+    pub fn service_transfer(&mut self, id: &str) -> MiniResult<Option<ServiceTransfer>> {
         self.one(&format!("SELECT {TRANSFER_COLS} FROM agent_service_transfers WHERE id=?1"), [id], service_transfer)
     }
-    fn insert_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<()> {
+    pub fn insert_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO agent_service_transfers({TRANSFER_COLS},created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
             params![row.id,row.service,row.workspace,row.proposer,row.nominee,row.revision,row.state,row.accepted_revision,mini_contract::now_ms()])?;
         Ok(())
     }
-    fn settle_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<bool> {
+    pub fn settle_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<bool> {
         Ok(self.exec("UPDATE agent_service_transfers SET state=?2, accepted_revision=?3 WHERE id=?1 AND state='offered'",
             params![row.id,row.state,row.accepted_revision])? == 1)
     }
-    fn insert_service_revision(&mut self, r: &ServiceRevision) -> MiniResult<()> {
+    pub fn insert_service_revision(&mut self, r: &ServiceRevision) -> MiniResult<()> {
         let spec = serde_json::to_string(&r.spec).map_err(|_| MiniError::internal("Could not encode service listing."))?;
         self.exec(&format!("INSERT INTO agent_service_revisions({SERVICE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![r.id,r.revision,r.org_id,r.workspace_id,r.owner_id,spec,r.retired,r.created_at])?;
         Ok(())
     }
-    fn link_work_order_service(&mut self, order: &str, id: &str, revision: i64) -> MiniResult<()> {
+    pub fn link_work_order_service(&mut self, order: &str, id: &str, revision: i64) -> MiniResult<()> {
         self.exec("INSERT INTO work_order_services(work_order_id,service_id,service_revision) VALUES (?1,?2,?3)",
             params![order, id, revision])?;
         Ok(())
     }
-    fn work_order_service(&mut self, order: &str) -> MiniResult<Option<ServiceRevision>> {
+    pub fn work_order_service(&mut self, order: &str) -> MiniResult<Option<ServiceRevision>> {
         self.one(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions
             WHERE (id,revision)=(SELECT service_id,service_revision FROM work_order_services WHERE work_order_id=?1)"),
             [order], service_revision)
     }
-    fn latest_service(&mut self, id: &str) -> MiniResult<Option<ServiceRevision>> {
+    pub fn latest_service(&mut self, id: &str) -> MiniResult<Option<ServiceRevision>> {
         self.one(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions WHERE id=?1 ORDER BY revision DESC LIMIT 1"), [id], service_revision)
     }
-    fn fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str)
+    pub fn fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str)
         -> MiniResult<Option<crate::service::playbooks::fixture_rehearsal::Receipt>> {
         self.one("SELECT workspace_id,request_fingerprint,result_json FROM p66_fixture_rehearsal_receipts
             WHERE project_id=?1 AND actor_user_id=?2 AND request_id=?3",
@@ -6530,14 +6551,14 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str,
+    pub fn insert_fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str,
         receipt: &crate::service::playbooks::fixture_rehearsal::Receipt) -> MiniResult<()> {
         self.exec("INSERT INTO p66_fixture_rehearsal_receipts(project_id,actor_user_id,request_id,workspace_id,request_fingerprint,result_json)
             VALUES(?1,?2,?3,?4,?5,?6)", params![project, actor, request, receipt.workspace_id, receipt.fingerprint, receipt.result.to_string()])?;
         Ok(())
     }
 
-    fn goal_proposal_order_options(&mut self, org: &str, workspace: &str, destinations: &[String], after: &str, limit: usize)
+    pub fn goal_proposal_order_options(&mut self, org: &str, workspace: &str, destinations: &[String], after: &str, limit: usize)
         -> MiniResult<Vec<crate::service::portfolio::goal_change::OrderOption>> {
         self.many("SELECT o.id,o.to_workspace_id,w.name,substr(o.objective,1,100),o.status
             FROM work_orders o JOIN workspaces w ON w.id=o.to_workspace_id
@@ -6551,7 +6572,7 @@ impl Tx for SqliteTx<'_> {
             })
     }
 
-    fn partner_order_draft(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::Draft>> {
+    pub fn partner_order_draft(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::Draft>> {
         use crate::federation::partner_orders::{Draft, ProposalIn};
         self.one("SELECT org_id, author_id, request_id, review_digest, recipient, objective, acceptance_condition, saved_at, discarded_at
                   FROM p69_partner_order_drafts WHERE org_id=?1 AND author_id=?2 AND request_id=?3",
@@ -6562,7 +6583,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_partner_order_draft(&mut self, row: &crate::federation::partner_orders::Draft) -> MiniResult<()> {
+    pub fn insert_partner_order_draft(&mut self, row: &crate::federation::partner_orders::Draft) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_order_drafts
                 (org_id,author_id,request_id,review_digest,recipient,objective,acceptance_condition,saved_at)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -6570,7 +6591,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn discard_partner_order_draft(&mut self, org: &str, author: &str, request: &str, now: i64) -> MiniResult<()> {
+    pub fn discard_partner_order_draft(&mut self, org: &str, author: &str, request: &str, now: i64) -> MiniResult<()> {
         // Keep only the scoped request identity and timestamps so a delayed save cannot restore the draft.
         self.exec("UPDATE p69_partner_order_drafts
             SET discarded_at=?4, review_digest='', recipient='', objective='', acceptance_condition=''
@@ -6579,7 +6600,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn partner_order_draft_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+    pub fn partner_order_draft_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
         -> MiniResult<Vec<crate::federation::partner_orders::DraftSummary>> {
         use crate::federation::partner_orders::DraftSummary;
         self.many("SELECT d.request_id, d.recipient, d.saved_at FROM p69_partner_order_drafts d
@@ -6590,7 +6611,7 @@ impl Tx for SqliteTx<'_> {
                 Ok(DraftSummary { request_id:r.get(0)?, recipient:r.get(1)?, saved_at:r.get(2)? }))
     }
 
-    fn partner_order_proposal(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
+    pub fn partner_order_proposal(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
         use crate::federation::partner_orders::ProposalReceipt;
         self.one("SELECT org_id, author_id, request_id, send_digest, message_id, created_at, final_delivery
             FROM p69_partner_proposals WHERE org_id=?1 AND author_id=?2 AND request_id=?3",
@@ -6599,7 +6620,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn partner_order_proposal_by_message(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
+    pub fn partner_order_proposal_by_message(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
         use crate::federation::partner_orders::ProposalReceipt;
         self.one("SELECT org_id, author_id, request_id, send_digest, message_id, created_at, final_delivery
             FROM p69_partner_proposals WHERE message_id=?1", [message], |r| Ok(ProposalReceipt {
@@ -6607,29 +6628,29 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_partner_order_proposal(&mut self, r: &crate::federation::partner_orders::ProposalReceipt) -> MiniResult<()> {
+    pub fn insert_partner_order_proposal(&mut self, r: &crate::federation::partner_orders::ProposalReceipt) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_proposals (org_id,author_id,request_id,send_digest,message_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
             params![r.org,r.author,r.request,r.binding,r.message,r.created_at])?;
         Ok(())
     }
 
-    fn record_partner_proposal_delivery(&mut self, message: &str, result: &str) -> MiniResult<()> {
+    pub fn record_partner_proposal_delivery(&mut self, message: &str, result: &str) -> MiniResult<()> {
         self.exec("UPDATE p69_partner_proposals SET final_delivery=?2 WHERE message_id=?1 AND final_delivery IS NULL", params![message,result])?;
         Ok(())
     }
 
-    fn partner_proposal_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
+    pub fn partner_proposal_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
         self.one("SELECT review_digest, accepted_at FROM p69_partner_proposal_acceptance WHERE message_id=?1",
             [message], |r| Ok((r.get(0)?,r.get(1)?)))
     }
 
-    fn insert_partner_proposal_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_partner_proposal_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_proposal_acceptance(message_id, review_digest, accepted_at) VALUES(?1,?2,?3)",
             params![message,digest,at])?;
         Ok(())
     }
 
-    fn partner_proposal_counter(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterRecord>> {
+    pub fn partner_proposal_counter(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterRecord>> {
         use crate::federation::partner_orders::CounterRecord;
         self.one("SELECT base_digest, counter_digest, objective, acceptance_condition, proposed_at
             FROM p69_partner_proposal_counters WHERE message_id=?1", [message], |r| Ok(CounterRecord {
@@ -6637,14 +6658,14 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_partner_proposal_counter(&mut self, message: &str, row: &crate::federation::partner_orders::CounterRecord) -> MiniResult<()> {
+    pub fn insert_partner_proposal_counter(&mut self, message: &str, row: &crate::federation::partner_orders::CounterRecord) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_proposal_counters
             (message_id,base_digest,counter_digest,objective,acceptance_condition,proposed_at) VALUES(?1,?2,?3,?4,?5,?6)",
             params![message,row.base_digest,row.digest,row.objective,row.acceptance_condition,row.proposed_at])?;
         Ok(())
     }
 
-    fn partner_result_replacement(&mut self, message: &str, previous: &str)
+    pub fn partner_result_replacement(&mut self, message: &str, previous: &str)
         -> MiniResult<Option<crate::federation::partner_orders::result::Replacement>> {
         use crate::federation::partner_orders::result::Replacement;
         self.one("SELECT r.share_id,r.result_digest,r.review_digest,r.saved_at,p.published_at
@@ -6655,7 +6676,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_partner_result_replacement(&mut self, message: &str, previous: &str, row: &crate::federation::partner_orders::result::Replacement)
+    pub fn insert_partner_result_replacement(&mut self, message: &str, previous: &str, row: &crate::federation::partner_orders::result::Replacement)
         -> MiniResult<()> {
         self.exec("INSERT INTO p126_private_partner_result_replacements
             (message_id,previous_result_digest,share_id,result_digest,review_digest,saved_at) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -6663,47 +6684,47 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn partner_result_revision_approval(&mut self, message: &str, previous: &str) -> MiniResult<Option<(String, String, i64)>> {
+    pub fn partner_result_revision_approval(&mut self, message: &str, previous: &str) -> MiniResult<Option<(String, String, i64)>> {
         self.one("SELECT result_digest,recipient,accepted_at FROM p126_partner_result_revision_approvals
             WHERE message_id=?1 AND previous_result_digest=?2 AND version=2",
             params![message,previous], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
-    fn insert_partner_result_revision_approval(&mut self, message: &str, previous: &str, digest: &str, recipient: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_partner_result_revision_approval(&mut self, message: &str, previous: &str, digest: &str, recipient: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO p126_partner_result_revision_approvals(message_id,previous_result_digest,version,result_digest,recipient,accepted_at)
             VALUES(?1,?2,2,?3,?4,?5)", params![message,previous,digest,recipient,at])?;
         Ok(())
     }
 
-    fn publish_partner_result_replacement(&mut self, message: &str, previous: &str, at: i64) -> MiniResult<()> {
+    pub fn publish_partner_result_replacement(&mut self, message: &str, previous: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO p126_published_partner_result_replacements(message_id,previous_result_digest,published_at)
             VALUES(?1,?2,?3)", params![message,previous,at])?;
         Ok(())
     }
 
-    fn partner_result_change_request(&mut self, message: &str) -> MiniResult<Option<(String, String, i64)>> {
+    pub fn partner_result_change_request(&mut self, message: &str) -> MiniResult<Option<(String, String, i64)>> {
         self.one("SELECT result_digest,note,requested_at FROM p125_partner_result_change_requests WHERE message_id=?1",
             [message], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
 
-    fn insert_partner_result_change_request(&mut self, message: &str, digest: &str, note: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_partner_result_change_request(&mut self, message: &str, digest: &str, note: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO p125_partner_result_change_requests(message_id,result_digest,note,requested_at) VALUES(?1,?2,?3,?4)",
             params![message,digest,note,at])?;
         Ok(())
     }
 
-    fn partner_result_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
+    pub fn partner_result_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
         self.one("SELECT result_digest,accepted_at FROM p69_partner_result_acceptance WHERE message_id=?1",
             [message], |r| Ok((r.get(0)?,r.get(1)?)))
     }
 
-    fn insert_partner_result_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_partner_result_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_result_acceptance(message_id,result_digest,accepted_at) VALUES(?1,?2,?3)",
             params![message,digest,at])?;
         Ok(())
     }
 
-    fn partner_proposal_result(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::result::Attachment>> {
+    pub fn partner_proposal_result(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::result::Attachment>> {
         use crate::federation::partner_orders::result::{AgreementKey, Attachment};
         self.one("SELECT agreement_revision,agreement_digest,share_id,result_digest,attached_at FROM p69_partner_proposal_results WHERE message_id=?1",
             [message], |r| Ok(Attachment {
@@ -6712,37 +6733,37 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_partner_proposal_result(&mut self, message: &str, row: &crate::federation::partner_orders::result::Attachment) -> MiniResult<()> {
+    pub fn insert_partner_proposal_result(&mut self, message: &str, row: &crate::federation::partner_orders::result::Attachment) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_proposal_results(message_id,agreement_revision,agreement_digest,share_id,result_digest,attached_at) VALUES(?1,?2,?3,?4,?5,?6)",
             params![message,row.agreement.revision,row.agreement.digest,row.share_id,row.result_digest,row.attached_at])?;
         Ok(())
     }
 
-    fn partner_proposal_withdrawal(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::Withdrawal>> {
+    pub fn partner_proposal_withdrawal(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::Withdrawal>> {
         use crate::federation::partner_orders::Withdrawal;
         self.one("SELECT revision,digest,withdrawn_at FROM p69_partner_proposal_withdrawals WHERE message_id=?1",
             [message], |r| Ok(Withdrawal { revision:r.get(0)?, digest:r.get(1)?, withdrawn_at:r.get(2)? }))
     }
 
-    fn insert_partner_proposal_withdrawal(&mut self, message: &str, row: &crate::federation::partner_orders::Withdrawal) -> MiniResult<()> {
+    pub fn insert_partner_proposal_withdrawal(&mut self, message: &str, row: &crate::federation::partner_orders::Withdrawal) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_proposal_withdrawals(message_id,revision,digest,withdrawn_at) VALUES(?1,?2,?3,?4)",
             params![message,row.revision,row.digest,row.withdrawn_at])?;
         Ok(())
     }
 
-    fn partner_counter_decision(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterDecision>> {
+    pub fn partner_counter_decision(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterDecision>> {
         use crate::federation::partner_orders::CounterDecision;
         self.one("SELECT counter_digest, choice, decided_at FROM p69_partner_counter_decisions WHERE message_id=?1",
             [message], |r| Ok(CounterDecision { digest:r.get(0)?, choice:r.get(1)?, decided_at:r.get(2)? }))
     }
 
-    fn insert_partner_counter_decision(&mut self, message: &str, row: &crate::federation::partner_orders::CounterDecision) -> MiniResult<()> {
+    pub fn insert_partner_counter_decision(&mut self, message: &str, row: &crate::federation::partner_orders::CounterDecision) -> MiniResult<()> {
         self.exec("INSERT INTO p69_partner_counter_decisions(message_id,counter_digest,choice,decided_at) VALUES(?1,?2,?3,?4)",
             params![message,row.digest,row.choice,row.decided_at])?;
         Ok(())
     }
 
-    fn partner_order_proposal_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+    pub fn partner_order_proposal_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
         -> MiniResult<Vec<crate::federation::partner_orders::ProposalListRow>> {
         use crate::federation::partner_orders::{ProposalListRow, ProposalReceipt};
         self.many("SELECT p.org_id, p.author_id, p.request_id, p.send_digest, p.message_id, p.created_at, p.final_delivery, d.recipient
@@ -6756,7 +6777,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn task_merge_receipt(&mut self, task: &str, actor: &str, request: &str) -> MiniResult<Option<crate::tasks::TaskMergeReceipt>> {
+    pub fn task_merge_receipt(&mut self, task: &str, actor: &str, request: &str) -> MiniResult<Option<crate::tasks::TaskMergeReceipt>> {
         self.one("SELECT task_id,actor_id,request_id,merge_revision,fingerprint,applied,recorded_at
                 FROM p109_task_merge_receipts WHERE task_id=?1 AND actor_id=?2 AND request_id=?3",
             params![task,actor,request], |r| Ok(crate::tasks::TaskMergeReceipt {
@@ -6765,13 +6786,13 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_task_merge_receipt(&mut self, r: &crate::tasks::TaskMergeReceipt) -> MiniResult<()> {
+    pub fn insert_task_merge_receipt(&mut self, r: &crate::tasks::TaskMergeReceipt) -> MiniResult<()> {
         self.exec("INSERT INTO p109_task_merge_receipts(task_id,actor_id,request_id,merge_revision,fingerprint,applied,recorded_at)
                    VALUES(?1,?2,?3,?4,?5,?6,?7)",params![r.task_id,r.actor_id,r.request_id,r.merge_revision,r.fingerprint,r.applied,r.recorded_at])?;
         Ok(())
     }
 
-    fn assigned_agent_admission(&mut self, task: &str, assignee: &str, operation: &str) -> MiniResult<Option<crate::tasks::AssignedAgentAdmission>> {
+    pub fn assigned_agent_admission(&mut self, task: &str, assignee: &str, operation: &str) -> MiniResult<Option<crate::tasks::AssignedAgentAdmission>> {
         self.one("SELECT id, task_id, assignee_id, reviewed_revision, operation_id, intent_digest, recorded_at
             FROM p110_assigned_agent_admissions WHERE task_id=?1 AND assignee_id=?2 AND operation_id=?3",
             params![task, assignee, operation], |r| Ok(crate::tasks::AssignedAgentAdmission {
@@ -6779,31 +6800,31 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn assigned_agent_review_admitted(&mut self, task: &str, revision: &str) -> MiniResult<bool> {
+    pub fn assigned_agent_review_admitted(&mut self, task: &str, revision: &str) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM p110_assigned_agent_admissions WHERE task_id=?1 AND reviewed_revision=?2",
             params![task, revision], |r| r.get::<_, i64>(0))?.is_some())
     }
 
-    fn insert_assigned_agent_admission(&mut self, a: &crate::tasks::AssignedAgentAdmission) -> MiniResult<()> {
+    pub fn insert_assigned_agent_admission(&mut self, a: &crate::tasks::AssignedAgentAdmission) -> MiniResult<()> {
         self.exec("INSERT INTO p110_assigned_agent_admissions(id, task_id, assignee_id, reviewed_revision, operation_id, intent_digest, recorded_at)
             VALUES(?1,?2,?3,?4,?5,?6,?7)", params![a.id,a.task_id,a.assignee_id,a.reviewed_revision,a.operation_id,a.intent_digest,a.recorded_at])?;
         Ok(())
     }
 
-    fn assigned_agent_result(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentResult>> {
+    pub fn assigned_agent_result(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentResult>> {
         self.one("SELECT id, admission_id, output, digest, saved_at FROM p110_assigned_agent_plan_results WHERE admission_id=?1",
             [admission], |r| Ok(crate::tasks::AssignedAgentResult {
                 id:r.get(0)?, admission_id:r.get(1)?, output:r.get(2)?, digest:r.get(3)?, saved_at:r.get(4)?,
             }))
     }
 
-    fn insert_assigned_agent_result(&mut self, r: &crate::tasks::AssignedAgentResult) -> MiniResult<()> {
+    pub fn insert_assigned_agent_result(&mut self, r: &crate::tasks::AssignedAgentResult) -> MiniResult<()> {
         self.exec("INSERT INTO p110_assigned_agent_plan_results(id,admission_id,output,digest,saved_at) VALUES(?1,?2,?3,?4,?5)",
             params![r.id,r.admission_id,r.output,r.digest,r.saved_at])?;
         Ok(())
     }
 
-    fn assigned_agent_review_receipt(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentReviewReceipt>> {
+    pub fn assigned_agent_review_receipt(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentReviewReceipt>> {
         self.one("SELECT admission_id,result_id,reviewer_id,workflow_revision,review_column,preview_digest,recorded_at,request_digest,reviewed_task_revision
             FROM p110_assigned_agent_review_receipts WHERE admission_id=?1", [admission],
             |r| Ok(crate::tasks::AssignedAgentReviewReceipt {
@@ -6813,7 +6834,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_assigned_agent_review_receipt(&mut self, r: &crate::tasks::AssignedAgentReviewReceipt) -> MiniResult<()> {
+    pub fn insert_assigned_agent_review_receipt(&mut self, r: &crate::tasks::AssignedAgentReviewReceipt) -> MiniResult<()> {
         self.exec("INSERT INTO p110_assigned_agent_review_receipts
             (admission_id,result_id,reviewer_id,workflow_revision,review_column,preview_digest,recorded_at,request_digest,reviewed_task_revision)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -6821,7 +6842,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn assigned_agent_plan_for_review(&mut self, task: &str, reviewer: &str, workflow: &str, revision: &str)
+    pub fn assigned_agent_plan_for_review(&mut self, task: &str, reviewer: &str, workflow: &str, revision: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentResult>> {
         self.one("SELECT p.id,p.admission_id,p.output,p.digest,p.saved_at FROM p110_assigned_agent_admissions a
             JOIN p110_assigned_agent_review_receipts r ON r.admission_id=a.id
@@ -6833,7 +6854,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn assigned_agent_plan_signoff(&mut self, task: &str, result: &str, reviewer: &str)
+    pub fn assigned_agent_plan_signoff(&mut self, task: &str, result: &str, reviewer: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentPlanSignoff>> {
         self.one("SELECT a.task_id,r.result_id,r.reviewer_id,p.digest,r.workflow_revision,r.reviewed_task_revision,s.recorded_at
             FROM p110_assigned_agent_plan_signoffs s
@@ -6847,7 +6868,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_assigned_agent_plan_signoff(&mut self, result: &str, recorded_at: i64) -> MiniResult<bool> {
+    pub fn insert_assigned_agent_plan_signoff(&mut self, result: &str, recorded_at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p110_assigned_agent_plan_signoffs(result_id,recorded_at)
              SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM p133_assigned_agent_plan_changes WHERE result_id=?1)",
@@ -6855,7 +6876,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_agent_plan_changes(&mut self, task: &str, result: &str, actor: &str)
+    pub fn assigned_agent_plan_changes(&mut self, task: &str, result: &str, actor: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentPlanChanges>> {
         self.one("SELECT a.task_id,r.result_id,r.reviewer_id,p.digest,r.workflow_revision,r.reviewed_task_revision,
                     c.recorded_at,c.feedback
@@ -6870,7 +6891,7 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn assigned_agent_revision_decision(&mut self, task: &str, original: &str, draft: &str, actor: &str)
+    pub fn assigned_agent_revision_decision(&mut self, task: &str, original: &str, draft: &str, actor: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
         self.one(
             "SELECT a.task_id,d.original_result_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,p.reviewed_revision,
@@ -6890,7 +6911,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_assigned_agent_revision_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision)
+    pub fn insert_assigned_agent_revision_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision)
         -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p133_assigned_agent_revision_decisions(draft_id,decision,feedback,recorded_at)
@@ -6899,7 +6920,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_agent_revision_publication(&mut self, draft: &str)
+    pub fn assigned_agent_revision_publication(&mut self, draft: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentRevisionPublication>> {
         self.one(
             "SELECT a.task_id,d.id,d.original_result_id,d.digest,p.reviewer_id,p.workflow_revision,
@@ -6917,7 +6938,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_assigned_agent_revision_publication(&mut self, r: &crate::tasks::AssignedAgentRevisionPublication)
+    pub fn insert_assigned_agent_revision_publication(&mut self, r: &crate::tasks::AssignedAgentRevisionPublication)
         -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p133_assigned_agent_revision_publications(draft_id,reviewer_id,workflow_revision,
@@ -6926,7 +6947,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_agent_revision_draft(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDraft>> {
+    pub fn assigned_agent_revision_draft(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDraft>> {
         self.one(
             "SELECT id,admission_id,original_result_id,output,digest,preview_digest,saved_at
              FROM p133_assigned_agent_revision_drafts WHERE admission_id=?1",
@@ -6938,7 +6959,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_assigned_agent_revision_draft(&mut self, draft: &crate::tasks::AssignedAgentRevisionDraft) -> MiniResult<bool> {
+    pub fn insert_assigned_agent_revision_draft(&mut self, draft: &crate::tasks::AssignedAgentRevisionDraft) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p133_assigned_agent_revision_drafts(id,admission_id,original_result_id,output,digest,preview_digest,saved_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(admission_id) DO NOTHING",
@@ -6946,7 +6967,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_plan_successor_draft(&mut self, admission: &str, parent: &str)
+    pub fn assigned_plan_successor_draft(&mut self, admission: &str, parent: &str)
         -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorDraft>> {
         self.one(
             "SELECT id,admission_id,original_result_id,parent_id,output,digest,preview_digest,request_digest,saved_at
@@ -6959,7 +6980,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_assigned_plan_successor_draft(&mut self, d: &crate::tasks::AssignedPlanSuccessorDraft) -> MiniResult<bool> {
+    pub fn insert_assigned_plan_successor_draft(&mut self, d: &crate::tasks::AssignedPlanSuccessorDraft) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p137_assigned_plan_successor_drafts(id,admission_id,original_result_id,parent_id,output,digest,preview_digest,request_digest,saved_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(admission_id,parent_id) DO NOTHING",
@@ -6967,7 +6988,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_plan_successor_publication(&mut self, draft: &str) -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorPublication>> {
+    pub fn assigned_plan_successor_publication(&mut self, draft: &str) -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorPublication>> {
         self.one(
             "SELECT a.task_id,d.original_result_id,d.parent_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,
                     p.reviewed_revision,p.published_at,p.request_digest
@@ -6983,7 +7004,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn has_assigned_plan_published_child(&mut self, parent: &str) -> MiniResult<bool> {
+    pub fn has_assigned_plan_published_child(&mut self, parent: &str) -> MiniResult<bool> {
         Ok(self.one(
             "SELECT 1 FROM p137_assigned_plan_successor_drafts d
              JOIN p137_assigned_plan_successor_publications p ON p.draft_id=d.id WHERE d.parent_id=?1 LIMIT 1",
@@ -6991,7 +7012,7 @@ impl Tx for SqliteTx<'_> {
         )?.is_some())
     }
 
-    fn insert_assigned_plan_successor_publication(&mut self, p: &crate::tasks::AssignedPlanSuccessorPublication) -> MiniResult<bool> {
+    pub fn insert_assigned_plan_successor_publication(&mut self, p: &crate::tasks::AssignedPlanSuccessorPublication) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p137_assigned_plan_successor_publications(draft_id,reviewer_id,workflow_revision,reviewed_revision,published_at,request_digest)
              VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(draft_id) DO NOTHING",
@@ -6999,7 +7020,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn assigned_plan_successor_decision(&mut self, task: &str, original: &str, parent: &str, child: &str, actor: &str)
+    pub fn assigned_plan_successor_decision(&mut self, task: &str, original: &str, parent: &str, child: &str, actor: &str)
         -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
         self.one(
             "SELECT a.task_id,d.original_result_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,p.reviewed_revision,
@@ -7019,7 +7040,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_assigned_plan_successor_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision) -> MiniResult<bool> {
+    pub fn insert_assigned_plan_successor_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p137_assigned_plan_successor_decisions(draft_id,decision,feedback,recorded_at)
              VALUES (?1,?2,?3,?4) ON CONFLICT(draft_id) DO NOTHING",
@@ -7027,7 +7048,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn insert_assigned_agent_plan_changes(&mut self, result: &str, feedback: &str, at: i64) -> MiniResult<bool> {
+    pub fn insert_assigned_agent_plan_changes(&mut self, result: &str, feedback: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "INSERT INTO p133_assigned_agent_plan_changes(result_id,feedback,recorded_at)
              SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM p110_assigned_agent_plan_signoffs WHERE result_id=?1)",
@@ -7035,7 +7056,7 @@ impl Tx for SqliteTx<'_> {
         )? == 1)
     }
 
-    fn fixture_result_publication(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::result::Publication>> {
+    pub fn fixture_result_publication(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::result::Publication>> {
         self.one("SELECT job_id,actor_id,request_id,review_binding,approval_revision,sum,observed_at,published_at FROM p107_fixture_result_publications WHERE job_id=?1",
             [job], |r| Ok(crate::service::p107_fixture_dispatch::result::Publication {
                 job:r.get(0)?, actor:r.get(1)?, request:r.get(2)?, binding:r.get(3)?, approval_revision:r.get(4)?,
@@ -7043,113 +7064,113 @@ impl Tx for SqliteTx<'_> {
             }))
     }
 
-    fn insert_fixture_result_publication(&mut self, p: &crate::service::p107_fixture_dispatch::result::Publication) -> MiniResult<()> {
+    pub fn insert_fixture_result_publication(&mut self, p: &crate::service::p107_fixture_dispatch::result::Publication) -> MiniResult<()> {
         self.exec("INSERT INTO p107_fixture_result_publications(job_id,actor_id,request_id,review_binding,approval_revision,sum,observed_at,published_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![p.job,p.actor,p.request,p.binding,p.approval_revision,p.sum,p.observed_at,p.published_at])?;
         Ok(())
     }
 
-    fn latest_fixture_review(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
+    pub fn latest_fixture_review(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
         self.one(&format!("SELECT {FIXTURE_REVIEW_COLS} FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 ORDER BY revision DESC LIMIT 1"),
             [job], fixture_review_row)
     }
 
-    fn latest_fixture_replacement_goal(&mut self, job: &str) -> MiniResult<Option<String>> {
+    pub fn latest_fixture_replacement_goal(&mut self, job: &str) -> MiniResult<Option<String>> {
         self.one("SELECT replacement_goal_review_id FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 AND replacement_goal_review_id IS NOT NULL ORDER BY revision DESC LIMIT 1",
             [job], |r| r.get(0))
     }
 
-    fn fixture_review_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
+    pub fn fixture_review_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
         self.one(&format!("SELECT {FIXTURE_REVIEW_COLS} FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 AND actor_id=?2 AND request_id=?3"),
             params![job,actor,request], fixture_review_row)
     }
 
-    fn insert_fixture_review(&mut self, r: &crate::service::p107_fixture_dispatch::ReviewRevision) -> MiniResult<()> {
+    pub fn insert_fixture_review(&mut self, r: &crate::service::p107_fixture_dispatch::ReviewRevision) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO p107_fixture_dispatch_review_revisions({FIXTURE_REVIEW_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![r.job,r.revision,r.actor,r.request,r.binding,r.contract_binding,r.recorded_at,r.replacement_goal_review_id])?;
         Ok(())
     }
 
-    fn fixture_control_version(&mut self, job: &str) -> MiniResult<i64> {
+    pub fn fixture_control_version(&mut self, job: &str) -> MiniResult<i64> {
         Ok(self.one("SELECT version FROM p107_fixture_dispatch_controls WHERE job_id=?1 ORDER BY version DESC LIMIT 1", [job], |r| r.get(0))?.unwrap_or(0))
     }
 
-    fn fixture_control_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Control>> {
+    pub fn fixture_control_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Control>> {
         self.one("SELECT job_id,version,actor_id,request_id,action,binding,recorded_at FROM p107_fixture_dispatch_controls WHERE job_id=?1 AND actor_id=?2 AND request_id=?3",
             params![job,actor,request], |r| Ok(crate::service::p107_fixture_dispatch::Control {
                 job:r.get(0)?, version:r.get(1)?, actor:r.get(2)?, request:r.get(3)?, action:r.get(4)?, binding:r.get(5)?, at:r.get(6)?,
             }))
     }
 
-    fn insert_fixture_control(&mut self, c: &crate::service::p107_fixture_dispatch::Control) -> MiniResult<()> {
+    pub fn insert_fixture_control(&mut self, c: &crate::service::p107_fixture_dispatch::Control) -> MiniResult<()> {
         self.exec("INSERT INTO p107_fixture_dispatch_controls(job_id,version,actor_id,request_id,action,binding,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![c.job,c.version,c.actor,c.request,c.action,c.binding,c.at])?;
         Ok(())
     }
 
-    fn fixture_pool_policy_version(&mut self, pool: &str, team: &str) -> MiniResult<(i64, i64)> {
+    pub fn fixture_pool_policy_version(&mut self, pool: &str, team: &str) -> MiniResult<(i64, i64)> {
         let find = |this: &mut Self, scope| this.one(
             "SELECT version FROM p107_pool_policy_versions WHERE pool_id=?1 AND team_scope=?2",
             params![pool,scope], |r| r.get(0));
         Ok((find(self, "")?.unwrap_or(0), find(self, team)?.unwrap_or(0)))
     }
 
-    fn fixture_dispatch_for_order(&mut self, order: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
+    pub fn fixture_dispatch_for_order(&mut self, order: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
         self.one(&format!("SELECT {FIXTURE_DISPATCH_COLS} FROM p107_fixture_dispatches WHERE work_order_id=?1"), [order], fixture_dispatch_row)
     }
 
-    fn fixture_dispatch_for_job(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
+    pub fn fixture_dispatch_for_job(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
         self.one(&format!("SELECT {FIXTURE_DISPATCH_COLS} FROM p107_fixture_dispatches WHERE job_id=?1"), [job], fixture_dispatch_row)
     }
 
-    fn insert_fixture_dispatch(&mut self, d: &crate::service::p107_fixture_dispatch::Dispatch) -> MiniResult<()> {
+    pub fn insert_fixture_dispatch(&mut self, d: &crate::service::p107_fixture_dispatch::Dispatch) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO p107_fixture_dispatches({FIXTURE_DISPATCH_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![d.order,d.job,d.actor,d.request,d.fingerprint,d.binding,d.draft,d.queued_at])?;
         Ok(())
     }
 
-    fn goal_hold_by_binding(&mut self, binding: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+    pub fn goal_hold_by_binding(&mut self, binding: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
         self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE binding=?1"), [binding], goal_hold_row)
     }
 
-    fn last_released_goal_hold(&mut self, order: &str) -> MiniResult<Option<String>> {
+    pub fn last_released_goal_hold(&mut self, order: &str) -> MiniResult<Option<String>> {
         self.one("SELECT id FROM p67_goal_acceptance_holds WHERE work_order_id=?1 AND released_at IS NOT NULL
             ORDER BY released_at DESC, rowid DESC LIMIT 1", [order], |r| r.get(0))
     }
 
-    fn active_goal_hold(&mut self, order: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+    pub fn active_goal_hold(&mut self, order: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
         self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE work_order_id=?1 AND released_at IS NULL"), [order], goal_hold_row)
     }
 
-    fn goal_hold(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+    pub fn goal_hold(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
         self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE id=?1"), [id], goal_hold_row)
     }
 
-    fn insert_goal_hold(&mut self, h: &crate::service::portfolio::goal_change::team_review::holds::Hold) -> MiniResult<()> {
+    pub fn insert_goal_hold(&mut self, h: &crate::service::portfolio::goal_change::team_review::holds::Hold) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO p67_goal_acceptance_holds({GOAL_HOLD_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7)"),
             params![h.id,h.order,h.share,h.actor,h.binding,h.created_at,h.released_at])?;
         Ok(())
     }
 
-    fn release_goal_hold(&mut self, id: &str, now: i64) -> MiniResult<()> {
+    pub fn release_goal_hold(&mut self, id: &str, now: i64) -> MiniResult<()> {
         self.exec("UPDATE p67_goal_acceptance_holds SET released_at=?2 WHERE id=?1 AND released_at IS NULL", params![id,now])?;
         Ok(())
     }
 
-    fn goal_team_decision(&mut self, share: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Decision>> {
+    pub fn goal_team_decision(&mut self, share: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Decision>> {
         self.one("SELECT actor_id,binding,choice,reason,decided_at FROM p67_goal_team_decisions WHERE share_id=?1",
             [share], |r| Ok(crate::service::portfolio::goal_change::team_review::Decision {
                 actor:r.get(0)?, binding:r.get(1)?, choice:r.get(2)?, reason:r.get(3)?, decided_at:r.get(4)?,
             }))
     }
 
-    fn insert_goal_team_decision(&mut self, share: &str, d: &crate::service::portfolio::goal_change::team_review::Decision) -> MiniResult<()> {
+    pub fn insert_goal_team_decision(&mut self, share: &str, d: &crate::service::portfolio::goal_change::team_review::Decision) -> MiniResult<()> {
         self.exec("INSERT INTO p67_goal_team_decisions(share_id,actor_id,binding,choice,reason,decided_at) VALUES(?1,?2,?3,?4,?5,?6)",
             params![share,d.actor,d.binding,d.choice,d.reason,d.decided_at])?;
         Ok(())
     }
 
-    fn goal_reviews_for_team(&mut self, recipient: &str, org: &str, after: &str, limit: usize)
+    pub fn goal_reviews_for_team(&mut self, recipient: &str, org: &str, after: &str, limit: usize)
         -> MiniResult<Vec<crate::service::portfolio::goal_change::team_review::Share>> {
         self.many(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews
             WHERE recipient_workspace_id=?1 AND id>?2
@@ -7157,43 +7178,43 @@ impl Tx for SqliteTx<'_> {
             params![recipient, after, org, limit as i64], goal_review_share_row)
     }
 
-    fn goal_review_share(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>> {
+    pub fn goal_review_share(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>> {
         self.one(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews WHERE id=?1"), [id], goal_review_share_row)
     }
 
-    fn goal_review_share_for_team(&mut self, portfolio: &str, requestor: &str, revision: i64, recipient: &str)
+    pub fn goal_review_share_for_team(&mut self, portfolio: &str, requestor: &str, revision: i64, recipient: &str)
         -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>> {
         self.one(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews
             WHERE portfolio_id=?1 AND requester_workspace_id=?2 AND proposal_revision=?3 AND recipient_workspace_id=?4"),
             params![portfolio, requestor, revision, recipient], goal_review_share_row)
     }
 
-    fn insert_goal_review_share(&mut self, s: &crate::service::portfolio::goal_change::team_review::Share) -> MiniResult<()> {
+    pub fn insert_goal_review_share(&mut self, s: &crate::service::portfolio::goal_change::team_review::Share) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO p67_goal_team_reviews({GOAL_TEAM_REVIEW_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![s.id,s.portfolio,s.requester,s.revision,s.recipient,s.binding,s.projection.to_string(),s.shared_at])?;
         Ok(())
     }
 
-    fn latest_goal_proposal_revision(&mut self, portfolio: &str, workspace: &str) -> MiniResult<i64> {
+    pub fn latest_goal_proposal_revision(&mut self, portfolio: &str, workspace: &str) -> MiniResult<i64> {
         Ok(self.one("SELECT revision FROM p67_goal_proposals WHERE portfolio_id=?1 AND requesting_workspace_id=?2 ORDER BY revision DESC LIMIT 1",
             params![portfolio, workspace], |r| r.get(0))?.unwrap_or(0))
     }
 
-    fn goal_proposal(&mut self, portfolio: &str, workspace: &str, revision: i64)
+    pub fn goal_proposal(&mut self, portfolio: &str, workspace: &str, revision: i64)
         -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>> {
         self.one("SELECT author_id,request_id,revision,fingerprint,proposal_json,created_at FROM p67_goal_proposals
             WHERE portfolio_id=?1 AND requesting_workspace_id=?2 AND revision=?3",
             params![portfolio, workspace, revision], goal_proposal_row)
     }
 
-    fn goal_proposal_by_request(&mut self, portfolio: &str, workspace: &str, author: &str, request: &str)
+    pub fn goal_proposal_by_request(&mut self, portfolio: &str, workspace: &str, author: &str, request: &str)
         -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>> {
         self.one("SELECT author_id,request_id,revision,fingerprint,proposal_json,created_at FROM p67_goal_proposals
             WHERE portfolio_id=?1 AND requesting_workspace_id=?2 AND author_id=?3 AND request_id=?4",
             params![portfolio, workspace, author, request], goal_proposal_row)
     }
 
-    fn insert_goal_proposal(&mut self, portfolio: &str, workspace: &str, proposal: &crate::service::portfolio::goal_change::Proposal)
+    pub fn insert_goal_proposal(&mut self, portfolio: &str, workspace: &str, proposal: &crate::service::portfolio::goal_change::Proposal)
         -> MiniResult<()> {
         self.exec("INSERT INTO p67_goal_proposals(portfolio_id,requesting_workspace_id,revision,author_id,request_id,fingerprint,proposal_json,created_at)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -7202,7 +7223,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn offered_shared_action_fixtures(&mut self, org: &str, viewer: &str, after_owner: &str, after_revision: i64, limit: usize)
+    pub fn offered_shared_action_fixtures(&mut self, org: &str, viewer: &str, after_owner: &str, after_revision: i64, limit: usize)
         -> MiniResult<Vec<(String, String, i64)>> {
         self.many(
             "SELECT p.owner_workspace_id, w.name, p.revision
@@ -7215,7 +7236,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<Option<crate::service::shared_action_fixture::Publication>> {
+    pub fn shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<Option<crate::service::shared_action_fixture::Publication>> {
         let row: Option<(String, String, bool)> = self.tx.query_row(
             "SELECT audience_workspace_id, contract_json, retired FROM p66_shared_action_fixture_publications WHERE owner_workspace_id=?1 AND revision=?2",
             params![owner, revision], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -7226,7 +7247,7 @@ impl Tx for SqliteTx<'_> {
         }).transpose()
     }
 
-    fn insert_shared_action_fixture(&mut self, owner: &str, revision: i64, audience: &str, contract: &Value) -> MiniResult<()> {
+    pub fn insert_shared_action_fixture(&mut self, owner: &str, revision: i64, audience: &str, contract: &Value) -> MiniResult<()> {
         self.tx.execute(
             "INSERT INTO p66_shared_action_fixture_publications(owner_workspace_id, revision, audience_workspace_id, contract_json) VALUES(?1,?2,?3,?4)",
             params![owner, revision, audience, contract.to_string()],
@@ -7234,7 +7255,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn retire_shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<()> {
+    pub fn retire_shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<()> {
         self.tx.execute(
             "UPDATE p66_shared_action_fixture_publications SET retired=1 WHERE owner_workspace_id=?1 AND revision=?2",
             params![owner, revision],
@@ -7242,86 +7263,86 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn service_directory(&mut self, org: &str, ws: &str, lead: bool) -> MiniResult<Vec<ServiceRevision>> {
+    pub fn service_directory(&mut self, org: &str, ws: &str, lead: bool) -> MiniResult<Vec<ServiceRevision>> {
         self.many(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions s WHERE org_id=?1
           AND NOT EXISTS (SELECT 1 FROM agent_service_revisions n WHERE n.id=s.id AND n.revision>s.revision)
           AND ((?3 AND workspace_id=?2) OR (NOT retired AND EXISTS(
             SELECT 1 FROM json_each(s.spec_json, '$.requesterWorkspaceIds') WHERE value=?2)))
           ORDER BY created_at DESC,id DESC LIMIT 100"), params![org,ws,lead], service_revision)
     }
-    fn insert_service_rehearsal(&mut self, row: &p106_service_rehearsals::Publication) -> MiniResult<()> {
+    pub fn insert_service_rehearsal(&mut self, row: &p106_service_rehearsals::Publication) -> MiniResult<()> {
         p106_service_rehearsals::insert(self, row)
     }
-    fn service_rehearsal(&mut self, id: &str) -> MiniResult<Option<p106_service_rehearsals::Publication>> {
+    pub fn service_rehearsal(&mut self, id: &str) -> MiniResult<Option<p106_service_rehearsals::Publication>> {
         p106_service_rehearsals::get(self, id)
     }
-    fn service_rehearsal_by_request(&mut self, service: &str, author: &str, request: &str)
+    pub fn service_rehearsal_by_request(&mut self, service: &str, author: &str, request: &str)
         -> MiniResult<Option<p106_service_rehearsals::Publication>> {
         p106_service_rehearsals::by_request(self, service, author, request)
     }
-    fn service_pilot_plan(&mut self, publication: &str) -> MiniResult<Option<(String, String, i64)>> {
+    pub fn service_pilot_plan(&mut self, publication: &str) -> MiniResult<Option<(String, String, i64)>> {
         self.one("SELECT digest, snapshot_json, shared_at FROM service_pilot_plans WHERE publication_id=?1",
             params![publication], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
-    fn insert_service_pilot_plan(&mut self, publication: &str, digest: &str, snapshot: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_service_pilot_plan(&mut self, publication: &str, digest: &str, snapshot: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO service_pilot_plans(publication_id,digest,snapshot_json,shared_at) VALUES (?1,?2,?3,?4)",
             params![publication, digest, snapshot, at])?;
         Ok(())
     }
-    fn service_pilot_plan_decisions(&mut self, publication: &str) -> MiniResult<Vec<(String, String, i64)>> {
+    pub fn service_pilot_plan_decisions(&mut self, publication: &str) -> MiniResult<Vec<(String, String, i64)>> {
         self.many("SELECT role, choice, recorded_at FROM service_pilot_plan_decisions WHERE publication_id=?1 ORDER BY role",
             params![publication], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
     }
-    fn insert_service_pilot_plan_decision(&mut self, publication: &str, role: &str, choice: &str, at: i64) -> MiniResult<()> {
+    pub fn insert_service_pilot_plan_decision(&mut self, publication: &str, role: &str, choice: &str, at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO service_pilot_plan_decisions(publication_id,role,choice,recorded_at) VALUES (?1,?2,?3,?4)",
             params![publication, role, choice, at])?;
         Ok(())
     }
-    fn service_rehearsal_decision(&mut self, id: &str) -> MiniResult<Option<(String, i64, Option<String>)>> {
+    pub fn service_rehearsal_decision(&mut self, id: &str) -> MiniResult<Option<(String, i64, Option<String>)>> {
         p106_service_rehearsals::decision(self, id)
     }
-    fn insert_service_rehearsal_decision(&mut self, id: &str, action: &str, at: i64, feedback: Option<&str>) -> MiniResult<()> {
+    pub fn insert_service_rehearsal_decision(&mut self, id: &str, action: &str, at: i64, feedback: Option<&str>) -> MiniResult<()> {
         p106_service_rehearsals::insert_decision(self, id, action, at, feedback)
     }
-    fn service_rehearsal_summaries(
+    pub fn service_rehearsal_summaries(
         &mut self, direction: p106_service_rehearsals::ReviewDirection, ws: &str, actor: &str,
         before_at: i64, before_id: &str, limit: i64,
     ) -> MiniResult<Vec<p106_service_rehearsals::ReviewSummary>> {
         p106_service_rehearsals::summaries(self, direction, ws, actor, before_at, before_id, limit)
     }
-    fn insert_assignment_offer(&mut self, row: &AssignmentOffer) -> MiniResult<()> {
+    pub fn insert_assignment_offer(&mut self, row: &AssignmentOffer) -> MiniResult<()> {
         self.exec("INSERT INTO work_order_assignment_offers(id,order_id,lead_id,nominee_id,request_id,review_binding,created_at,expires_at,state)
             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![row.id,row.order,row.lead,row.nominee,row.request,row.review_binding,row.created_at,row.expires_at,row.state])?;
         Ok(())
     }
-    fn assignment_offer(&mut self, order: &str, offer: &str) -> MiniResult<Option<AssignmentOffer>> {
+    pub fn assignment_offer(&mut self, order: &str, offer: &str) -> MiniResult<Option<AssignmentOffer>> {
         self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND id=?2"), params![order,offer], assignment_offer_row)
     }
-    fn assignment_offer_receipt(&mut self, order: &str, lead: &str, request: &str) -> MiniResult<Option<AssignmentOffer>> {
+    pub fn assignment_offer_receipt(&mut self, order: &str, lead: &str, request: &str) -> MiniResult<Option<AssignmentOffer>> {
         self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND lead_id=?2 AND request_id=?3"),
             params![order,lead,request], assignment_offer_row)
     }
-    fn recent_assignment_offer(&mut self, order: &str, actor: &str, incoming: bool) -> MiniResult<Option<AssignmentOffer>> {
+    pub fn recent_assignment_offer(&mut self, order: &str, actor: &str, incoming: bool) -> MiniResult<Option<AssignmentOffer>> {
         let column = if incoming { "nominee_id" } else { "lead_id" };
         self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND {column}=?2 ORDER BY created_at DESC, id DESC LIMIT 1"),
             params![order,actor], assignment_offer_row)
     }
-    fn has_open_assignment_offer(&mut self, order: &str, now: i64) -> MiniResult<bool> {
+    pub fn has_open_assignment_offer(&mut self, order: &str, now: i64) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM work_order_assignment_offers WHERE order_id=?1 AND state='offered' AND expires_at>?2 LIMIT 1",
             params![order,now], |_| Ok(()))?.is_some())
     }
-    fn accept_assignment_offer(&mut self, order: &str, offer: &str, nominee: &str, now: i64) -> MiniResult<bool> {
+    pub fn accept_assignment_offer(&mut self, order: &str, offer: &str, nominee: &str, now: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE work_order_assignment_offers SET state='accepted'
             WHERE order_id=?1 AND id=?2 AND nominee_id=?3 AND state='offered' AND expires_at>?4",
             params![order,offer,nominee,now])? > 0)
     }
-    fn dismiss_assignment_offer(&mut self, order: &str, offer: &str, state: &str, now: i64) -> MiniResult<bool> {
+    pub fn dismiss_assignment_offer(&mut self, order: &str, offer: &str, state: &str, now: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE work_order_assignment_offers SET state=?3 WHERE order_id=?1 AND id=?2
             AND state='offered' AND expires_at>?4 AND ?3 IN ('declined','withdrawn')",
             params![order,offer,state,now])? > 0)
     }
-    fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
+    pub fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
             params![
@@ -7332,24 +7353,24 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>> {
+    pub fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>> {
         self.one(&format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE id = ?1"), [id], work_order_row)
     }
-    fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>> {
+    pub fn work_order_by_key(&mut self, from_workspace_id: &str, dedupe_key: &str) -> MiniResult<Option<WorkOrderRow>> {
         self.one(
             &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 AND dedupe_key = ?2"),
             [from_workspace_id, dedupe_key],
             work_order_row,
         )
     }
-    fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>> {
+    pub fn work_orders_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkOrderRow>> {
         self.many(
             &format!("SELECT {WORK_ORDER_COLS} FROM work_orders WHERE from_workspace_id = ?1 OR to_workspace_id = ?1 ORDER BY created_at DESC, id DESC"),
             [workspace_id],
             work_order_row,
         )
     }
-    fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool> {
+    pub fn update_work_order(&mut self, w: &WorkOrderRow, was: WorkOrderStatus) -> MiniResult<bool> {
         Ok(self.exec(
             "UPDATE work_orders SET status = ?3, decided_by = ?4, decided_at = ?5, owner_user_id = ?6, bot_id = ?7, result_json = ?8, history_json = ?9, updated_at = ?10 WHERE id = ?1 AND status = ?2",
             params![
@@ -7359,32 +7380,32 @@ impl Tx for SqliteTx<'_> {
         )? > 0)
     }
 
-    fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
+    pub fn release_insert_record(&mut self, r: &crate::release_decision::RecordRow) -> MiniResult<()> {
         self.release_insert_record_sql(r)
     }
-    fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>> {
+    pub fn release_record(&mut self, id: &str) -> MiniResult<Option<crate::release_decision::RecordRow>> {
         self.release_record_sql(id)
     }
-    fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>> {
+    pub fn release_records_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::release_decision::RecordRow>> {
         self.release_records_for_org_sql(org_id)
     }
-    fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool> {
+    pub fn release_freeze(&mut self, id: &str, version: i64, outcome: &str, at: i64) -> MiniResult<bool> {
         self.release_freeze_sql(id, version, outcome, at)
     }
-    fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()> {
+    pub fn release_insert_version(&mut self, v: &crate::release_decision::VersionRow) -> MiniResult<()> {
         self.release_insert_version_sql(v)
     }
-    fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>> {
+    pub fn release_versions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::VersionRow>> {
         self.release_versions_sql(record_id)
     }
-    fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()> {
+    pub fn release_insert_action(&mut self, a: &crate::release_decision::ActionRow) -> MiniResult<()> {
         self.release_insert_action_sql(a)
     }
-    fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>> {
+    pub fn release_actions(&mut self, record_id: &str) -> MiniResult<Vec<crate::release_decision::ActionRow>> {
         self.release_actions_sql(record_id)
     }
 
-    fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>> {
+    pub fn kits_latest(&mut self, org_id: &str) -> MiniResult<Vec<KitRow>> {
         self.many(
             &format!(
                 "SELECT {KIT_COLS} FROM kits k WHERE org_id = ?1 AND retracted_at IS NULL \
@@ -7395,20 +7416,20 @@ impl Tx for SqliteTx<'_> {
             kit_row,
         )
     }
-    fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>> {
+    pub fn kit_versions(&mut self, org_id: &str, name: &str) -> MiniResult<Vec<KitRow>> {
         self.many(
             &format!("SELECT {KIT_COLS} FROM kits WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL ORDER BY version DESC"),
             [org_id, name],
             kit_row,
         )
     }
-    fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
+    pub fn kit_max_version(&mut self, org_id: &str, name: &str) -> MiniResult<i64> {
         let rows = self.many("SELECT MAX(version) FROM kits WHERE org_id = ?1 AND name = ?2", [org_id, name], |r| {
             r.get::<_, Option<i64>>(0)
         })?;
         Ok(rows.into_iter().flatten().next().unwrap_or(0))
     }
-    fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()> {
+    pub fn insert_kit(&mut self, k: &KitRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO kits(org_id, name, version, description, body, created_by, created_at, retracted_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,NULL)",
@@ -7416,19 +7437,19 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+    pub fn retract_kit(&mut self, org_id: &str, name: &str, at: i64) -> MiniResult<u64> {
         self.exec(
             "UPDATE kits SET retracted_at = ?3 WHERE org_id = ?1 AND name = ?2 AND retracted_at IS NULL",
             params![org_id, name, at],
         )
     }
-    fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>> {
+    pub fn joint_run(&mut self, org_id: &str, id: &str) -> MiniResult<Option<JointRunRow>> {
         Ok(self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 AND id = ?2"), [org_id, id], joint_run_row)?.into_iter().next())
     }
-    fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>> {
+    pub fn joint_runs_for_org(&mut self, org_id: &str) -> MiniResult<Vec<JointRunRow>> {
         self.many(&format!("SELECT {JOINT_RUN_COLS} FROM joint_runs WHERE org_id = ?1 ORDER BY created_at DESC, id"), [org_id], joint_run_row)
     }
-    fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()> {
+    pub fn put_joint_run(&mut self, r: &JointRunRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO joint_runs(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(org_id, id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
@@ -7436,17 +7457,17 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>> {
+    pub fn boundary_release(&mut self, id: &str) -> MiniResult<Option<BoundaryReleaseRow>> {
         Ok(self.many(&format!("SELECT {BOUNDARY_RELEASE_COLS} FROM boundary_releases WHERE id = ?1"), [id], boundary_release_row)?.into_iter().next())
     }
-    fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>> {
+    pub fn boundary_releases_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<BoundaryReleaseRow>> {
         self.many(
             &format!("SELECT {BOUNDARY_RELEASE_COLS} FROM boundary_releases WHERE work_order_id = ?1 ORDER BY created_at DESC, id"),
             [work_order_id],
             boundary_release_row,
         )
     }
-    fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()> {
+    pub fn put_boundary_release(&mut self, r: &BoundaryReleaseRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO boundary_releases(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
@@ -7454,17 +7475,17 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>> {
+    pub fn evidence_grant(&mut self, id: &str) -> MiniResult<Option<EvidenceGrantRow>> {
         Ok(self.many(&format!("SELECT {EVIDENCE_GRANT_COLS} FROM evidence_grants WHERE id = ?1"), [id], evidence_grant_row)?.into_iter().next())
     }
-    fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>> {
+    pub fn evidence_grants_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Vec<EvidenceGrantRow>> {
         self.many(
             &format!("SELECT {EVIDENCE_GRANT_COLS} FROM evidence_grants WHERE work_order_id = ?1 ORDER BY created_at DESC, id DESC"),
             [work_order_id],
             evidence_grant_row,
         )
     }
-    fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()> {
+    pub fn put_evidence_grant(&mut self, r: &EvidenceGrantRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO evidence_grants(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
@@ -7472,13 +7493,13 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>> {
+    pub fn deliverable_for_work_order(&mut self, work_order_id: &str) -> MiniResult<Option<DeliverableRow>> {
         Ok(self
             .many(&format!("SELECT {DELIVERABLE_COLS} FROM deliverables WHERE work_order_id = ?1"), [work_order_id], deliverable_row)?
             .into_iter()
             .next())
     }
-    fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()> {
+    pub fn put_deliverable(&mut self, r: &DeliverableRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO deliverables(org_id, id, work_order_id, state, body, created_at, updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) \
              ON CONFLICT(work_order_id) DO UPDATE SET state = excluded.state, body = excluded.body, updated_at = excluded.updated_at",
@@ -7486,95 +7507,95 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+    pub fn kit_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT DISTINCT name FROM kits WHERE org_id = ?1 AND retracted_at IS NULL", [org_id], |r| r.get(0))
     }
-    fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+    pub fn skill_names(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT DISTINCT name FROM skills WHERE org_id = ?1 AND retracted_at IS NULL",
             [org_id],
             |r| r.get(0),
         )
     }
-    fn webhooks_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WebhookRow>> {
+    pub fn webhooks_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WebhookRow>> {
         self.many("SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at FROM org_webhooks WHERE org_id=?1 ORDER BY created_at,id",[org_id],webhook_row)
     }
-    fn webhook_by_id(&mut self, org_id: &str, id: &str) -> MiniResult<Option<WebhookRow>> {
+    pub fn webhook_by_id(&mut self, org_id: &str, id: &str) -> MiniResult<Option<WebhookRow>> {
         self.one("SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at FROM org_webhooks WHERE org_id=?1 AND id=?2",params![org_id,id],webhook_row)
     }
-    fn insert_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
+    pub fn insert_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
         self.exec("INSERT INTO org_webhooks(id,org_id,url,description,secret,events_json,enabled,created_by,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![w.id,w.org_id,w.url,w.description,w.secret,js(&w.events),w.enabled as i64,w.created_by,w.created_at])?; Ok(())
     }
-    fn update_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
+    pub fn update_webhook(&mut self, w: &WebhookRow) -> MiniResult<()> {
         self.exec("UPDATE org_webhooks SET url=?3,description=?4,secret=?5,events_json=?6,enabled=?7 WHERE org_id=?1 AND id=?2",params![w.org_id,w.id,w.url,w.description,w.secret,js(&w.events),w.enabled as i64])?; Ok(())
     }
-    fn delete_webhook(&mut self, org_id: &str, id: &str) -> MiniResult<u64> { self.exec("DELETE FROM org_webhooks WHERE org_id=?1 AND id=?2",params![org_id,id]) }
-    fn insert_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<()> {
+    pub fn delete_webhook(&mut self, org_id: &str, id: &str) -> MiniResult<u64> { self.exec("DELETE FROM org_webhooks WHERE org_id=?1 AND id=?2",params![org_id,id]) }
+    pub fn insert_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<()> {
         self.exec("INSERT INTO webhook_deliveries(id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",params![d.id,d.webhook_id,d.org_id,d.event_action,js(&d.payload),d.signature,d.status,d.attempts,d.last_error,d.created_at,d.delivered_at])?; Ok(())
     }
-    fn webhook_deliveries(&mut self, org_id: &str, webhook_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
+    pub fn webhook_deliveries(&mut self, org_id: &str, webhook_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
         self.many("SELECT id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at FROM webhook_deliveries WHERE org_id=?1 AND webhook_id=?2 ORDER BY created_at DESC,id DESC LIMIT ?3",params![org_id,webhook_id,limit],webhook_delivery_row)
     }
-    fn pending_webhook_deliveries(&mut self, org_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
+    pub fn pending_webhook_deliveries(&mut self, org_id: &str, limit: i64) -> MiniResult<Vec<WebhookDeliveryRow>> {
         self.many("SELECT id,webhook_id,org_id,event_action,payload_json,signature,status,attempts,last_error,created_at,delivered_at FROM webhook_deliveries WHERE org_id=?1 AND status='pending' ORDER BY created_at,id LIMIT ?2",params![org_id,limit],webhook_delivery_row)
     }
-    fn update_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<u64> {
+    pub fn update_webhook_delivery(&mut self, d: &WebhookDeliveryRow) -> MiniResult<u64> {
         self.exec("UPDATE webhook_deliveries SET status=?3,attempts=?4,last_error=?5,delivered_at=?6 WHERE org_id=?1 AND id=?2",params![d.org_id,d.id,d.status,d.attempts,d.last_error,d.delivered_at])
     }
-    fn access_reviews_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AccessReviewRow>> {
+    pub fn access_reviews_for_org(&mut self, org_id: &str) -> MiniResult<Vec<AccessReviewRow>> {
         self.many("SELECT id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at FROM access_reviews WHERE org_id=?1 ORDER BY created_at DESC,id DESC",[org_id],access_review_row)
     }
-    fn access_review_by_id(&mut self, id: &str) -> MiniResult<Option<AccessReviewRow>> {
+    pub fn access_review_by_id(&mut self, id: &str) -> MiniResult<Option<AccessReviewRow>> {
         self.one("SELECT id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at FROM access_reviews WHERE id=?1",[id],access_review_row)
     }
-    fn insert_access_review(&mut self, r: &AccessReviewRow) -> MiniResult<()> {
+    pub fn insert_access_review(&mut self, r: &AccessReviewRow) -> MiniResult<()> {
         self.exec("INSERT INTO access_reviews(id,org_id,scope_kind,scope_id,title,status,due_at,created_by,created_at,closed_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",params![r.id,r.org_id,r.scope_kind,r.scope_id,r.title,r.status,r.due_at,r.created_by,r.created_at,r.closed_at])?; Ok(())
     }
-    fn close_access_review(&mut self, id: &str, at: i64) -> MiniResult<()> { self.exec("UPDATE access_reviews SET status='closed',closed_at=?2 WHERE id=?1 AND status='open'",params![id,at])?; Ok(()) }
-    fn access_review_items(&mut self, review_id: &str) -> MiniResult<Vec<AccessReviewItemRow>> {
+    pub fn close_access_review(&mut self, id: &str, at: i64) -> MiniResult<()> { self.exec("UPDATE access_reviews SET status='closed',closed_at=?2 WHERE id=?1 AND status='open'",params![id,at])?; Ok(()) }
+    pub fn access_review_items(&mut self, review_id: &str) -> MiniResult<Vec<AccessReviewItemRow>> {
         self.many("SELECT review_id,user_id,role_snapshot,decision,reviewer_id,note,decided_at FROM access_review_items WHERE review_id=?1 ORDER BY user_id",[review_id],access_review_item_row)
     }
-    fn insert_access_review_item(&mut self, i: &AccessReviewItemRow) -> MiniResult<()> {
+    pub fn insert_access_review_item(&mut self, i: &AccessReviewItemRow) -> MiniResult<()> {
         self.exec("INSERT INTO access_review_items(review_id,user_id,role_snapshot,decision,reviewer_id,note,decided_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![i.review_id,i.user_id,i.role_snapshot,i.decision,i.reviewer_id,i.note,i.decided_at])?; Ok(())
     }
-    fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
+    pub fn decide_access_review_item(&mut self, review_id: &str, user_id: &str, decision: &str, reviewer_id: &str, note: &str, at: i64) -> MiniResult<u64> {
         self.exec("UPDATE access_review_items SET decision=?3,reviewer_id=?4,note=?5,decided_at=?6 WHERE review_id=?1 AND user_id=?2",params![review_id,user_id,decision,reviewer_id,note,at])
     }
-    fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()> {
+    pub fn insert_access_notice(&mut self, n: &AccessNotice) -> MiniResult<()> {
         self.exec("INSERT INTO access_notices(id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![n.id,n.user_id,n.org_id,n.scope_kind,n.scope_id,n.scope_name,n.removed_by,n.via,n.at])?; Ok(())
     }
-    fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
+    pub fn access_notices_for_user(&mut self, user_id: &str) -> MiniResult<Vec<AccessNotice>> {
         self.many("SELECT id,user_id,org_id,scope_kind,scope_id,scope_name,removed_by,via,at FROM access_notices WHERE user_id=?1 ORDER BY at DESC,id DESC LIMIT 100",[user_id],access_notice_row)
     }
-    fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_access_notice(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM access_notices WHERE id=?1",[id])?; Ok(())
     }
-    fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
+    pub fn scoped_skills_latest(&mut self, org_id: &str, scope_kind: &str, scope_id: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(
             "SELECT s.org_id,s.scope_kind,s.scope_id,s.name,s.version,s.description,s.body,s.created_by,s.created_at,s.retracted_at \
              FROM scoped_skills s WHERE s.org_id=?1 AND s.scope_kind=?2 AND s.scope_id=?3 AND s.retracted_at IS NULL \
              AND s.version=(SELECT MAX(version) FROM scoped_skills WHERE org_id=s.org_id AND scope_kind=s.scope_kind AND scope_id=s.scope_id AND name=s.name AND retracted_at IS NULL) ORDER BY s.name",
             params![org_id, scope_kind, scope_id], scoped_skill_row)
     }
-    fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>> {
+    pub fn scoped_skill_versions(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<Vec<ScopedSkillRow>> {
         self.many(
             "SELECT org_id,scope_kind,scope_id,name,version,description,body,created_by,created_at,retracted_at \
              FROM scoped_skills WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4 ORDER BY version DESC",
             params![org_id, scope_kind, scope_id, name], scoped_skill_row)
     }
-    fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64> {
+    pub fn scoped_skill_max_version(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str) -> MiniResult<i64> {
         let rows = self.many("SELECT MAX(version) FROM scoped_skills WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4", params![org_id, scope_kind, scope_id, name], |r| r.get::<_, Option<i64>>(0))?;
         Ok(rows.into_iter().flatten().next().unwrap_or(0))
     }
-    fn insert_scoped_skill(&mut self, s: &ScopedSkillRow) -> MiniResult<()> {
+    pub fn insert_scoped_skill(&mut self, s: &ScopedSkillRow) -> MiniResult<()> {
         self.exec("INSERT INTO scoped_skills(org_id,scope_kind,scope_id,name,version,description,body,created_by,created_at,retracted_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,NULL)", params![s.org_id,s.scope_kind,s.scope_id,s.name,s.version,s.description,s.body,s.created_by,s.created_at])?;
         Ok(())
     }
-    fn retract_scoped_skill(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str, at: i64) -> MiniResult<u64> {
+    pub fn retract_scoped_skill(&mut self, org_id: &str, scope_kind: &str, scope_id: &str, name: &str, at: i64) -> MiniResult<u64> {
         self.exec("UPDATE scoped_skills SET retracted_at=?5 WHERE org_id=?1 AND scope_kind=?2 AND scope_id=?3 AND name=?4 AND retracted_at IS NULL", params![org_id,scope_kind,scope_id,name,at])
     }
 
-    fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>> {
+    pub fn board_templates(&mut self, org_id: &str) -> MiniResult<Vec<BoardTemplateRow>> {
         self.many(
             &format!(
                 "SELECT {BTPL_COLS} FROM board_templates WHERE org_id = ?1 ORDER BY created_at, id"
@@ -7583,26 +7604,26 @@ impl Tx for SqliteTx<'_> {
             btpl_row,
         )
     }
-    fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>> {
+    pub fn board_template(&mut self, id: &str) -> MiniResult<Option<BoardTemplateRow>> {
         self.one(
             &format!("SELECT {BTPL_COLS} FROM board_templates WHERE id = ?1"),
             [id],
             btpl_row,
         )
     }
-    fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()> {
+    pub fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO board_templates(id, org_id, name, description, config_json, created_by, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![t.id, t.org_id, t.name, t.description, js(&t.config), t.created_by, t.created_at],
         )?;
         Ok(())
     }
-    fn delete_board_template(&mut self, id: &str) -> MiniResult<()> {
+    pub fn delete_board_template(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM board_templates WHERE id = ?1", [id])?;
         Ok(())
     }
 
-    fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>> {
+    pub fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>> {
         self.one(
             "SELECT org_id, issuer_url, authorization_endpoint, token_endpoint, client_id, client_secret, scopes, default_role, allow_jit, enabled, updated_by, updated_at FROM org_sso WHERE org_id = ?1",
             [org_id],
@@ -7625,7 +7646,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()> {
+    pub fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO org_sso(org_id, issuer_url, authorization_endpoint, token_endpoint, client_id, client_secret, scopes, default_role, allow_jit, enabled, updated_by, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
@@ -7659,7 +7680,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>> {
+    pub fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>> {
         self.one(
             "SELECT org_id, provider_issuer, subject, user_id, email, created_at FROM user_identities WHERE org_id = ?1 AND subject = ?2",
             params![org_id, subject],
@@ -7676,7 +7697,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()> {
+    pub fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO user_identities(org_id, provider_issuer, subject, user_id, email, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -7689,7 +7710,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>> {
+    pub fn walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>> {
         self.one(
             &format!("SELECT started, portal_epoch, revision, step, expires_at FROM walkthrough_share_receipts WHERE {COLLAB_ROOM_WHERE} AND actor_id = ?6 AND operation_id = ?7"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation],
@@ -7697,7 +7718,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str, r: &WalkthroughShareReceipt, now: i64) -> MiniResult<()> {
+    pub fn insert_walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str, r: &WalkthroughShareReceipt, now: i64) -> MiniResult<()> {
         self.exec("DELETE FROM walkthrough_share_receipts WHERE expires_at <= ?1", params![now])?;
         self.exec(
             "INSERT INTO walkthrough_share_receipts(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id, started, portal_epoch, revision, step, expires_at)
@@ -7707,7 +7728,7 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn canvas_workshop_live_entries(&mut self, k: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>> {
+    pub fn canvas_workshop_live_entries(&mut self, k: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>> {
         self.many(
             &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = 'e' AND tomb = 0 ORDER BY seq LIMIT 2001"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
@@ -7715,7 +7736,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str) -> MiniResult<Option<(String, String)>> {
+    pub fn canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str) -> MiniResult<Option<(String, String)>> {
         self.one(
             &format!("SELECT seal, counted_json FROM canvas_workshop_close_receipts WHERE {COLLAB_ROOM_WHERE} AND workshop_id = ?6"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, workshop],
@@ -7723,7 +7744,7 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
-    fn insert_canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str, seal: &str, counted: &str) -> MiniResult<()> {
+    pub fn insert_canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str, seal: &str, counted: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO canvas_workshop_close_receipts(org_id, scope_kind, scope_id, app_id, room, workshop_id, seal, counted_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, workshop, seal, counted],
@@ -7731,96 +7752,42 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn collab_room_head(&mut self, k: &CollabRoomKey) -> MiniResult<Option<i64>> {
+    pub fn collab_room_head(&mut self, k: &CollabRoomKey) -> MiniResult<Option<i64>> {
         self.one(
             &format!("SELECT head FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
             |r| r.get(0),
         )
     }
-    fn collab_room_cursor(&mut self, k: &CollabRoomKey) -> MiniResult<Option<(i64, String)>> {
+    pub fn collab_room_cursor(&mut self, k: &CollabRoomKey) -> MiniResult<Option<(i64, String)>> {
         self.one(
             &format!("SELECT head, generation FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
-    fn collab_room_create(&mut self, k: &CollabRoomKey, created_at: i64) -> MiniResult<()> {
+    pub fn collab_room_create(&mut self, k: &CollabRoomKey, created_at: i64) -> MiniResult<()> {
         self.exec(
             "INSERT OR IGNORE INTO collab_rooms(org_id, scope_kind, scope_id, app_id, room, head, created_at, generation) VALUES (?1,?2,?3,?4,?5,0,?6,hex(randomblob(16)))",
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, created_at],
         )?;
         Ok(())
     }
-    fn collab_room_set_head(&mut self, k: &CollabRoomKey, head: i64) -> MiniResult<()> {
-        self.exec(
-            &format!("UPDATE collab_rooms SET head = ?6 WHERE {COLLAB_ROOM_WHERE}"),
-            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, head],
-        )?;
-        Ok(())
-    }
-    fn collab_entry(&mut self, k: &CollabRoomKey, ns: &str, key: &str) -> MiniResult<Option<CollabEntryRow>> {
+    pub fn collab_entry(&mut self, k: &CollabRoomKey, ns: &str, key: &str) -> MiniResult<Option<CollabEntryRow>> {
         self.one(
             &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = ?6 AND key = ?7"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, ns, key],
             collab_entry_row,
         )
     }
-    fn collab_entries_since(&mut self, k: &CollabRoomKey, since: i64) -> MiniResult<Vec<CollabEntryRow>> {
+    pub fn collab_entries_since(&mut self, k: &CollabRoomKey, since: i64) -> MiniResult<Vec<CollabEntryRow>> {
         self.many(
             &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND seq > ?6 ORDER BY seq"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, since],
             collab_entry_row,
         )
     }
-    fn collab_put_entry(&mut self, k: &CollabRoomKey, e: &CollabEntryRow) -> MiniResult<()> {
-        let prev: Option<(bool, i64)> = self.one(
-            &format!(
-                "SELECT tomb, LENGTH(CAST(value_json AS BLOB)) + LENGTH(CAST(field_versions_json AS BLOB)) \
-                 FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = ?6 AND key = ?7"
-            ),
-            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key],
-            |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?)),
-        )?;
-        let (prev_tomb, prev_bytes) = match prev {
-            Some((t, b)) => (Some(t), b),
-            None => (None, 0),
-        };
-        self.collab_put_entry_tracked(k, e, prev_tomb, prev_bytes)
-    }
-    fn collab_put_entry_tracked(
-        &mut self,
-        k: &CollabRoomKey,
-        e: &CollabEntryRow,
-        prev_tomb: Option<bool>,
-        prev_bytes: i64,
-    ) -> MiniResult<()> {
-        let val_json = js(&e.value);
-        let fv_json = js(&e.field_versions);
-        let new_bytes = (val_json.len() + fv_json.len()) as i64;
-        self.exec(
-            "INSERT INTO collab_entries(org_id, scope_kind, scope_id, app_id, room, ns, key, value_json, seq, by_user, at, tomb, field_versions_json) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
-             ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, ns, key) DO UPDATE SET \
-             value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
-            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, val_json, e.seq, e.by_user, e.at, e.tomb as i64, fv_json],
-        )?;
-        let old_live = prev_tomb == Some(false);
-        let new_live = !e.tomb;
-        let delta_count = (new_live as i64) - (old_live as i64);
-        let delta_bytes = (if new_live { new_bytes } else { 0 }) - (if old_live { prev_bytes } else { 0 });
-        if delta_count != 0 || delta_bytes != 0 {
-            self.exec(
-                &format!(
-                    "UPDATE collab_rooms SET live_count = MAX(0, live_count + ?6), live_bytes = MAX(0, live_bytes + ?7) \
-                     WHERE {COLLAB_ROOM_WHERE}"
-                ),
-                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, delta_count, delta_bytes],
-            )?;
-        }
-        Ok(())
-    }
-    fn collab_put_entry_raw(
+    pub fn collab_put_entry_raw(
         &mut self,
         k: &CollabRoomKey,
         e: &CollabEntryRow,
@@ -7836,7 +7803,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn collab_room_finish_batch(
+    pub fn collab_room_finish_batch(
         &mut self,
         k: &CollabRoomKey,
         head: i64,
@@ -7856,34 +7823,25 @@ impl Tx for SqliteTx<'_> {
             )?
             .unwrap_or((0, 0)))
     }
-    fn collab_room_usage(&mut self, k: &CollabRoomKey) -> MiniResult<(i64, i64)> {
-        Ok(self
-            .one(
-                &format!("SELECT live_count, live_bytes FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
-                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?
-            .unwrap_or((0, 0)))
-    }
-    fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
+    pub fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
         self.exec(
             &format!("DELETE FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 1 AND at < ?6"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
         )
     }
-    fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
+    pub fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
         // entries go with the room (ON DELETE CASCADE)
         Ok(self.exec(
             &format!("DELETE FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
         )? > 0)
     }
-    fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()> {
+    pub fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![scope_kind, scope_id])?;
         Ok(())
     }
 
-    fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
+    pub fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
         let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
         let n = self.exec_dirty_targeted(
             false,
@@ -7898,7 +7856,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
+    pub fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
         let owner = address.owner();
         let added = self.exec_dirty_targeted(
             false,
@@ -7916,7 +7874,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(added)
     }
-    fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
+    pub fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
         let removed = self.exec_dirty_targeted(
             false,
             "DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2",
@@ -7941,7 +7899,7 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(removed)
     }
-    fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>> {
+    pub fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>> {
         let (kind, id, _) = scope_cols(org, scope);
         self.one(
             &format!(
@@ -7952,27 +7910,27 @@ impl Tx for SqliteTx<'_> {
             conversation_row,
         )
     }
-    fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
+    pub fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
     }
-    fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>> {
+    pub fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(
             &format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE org_id = ?1 AND created_by = ?2 AND client_id = ?3"),
             params![org, created_by, client_id],
             conversation_row,
         )
     }
-    fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>> {
+    pub fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE org_id = ?1 AND dm_key = ?2"), params![org, dm_key], conversation_row)
     }
-    fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>> {
+    pub fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>> {
         self.many(
             "SELECT address, read_seq, from_seq FROM conversation_members WHERE conversation_id = ?1 ORDER BY joined_at, address",
             params![id],
             |r| Ok(ConversationMember { address: parse_col(r, 0, address_of)?, read_seq: r.get(1)?, from_seq: r.get(2)? }),
         )
     }
-    fn conversation_members_of(&mut self, ids: &[&str]) -> MiniResult<Vec<(String, ConversationMember)>> {
+    pub fn conversation_members_of(&mut self, ids: &[&str]) -> MiniResult<Vec<(String, ConversationMember)>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -7984,7 +7942,7 @@ impl Tx for SqliteTx<'_> {
             |r| Ok((r.get(0)?, ConversationMember { address: parse_col(r, 1, address_of)?, read_seq: r.get(2)?, from_seq: r.get(3)? })),
         )
     }
-    fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {
+    pub fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!(
@@ -8001,19 +7959,19 @@ impl Tx for SqliteTx<'_> {
             conversation_row,
         )
     }
-    fn conversation_mark_read(&mut self, id: &str, address: &Address, seq: i64) -> MiniResult<()> {
+    pub fn conversation_mark_read(&mut self, id: &str, address: &Address, seq: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE conversation_members SET read_seq = MAX(read_seq, ?3) WHERE conversation_id = ?1 AND address = ?2",
             params![id, address.to_string(), seq],
         )?;
         Ok(())
     }
-    fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {
+    pub fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {
         let (kind, id, _) = scope_cols("", scope);
         self.exec_dirty(false, "DELETE FROM conversations WHERE scope_kind = ?1 AND scope_id = ?2", params![kind, id])?;
         Ok(())
     }
-    fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
+    pub fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!("INSERT INTO messages({MESSAGE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")
@@ -8034,26 +7992,26 @@ impl Tx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn message_by_id(&mut self, id: &str) -> MiniResult<Option<MessageRow>> {
+    pub fn message_by_id(&mut self, id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?1"));
         self.one(sql, params![id], message_row)
     }
-    fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
+    pub fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND sender_id = ?2 AND client_id = ?3")
         });
         self.one(sql, params![conversation, sender, client_id], message_row)
     }
-    fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+    pub fn messages_after(&mut self, conversation: &str, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
         });
         self.many(sql, params![conversation, since, limit as i64], message_row)
     }
-    fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
+    pub fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!(
@@ -8073,7 +8031,7 @@ impl Tx for SqliteTx<'_> {
             message_row,
         )
     }
-    fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>> {
+    pub fn messages_tail(&mut self, conversation: &str, limit: usize) -> MiniResult<Vec<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT ?2")
@@ -8085,7 +8043,7 @@ impl Tx for SqliteTx<'_> {
 
     // ---------------------------------------------------------------- federation (docs/design/company-and-federation.md § 3)
 
-    fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>> {
+    pub fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>> {
         self.one(
             "SELECT org_id, enabled, allow_json, deny_json, updated_by, updated_at FROM fed_org_policy WHERE org_id = ?1",
             params![org_id],
@@ -8100,7 +8058,7 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
-    fn fed_put_policy(&mut self, row: &crate::federation::PolicyRow) -> MiniResult<()> {
+    pub fn fed_put_policy(&mut self, row: &crate::federation::PolicyRow) -> MiniResult<()> {
         let list = |l: &[crate::federation::policy::Entry]| js(&l.iter().map(|e| e.to_string()).collect::<Vec<_>>());
         self.exec(
             "INSERT INTO fed_org_policy(org_id, enabled, allow_json, deny_json, updated_by, updated_at) VALUES (?1,?2,?3,?4,?5,?6) \
@@ -8109,16 +8067,16 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn fed_policies_enabled(&mut self) -> MiniResult<Vec<crate::federation::policy::OrgPolicy>> {
+    pub fn fed_policies_enabled(&mut self) -> MiniResult<Vec<crate::federation::policy::OrgPolicy>> {
         self.many("SELECT allow_json, deny_json FROM fed_org_policy WHERE enabled = 1", params![], |r| {
             let list = |i: usize| -> rusqlite::Result<Vec<String>> { Ok(serde_json::from_str(&r.get::<_, String>(i)?).unwrap_or_default()) };
             Ok(crate::federation::policy::OrgPolicy::from_stored(true, &list(0)?, &list(1)?))
         })
     }
-    fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>> {
+    pub fn fed_receive_org(&mut self, user_id: &str) -> MiniResult<Option<String>> {
         Ok(self.one("SELECT receive_org_id FROM fed_user_settings WHERE user_id = ?1", params![user_id], |r| r.get::<_, Option<String>>(0))?.flatten())
     }
-    fn fed_put_receive_org(&mut self, user_id: &str, org_id: Option<&str>, at: i64) -> MiniResult<()> {
+    pub fn fed_put_receive_org(&mut self, user_id: &str, org_id: Option<&str>, at: i64) -> MiniResult<()> {
         self.exec(
             "INSERT INTO fed_user_settings(user_id, receive_org_id, updated_at) VALUES (?1,?2,?3) \
              ON CONFLICT(user_id) DO UPDATE SET receive_org_id = ?2, updated_at = ?3",
@@ -8126,20 +8084,20 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn fed_copy_insert(&mut self, conversation_id: &str, org_id: &str, origin: &str) -> MiniResult<()> {
+    pub fn fed_copy_insert(&mut self, conversation_id: &str, org_id: &str, origin: &str) -> MiniResult<()> {
         self.exec("INSERT INTO fed_conversations(conversation_id, org_id, origin) VALUES (?1,?2,?3)", params![conversation_id, org_id, origin])?;
         Ok(())
     }
-    fn fed_copy_by_origin(&mut self, org_id: &str, origin: &str) -> MiniResult<Option<String>> {
+    pub fn fed_copy_by_origin(&mut self, org_id: &str, origin: &str) -> MiniResult<Option<String>> {
         self.one("SELECT conversation_id FROM fed_conversations WHERE org_id = ?1 AND origin = ?2", params![org_id, origin], |r| r.get(0))
     }
-    fn fed_copies(&mut self, origin: &str) -> MiniResult<Vec<(String, String)>> {
+    pub fn fed_copies(&mut self, origin: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT conversation_id, org_id FROM fed_conversations WHERE origin = ?1 ORDER BY conversation_id", params![origin], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>> {
+    pub fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>> {
         self.one("SELECT origin FROM fed_conversations WHERE conversation_id = ?1", params![conversation_id], |r| r.get(0))
     }
-    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str, pending_parent: Option<&str>) -> MiniResult<()> {
+    pub fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str, pending_parent: Option<&str>) -> MiniResult<()> {
         self.exec("INSERT INTO fed_messages(conversation_id, key, message_id) VALUES (?1,?2,?3)", params![conversation_id, key, message_id])?;
         if let Some(parent) = pending_parent {
             self.exec(
@@ -8166,20 +8124,17 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM fed_pending_replies WHERE conversation_id = ?1 AND parent_key = ?2", params![conversation_id, key])?;
         Ok(())
     }
-    fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>> {
+    pub fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>> {
         self.one("SELECT message_id FROM fed_messages WHERE conversation_id = ?1 AND key = ?2", params![conversation_id, key], |r| r.get(0))
     }
-    fn fed_message_key(&mut self, message_id: &str) -> MiniResult<Option<String>> {
+    pub fn fed_message_key(&mut self, message_id: &str) -> MiniResult<Option<String>> {
         self.one("SELECT key FROM fed_messages WHERE message_id = ?1", params![message_id], |r| r.get(0))
     }
-    fn fed_notice_insert(&mut self, message_id: &str, detail: &Value) -> MiniResult<()> {
+    pub fn fed_notice_insert(&mut self, message_id: &str, detail: &Value) -> MiniResult<()> {
         self.exec("INSERT INTO fed_notices(message_id, detail_json) VALUES (?1,?2)", params![message_id, js(detail)])?;
         Ok(())
     }
-    fn fed_notice(&mut self, message_id: &str) -> MiniResult<Option<Value>> {
-        self.one("SELECT detail_json FROM fed_notices WHERE message_id = ?1", params![message_id], |r| json_col(r, 0))
-    }
-    fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()> {
+    pub fn fed_outbox_insert(&mut self, row: &crate::federation::OutboxRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT OR IGNORE INTO fed_outbox({OUTBOX_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)"),
             params![
@@ -8189,7 +8144,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn fed_outbox_due(&mut self, now: i64, limit: usize, per_dest: usize, local: bool) -> MiniResult<Vec<crate::federation::OutboxRow>> {
+    pub fn fed_outbox_due(&mut self, now: i64, limit: usize, per_dest: usize, local: bool) -> MiniResult<Vec<crate::federation::OutboxRow>> {
         self.many(
             &format!(
                 "SELECT {OUTBOX_COLS} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY dest ORDER BY next_at, rowid) AS n, rowid AS r FROM fed_outbox \
@@ -8199,34 +8154,34 @@ impl Tx for SqliteTx<'_> {
             outbox_row,
         )
     }
-    fn fed_outbox_pending(&mut self, org_id: &str, sender_id: &str) -> MiniResult<(i64, i64)> {
+    pub fn fed_outbox_pending(&mut self, org_id: &str, sender_id: &str) -> MiniResult<(i64, i64)> {
         let org = self.one("SELECT COUNT(*) FROM fed_outbox WHERE org_id = ?1 AND state = 'pending'", params![org_id], |r| r.get(0))?.unwrap_or(0);
         let sender = self.one("SELECT COUNT(*) FROM fed_outbox WHERE sender_id = ?1 AND state = 'pending'", params![sender_id], |r| r.get(0))?.unwrap_or(0);
         Ok((org, sender))
     }
-    fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>> {
+    pub fn fed_outbox_for_message(&mut self, message_id: &str) -> MiniResult<Vec<crate::federation::OutboxRow>> {
         self.many(&format!("SELECT {OUTBOX_COLS} FROM fed_outbox WHERE message_id = ?1 ORDER BY dest"), params![message_id], outbox_row)
     }
-    fn fed_outbox_update(&mut self, id: &str, state: crate::federation::OutboxState, attempts: i64, next_at: i64, last_error: Option<&str>) -> MiniResult<()> {
+    pub fn fed_outbox_update(&mut self, id: &str, state: crate::federation::OutboxState, attempts: i64, next_at: i64, last_error: Option<&str>) -> MiniResult<()> {
         self.exec(
             "UPDATE fed_outbox SET state = ?2, attempts = ?3, next_at = ?4, last_error = ?5 WHERE id = ?1",
             params![id, state.as_str(), attempts, next_at, last_error],
         )?;
         Ok(())
     }
-    fn fed_outside_add(&mut self, conversation_id: &str, address: &Address) -> MiniResult<()> {
+    pub fn fed_outside_add(&mut self, conversation_id: &str, address: &Address) -> MiniResult<()> {
         self.exec("INSERT OR IGNORE INTO fed_outside(conversation_id, address) VALUES (?1,?2)", params![conversation_id, address.to_string()])?;
         Ok(())
     }
-    fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>> {
+    pub fn fed_outside(&mut self, conversation_id: &str) -> MiniResult<Vec<Address>> {
         self.many("SELECT address FROM fed_outside WHERE conversation_id = ?1 ORDER BY address", params![conversation_id], |r| parse_col(r, 0, address_of))
     }
-    fn fed_share_pilot(&mut self, org_id: &str) -> MiniResult<Option<(bool, String, i64)>> {
+    pub fn fed_share_pilot(&mut self, org_id: &str) -> MiniResult<Option<(bool, String, i64)>> {
         self.one("SELECT enabled, updated_by, updated_at FROM fed_share_pilot WHERE org_id = ?1", params![org_id], |r| {
             Ok((r.get::<_, i64>(0)? != 0, r.get(1)?, r.get(2)?))
         })
     }
-    fn fed_put_share_pilot(&mut self, org_id: &str, enabled: bool, by: &str, at: i64) -> MiniResult<()> {
+    pub fn fed_put_share_pilot(&mut self, org_id: &str, enabled: bool, by: &str, at: i64) -> MiniResult<()> {
         self.exec(
             "INSERT INTO fed_share_pilot(org_id, enabled, updated_by, updated_at) VALUES (?1,?2,?3,?4)
              ON CONFLICT(org_id) DO UPDATE SET enabled = excluded.enabled, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
@@ -8234,7 +8189,7 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn fed_share_insert(&mut self, s: &crate::federation::share::ShareRow) -> MiniResult<()> {
+    pub fn fed_share_insert(&mut self, s: &crate::federation::share::ShareRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO fed_shares({FED_SHARE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
             params![
@@ -8255,28 +8210,28 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn fed_share_by_id(&mut self, id: &str) -> MiniResult<Option<crate::federation::share::ShareRow>> {
+    pub fn fed_share_by_id(&mut self, id: &str) -> MiniResult<Option<crate::federation::share::ShareRow>> {
         self.one(&format!("SELECT {FED_SHARE_COLS} FROM fed_shares WHERE id = ?1"), params![id], fed_share_row)
     }
-    fn fed_shares_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::federation::share::ShareRow>> {
+    pub fn fed_shares_for_org(&mut self, org_id: &str) -> MiniResult<Vec<crate::federation::share::ShareRow>> {
         self.many(&format!("SELECT {FED_SHARE_COLS} FROM fed_shares WHERE org_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 500"), params![org_id], fed_share_row)
     }
-    fn fed_share_revoke(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
+    pub fn fed_share_revoke(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE fed_shares SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
     }
-    fn fed_share_opened(&mut self, id: &str, at: i64) -> MiniResult<()> {
+    pub fn fed_share_opened(&mut self, id: &str, at: i64) -> MiniResult<()> {
         self.exec("UPDATE fed_shares SET open_count = open_count + 1, last_opened_at = ?2 WHERE id = ?1", params![id, at])?;
         Ok(())
     }
-    fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool> {
+    pub fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("INSERT OR IGNORE INTO fed_nonces(host, nonce, at) VALUES (?1,?2,?3)", params![host, nonce, at])? == 0)
     }
-    fn fed_sweep(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<()> {
+    pub fn fed_sweep(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<()> {
         self.exec("DELETE FROM fed_nonces WHERE at < ?1", params![nonces_before])?;
         self.exec("DELETE FROM fed_outbox WHERE state <> 'pending' AND next_at < ?1", params![done_before])?;
         Ok(())
     }
-    fn fed_sweep_due(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<bool> {
+    pub fn fed_sweep_due(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<bool> {
         let due = self.one(
             "SELECT EXISTS(SELECT 1 FROM fed_nonces WHERE at < ?1) \
              OR EXISTS(SELECT 1 FROM fed_outbox WHERE state <> 'pending' AND next_at < ?2)",
@@ -8286,7 +8241,7 @@ impl Tx for SqliteTx<'_> {
         Ok(due.unwrap_or(false))
     }
 
-    fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
+    pub fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
         self.count(match table {
             CountTable::Users => "SELECT COUNT(*) FROM users",
             CountTable::Orgs => "SELECT COUNT(*) FROM orgs",
@@ -8850,7 +8805,7 @@ mod tests {
     }
 
     /// Runs `f` in one write transaction and returns what it produced.
-    fn in_tx<T>(b: &SqliteBackend, f: impl Fn(&mut dyn Tx) -> MiniResult<T>) -> MiniResult<T> {
+    fn in_tx<T>(b: &SqliteBackend, f: impl Fn(&mut Tx<'_>) -> MiniResult<T>) -> MiniResult<T> {
         let mut out = None;
         b.run(true, &mut |tx| {
             out = Some(f(tx)?);
@@ -9545,14 +9500,14 @@ mod tests {
         }
         // Every `Tx` method that writes a table the caches read from is covered above, so a new one cannot slip by.
         let src = include_str!("sqlite.rs");
-        let body = &src[src.find("impl Tx for SqliteTx").unwrap()..];
+        let body = &src[src.find("// --- Tx methods ---").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let tables = [
             "tokens", "devices", "users", "orgs", "org_members", "workspaces", "workspace_members", "projects", "project_members",
             "{table}", "policies", "conversations", "conversation_members",
         ];
         let mut writers = Vec::new();
-        for method in body.split("\n    fn ").skip(1) {
+        for method in body.split("\n    pub fn ").skip(1) {
             let name = &method[..method.find(['(', '<']).unwrap()];
             let flat = method.split_whitespace().collect::<Vec<_>>().join(" ");
             let writes = ["INSERT INTO ", "INSERT OR IGNORE INTO ", "INSERT OR REPLACE INTO ", "UPDATE ", "DELETE FROM "].iter().any(|verb| {

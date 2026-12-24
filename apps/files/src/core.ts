@@ -63,7 +63,8 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
 }
 
-export function parseDelimited(text: string, delimiter: string): string[][] {
+/** Rows of cells. It stops one row past `maxRows`, so the caller can tell that there are more. */
+export function parseDelimited(text: string, delimiter: string, maxRows = MAX_TABLE_PREVIEW_ROWS): string[][] {
   const rows: string[][] = [];
   const len = text.length;
   const delimCode = delimiter.charCodeAt(0);
@@ -72,7 +73,7 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
   let quoted = false;
   let rowStart = 0;
   let segStart = 0;
-  for (let i = 0; i < len && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
+  for (let i = 0; i < len && rows.length <= maxRows; i++) {
     const code = text.charCodeAt(i);
     if (code === 34 /* " */) {
       if (i > segStart) cell += text.slice(segStart, i);
@@ -98,7 +99,7 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
     }
   }
   // A final quoted empty cell still occupies a record even though its decoded text is empty.
-  if (rowStart < len && rows.length <= MAX_TABLE_PREVIEW_ROWS) {
+  if (rowStart < len && rows.length <= maxRows) {
     row.push(cell.length === 0 ? text.slice(segStart, len) : cell + text.slice(segStart, len));
     rows.push(row);
   }

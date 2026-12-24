@@ -185,7 +185,7 @@
     { "id": "host.pty", "reason": "Run shell sessions" },
     { "id": "storage.kv", "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history" },
     { "id": "shell.views", "reason": "Send a selection or an error to the Agent." },
-    { "id": "shell.sidebar", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
+    { "id": "shell.sidebar", "create": "New session", "reason": "List your running shells in Mini's sidebar", "privacy": "private" }
   ],
   "requires": ["host.pty"],
   "settings": [

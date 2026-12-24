@@ -721,7 +721,7 @@ describe("task sheet comments", () => {
       const request = await show(false, async (method, path) => path.endsWith("/comments")
         ? method === "POST" ? delayed : {comments: [original]} : {members: []}, undefined, onCommented);
       const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
-      const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+      const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
       const viewport = must(root.querySelector<HTMLElement>(".mini-sheet > .db"));
       const tail = must(root.querySelector<HTMLDivElement>(".comments > div:not([class])"));
       const move = (top: number) => {

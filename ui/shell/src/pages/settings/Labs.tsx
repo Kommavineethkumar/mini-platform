@@ -1,16 +1,19 @@
-// Settings › Labs: one switch per idea from the Mini design hub, in two groups. "Part of Mini now" holds the ones that
-// already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
-// state/labs.ts; this page only shows them.
+// Settings › Labs: one switch per idea, grouped by the mini app or the part of Mini it belongs to (docs/design/labs-page.md).
+// The page opens as a short list of groups; press one to see its switches, or type in the find field, or keep only the ones that
+// are on. The list and the switches live in state/labs.ts, the grouping and the matching in labsGroups.ts; this page shows them.
 import { Fragment } from "preact";
+import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Toggle } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
-import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { LABS, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
+import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
@@ -18,15 +21,32 @@ import { CablesNow } from "./LabCables";
 import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
 import { StainKeptOpener } from "./StainKept";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { TRY_FIRST, findLabs, labGroupId, labGroups, labRowId, type LabGroup } from "./labsGroups";
+import { newLabs } from "./labsNew";
+import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
-/** The labs that are on for everyone until turned off, then the rest, each in the hub's order. */
-export function labGroups(labs: readonly Lab[] = LABS): { shipped: Lab[]; experiments: Lab[] } {
-  return { shipped: labs.filter((l) => l.defaultOn === true), experiments: labs.filter((l) => l.defaultOn !== true) };
+export { labRowId } from "./labsGroups";
+
+/** The groups a person opened, for as long as this window lives: turning a lab on, looking at it and coming back finds the same groups open. */
+export const openLabGroups = signal<ReadonlySet<string>>(new Set());
+const setGroupOpen = (place: string, open: boolean) => {
+  if (openLabGroups.peek().has(place) === open) return;
+  const next = new Set(openLabGroups.peek());
+  if (open) next.add(place); else next.delete(place);
+  openLabGroups.value = next;
+};
+
+/** The list never changes while Mini runs, so its groups are worked out once. */
+const { parts, apps: appGroups } = labGroups();
+
+/** Several switches turned by one press. */
+type Batch = { left: number; done: Lab[]; end: (done: Lab[]) => void };
+
+/** The app a lab shows in, when it is an app that can be opened here. */
+function opens(lab: Lab): { id: string; name: string } | undefined {
+  const group = appGroups.find((g) => g.place === labPlaceOf(lab));
+  return group?.app && apps.peek().some((a) => a.id === group.app && a.enabled !== false) ? { id: group.app, name: group.name } : undefined;
 }
-
-/** Row id (`data-setting`) for a lab, used by Settings search. */
-export const labRowId = (id: LabId): string => `lab-${id}`;
 
 type Switches = Partial<Record<LabId, boolean>>;
 
@@ -72,41 +92,72 @@ export function Labs(props: PageProps) {
   const load = useLoad(() => readSwitches(installed), [needsKey]);
   // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
   // core switches can share one nested settings object, so each read-modify-write must see the previous save.
-  const pending = useRef(new Map<Lab, boolean>());
+  const pending = useRef(new Map<Lab, { on: boolean; batch?: Batch }>());
+  const running = useRef(false);
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
   // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
   const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
   const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
-  const flip = async (lab: Lab, on: boolean) => {
+  /** Save what is waiting, one switch at a time. One pass runs at once; a press meanwhile joins it. */
+  const run = async () => {
+    if (running.current) return;
+    running.current = true;
     const queue = pending.current;
-    if (queue.has(lab)) return;
-    queue.set(lab, on);
-    if (queue.size > 1) return; // the running loop will pick up this row
-    for (const [item, next] of queue) {
-      setFailed((prev) => ({ ...prev, [item.id]: undefined }));
-      try {
-        // A different save may have held the queue while this app was removed or disabled.
-        if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
-        await setLab(item, next, saveSetting);
-        await load.reload();
-        props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
-        setStale((prev) => ({ ...prev, [item.id]: undefined }));
-      } catch (e) {
-        if (item.switch.kind === "app" && appTooOld(e)) {
-          // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-          setStale((prev) => ({ ...prev, [item.id]: true }));
-          void refreshUpdates();
-        } else {
-          setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
+    try {
+      for (const [item, { on: next, batch }] of queue) {
+        setFailed((prev) => ({ ...prev, [item.id]: undefined }));
+        try {
+          // A different save may have held the queue while this app was removed or disabled.
+          if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
+          await setLab(item, next, saveSetting);
+          if (batch) batch.done.push(item);
+          else {
+            await load.reload();
+            const app = opens(item);
+            const text = next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`;
+            if (next && app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
+            else props.toast(text);
+          }
+          setStale((prev) => ({ ...prev, [item.id]: undefined }));
+        } catch (e) {
+          if (item.switch.kind === "app" && appTooOld(e)) {
+            // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
+            setStale((prev) => ({ ...prev, [item.id]: true }));
+            void refreshUpdates();
+          } else {
+            setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
+          }
+          if (!batch) await load.reload();
+        } finally {
+          queue.delete(item);
+          if (batch && --batch.left === 0) { await load.reload(); batch.end(batch.done); }
         }
-        await load.reload();
-      } finally {
-        queue.delete(item);
       }
-    }
+    } finally { running.current = false; }
   };
+
+  const flip = async (lab: Lab, on: boolean) => {
+    if (pending.current.has(lab)) return;
+    pending.current.set(lab, { on });
+    await run();
+  };
+
+  /** Turn several switches at once: read again and said once, at the end. */
+  const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean, end: (done: Lab[]) => void) => {
+    const queue = pending.current;
+    const free = labs.filter((l) => !queue.has(l));
+    const batch: Batch = { left: free.length, done: [], end };
+    for (const l of free) queue.set(l, { on: to(l), batch });
+    void run();
+  };
+  /** Every switch a person moved goes back to how Mini came, with one Undo for all of them. */
+  const putBack = (labs: readonly Lab[]) => flipAll(labs, (l) => l.defaultOn === true, (done) => {
+    if (!done.length) return;
+    props.toast(done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`,
+      { label: "Undo", run: () => flipAll(done, (l) => l.defaultOn !== true, (undone) => { if (undone.length) props.toast("Your switches are as you had them."); }) });
+  });
 
   // An update that lands (straight away, or after its permission review) turns on the lab that asked for it.
   const updated = recentUpdates.value;
@@ -129,12 +180,15 @@ export function Labs(props: PageProps) {
     if (r === "failed" || r === "unconfirmed") afterUpdate.current.delete(appId);
   };
 
-  const row = (lab: Lab) => {
+  /** One lab's row. `again` is a second showing of it (Good ones to try first): it takes no row id, so links go to its own group. */
+  const row = (lab: Lab, again = false) => {
     const value = load.data?.[lab.id];
     const on = value === true;
     const needs = labNeeds(lab, installed);
     // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
     const base = labWaitsOn(lab, load.data);
+    // The app that base lab lives in may itself not be here: then there is nothing to turn on, and the row says what is missing.
+    const baseNeeds = base ? labNeeds(base, installed) : null;
     const unread = !needs && !!load.data && value === undefined;
     const appId = lab.switch.kind === "app" ? lab.switch.app : undefined;
     const listedButUnavailable = !!needs && apps.value.some((a) => a.id === appId && a.enabled === false);
@@ -142,7 +196,7 @@ export function Labs(props: PageProps) {
       ? `Needs ${needs}, which is installed but unavailable here. Check Installed apps in the Library.`
       : `Needs ${needs}, which is not installed.`)
       : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
-      : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
+      : on ? (lab.defaultOn ? "On by default." : "") : lab.defaultOn ? "Off. Mini comes with this on." : "";
     const quiet = on ? quietDays(lab.id, true) : null;
     const owner = lab.switch.kind === "app" && stale[lab.id] ? lab.switch.app : null;
     const offer = owner ? updateOffers.value[owner] : undefined;
@@ -150,7 +204,8 @@ export function Labs(props: PageProps) {
     const updating = !!owner && updatingApps.value.has(owner);
     const sub = (
       <>
-        {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+        {state && `${state} `}Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
+        {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={() => void flip(base, true)}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
         {owner && (
@@ -163,7 +218,7 @@ export function Labs(props: PageProps) {
     );
     return (
       <Fragment key={lab.id}>
-        <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
+        <Setting id={again ? undefined : labRowId(lab.id)} title={lab.name} what={labShort(lab)} sub={sub} help={lab.sentence}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
         {lab.id === "stain" && on && <StainHealth />}
         {lab.id === "stain" && on && <StainKeptOpener />}
@@ -173,19 +228,83 @@ export function Labs(props: PageProps) {
       </Fragment>
     );
   };
-  const { shipped, experiments } = labGroups();
 
+  const isOn = (lab: Lab) => load.data?.[lab.id] === true;
+  const onCount = LABS.filter(isOn).length;
+  const [q, setQ] = useState("");
+  // Only the ones that are on. A lab turned off while this is pressed stays in sight, so a slip can be put right.
+  const [onlyOn, setOnlyOn] = useState<ReadonlySet<LabId> | null>(null);
+  const showAll = () => { setQ(""); setOnlyOn(null); setOnlyNew(false); };
+  const toggleOnlyOn = () => setOnlyOn((prev) => (prev ? null : new Set(LABS.filter(isOn).map((l) => l.id))));
+  // A link or a Settings search pick names a row the find field has hidden: clear it, so the jump lands (SettingsUi focusSettingSoon).
+  useEffect(() => {
+    const show = (e: Event) => { if (String((e as CustomEvent).detail).startsWith("lab")) { showAll(); } };
+    document.addEventListener(SETTING_WANTED, show);
+    return () => document.removeEventListener(SETTING_WANTED, show);
+  }, []);
+
+  // Labs that came with a newer Mini than the last visit, worked out once a visit.
+  const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
+  const [onlyNew, setOnlyNew] = useState(false);
+  const moved = LABS.filter((l) => load.data?.[l.id] !== undefined && !labNeeds(l, installed) && isOn(l) !== (l.defaultOn === true));
+
+  // Offered only to a person who has not moved a switch, and it stays for the visit, so it does not vanish under the first press.
+  const [starter, setStarter] = useState<boolean | null>(null);
+  if (starter === null && load.data) setStarter(moved.length === 0);
+  const tryFirst = starter ? TRY_FIRST.map((id) => LABS.find((l) => l.id === id)).filter((l): l is Lab => !!l && !labNeeds(l, installed)).slice(0, 3) : [];
+
+  const lead = (g: LabGroup) => <span class="lab-lead" aria-hidden="true">{g.app ? <AppIcon appId={g.app} name={g.name} size={20} /> : <Icon name={g.icon ?? "box"} size={16} />}</span>;
+  const missing = (g: LabGroup) => !!g.app && !!installed && !installed.has(g.app);
+  const fold = (g: LabGroup) => {
+    const on = g.labs.filter(isOn).length, newHere = g.labs.filter((l) => fresh.has(l.id)).length;
+    return (
+      <details key={g.place} class="lab-group" aria-label={g.name} data-setting={labGroupId(g.place)} open={openLabGroups.value.has(g.place)}
+        onToggle={(e) => {
+          const el = e.currentTarget as HTMLDetailsElement;
+          const was = openLabGroups.peek().has(g.place);
+          setGroupOpen(g.place, el.open);
+          // Closed from far down its rows (its name stays at the top while they scroll): bring the name back into view.
+          if (was && !el.open) el.scrollIntoView?.({ block: "nearest" });
+        }}>
+        <summary>{lead(g)}<span class="lab-name">{g.name}</span><span class="lab-count num">{newHere ? `${newHere} new · ` : ""}{on ? `${on} of ${g.labs.length} on` : g.labs.length === 1 ? "1 switch" : `${g.labs.length} switches`}</span></summary>
+        <div class="lab-rows">{g.labs.map((l) => row(l))}</div>
+      </details>
+    );
+  };
+
+  const finding = !!q.trim() || !!onlyOn || onlyNew;
+  const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];
+  const n = found.reduce((sum, g) => sum + g.labs.length, 0);
+  const here = appGroups.filter((g) => !missing(g)), away = appGroups.filter(missing);
   return (
     <>
-      <SectionHead title="Labs" sub="New ideas from the design hub. You can turn any of them on or off at any time." />
-      {shipped.length > 0 && (
-        <SettingGroup id="labs" title="Part of Mini now" sub="These are on for everyone. You can turn any of them off.">
-          {shipped.map(row)}
-        </SettingGroup>
+      <SectionHead title="Labs" sub="New ideas you can try, grouped by where you will see them. Turn any of them on or off at any time." />
+      <div class="lab-find" data-setting="labs">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
+        <div class="lab-find-f" onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
+          <Field ariaLabel="Find a switch" placeholder="Find a switch" icon="search" type="search" value={q} onInput={setQ} />
+        </div>
+        {(onCount > 0 || onlyOn) && <Chip pressed={!!onlyOn} count={onCount} onClick={toggleOnlyOn}>Turned on</Chip>}
+        {fresh.size > 0 && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew((v) => !v)}>New</Chip>}
+        <span class="sr-only" role="status" aria-live="polite">{finding ? `${n} ${n === 1 ? "switch" : "switches"} shown` : ""}</span>
+      </div>
+      {onlyOn && moved.length > 0 && (
+        <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" onClick={() => putBack(moved)}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
       )}
-      <SettingGroup id="labs-experiments" title="Experiments" sub="These are off until you turn them on.">
-        {experiments.map(row)}
-      </SettingGroup>
+      {finding ? (
+        found.length ? found.map((g) => <SettingGroup key={g.place} id={labGroupId(g.place)} title={<span class="lab-found">{lead(g)}{g.name}</span>}>{g.labs.map((l) => row(l))}</SettingGroup>)
+          : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
+              action={{ label: "Show every group", onClick: () => { showAll(); } }} />
+      ) : (
+        <>
+          {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}
+          <SettingGroup id="labs-experiments" title="Parts of Mini">{parts.map(fold)}</SettingGroup>
+          <SettingGroup id="labs-apps" title="Mini apps">
+            {here.map(fold)}
+            {away.length > 0 && <MoreOptions name="labs-away" summary={<>Apps that are not available here<span class="lab-count num">{away.length}</span></>}>{away.map(fold)}</MoreOptions>}
+          </SettingGroup>
+        </>
+      )}
     </>
   );
 }

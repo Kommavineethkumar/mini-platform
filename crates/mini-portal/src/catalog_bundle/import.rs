@@ -77,7 +77,7 @@ fn json_err(e: serde_json::Error) -> MiniError {
 
 /// What the portal has already imported. Missing or unreadable state is treated as "nothing imported yet" only when it
 /// is missing; an unreadable row is an error, because guessing here would weaken the rollback rule.
-pub fn load_state(tx: &mut dyn crate::store::Tx) -> MiniResult<ImportState> {
+pub fn load_state(tx: &mut crate::store::Tx<'_>) -> MiniResult<ImportState> {
     match tx.portal_setting(STATE_KEY)? {
         None => Ok(ImportState::default()),
         Some(raw) => Ok(serde_json::from_str::<StoredState>(&raw).map_err(json_err)?.into_import_state()),
@@ -85,7 +85,7 @@ pub fn load_state(tx: &mut dyn crate::store::Tx) -> MiniResult<ImportState> {
 }
 
 /// The operator-visible result of the last import attempt, if any.
-pub fn last_result(tx: &mut dyn crate::store::Tx) -> MiniResult<Option<ImportResult>> {
+pub fn last_result(tx: &mut crate::store::Tx<'_>) -> MiniResult<Option<ImportResult>> {
     match tx.portal_setting(RESULT_KEY)? {
         None => Ok(None),
         Some(raw) => Ok(Some(serde_json::from_str(&raw).map_err(json_err)?)),
@@ -93,7 +93,7 @@ pub fn last_result(tx: &mut dyn crate::store::Tx) -> MiniResult<Option<ImportRes
 }
 
 /// Where a package version came from, when it came from a bundle.
-pub fn origin_of(tx: &mut dyn crate::store::Tx, app_id: &str, version: &str) -> MiniResult<Option<PackageOrigin>> {
+pub fn origin_of(tx: &mut crate::store::Tx<'_>, app_id: &str, version: &str) -> MiniResult<Option<PackageOrigin>> {
     match tx.portal_setting(&origin_key(app_id, version))? {
         None => Ok(None),
         Some(raw) => Ok(Some(serde_json::from_str(&raw).map_err(json_err)?)),
@@ -102,7 +102,7 @@ pub fn origin_of(tx: &mut dyn crate::store::Tx, app_id: &str, version: &str) -> 
 
 /// What the Catalog screen shows: where each imported version came from (everyone signed in may see this, it is the
 /// answer to "where did this app come from"), and the last import attempt with its reason (operator only).
-pub fn status(tx: &mut dyn crate::store::Tx, user: &User) -> MiniResult<serde_json::Value> {
+pub fn status(tx: &mut crate::store::Tx<'_>, user: &User) -> MiniResult<serde_json::Value> {
     let state = load_state(tx)?;
     let mut origins = serde_json::Map::new();
     for (app_id, version) in state.known.keys() {
@@ -139,12 +139,12 @@ fn load_dir(dir: &Path) -> MiniResult<Loaded> {
     Ok(Loaded { manifest, signature, packages })
 }
 
-fn record_result(tx: &mut dyn Tx, result: ImportResult) -> MiniResult<ImportResult> {
+fn record_result(tx: &mut Tx<'_>, result: ImportResult) -> MiniResult<ImportResult> {
     tx.put_portal_setting(RESULT_KEY, &serde_json::to_string(&result).map_err(json_err)?)?;
     Ok(result)
 }
 
-fn publish_package(tx: &mut dyn Tx, operator: &User, p: &BundlePackage, scan: &ScanResult) -> MiniResult<()> {
+fn publish_package(tx: &mut Tx<'_>, operator: &User, p: &BundlePackage, scan: &ScanResult) -> MiniResult<()> {
     let input = PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available };
     let existing = tx.version(&p.app_id, &p.version)?.filter(|v| v.sha256 == p.sha256);
     if let Some(v) = existing {

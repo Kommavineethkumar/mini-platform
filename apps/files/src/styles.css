@@ -287,6 +287,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .checkpoint-list, .checkpoint-rows { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .checkpoint-rows { list-style-type: ""; margin: 0; padding: 0; }
+.checkpoint-rows:empty { display: none; }
 .checkpoint-card {
   display: flex;
   align-items: center;
@@ -403,3 +404,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
 }
+
+/* Finger-sized rows also when touch is the pointer the page was told about (html[data-pointer]), as the density tokens do. */
+:root[data-pointer="coarse"] .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; }

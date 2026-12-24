@@ -7,6 +7,7 @@ import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { useHeld } from "./drafts";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
@@ -57,11 +58,14 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
+  // The inputs as they were given, to tell what the person typed.
+  const given = useRef(values);
   useEffect(() => {
+    if (presetInputs) given.current = initialValues(recipe, { ...given.current, ...presetInputs });
     if (presetInputs) editValues(initialValues(recipe, { ...draft.current, ...presetInputs }));
   }, [presetInputs]);
   const [busy, setBusy] = useState<"checking" | "running" | null>(null);
@@ -85,6 +89,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  // A run going on, or the agent's answer (shown nowhere else), is lost with this panel as typed inputs are.
+  useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));

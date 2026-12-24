@@ -568,7 +568,7 @@ describe("Trash", () => {
     expect(apiMocks.remove.mock.calls).toEqual([
       [newer.id, "local:ws_1", true, newer.trashedAt], [GONE.id, "local:ws_1", true, GONE.trashedAt],
     ]);
-    expect(sdk.toast).toHaveBeenLastCalledWith("2 reviewed notes deleted permanently");
+    expect(sdk.toast).toHaveBeenLastCalledWith("2 notes deleted permanently");
   });
 
   it("stops Empty Trash at an unconfirmed delete and rechecks without removing anything else", async () => {
@@ -608,7 +608,7 @@ describe("Trash", () => {
     await click(buttons(/^Empty Trash$/)[0]);
     await click(buttons(/^Empty Trash$/).pop());
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true, GONE.trashedAt);
-    expect(sdk.toast).toHaveBeenLastCalledWith("1 reviewed note deleted permanently");
+    expect(sdk.toast).toHaveBeenLastCalledWith("1 note deleted permanently");
   });
 });
 

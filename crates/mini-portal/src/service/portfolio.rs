@@ -64,7 +64,7 @@ struct Item {
     done: bool,
 }
 
-fn load_item(tx: &mut dyn Tx, kind: &str, id: &str) -> MiniResult<Item> {
+fn load_item(tx: &mut Tx<'_>, kind: &str, id: &str) -> MiniResult<Item> {
     let missing = || MiniError::not_found("Item not found.");
     if kind == "milestone" {
         let m = tx.milestone_by_id(id)?.ok_or_else(missing)?;
@@ -93,7 +93,7 @@ fn load_item(tx: &mut dyn Tx, kind: &str, id: &str) -> MiniResult<Item> {
     })
 }
 
-fn find_portfolio(tx: &mut dyn Tx, id: &str) -> MiniResult<PortfolioRow> {
+fn find_portfolio(tx: &mut Tx<'_>, id: &str) -> MiniResult<PortfolioRow> {
     tx.portfolio_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Portfolio not found."))
 }
@@ -111,7 +111,7 @@ fn access(p: &PortfolioRow, user: &User) -> MiniResult<bool> {
 }
 
 pub fn create_portfolio(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     input: PortfolioIn,
@@ -166,7 +166,7 @@ pub fn create_portfolio(
 }
 
 /// The portfolios this person leads or may view, as id, name and their role: nothing else about them.
-pub fn list_portfolios(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list_portfolios(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -187,7 +187,7 @@ fn portfolio_head(p: &PortfolioRow) -> Value {
 
 /// Shares one commitment. Only a manager of the owning project can.
 pub fn share_item(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio_id: &str,
     input: ShareIn,
@@ -239,7 +239,7 @@ pub fn share_item(
 }
 
 pub fn withdraw_share(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio_id: &str,
     share_id: &str,
@@ -283,7 +283,7 @@ fn share_json(s: &PortfolioShare) -> Value {
 /// Records that an item of one project depends on a shared commitment of another. Refuses a dependency inside one
 /// project (use task dependencies), on a withdrawn share, and anything that would close a cycle across projects.
 pub fn add_dependency(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio_id: &str,
     input: DependencyIn,
@@ -365,7 +365,7 @@ pub(crate) fn node(kind: &str, id: &str) -> String {
 /// dependencies, and each milestone waiting on its own tasks. Both cycle checks (this one and `tasks::add_dependency`) walk it,
 /// so a loop through a task chain, a milestone or another portfolio is caught whichever edge is added last.
 pub(crate) fn org_dependency_graph(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
 ) -> MiniResult<HashMap<String, Vec<String>>> {
     let mut graph: HashMap<String, Vec<String>> = HashMap::new();
@@ -396,7 +396,7 @@ pub(crate) fn org_dependency_graph(
 
 /// Would `from -> to` close a loop in the org's dependency graph?
 pub(crate) fn creates_cycle(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     from: &str,
     to: &str,
@@ -454,7 +454,7 @@ struct Snapshot {
 type Live<'a> = HashMap<String, (Item, &'a PortfolioShare)>;
 
 /// Item state by node, for live shares only. An item deleted since sharing simply drops out.
-fn live_items<'a>(tx: &mut dyn Tx, shares: &'a [PortfolioShare]) -> Live<'a> {
+fn live_items<'a>(tx: &mut Tx<'_>, shares: &'a [PortfolioShare]) -> Live<'a> {
     let mut live = HashMap::new();
     for s in shares.iter().filter(|s| s.withdrawn_at.is_none()) {
         if let Ok(item) = load_item(tx, &s.kind, &s.item_id) {
@@ -505,7 +505,7 @@ pub struct ReviewIn {
 }
 
 /// Record only what the lead saw, not edits or another review that arrived after the lead opened the view.
-pub fn record_review(tx: &mut dyn Tx, user: &User, portfolio_id: &str, input: ReviewIn) -> MiniResult<Value> {
+pub fn record_review(tx: &mut Tx<'_>, user: &User, portfolio_id: &str, input: ReviewIn) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
     if !access(&p, user)? {
         return Err(MiniError::forbidden("Only the portfolio lead can mark it reviewed."));
@@ -554,7 +554,7 @@ fn is_late(item: &Item, today: &str) -> bool {
 
 /// Who decides what happens next about a blocker: the lead of the blocker's project; the portfolio lead when that project
 /// has none (`source` says which).
-fn decision_owner(tx: &mut dyn Tx, p: &PortfolioRow, blocker_project_id: &str) -> MiniResult<Value> {
+fn decision_owner(tx: &mut Tx<'_>, p: &PortfolioRow, blocker_project_id: &str) -> MiniResult<Value> {
     let project_lead = find_project(tx, blocker_project_id)?.lead_user_id;
     let (user_id, source) = match project_lead {
         Some(id) => (id, "project_lead"),
@@ -567,7 +567,7 @@ fn decision_owner(tx: &mut dyn Tx, p: &PortfolioRow, blocker_project_id: &str) -
 /// The one read path. Lead: every shared item, every dependency, what changed since the last review, and what is at risk
 /// with the reason and who decides next. Limited viewer: shared items only (title, date, done), and a dependency only when
 /// both of its ends are shared; no review mark, no risk, no counts.
-pub fn read_portfolio(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniResult<Value> {
+pub fn read_portfolio(tx: &mut Tx<'_>, user: &User, portfolio_id: &str) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
     let lead = access(&p, user)?;
     let shares = tx.portfolio_shares(&p.id)?;

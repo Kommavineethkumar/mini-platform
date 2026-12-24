@@ -1144,9 +1144,9 @@ const forgetPane = (p: PaneBack) => { const at = paneBacks.indexOf(p); if (at >=
 /** What Undo layout change says once it put a kept press's panes back. */
 const PANES_BACK = "Panes put back as they were.";
 /** Round one hundred and eighty: the same for a stack's press when the Browser did not take the stack apart. */
-export const STACK_PANES_BACK = "Panes put back as they were. The stack stays.";
+export const STACK_PANES_BACK = "Panes put back as they were. The group stays.";
 /** Round one hundred and eighty-three: the same for a stack's press once the Browser took the stack apart, as its toast says. */
-export const STACK_APART_BACK = "The stack was taken apart and the panes put back as they were. Its tabs are loose again.";
+export const STACK_APART_BACK = "The tabs are ungrouped, and the panes are back as they were.";
 
 /**
  * Keep a press that changed the layout and noted panes that were open already (`before`) with its step, the newest on the

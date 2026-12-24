@@ -6,7 +6,7 @@ import { bare, dayString, dueInfo, explain, isBotTask } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
-import { onSidebarActivate, publishSidebar } from "./sidebar";
+import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { useLiveSync } from "./live";
 
 const POLL_PLAIN_MS = 15_000;
@@ -162,6 +162,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     openTask(current);
   };
 
+  // With no board open, the row of an open task comes here too.
+  useEffect(() => onOpenRow((task) => mini.ui.openView({ view: "main", params: { task } })), []);
   // The shell can deliver its click back to the My Tasks pane that published the row.
   useEffect(() => onSidebarActivate(id => {
     if (!scope.active) return false;

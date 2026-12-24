@@ -505,6 +505,11 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
   await open("papers/paper.pdf");
   await press("Pin to the sidebar");
   await open("other.pdf");
+  // The PDF shown here stays: Mini opens the pinned one in a view of its own.
+  const shown = stub.props?.gen;
+  expect(await command("activate", { id: "papers/paper.pdf" })).toEqual({ another: { path: "papers/paper.pdf" } });
+  expect(stub.props?.gen).toBe(shown);
+  await press("Close PDF");
   expect(await command("activate", { id: "papers/paper.pdf" })).toEqual({ opened: true });
   expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
   fx.disk.delete("papers/paper.pdf");

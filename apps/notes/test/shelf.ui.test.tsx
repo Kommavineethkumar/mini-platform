@@ -461,6 +461,11 @@ describe("Notes stays Notes", () => {
     await tick(); await wait(10);
     expect(root.querySelector(".kept-row")).toBeNull();
     expect(root.querySelector(".trash-head")).toBeTruthy();
+    // Trash is not one of the rail's sources: none of them says it is the one in view, and All notes leads back.
+    expect(rail()?.querySelector("[aria-current]")).toBeNull();
+    await click(entry("all"));
+    expect(root.querySelector(".trash-head")).toBeNull();
+    expect(entry("all")?.getAttribute("aria-current")).toBe("page");
   });
 });
 

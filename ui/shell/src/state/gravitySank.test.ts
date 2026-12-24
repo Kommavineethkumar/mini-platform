@@ -34,12 +34,12 @@ describe("newlySunk", () => {
 describe("sankNoticeOf", () => {
   it("says what sank and why, one tab by name", () => {
     const n = sankNoticeOf(newlySunk([tab("Old")], lv, {}), NOW);
-    expect(n?.sentence).toBe("“Old” sank to Later. You had not opened it for 4 days, and nothing was closed.");
+    expect(n?.sentence).toBe("“Old” moved to Later. You had not opened it for 4 days, and nothing was closed.");
   });
 
   it("counts several, with the fewest days, and names at most three", () => {
     const n = sankNoticeOf(newlySunk([tab("Old"), tab("Older"), tab("Oldest"), tab("Gone")], lv, {}), NOW);
-    expect(n?.sentence).toBe("4 tabs sank to Later. You had not opened them for 3 days or more, and nothing was closed.");
+    expect(n?.sentence).toBe("4 tabs moved to Later. You had not opened them for 3 days or more, and nothing was closed.");
     expect(n?.named.map((r) => r.entry.id)).toEqual(["Old", "Older", "Oldest"]);
     expect(n?.rows).toHaveLength(4);
   });

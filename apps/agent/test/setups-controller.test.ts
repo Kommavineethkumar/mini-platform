@@ -219,6 +219,14 @@ describe("saving and deleting", () => {
     expect(t.s.setup).toEqual(DEEP);
   });
 
+  it("moves to another model and keeps the rest", async () => {
+    const t = setup();
+    await t.a.load();
+    await t.a.setModel("deep", "p::small");
+    expect(t.kv.get(SETUPS_KEY)).toEqual([{ ...DEEP, model: "p::small" }]);
+    await expect(t.a.setModel("gone", "p::small")).rejects.toThrow("no longer exists");
+  });
+
   it("says why when it could not be saved", async () => {
     const t = setup();
     await t.a.open();

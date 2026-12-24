@@ -1331,6 +1331,8 @@ export interface SkillBody extends SkillInfo {
 }
 
 export interface RunOptions {
+  /** Save the run while it writes its answer, so its reader in another call can show the words so far (`agent.ask.v1` with `live`). */
+  saveWords?: boolean;
   mode: Mode;
   provider?: string;
   model?: string;
