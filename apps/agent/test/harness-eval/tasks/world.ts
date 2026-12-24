@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
@@ -337,6 +338,9 @@ export class World extends FakePlatform {
       case "browser.watch.list.v1":
         // The Browser's own handlers, called the way the host calls them for the Agent.
         return watchActionsForAll[action](input as never, { actor: { kind: "agent", appId: "dev.mini.agent", runId: "run" } as { kind: string }, task: "run", cap: this.browserHost });
+      case COMING_UP:
+        // The real one (src/worker.ts), asking the apps played here as the same caller. Chores is down, so the answer has one app to name.
+        return comingUp(input, { now: NOW, catalog: { actions: this.actions }, call: (id, asked) => Promise.resolve(id === "chores.list.v1" ? refuse("unavailable", "Chores is not available right now.") : this.app(id, asked)) });
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
       case "teamboard.task.get.v1": {

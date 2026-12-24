@@ -179,6 +179,7 @@ function Group({ label, people }: { label: string; people: Attending[] }) {
             <bdi>{p.me ? "You" : p.person.name}</bdi>
             {p.host && <span class="who-more"> · host</span>}
             {p.note && <span class="who-more"> · <bdi>{p.note}</bdi></span>}
+            {p.via && <span class="who-more"> · with <bdi>{p.via}</bdi></span>}
             {p.changed && <span class="who-more"> · before the time changed</span>}
           </li>
         ))}
