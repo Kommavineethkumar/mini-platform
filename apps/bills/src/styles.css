@@ -77,6 +77,11 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .bi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bi-grow { flex: 1; }
+.bi-new-price { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
+.bills .bi-new-price h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); text-wrap: balance; }
+.bi-stuck { color: var(--ink2); }
+.bi-page-links { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.bi-page section > p + p, .bi-page section > .btn { margin-top: var(--sp-1); }
 .bi-facts { display: grid; gap: var(--sp-15); }
 .bi-facts > div { display: grid; grid-template-columns: 8em 1fr; gap: var(--sp-2); }
 .bi-facts dt { color: var(--muted); }
