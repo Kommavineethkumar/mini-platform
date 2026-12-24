@@ -5,6 +5,7 @@ import type { Change } from "./team";
 const some = (n: number, one: string, more: string): string => (n === 1 ? one : more.replace("#", String(n)));
 const packed = (v: unknown): boolean => { const brought = (v as { brought?: unknown } | null)?.brought; return Array.isArray(brought) && brought[1] === true; };
 const booked = (v: unknown): unknown[] => { const how = (v as { booked?: unknown } | null)?.booked; return Array.isArray(how) ? how : []; };
+const doing = (v: unknown): unknown[] => { const how = (v as { doing?: unknown } | null)?.doing; return Array.isArray(how) ? how : []; };
 const parsed = (was: string | null): Record<string, unknown> | null => (was === null ? null : (JSON.parse(was) as Record<string, unknown>));
 
 export function didWords(changes: readonly Change[], undo?: boolean): string | null {
@@ -23,6 +24,15 @@ export function didWords(changes: readonly Change[], undo?: boolean): string | n
     if (was[0] === "open" && !open) return "booked something";
     if (was[0] !== "open" || !open) return "changed a booking";
     return JSON.stringify(was) === JSON.stringify(now) ? "changed something to book" : "changed who books what";
+  }
+  if (kind === "j.") {
+    if (first.was === null) return some(n, "added something to do", "added # things to do");
+    if (!first.value) return some(n, "deleted something to do", "deleted # things to do");
+    const [, was, did] = doing(parsed(first.was)), [, now, does] = doing(first.value);
+    if (does === true && did !== true) return "finished something to do";
+    if (!first.claims) return "changed something to do";
+    // Not done after all is left for the trip itself to show.
+    return now && JSON.stringify(was) === JSON.stringify(now) ? null : "changed who does what";
   }
   if (kind === "d.") return first.value ? "suggested dates" : "deleted suggested dates";
   if (first.was === null) return some(n, "added something to bring", "added # things to bring");

@@ -533,7 +533,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -553,7 +553,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.15.0",
+    "version": "0.15.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -660,7 +660,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.14.0",
+    "version": "0.15.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
