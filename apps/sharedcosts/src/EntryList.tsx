@@ -94,7 +94,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
           <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
           {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
           {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
+          <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}
     </div>

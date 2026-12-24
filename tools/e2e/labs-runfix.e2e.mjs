@@ -99,7 +99,7 @@ try {
     assert.deepEqual(rows, ["AssertionError: Expected values to be strictly equal: -500 !== 500 | Line 6", "AssertionError: Expected values to be strictly equal: '12.5' !== '12.50' | Line 10"]);
     const [s, ...more] = await sessions();
     assert.equal(more.length, 0);
-    assert.equal(s.title, "npm test");
+    assert.equal(s.title, "npm run test");
     await snap(page, "runfix-failed-light");
   });
 

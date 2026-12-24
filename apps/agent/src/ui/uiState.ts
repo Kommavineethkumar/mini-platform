@@ -16,6 +16,7 @@ import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { BotMatch, BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
@@ -118,6 +119,8 @@ export interface SkillOfferUi {
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
+  /** A bot their team published that does this work: introduced in place of `bot`, which stays the way to have their own. Another person's text. */
+  team?: TeamBotOffer;
   /** False: skills cannot be saved here, so only the bot is offered. */
   canSkill?: boolean;
 }
@@ -470,7 +473,7 @@ export interface UiState {
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
   dictateAsk?: number;
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };

@@ -10,6 +10,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Icon } from "./components";
 import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
 import { BusyButton } from "./pending";
+import { ariaKeyShortcuts } from "./platform";
 
 export interface ToastAction {
   label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
@@ -54,6 +55,25 @@ export function toastDuration(t: Pick<StackToast, "duration" | "actions">, undoW
   return t.actions?.length && undoWindowMs ? Math.max(t.duration, undoWindowMs) : t.duration;
 }
 
+/** The card `focusToast` goes to, newest first: the first with a button of its own to press, else the newest. A request that
+ *  waits for an answer (`needs`) comes last, so one that arrives as the key is pressed never takes the place of an Undo. */
+function goCard<T extends Pick<StackToast, "kind" | "actions">>(newestFirst: readonly T[]): T | undefined {
+  return newestFirst.find((t) => t.kind !== "needs" && t.actions?.some((a) => !a.disabled)) ?? newestFirst[0];
+}
+/** Each stack on the page, and how to put the keyboard in it. */
+const stacks = new Set<(back?: () => void) => boolean>();
+/**
+ * Puts the keyboard on the newest toast, for an app's own shortcut: on its first action, else its close button. On a request
+ * that waits for an answer it goes to the card itself, so nothing is answered before a Tab to one of its buttons. The toast
+ * waits meanwhile (`pauseOnHover`, or its owner's own timer) and the keyboard goes back to where it was once the toast is dealt
+ * with: its action ran, it was put away, Escape. `back` does that instead of the stack, when the way back is not on this page.
+ * False when there is no toast that can take it.
+ */
+export function focusToast(back?: () => void): boolean {
+  for (const go of [...stacks].reverse()) if (go(back)) return true;
+  return false;
+}
+
 const GAP = 8;
 
 /** Menus, popovers and the command palette (`.mini-menu`, `.collab-pop`, `.palette`) are what a person is using right now; a toast stack that has grown up over
@@ -78,7 +98,7 @@ export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | unde
   return all.length > 60 ? all : undefined;
 }
 
-export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, pauseWhenHidden, countdown, undoWindowMs }: {
+export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, pauseWhenHidden, countdown, undoWindowMs, goShortcut }: {
   items: StackToast[]; onDismiss: (id: StackToast["id"], reason: DismissReason) => void; max?: number; label?: string; center?: boolean;
   /** Timed toasts wait while the pointer is over the stack or focus is inside it, and resume with the time they had left. */
   pauseOnHover?: boolean;
@@ -88,6 +108,9 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   countdown?: boolean;
   /** A timed toast with an action stays up at least this long (see UNDO_WINDOW_MS). */
   undoWindowMs?: number;
+  /** The key that runs `focusToast`, as people read it here ("⇧⌘P", "Ctrl+Shift+P"): the button it goes to says so in its
+   *  tooltip and to a screen reader. */
+  goShortcut?: string;
 }) {
   const [open, setOpen] = useState(false);
   // Hover and focus are kept apart for the pause: leaving with the pointer must not resume a toast that still has focus.
@@ -132,12 +155,39 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   // from, so they go on with what they were doing. Without this it fell to the page.
   const cameFrom = useRef<FocusPlace | null>(null);
   const holds = useRef(false);
+  const goBack = useRef<(() => void) | undefined>(undefined);
+  const [giveBack] = useState(() => () => {
+    holds.current = false;
+    const back = goBack.current;
+    goBack.current = undefined;
+    if (back) back(); else focusNear(cameFrom.current);
+  });
   useLayoutEffect(() => {
     const el = regionRef.current;
     if (!holds.current || el?.contains(document.activeElement)) return;
     holds.current = false;
-    if (focusFree()) focusNear(cameFrom.current);
+    if (focusFree()) giveBack();
   }, [ids]);
+  // `focusToast`. A card folded behind the front one is inert until the stack opens, which focus inside it does.
+  useEffect(() => {
+    const go = (back?: () => void): boolean => {
+      const region = regionRef.current;
+      const cardOf = (t: StackToast) => refs.current.get(String(t.id));
+      const t = goCard(latest.current.order.filter((x) => !cardOf(x)?.classList.contains("leaving")));
+      const card = t && cardOf(t);
+      if (!region || !card) return false;
+      const was = document.activeElement;
+      const to = (t.kind === "needs" ? null : card.querySelector<HTMLElement>(".ta button:not([disabled]), .tx")) ?? card;
+      card.removeAttribute("inert");
+      // The key may have been pressed in an app's frame, where this page saw no key: the ring is asked for.
+      to.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+      if (document.activeElement !== to) { if (card.classList.contains("behind")) card.setAttribute("inert", ""); return false; }
+      if (!region.contains(was)) { cameFrom.current = focusPlace(was); goBack.current = back; }
+      return true;
+    };
+    stacks.add(go);
+    return () => { stacks.delete(go); };
+  }, []);
   // A focused toast that is removed takes its focus along without a focusout in every engine: a stack that still
   // believed it had focus would hold the other toasts' timers forever.
   useLayoutEffect(() => {
@@ -180,12 +230,13 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const total = Math.max(0, y - GAP);
   const folded = Math.max(0, order.length - max);
   const fh = heights[String(order[0]!.id)] ?? 44;
+  const goTo = goShortcut ? goCard(order) : undefined;
   return (
     <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
       onMouseEnter={() => { setOpen(true); setHovered(true); }} onMouseLeave={() => { setOpen(false); setHovered(false); }}
       onFocusIn={(e) => {
         const from = e.relatedTarget as Element | null;
-        if (from && !(e.currentTarget as HTMLElement).contains(from)) cameFrom.current = focusPlace(from);
+        if (from && !(e.currentTarget as HTMLElement).contains(from)) { cameFrom.current = focusPlace(from); goBack.current = undefined; }
         holds.current = true;
         setOpen(true); setFocused(true);
       }}
@@ -193,16 +244,18 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
         if ((e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) return;
         const was = e.target as HTMLElement;
         // Gone to another control: left on purpose. Gone to nothing: on purpose too, unless this toast is on its way out.
-        if (e.relatedTarget) holds.current = false;
+        if (e.relatedTarget) { holds.current = false; goBack.current = undefined; }
         else queueMicrotask(() => { if (was.isConnected && !regionRef.current?.contains(document.activeElement)) holds.current = false; });
         setOpen(false); setFocused(false);
       }}
+      // Escape that no toast took (a request stays until it is answered) only gives the keyboard back.
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && (cameFrom.current || goBack.current)) { e.stopPropagation(); giveBack(); } }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
       {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
       {order.map((t, i) => (
         <ToastCard key={t.id} t={t} i={i} y={ys[i]!} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
           refFn={(el) => { if (el) refs.current.set(String(t.id), el); else refs.current.delete(String(t.id)); }}
-          ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown}
+          ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown} goShortcut={t === goTo ? goShortcut : undefined}
           onDismiss={(reason) => onDismiss(t.id, reason)} />
       ))}
     </section>
@@ -223,10 +276,12 @@ function usePageHidden(follow: boolean): boolean {
   return hidden;
 }
 
-function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown }: {
+function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown, goShortcut }: {
   t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: (reason: DismissReason) => void;
   /** This toast's own timer, when the stack times it. */
   ms?: number; paused: boolean; pauseOnHover: boolean; countdown: boolean;
+  /** Set on the one toast `focusToast` would go to now. */
+  goShortcut?: string;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<0 | 1 | -1>(0);
@@ -286,9 +341,12 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
     if (Math.abs(d.dx) > 80) { el.current.style.transform = `translate(${Math.sign(d.dx) * 120}%, ${-y}px)`; leave(d.dx > 0 ? 1 : -1); }
     else el.current.style.transform = "";
   };
+  // The part of the card the shortcut goes to, as `focusToast` picks it.
+  const goAction = goShortcut && t.kind !== "needs" ? (t.actions?.findIndex((a) => !a.disabled) ?? -1) : -1;
+  const goCloses = !!goShortcut && t.kind !== "needs" && goAction < 0;
   const icon = t.icon ?? (t.kind === "warn" || t.kind === "danger" ? "warn" : t.kind === "agent" || t.kind === "needs" ? "agent" : "check");
   return (
-    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
+    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-keyshortcuts={goShortcut && t.kind === "needs" ? ariaKeyShortcuts(goShortcut) : undefined} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
       aria-hidden={hidden ? "true" : undefined} inert={behind || hidden ? true : undefined}
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
@@ -301,11 +359,12 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
         <span class="ta">
           {/* The running action keeps its name and shows the kit's loading ladder; only the others wait, disabled. */}
           {t.actions.map((a, n) => (
-            <BusyButton key={a.label} size="sm" kind={a.kind ?? ""} busy={busy === n} disabled={a.disabled === true || (busy !== null && busy !== n)} describedBy={described} onClick={() => void run(a, n)}>{a.label}</BusyButton>
+            <BusyButton key={a.label} size="sm" kind={a.kind ?? ""} busy={busy === n} disabled={a.disabled === true || (busy !== null && busy !== n)} describedBy={described} onClick={() => void run(a, n)}
+              {...(n === goAction ? { shortcut: goShortcut, title: `${goShortcut} moves the keyboard here` } : {})}>{a.label}</BusyButton>
           ))}
         </span>
       )}
-      {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>}
+      {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} aria-keyshortcuts={goCloses ? ariaKeyShortcuts(goShortcut) : undefined} onClick={() => leave()}><Icon name="x" size={13} /></button>}
       {countdown && ms ? <span class="tbar" aria-hidden="true" style={{ "--toast-ms": `${ms}ms` } as JSX.CSSProperties} /> : null}
       {described && <span id={leftId} class="sr-only" aria-live="off">{leftText}</span>}
     </div>
