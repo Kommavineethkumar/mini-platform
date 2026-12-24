@@ -8,6 +8,12 @@
 }
 html.dark .sm { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --series-rest: #6a6c77; }
 
+/* More contrast: every line, bar and dot leans towards the ink, so the pale slots (yellow, pink, green) pass 3:1 on light too. Dark keeps its own set, which passes. */
+@media (prefers-contrast: more) {
+  .sm { --s1: color-mix(in srgb, #2a78d6 70%, var(--ink)); --s2: color-mix(in srgb, #eb6834 70%, var(--ink)); --s3: color-mix(in srgb, #1baf7a 70%, var(--ink)); --s4: color-mix(in srgb, #eda100 60%, var(--ink)); --s5: color-mix(in srgb, #e87ba4 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); }
+}
+:root[data-contrast="more"]:not(.dark) .sm { --s1: color-mix(in srgb, #2a78d6 70%, var(--ink)); --s2: color-mix(in srgb, #eb6834 70%, var(--ink)); --s3: color-mix(in srgb, #1baf7a 70%, var(--ink)); --s4: color-mix(in srgb, #eda100 60%, var(--ink)); --s5: color-mix(in srgb, #e87ba4 70%, var(--ink)); --grid: var(--hair2); --axis: var(--muted); }
+
 body:not(.compact-view) { background: var(--ground); }
 .sm { color: var(--ink); background: var(--ground); font-family: var(--font); font-size: var(--fs-body); }
 .sm.page { max-width: 940px; margin: 0 auto; padding: 18px 22px var(--sp-10); display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -63,7 +69,8 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .tip-t { color: var(--muted); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; margin-bottom: var(--sp-1); }
 .tip-r { display: flex; align-items: baseline; gap: 7px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .tip-r b { font-family: var(--mono); font-weight: var(--fw-semibold); min-width: 52px; }
-.key { display: inline-block; width: 10px; height: 2px; border-radius: 1px; align-self: center; flex: none; }
+.key, .lc svg.key { display: inline-block; align-self: center; flex: none; width: 26px; height: 6px; border-radius: 0; }
+.key line { stroke-width: 2; stroke-linecap: round; }
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15) 18px; font-size: var(--fs-sm); }
 .legend li { display: inline-flex; align-items: center; gap: 7px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .legend b { font-family: var(--mono); font-weight: var(--fw-semibold); color: var(--ink); }
@@ -112,6 +119,10 @@ body.compact-view { background: var(--side); }
 
 @media (forced-colors: active) {
   .sm .card, .sm .sm-disc, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  /* The bars are fills, which these themes take away; the bar is the reading, so it keeps a system colour. */
+  .bar-track { border: 1px solid CanvasText; }
+  .bar-fill { forced-color-adjust: none; background: Highlight; }
+  .bar-fill.faint { background: GrayText; }
 }
 
 /* System Monitor as a pond (Labs, labsPond). Calm water in the series blue; creatures in blue (fish, using the processor)
@@ -123,8 +134,8 @@ body.compact-view { background: var(--side); }
 .pond-card { gap: var(--sp-2); }
 .pond { position: relative; height: 280px; border-radius: var(--r-md); overflow: hidden; background: linear-gradient(to bottom, color-mix(in srgb, var(--s1) 5%, var(--raised)), color-mix(in srgb, var(--s1) 22%, var(--raised))); box-shadow: inset 0 0 0 1px var(--hair); }
 .pond .creature { position: absolute; transform: translate(-50%, -50%); padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--s1); border-radius: var(--r-md); transition: top var(--dur-slow) var(--ease), left var(--dur-slow) var(--ease); }
-.pond .creature.stone { color: var(--series-rest); }
-.pond .creature.heavy { color: var(--warn); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 65%, transparent)); }
+.pond .creature.stone { color: color-mix(in srgb, var(--series-rest) 70%, var(--ink)); }
+.pond .creature.heavy { color: var(--warn-ink); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 65%, transparent)); }
 .pond .creature:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .pond .fish .body { animation: pond-drift var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
 .pond .creature .body { display: block; width: 100%; height: 100%; overflow: visible; }
