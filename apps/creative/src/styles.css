@@ -34,7 +34,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A long title gives way to the buttons beside it, at any width, instead of taking a row of its own and sending More to a third one. */
 .creative-app.session > .bar > .heading { flex: 1 1 160px; }
 .creative-app.session > .bar > .grow { display: none; }
-/* The line under the title breaks between its parts, not inside "3 cards · 2 votes". */
+/* The line under the title breaks between its parts, not inside "3 cards · 2 votes", and the dot stays at the end of the row it closes. */
 .creative-app .heading :is(.kind-item, .tally, .view-only) { white-space: nowrap; }
 /* With the sketch of the app open under the title, the buttons beside it stay on the title's line. */
 .creative-app.session > .bar:has(.screen-peek-card) { align-items: flex-start; }
