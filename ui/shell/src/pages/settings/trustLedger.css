@@ -9,13 +9,13 @@
 .tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
 .tl-banner > span { flex: 1; min-width: 200px; }
 .tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }
-.tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The words keep at least 200px, as in a Settings row: buttons that do not fit beside them go under them, at the end. */
 .tl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .tl-row.locked { background: var(--fill); }
 .tl-main { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.tl-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-sentence { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .tl-row.revoked .tl-sentence { text-decoration: line-through; color: var(--muted); }
 .tl-row.expired .tl-sentence { color: var(--muted); }
 .tl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -42,7 +42,9 @@
 .tl-pick { border: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--raised)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); font: inherit; font-size: var(--fs-sm); cursor: default; }
 .tl-pick:hover:not(.on) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .tl-pick.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
-.tl-add-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-add-sentence { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+/* Before there is a sentence: what is still needed, said quietly. */
+.tl-add-hint { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 .tl-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .tl-add-row .btn.primary { max-width: 100%; white-space: normal; text-align: left; }

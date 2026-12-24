@@ -3,9 +3,9 @@
 import { useRef, useState } from "preact/hooks";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, Icon, useGrantReady, useListMotion } from "@mini/kit";
 import type { RemoteCommandResult, RemotePendingRequest, RemoteRequestDecision } from "../protocol";
-import { fmtCountdown } from "../model";
+import { AGENT_APP_ID, fmtCountdown } from "../model";
 import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
-import { FeedbackIcon, riskKind, useNow } from "./bits";
+import { FeedbackIcon, riskKind, sentence, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
 const RISK_RANK = { low: 0, medium: 1, high: 2 } as const;
@@ -31,7 +31,7 @@ export function actorName(ctl: RemoteCtl, req: RemotePendingRequest): string {
   const a = req.actor;
   if (a.name) return a.name;
   const app = (a.appId ?? req.appId) ? ctl.snapshot.apps.find((x) => x.id === (a.appId ?? req.appId)) : undefined;
-  if (a.kind === "agent") return app ? `Agent in ${app.name}` : "Agent";
+  if (a.kind === "agent") return app && app.id !== AGENT_APP_ID ? `Agent in ${app.name}` : "Agent";
   if (app) return app.name;
   return a.kind === "user" ? "You" : a.kind === "external" ? "External agent" : a.kind;
 }
@@ -97,12 +97,14 @@ export function RequestCard({ ctl, req, compact, place }: { ctl: RemoteCtl; req:
   const question = req.kind === "question";
   const prompt = req.prompt || req.summary;
   const lock = !question && form.form === "lock";
+  // Not said again under a title that starts with it ("Board wants to add an event (Schedule)").
+  const by = actorName(ctl, req);
   const risk = req.card?.risk && RISK_RANK[req.card.risk] > RISK_RANK[req.risk] ? req.card.risk : req.risk;
 
   if (compact) {
     return (
       <div class="req-row" role="group" aria-label={question ? req.summary : form.stain ? `${form.title}. ${form.stain}` : form.title}>
-        <span class="req-sum" title={question ? prompt : form.title}>{question ? <Icon name="info" size={12} /> : <Icon name="shield" size={12} />}{question ? prompt : form.title}</span>
+        <span class="req-sum" title={question ? prompt : form.title}><Icon name={question ? "info" : "shield"} size={12} /><span class="req-words">{question ? prompt : form.title}</span></span>
         {/* Labs Stain: in the strip's one row, a small mark whose name is the hint; the full card says it in words. */}
         {!question && form.stain && <span class="req-stain-mark" role="img" aria-label={form.stain} title={form.stain} data-stain-hint="" />}
         {question && req.choices?.length ? req.choices.slice(0, 3).map((c) => (
@@ -123,9 +125,9 @@ export function RequestCard({ ctl, req, compact, place }: { ctl: RemoteCtl; req:
         <span class="req-kind"><Icon name={question ? "info" : req.kind === "capability" ? "key" : "shield"} size={14} /></span>
         <div class="req-title">
           <strong>{question ? prompt : form.title}</strong>
-          {!lock && <span class="muted">{actorName(ctl, req)}</span>}
+          {!lock && !form.title.startsWith(`${by} `) && <span class="muted">{by}</span>}
         </div>
-        {!question && !lock && <Badge kind={riskKind(risk)}>{risk} risk</Badge>}
+        {!question && !lock && <Badge kind={riskKind(risk)}>{sentence(risk)} risk</Badge>}
         <span class={`req-exp${left < 60_000 ? " soon" : ""}`} title="Expires in">{left > 0 ? fmtCountdown(left) : "Expired"}</span>
       </header>
       {question ? (

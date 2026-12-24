@@ -1,6 +1,6 @@
 // The bot pack: a JSON file that describes the bots a team can set up from this app (persona, skills, triggers, handoffs).
 // The field names are the ones Agent uses for a bot's triggers and handoff rules, so a pack can be copied across by hand.
-import { BOT_HUES, BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, isOneGrapheme } from "@mini/types";
 
 export const TRIGGER_KINDS = ["schedule", "event", "webhook", "heartbeat", "mention"] as const;
 export const HANDOFF_ON = ["always", "escalation", "keyword", "explicit"] as const;
@@ -16,7 +16,7 @@ export const IDENTITY_LIMITS = { ...BOT_IDENTITY_LIMITS, hues: BOT_HUES } as con
 export interface BotTriggerDef { id: string; kind: string; label: string; enabled: boolean; scheduleHint?: string }
 export interface BotHandoffDef { id: string; on: string; target: string; keyword?: string; instruction?: string }
 /** How a bot looks: the seed its avatar is drawn from, an optional hue and an optional one-character mark. */
-export interface BotLookDef { seed?: string; hue?: number; glyph?: string }
+export interface BotLookDef { seed?: string; hue?: number; glyph?: string; icon?: string }
 /** Who the bot is to the person meeting it. Display only; the Agent keeps it under the bot's `identity`. */
 export interface BotIdentityDef { tagline?: string; about?: string; greeting?: string; starters?: string[]; look?: BotLookDef }
 export interface BotDef {
@@ -70,6 +70,11 @@ function readIdentity(v: unknown, at: string, problems: string[]): BotIdentityDe
       if (l.hue !== undefined && l.hue !== null) {
         if (typeof l.hue === "number" && Number.isInteger(l.hue) && l.hue >= 0 && l.hue < IDENTITY_LIMITS.hues) look.hue = l.hue;
         else problems.push(`${at}.identity.look.hue must be a whole number from 0 to ${IDENTITY_LIMITS.hues - 1}.`);
+      }
+      if (l.icon !== undefined && l.icon !== null) {
+        const icon = botIconName(l.icon);
+        if (icon) look.icon = icon;
+        else problems.push(`${at}.identity.look.icon must be the name of a bot icon: one word in small letters.`);
       }
       if (l.glyph !== undefined && l.glyph !== null) {
         if (typeof l.glyph === "string" && isOneGrapheme(l.glyph.trim())) look.glyph = l.glyph.trim();

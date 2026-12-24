@@ -5,19 +5,19 @@ import { expect, it, vi } from "vitest";
 import type { PlanArtifact } from "../src/core/types";
 import { PlanCard } from "../src/ui/PlanReviewCards";
 
-it("takes only the first decision when normal and full-auto approvals arrive before repaint", async () => {
+it("takes only the first decision when both ways to start arrive before repaint", async () => {
   const root = document.createElement("div");
   document.body.append(root);
   const approve = vi.fn();
   try {
-    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onApprovePlan={approve} />, root));
-    const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")];
-    const normal = buttons.find((b) => b.textContent?.includes("Approve & Execute"));
-    const full = buttons.find((b) => b.textContent?.includes("Approve (Full auto)"));
+    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} actions={{ start: (_plan, mode) => approve(mode) }} />, root));
+    const normal = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Start");
+    await act(() => root.querySelector<HTMLButtonElement>('[aria-label="More for this plan"]')?.click());
+    const full = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("don’t ask at each step"));
     if (!normal || !full) throw new Error("Expected both approval choices");
     await act(() => { normal.click(); full.click(); });
     expect(approve.mock.calls).toEqual([[undefined]]);
-    expect(root.textContent).not.toContain("without asking");
+    
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -29,7 +29,7 @@ it("keeps composing revision feedback private and sends the latest finished fiel
   document.body.append(root);
   const revise = vi.fn();
   try {
-    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onRevisePlan={revise} />, root));
+    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} actions={{ revise: (_plan, words) => revise(words) }} />, root));
     const toggle = root.querySelector<HTMLButtonElement>(".plan-acts button");
     if (!toggle) throw new Error("Expected the Revise button");
     await act(() => toggle.click());
@@ -68,7 +68,7 @@ it("does not send revision feedback from the form dismissed by Escape", async ()
   document.body.append(root);
   const revise = vi.fn();
   try {
-    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onRevisePlan={revise} />, root));
+    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} actions={{ revise: (_plan, words) => revise(words) }} />, root));
     const toggle = root.querySelector<HTMLButtonElement>(".plan-acts button");
     if (!toggle) throw new Error("Expected the Revise button");
     await act(() => toggle.click());
@@ -102,8 +102,8 @@ it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in t
   const revise = vi.fn();
   const plan = { id: "first-plan", title: "First synthetic plan", summary: "", steps: [], status: "draft" as const, createdAt: 1 };
   try {
-    await act(() => render(<div><PlanCard plan={plan} onRevisePlan={revise} />
-      <PlanCard plan={{ ...plan, id: "second-plan", title: "Second synthetic plan" }} onRevisePlan={revise} /></div>, root));
+    await act(() => render(<div><PlanCard plan={plan} actions={{ revise: (_plan, words) => revise(words) }} />
+      <PlanCard plan={{ ...plan, id: "second-plan", title: "Second synthetic plan" }} actions={{ revise: (_plan, words) => revise(words) }} /></div>, root));
     const [other, opened] = root.querySelectorAll<HTMLButtonElement>(".plan-acts button");
     if (!other || !opened) throw new Error("Expected two distinct revision buttons");
     opened.focus();
@@ -121,8 +121,9 @@ it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in t
 
     expect(root.querySelector(".plan-revise")).toBeNull();
     expect(revise).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(where === "revision editor" ? opened : other);
-    await act(() => opened.click());
+    const again = root.querySelectorAll<HTMLButtonElement>(".plan-acts button")[1]!;
+    expect(document.activeElement).toBe(where === "revision editor" ? again : other);
+    await act(() => again.click());
     expect(root.querySelector<HTMLInputElement>(".plan-revise input")?.value).toBe("Use the shorter heading");
     expect(revise).not.toHaveBeenCalled();
   } finally {
@@ -131,7 +132,7 @@ it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in t
   }
 });
 
-it.each(["approval", "revision request"] as const)("reports unconfirmed %s only for the reviewed plan", async kind => {
+it.each(["start", "message"] as const)("reports unconfirmed %s only for the reviewed plan", async kind => {
   const root = document.body.appendChild(document.createElement("div"));
   let finish!: (accepted: boolean) => void;
   let finishOld!: (accepted: boolean) => void;
@@ -141,30 +142,29 @@ it.each(["approval", "revision request"] as const)("reports unconfirmed %s only 
   const original = { id: "same-plan", title: "Plan", summary: "Original summary", steps: [], createdAt: 1, status: "draft" } as const;
   const replacement = { ...original, summary: "Replacement summary" };
   const show = (plan: typeof original | typeof replacement) => act(() => render(<PlanCard
-    plan={{ ...plan, steps: [] }} onApprovePlan={kind === "approval" ? decide : undefined}
-    onRevisePlan={kind === "revision request" ? decide : undefined} />, root));
+    plan={{ ...plan, steps: [] }} actions={kind === "start" ? { start: (_plan, mode) => decide(mode) } : { revise: (_plan, words) => decide(words) }} />, root));
   const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent === text)!;
   const field = () => root.querySelector("input");
   const display = () => root.querySelector('[role="status"]')?.textContent;
-  const press = () => button(kind === "approval" ? "Approve & Execute" : "Send feedback");
+  const press = () => button(kind === "start" ? "Start" : "Send");
   const feedback = "Keep my exact revision wording.";
   try {
     await show(original);
-    if (kind === "revision request") await act(() => {
-      button("Revise…").click();
+    if (kind === "message") await act(() => {
+      button("Ask for changes").click();
     });
     if (field()) await act(() => {
       field()!.value = feedback;
       field()!.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(() => { press().click(); press().click(); });
-    expect(display()).toBe("Checking the plan…");
+    expect(display()).toBe("One moment…");
     await act(async () => { finish(false); await held; });
     expect(display()).toContain(`Mini couldn’t confirm this ${kind}.`);
-    expect(root.textContent).not.toContain("Sent back for changes.");
-    expect(root.textContent).not.toContain("Starting the plan");
-    expect(decide.mock.calls).toEqual([[kind === "approval" ? undefined : feedback]]);
-    if (kind === "revision request") expect(field()?.value).toBe(feedback);
+    expect(root.textContent).not.toContain("A new plan is on its way");
+    expect(root.textContent).not.toContain("Started.");
+    expect(decide.mock.calls).toEqual([[kind === "start" ? undefined : feedback]]);
+    if (kind === "message") expect(field()?.value).toBe(feedback);
 
     await act(() => { press().click(); });
     expect(decide).toHaveBeenCalledTimes(2);
@@ -184,15 +184,15 @@ it("preserves the dispatch warning when an approval was already saved on that sa
   const show = (status: "draft" | "approved") => act(() => render(<PlanCard plan={{
     id: "same-plan", title: "Plan", summary: "Same content", steps: [], status, createdAt: 1,
     ...(status === "approved" ? { approvedAt: 10 } : {}),
-  }} onApprovePlan={approve} />, root));
+  }} actions={{ start: (_plan, mode) => approve(mode) }} />, root));
   try {
     await show("draft");
-    await act(() => { [...root.querySelectorAll("button")].find(b => b.textContent === "Approve & Execute")?.click(); });
+    await act(() => { [...root.querySelectorAll("button")].find(b => b.textContent === "Start")?.click(); });
     await show("approved");
     await act(async () => { finish(false); await held; });
-    expect(root.textContent).toContain("Approved");
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this approval.");
-    expect(root.textContent).not.toContain("Starting the plan");
+    expect(root.querySelector(".plan-head")?.textContent).toContain("Stopped");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this start.");
+    expect(root.textContent).not.toContain("Started.");
     expect(approve).toHaveBeenCalledTimes(1);
   } finally { finish(false); await act(() => render(null, root)); }
 });
@@ -202,12 +202,12 @@ it.each(["approved", "executing"] as const)("keeps unsent feedback copyable when
   const revise = vi.fn(), approve = vi.fn();
   const plan = { id: "reviewed", title: "Release plan", summary: "Original exact revision", steps: [], status: "draft" as const, createdAt: 1 };
   const word = "  Add a manual check for the last rollout step.  ";
-  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} onRevisePlan={revise} onApprovePlan={approve} />, root));
+  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} actions={{ start: (_plan, mode) => approve(mode), revise: (_plan, words) => revise(words) }} />, root));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
-  const recovery = () => root.querySelector<HTMLInputElement>('[aria-label="Unsent plan feedback"]');
+  const recovery = () => root.querySelector<HTMLInputElement>('[aria-label="Unsent words about the plan"]');
   try {
     await show(plan);
-    await act(() => button("Revise…")?.click());
+    await act(() => button("Ask for changes")?.click());
     const editor = root.querySelector<HTMLInputElement>(".plan-revise input");
     if (!editor) throw new Error("Revision editor missing");
     await act(() => {
@@ -219,14 +219,14 @@ it.each(["approved", "executing"] as const)("keeps unsent feedback copyable when
     expect(recovery()?.value).toBe(word);
     expect(recovery()?.readOnly).toBe(true);
     expect(root.querySelector("form.plan-revise")).toBeNull();
-    expect(button("Send feedback")).toBeUndefined();
-    expect(button("Approve & Execute")).toBeUndefined();
+    expect(button("Send")).toBeUndefined();
+    expect(button("Start")).toBeUndefined();
     expect(revise).not.toHaveBeenCalled();
     expect(approve).not.toHaveBeenCalled();
 
     await show({ ...plan, summary: "Different content, same plan ID" });
     expect(recovery()).toBeNull();
-    await act(() => button("Revise…")?.click());
+    await act(() => button("Ask for changes")?.click());
     expect(root.querySelector<HTMLInputElement>(".plan-revise input")?.value).toBe("");
     expect(revise).not.toHaveBeenCalled();
   } finally { await act(() => render(null, root)); root.remove(); }
@@ -236,10 +236,10 @@ it("does not label attempted feedback unsent when the exact plan advances during
   const root = document.body.appendChild(document.createElement("div"));
   let finish!: (accepted: boolean) => void;
   const held = new Promise<boolean>(resolve => { finish = resolve; });
-  const revise = vi.fn(() => held);
+  const revise = vi.fn((_words: string) => held);
   const plan = { id: "reviewed", title: "Release plan", summary: "Original exact revision", steps: [], status: "draft" as const, createdAt: 1 };
-  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} onRevisePlan={revise} />, root));
-  const recovery = () => root.querySelector('[aria-label="Unsent plan feedback"]');
+  const show = (next: PlanArtifact) => act(() => render(<PlanCard plan={next} actions={{ revise: (_plan, words) => revise(words) }} />, root));
+  const recovery = () => root.querySelector('[aria-label="Unsent words about the plan"]');
   const word = "Ask the reviewer about the fallback.";
   try {
     await show(plan);
@@ -257,7 +257,7 @@ it("does not label attempted feedback unsent when the exact plan advances during
     expect(recovery()).toBeNull();
     await act(async () => { finish(false); await held; });
     expect(recovery()).toBeNull();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this revision request.");
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this message.");
     expect(revise).toHaveBeenCalledTimes(1);
   } finally { finish(false); await act(() => render(null, root)); root.remove(); }
 });

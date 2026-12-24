@@ -5,29 +5,34 @@
 // whose answer was lost is looked for on the task before it goes out again.
 import { signal } from "@preact/signals";
 import type { HandoverComment } from "@mini/briefs/handover";
-import { parseConversation, parseMessage, type Message, type OrgNotification } from "@mini/types";
+import { parseConversation, parseMessage, type CollabScope, type Message, type OrgNotification } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
+import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid, withNow } from "./itemDiscussions";
+import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
+import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
+import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
 
 export interface Answer {
   open: boolean;
   text: string;
-  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. */
-  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "done";
+  /** `taking`: "I have this" is on its way. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
+  phase: "idle" | "sending" | "taking" | "giving" | "nodding" | "picking" | "done";
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | undefined;
+  done?: "Replied" | "You have this" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
+  /** The question was closed before the reader picked: what came of it, where its answers were. */
+  over?: string | undefined;
   /** Giving the task back was tried, and may have gone through. */
   tried?: boolean | undefined;
   /** The last try, whose end may not be known. */
@@ -217,6 +222,45 @@ export async function nod(key: string): Promise<boolean> {
     // An older Portal keeps none on a message.
     if (n.kind === "message" && e instanceof HostError && e.status === 404) return stop("A thumbs up can't be left on this message. Reply instead.");
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not sent. ${explain(e)}`);
+  }
+}
+
+/** The answers a row offers to pick, and the team that sees who picked. Null for any other row, and for whoever may only read there. */
+export function picksIn(it: InboxItem): { q: Question; scope: CollabScope } | null {
+  const q = "title" in it.note && it.note.kind === "message" ? pickable(it.note) : null, scope = q && teamOfRow(it);
+  return q && scope?.self && scope.capabilities.canWrite ? { q, scope } : null;
+}
+const list = new Intl.ListFormat("en");
+/** Picks answers of the question a row is about, as a press in its discussion does. The question is read first: one that is closed, or says something else by now, is not answered. */
+export async function pickAnswer(key: string, picked: readonly number[]): Promise<boolean> {
+  const it = itemAt(key), at = it && picksIn(it), me = at?.scope.self?.id;
+  if (!it || !at || !me || it.note.kind !== "message" || !picked.length || now(key).phase !== "idle") return false;
+  const n = it.note, { scope } = at, stop = (notice: string): false => { set(key, { phase: "idle", notice }); return false; };
+  set(key, { phase: "picking", notice: "" });
+  try {
+    const slots = ((await readCoreRoom(scope, "picks"))?.entries ?? []).map(parsePickSlot);
+    // Whoever asked says where it is, however much was said since.
+    const place = slots.flatMap((s) => (s.kind === "ask" && s.message === n.messageId ? [s.place] : []))[0];
+    const page = await api.portal<{ messages?: unknown[] }>(it.account, "GET", `${talkPath(it, n.conversationId)}/messages?${place ? `since=${place - 1}&limit=1` : "limit=100"}`);
+    const m = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).find((x) => x?.id === n.messageId), q = m && parseQuestion(m);
+    if (!m || !q || m.body !== n.body) return stop("Open the item to answer this. The question is not what it was.");
+    const tally = tallyOf(m, q, slots, Date.now());
+    if (!tally.open) {
+      const over = resultWords(q, tally);
+      set(key, { phase: "idle", over });
+      announce(over);
+      return false;
+    }
+    const r = await writeCoreRoom(scope, "picks", `inbox-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100), [{ op: "set", id: pickId(m.id, me), value: pickValue(m, picked) }]);
+    if (!r?.applied.length) return stop("Not picked. Try again.");
+    const words = list.format(picked.map((i) => q.answers[i]));
+    set(key, { ...NEW, phase: "done", done: `You picked ${words}` });
+    announce(`You picked ${words}.`);
+    void markInboxRead(key, n.createdAt);
+    return true;
+  } catch (e) {
+    // Pressed twice it is still one pick, so a try whose answer was lost can go again.
+    return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not picked. ${explain(e)}`);
   }
 }
 

@@ -1,7 +1,7 @@
 // Developer: install from file (a drop zone, Choose… or a typed path, each previewed before the install review: flow SET-33),
 // link a dev app folder, host status and versions.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx, tidyPath } from "@mini/kit";
+import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, tidyPath } from "@mini/kit";
 import { pathExample, typedPath } from "../../state/typedPath";
 import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
@@ -140,8 +140,8 @@ export function Developer(props: PageProps) {
         {picked
           ? <div style={{ padding: "0 0 var(--sp-35)" }}><PackagePreviewCard preview={picked.preview} onInstall={installPicked} onCancel={() => setPicked(undefined)} /></div>
           : <div style={{ padding: "0 0 var(--sp-25)" }}><PackageDropZone onRead={setPicked} /></div>}
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(typedPath(v)); setFileErr(undefined); }} placeholder={packagePathExample(mini()?.platform)} mono error={fileErr} onEnter={() => void doFile()} /></div>
+        <div class="set-path">
+          <div><Field ariaLabel="Package file path" value={file} onInput={(v) => { setFile(typedPath(v)); setFileErr(undefined); }} placeholder={packagePathExample(mini()?.platform)} mono error={fileErr} onEnter={() => void doFile()} /></div>
           <Button icon="upload" disabled={inspect.busy} onClick={() => void doFile()}>{inspect.busy ? "Reading…" : "Install"}</Button>
           <Button icon="send" onClick={() => setPublish(true)}>Publish…</Button>
         </div>
@@ -149,12 +149,12 @@ export function Developer(props: PageProps) {
       </SettingGroup>
       <SettingGroup id="link-group">
         <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
-          <div style={{ flex: 1 }}><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(typedPath(v)); setDirErr(undefined); }} placeholder={pathExample("~/projects/my-app")} mono error={dirErr} onEnter={doLink} /></div>
+        <div class="set-path">
+          <div><Field ariaLabel="Dev app folder path" value={dir} onInput={(v) => { setDir(typedPath(v)); setDirErr(undefined); }} placeholder={pathExample("~/projects/my-app")} mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking…" : "Link folder"}</Button>
         </div>
         {linked && (
-          <div data-testid="dev-linked" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>
+          <div data-testid="dev-linked" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
               <b style={{ fontWeight: "var(--fw-semibold)" }}>{linked.name} · linked</b><Pill kind="progress">Dev</Pill>
               <span style={{ flex: 1 }} />
@@ -183,14 +183,14 @@ export function Developer(props: PageProps) {
       <SettingGroup id="installed-versions" title="Installed versions" sub="The apps in this workspace. Select one to open it in the Library.">
         <div class="set-table">
           <Table<ShellApp> rows={apps} compact
-            empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No apps installed.</div>}
+            empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps installed.</div>}
             onRowClick={(a) => props.navigate("library", { appId: a.id })}
             columns={[
               { key: "n", title: "App", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b> },
               { key: "i", title: "ID", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
               { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
               { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="progress">Dev</Pill> : <span title={capital(sourceText(a.source))}>{sourceShort(a.source)}</span>) },
-              { key: "h", title: "SHA-256", render: (a) => <span class="mono muted" style={{ fontSize: textPx(11.5) }}>{a.sha256.slice(0, 10)}</span> },
+              { key: "h", title: "SHA-256", render: (a) => <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{a.sha256.slice(0, 10)}</span> },
             ]} />
         </div>
       </SettingGroup>

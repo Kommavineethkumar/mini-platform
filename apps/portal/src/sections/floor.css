@@ -8,7 +8,7 @@
 .floor-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--sp-3); }
 
 .floor-room { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.floor-room[data-lobby] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair2); border: var(--bw) dashed var(--hair2); }
+.floor-room[data-lobby] { background: transparent; box-shadow: none; border: var(--bw) dashed var(--hair2); }
 .floor-room[data-state="waiting"] { box-shadow: inset 0 0 0 var(--bw-md) var(--warn), var(--card-shadow); }
 .floor-room[data-state="over"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--danger); background: var(--danger-wash); }
 .floor-room[data-state="busy"] { box-shadow: inset 0 0 0 var(--bw-md) var(--agent-line), var(--card-shadow); }
@@ -41,10 +41,10 @@ span.floor-person, span.floor-agent { cursor: default; }
 span.floor-fixture { cursor: default; }
 .floor-fixicon { display: inline-flex; align-items: center; justify-content: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--c-tile-r, var(--r-sm)); background: var(--wash); color: var(--ink2); }
 .floor-fixicon[data-alert] { background: var(--warn-wash); color: var(--warn-ink); }
-.floor-fixtext { display: flex; flex-direction: column; font-size: var(--fs-sm); line-height: 1.3; }
+.floor-fixtext { display: flex; flex-direction: column; font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .floor-fixtext b { font-weight: var(--fw-semibold); color: var(--ink); }
 
-.floor-legend { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-micro); align-items: center; }
+.floor-legend { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: var(--fs-meta); align-items: center; }
 .floor-legend > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .floor-key-wait { position: static; box-shadow: none; }
 .floor-key-lead { display: inline-block; width: var(--sp-25); height: var(--sp-25); border-radius: var(--r-round); box-shadow: 0 0 0 var(--bw-heavy) var(--ink2); }
@@ -54,7 +54,7 @@ span.floor-fixture { cursor: default; }
 .floor-list ul ul { padding-left: var(--sp-4); margin-top: var(--sp-1); }
 .floor-list li { font-size: var(--fs-body); }
 .floor-listbtn { text-align: left; }
-.floor-listhead { font-size: var(--fs-body); font-weight: var(--fw-semibold); margin: var(--sp-3) 0 var(--sp-1); }
+.floor-listhead { font-size: var(--fs-title); font-weight: var(--fw-semibold); margin: var(--sp-3) 0 var(--sp-1); }
 
 /* The draft-rule tray (admins who may dry-run policy drafts): beside the plan, under it in a narrow pane. */
 .floor-withtray { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min(100%, 260px), 320px); gap: var(--sp-3); align-items: start; }
@@ -62,7 +62,7 @@ span.floor-fixture { cursor: default; }
 .floor-main { min-width: 0; }
 .floor-tray { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .floor-trayrules, .floor-drycounts, .floor-drylines { list-style: none; margin: 0; padding: 0; }
-.floor-trayhead, .floor-dryhead { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.floor-trayhead, .floor-dryhead { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .floor-traynote, .floor-traystatus, .floor-drynote { margin: 0; font-size: var(--fs-sm); }
 .floor-traystatus:empty { display: none; }
 .floor-trayrules { display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -76,13 +76,13 @@ span.floor-fixture { cursor: default; }
 /* A draft rule is a chip you carry: a grip and a dashed edge say "drag me". */
 .floor-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--wash); border: var(--bw) dashed var(--hair3); font-size: var(--fs-sm); cursor: grab; touch-action: none; user-select: none; }
 .floor-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-md); }
-.floor-chipgrip { color: var(--muted); letter-spacing: calc(-1 * var(--bw-md)); }
+.floor-chipgrip { display: inline-flex; flex: none; color: var(--muted); }
 .floor-chip-dragging { position: relative; cursor: grabbing; pointer-events: none; background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--accent); }
 .floor-dropover { outline: var(--bw-heavy) dashed var(--accent); outline-offset: var(--bw-md); }
 
 /* Counts-only dots: a row per outcome, each its own shape as well as colour; the number beside it says the count. */
 .floor-dots { display: flex; flex-direction: column; gap: var(--sp-05); }
-.floor-dotrow { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-micro); }
+.floor-dotrow { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .floor-dotrow i { display: inline-block; width: var(--sp-15); height: var(--sp-15); background: currentColor; }
 .floor-dotrow b { font-weight: var(--fw-semibold); margin-left: var(--sp-05); color: var(--ink2); }
 .floor-dotrow[data-outcome="allowed"] { color: var(--ok); }

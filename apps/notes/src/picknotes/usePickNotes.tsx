@@ -20,6 +20,7 @@ import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { TagPicker } from "./TagPicker";
 import { changesTags, type TagChange } from "./tags";
 import { useJob } from "./useJob";
+import { useRecipeThese } from "../runs/recipeThis";
 import { usePicks } from "./usePicks";
 import "./pick.css";
 
@@ -35,6 +36,8 @@ export interface PickHost {
   /** What makes this another list: the search and the filters. */
   view: string;
   query: string;
+  /** A kept list (lists/) looks through more than the listed notes: how many of the newest, or null when it is every one. */
+  through?: number | null | undefined;
   sel: Sel;
   tags: readonly { tag: string }[];
   /** The notes are the person's own on this device. In a shared space they can only be saved as files. */
@@ -152,6 +155,7 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
     create: async (text) => keep((await api.create(text, false, ws)).note),
   };
 
+  const recipe = useRecipeThese(picks.picked, (n) => n.title, !host.own);
   const job = useJob({
     workspace: ws, holds, steps, shows: () => active,
     finished: (result) => {
@@ -235,8 +239,8 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
     if (!JoinSheet) import("./JoinSheet").then((m) => setJoinSheet(() => m.default), () => { setJoining(false); refuse("Notes could not open this. Try again."); });
   };
   const all = () => {
-    const n = host.rows?.length ?? 0;
-    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && !host.whole && (notesRef.current?.length ?? 0) >= LISTED ? `Notes lists the newest ${LISTED}. Search to reach older ones.` : "");
+    const n = host.rows?.length ?? 0, newest = host.through === undefined ? (!host.whole && (notesRef.current?.length ?? 0) >= LISTED ? LISTED : null) : host.through;
+    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && newest ? `Notes lists the newest ${newest}. Search to reach older ones.` : "");
   };
   const clear = () => { picks.clear(); focusRow(); };
 
@@ -294,7 +298,9 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
           onOpen={made && openId !== made.id ? () => void host.openNote(made.id, true) : undefined} />}
         {running ? <JobProgress job={running} onStop={job.stop} />
           : any ? <PickBar count={picks.picked.length} note={picks.note} busy={!!running} pinned={pinned} shared={!host.own} onPin={pin} onTrash={trash} onSave={() => void save()} onAll={all} onClear={clear} onSession={canSession ? session : undefined}
-            onTag={(from) => { const at = from.getBoundingClientRect(); setTagging({ x: at.left, y: at.top - 4, from }); }} onJoin={openJoin} />
+            onTag={(from) => { const at = from.getBoundingClientRect(); setTagging({ x: at.left, y: at.top - 4, from }); }} onJoin={openJoin}
+            // The open note's last words are saved before a recipe reads it.
+            recipe={recipe && { label: recipe.label, run: () => void host.flush().then((ok) => { if (ok) recipe.run(); else refuse("The open note could not be saved first, so nothing was sent."); }) }} />
           : summary}
       </div>;
     },

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -210,6 +210,80 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "builder.app.take.v1",
+      "title": "Keep a copy of an app from another workspace",
+      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already. Nothing is installed, shared or published.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "object",
+            "description": "The app it is copied from.",
+            "properties": {
+              "workspace": { "type": "string", "maxLength": 200 },
+              "app": { "type": "string", "maxLength": 100 },
+              "number": { "type": "integer", "minimum": 1 },
+              "version": { "type": "string", "maxLength": 64 }
+            },
+            "required": ["workspace", "app", "number", "version"]
+          },
+          "name": { "type": "string", "maxLength": 80 },
+          "about": { "type": "string", "maxLength": 2000 },
+          "icon": { "type": "object", "description": "The symbol and the colour of its icon, when the person chose them." },
+          "header": { "type": "object", "description": "What the app says of itself: its name, what it is for, its icon and what it uses." },
+          "html": { "type": "string", "maxLength": 98304, "description": "The app's page. It is checked and cleaned again before it is kept." },
+          "onto": { "type": "string", "maxLength": 100, "description": "The copy here that gets this as its next version. Left out: a new app." }
+        },
+        "required": ["from", "name", "header", "html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "number": { "type": "integer", "description": "The version that the copy is at now." }
+        },
+        "required": ["project", "name", "number"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.copies.v1",
+      "title": "Find copies of an app from another workspace",
+      "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, from which version, and whether they were changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "workspace": { "type": "string", "maxLength": 200, "description": "The workspace that the app was made in." },
+          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app there." }
+        },
+        "required": ["workspace", "app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "number": { "type": "integer" },
+                "version": { "type": "string" },
+                "changed": { "type": "boolean" }
+              },
+              "required": ["project", "name", "number", "version", "changed"]
+            }
+          }
+        },
+        "required": ["copies"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -390,6 +464,13 @@
       "default": false
     },
     {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Copy an app to another workspace",
+      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAppPictures",
       "type": "boolean",
       "title": "Labs: App pictures",
@@ -428,6 +509,20 @@
       "type": "boolean",
       "title": "Labs: Apps that add to your other apps",
       "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOpens",
+      "type": "boolean",
+      "title": "Labs: Open things in their own app",
+      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSources",
+      "type": "boolean",
+      "title": "Labs: Choose what an app reads",
+      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -488,7 +583,8 @@
     ]
   },
   "intents": [
-    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
+    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
+    { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",

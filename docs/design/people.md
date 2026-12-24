@@ -28,6 +28,9 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    and there is no link. What the person wrote under About, tags, nicknames and named days can never go in, and are not offered;
    an address and a birthday are offered and start off.
 7. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
+8. **Another app gets one name, when the person picks it.** Mini's owner decided this for Schedule and Shared costs, and for no other app:
+   they may use a contact the person picks and get only that person's name. They can't list, search or keep the rest. See "Picked from
+   another app". A third app is a new decision.
 
 ## The screens
 
@@ -95,7 +98,28 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. A row says why it is there unless its own line shows the name. An app that is not installed
   is said only under "Where this comes from", and with none of the three the section is not on the page. Nothing of it is stored.
+  Events only the person can see are there too: Mini's owner decided this, for that page alone. Schedule finds the ones that name
+  the contact itself (`schedule.with.person.v1`, `apps/schedule/src/withPerson.ts`) and gives title, times, host and people, never
+  notes or links. It answers People and refuses every other app, the Agent, recipes, bots and guests before it reads anything. People
+  asks only while the page is on screen, does not put the answer with the ones it keeps in memory for a minute (`ask.ts`), writes it
+  nowhere, and the Agent's lookup never asks for it. With Schedule's setting "Show my event titles in Focus, Capital, Check-ins,
+  People and the Dashboard" off, the page says only how many private events it could not match.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## Picked from another app
+
+In Schedule (People, on an event and on "Ask which time suits") and Shared costs (a new group, and adding a person), the box for names ends in
+a small button, "Choose from People". It opens a list over the app: a box to search, up to 40 people, and the line "Schedule gets only the
+name you pick." Pressing someone closes it and puts their name in the box.
+
+- **The list is Mini's, not the app's.** The shell draws it (`ui/shell/src/frame/ContactPick.tsx`) and asks `people.pick.v1` as the person, which
+  refuses an agent and every app. The app hears one message with one name. It does not hear what was typed, how many people there are, or
+  that the list was closed.
+- **Who may ask** is `MAY_PICK_CONTACT` in `ui/shell/src/frame/contactPickFrames.ts`, matched with the frame the message came from. The list opens only right after
+  a press in that frame.
+- **When it is not there:** without People, while presenting or locked, or with someone beside the person, the button is not drawn.
+- **The name is a copy.** Changing the card later changes nothing in the other app, and an event or group that is shared shows the name to
+  the others there, as a typed one does.
 
 ## The orders of the list
 

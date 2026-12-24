@@ -4,11 +4,13 @@
 //
 // A teammate's Mini wrote both rooms. Each entry goes through the parsers all of Mini uses, a title that reads as one of Mini's own
 // is no title, and a time from the future is not believed.
+//
+// Mini's search reads the same list in the worker (launcher.ts), so nothing here may bring in a module that needs a page.
 import { CORE_APP, parseCoreDoc } from "@mini/types/coreRoom";
 import { parseEntry, withWords, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { conversationWords } from "@mini/types/itemDiscussion";
 import { SHELF_MAX, parseShelfEntry, shelfOrder } from "@mini/types/teamShelf";
-import { nameOfItem, placeId, type Place } from "./itemDiscussions";
-import { projectOfKey } from "./sharedProject";
+import type { Place } from "./itemDiscussions";
 import type { MeWorkspace } from "./types";
 import { bare, plural, workspaceDisplayNames } from "./util";
 
@@ -40,6 +42,9 @@ export interface TeamItem {
   with?: NonNullable<DiscussionEntry["with"]>;
 }
 
+/** Is it this project itself? An open project is a shared item of the Portal (sharedProject.ts). */
+export const isProject = (e: Pick<TeamItem, "app" | "key">, id: string): boolean => e.app === PORTAL && e.key === `project:${bare(id)}`;
+
 export const isWith = (i: Pick<TeamItem, "with">, me: string): boolean => !!me && i.with?.to.id === me;
 
 /**
@@ -47,8 +52,7 @@ export const isWith = (i: Pick<TeamItem, "with">, me: string): boolean => !!me &
  * order, then open discussions with the newest first. An open project is a shared item too; in its own list it is left out.
  */
 export function teamItems(rooms: { shelf?: unknown; items?: unknown }, place: Place, me: string): TeamItem[] {
-  const mayShow = (e: { app: string; key: string; title: string }) => e.app !== CORE_APP && nameOfItem(e.title) !== null
-    && !(place.kind === "project" && e.app === PORTAL && projectOfKey(e.key) === bare(place.id));
+  const mayShow = (e: { app: string; key: string; title: string }) => e.app !== CORE_APP && conversationWords(e.title) === null && !(place.kind === "project" && isProject(e, place.id));
   const kept = shelfOrder(parseCoreDoc(rooms.shelf).entries.flatMap((e) => { const s = parseShelfEntry(e); return s ? [s] : []; })).slice(0, SHELF_MAX).filter(mayShow);
   const talks = new Map(parseCoreDoc(rooms.items).entries.flatMap((e) => { const d = parseEntry(e); return d && mayShow(d) ? [[d.id, d] as const] : []; }));
   const talkOf = (d: DiscussionEntry | undefined): Pick<TeamItem, "talk" | "with"> => d
@@ -90,7 +94,7 @@ export function placesOf(workspaces: readonly MeWorkspace[]): NamedPlace[] {
   return workspaces.flatMap((w): NamedPlace[] => {
     const id = bare(w.id), name = names.get(w.id) ?? w.name;
     return [{ place: { kind: "workspace", id }, name }, ...w.projects.map((p): NamedPlace => ({ place: { kind: "project", id: bare(p.id), workspaceId: id }, name: `${name} › ${p.name}` }))];
-  }).filter(({ place }) => { const at = placeId(place); if (seen.has(at)) return false; seen.add(at); return true; });
+  }).filter(({ place }) => { const at = `${place.kind}/${place.id}`; if (seen.has(at)) return false; seen.add(at); return true; });
 }
 
 /** What is with this person anywhere, then what was kept or talked about lately; each with the newest first. */
@@ -112,6 +116,17 @@ export async function inTurn<T, R>(list: readonly T[], atOnce: number, each: (on
   return [...out].sort(([a], [b]) => a - b).map(([, r]) => r);
 }
 
+// ---------------------------------------------------------------- finding
+
+/** What an item is found by: its title and the line on the shelf about it. */
+export const itemText = (i: TeamItem): string => `${i.title} ${i.kept?.note ?? ""}`;
+
+/** The rows that hold every word typed, in the order they had. Nothing typed leaves them all. */
+export function findRows<T>(rows: readonly T[], q: string, text: (row: T) => string): T[] {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((r) => { const hay = text(r).toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
+
 // ---------------------------------------------------------------- the chips
 
 export interface AppChip { apps: readonly string[]; name: string; count: number }
@@ -124,4 +139,10 @@ export function appChips(rows: readonly { app: string; name: string }[]): AppChi
   if (chips.length <= CHIPS_MAX) return chips;
   const rest = chips.slice(CHIPS_MAX - 1);
   return [...chips.slice(0, CHIPS_MAX - 1), { apps: rest.flatMap((c) => c.apps), name: "Other apps", count: rest.reduce((n, c) => n + c.count, 0) }];
+}
+
+/** The chips of a list with a search over it: the same apps in the same order while one types, counting what was found. An app with nothing in it goes, unless it is the one picked. */
+export function foundChips(all: readonly { app: string; name: string }[], found: readonly { app: string }[], pick: string): AppChip[] {
+  const chips = appChips(all).map((c) => ({ ...c, count: found.filter((r) => c.apps.includes(r.app)).length })).filter((c) => c.count > 0 || c.apps[0] === pick);
+  return chips.length > 1 || chips.some((c) => c.apps[0] === pick) ? chips : [];
 }
