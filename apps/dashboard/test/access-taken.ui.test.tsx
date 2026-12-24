@@ -38,7 +38,7 @@ function host(over: Partial<HostApi> = {}) {
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const tile = (id: string) => must(root.querySelector<HTMLElement>(`section[data-id="${id}"]`));
-const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim() === text);
 
 async function mount(items: Doc["items"], h = host()) {
   const m = new Map<string, unknown>([[DOC_KEY, { v: 1, items, customs: {}, edited: true, seeded: [] } satisfies Doc]]);

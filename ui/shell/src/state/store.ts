@@ -2334,7 +2334,7 @@ export function handleEvent(ev: MiniEvent) {
         // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
         const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
         const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
-        noteWentOff({ text: reminded, ...(about ? { about } : {}) }, shown, toasts);
+        noteWentOff({ text: reminded, ...(about ? { about } : {}) }, shown, toasts, Date.now(), dismissToast);
         break;
       }
       toast(text, {

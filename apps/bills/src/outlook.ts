@@ -4,7 +4,7 @@ import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelle
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
-import { type Cash, toDecimal } from "./money";
+import { type Cash, toDecimal } from "@mini/sdk/money";
 import { type PageOut, pageOut, siteOf } from "./pricePage";
 
 /** This near, a payment is "soon", and can be marked as paid from a list. */

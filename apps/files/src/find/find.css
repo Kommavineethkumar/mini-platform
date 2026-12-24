@@ -3,7 +3,7 @@
 .find-field { display: flex; flex: 1; align-items: center; gap: var(--sp-15); min-width: 0; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: var(--faint); cursor: text; }
 .find-field:focus-within { color: var(--ink2); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
 .find-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.find-field input::placeholder { color: var(--faint); }
+.find-field input::placeholder { color: var(--muted); }
 .find-count { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 ::highlight(files-found) { background-color: color-mix(in srgb, var(--warn-ink) 26%, transparent); color: var(--ink); }
 ::highlight(files-found-now) { background-color: var(--warn-ink); color: var(--raised); }
