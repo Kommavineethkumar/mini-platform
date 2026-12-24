@@ -87,7 +87,7 @@ export function localMoney(url: string, lang?: string): string | undefined {
 
 // ------------------------------------------------------------------ the part of the page that is about the thing
 
-const BESIDE = /^(?:shop )?(?:similar|related|recommended|suggested|sponsored|recently viewed|frequently bought|often bought|customers? (?:who|also)|others? also|people (?:who|also)|you (?:may|might)|we think you|more (?:from|like|to love|items)|complete (?:the|your)|goes (?:well|great) with|pairs? well|wear it with|style (?:it )?with|also (?:bought|viewed|available from)|compare (?:with|to|similar)|best ?sellers|top picks|trending|inspired by|explore more|shop (?:the look|similar|more)|products related|items? you|because you|ähnliche|kunden|andere kunden|das könnte|zuletzt angesehen|passend dazu|dazu passt|empfohlen|wird oft|produits? (?:similaires|associés|recommandés)|vous aimerez|vus récemment|les clients|souvent achetés|productos? (?:similares|relacionados|recomendados)|también te|los clientes|vistos recientemente|prodotti (?:simili|correlati|consigliati)|potrebbe|visti di recente|vergelijkbare|gerelateerde|anderen (?:kochten|bekeken)|recent bekeken|combineer|produtos (?:similares|relacionados)|você também)/iu;
+const BESIDE = /^(?:shop )?(?:similar|related|recommended|suggested|sponsored|recently viewed|frequently bought|often bought|customers? (?:who|also)|others? also|people (?:who|also)|you (?:may|might)|we think you|more (?:from|like|to love|items)|complete (?:the|your)|goes (?:well|great) with|pairs? well|wear it with|style (?:it )?with|also (?:bought|viewed|available from)|compare (?:with|to|similar)|best ?sellers|top picks|trending|inspired by|explore more|shop (?:the look|similar)|products related|items? you|because you|ähnliche|kunden|andere kunden|das könnte|zuletzt angesehen|passend dazu|dazu passt|empfohlen|wird oft|produits? (?:similaires|associés|recommandés)|vous aimerez|vus récemment|les clients|souvent achetés|productos? (?:similares|relacionados|recomendados)|también te|los clientes|vistos recientemente|prodotti (?:simili|correlati|consigliati)|potrebbe|visti di recente|vergelijkbare|gerelateerde|anderen (?:kochten|bekeken)|recent bekeken|combineer|produtos (?:similares|relacionados)|você também)/iu;
 const REVIEWS = /^(?:customer |product |verified )?(?:ratings? (?:and|&) reviews?|reviews? (?:and|&) ratings?|customer reviews|reviews(?: \(\d[\d,.]*\))?|questions (?:and|&) answers|q ?& ?a|kundenbewertungen|bewertungen(?: \(\d+\))?|avis (?:clients?)?|opiniones(?: de clientes)?|recensioni(?: clienti)?|klantbeoordelingen)$/iu;
 
 interface Zone { from: number; to: number; found: boolean }
@@ -138,10 +138,14 @@ function joined(lines: readonly string[], from: number, to: number): { text: str
   return out;
 }
 
+/** An amount in the middle of a sentence is somebody writing about money, not the price: "£1,200 assumed credit limit" in small print. */
+const PROSE = 10;
+const sentence = (line: string): boolean => (line.match(/\p{L}[\p{L}'’]*/gu)?.length ?? 0) >= PROSE;
+
 /** Every price on these lines and what each one is. */
 export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.lines.length): Seen[] {
   const rows = joined(page.lines, from, to), struck = new Set((page.struck ?? []).slice(0, 200).map(flat));
-  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), line: r.line })) : []));
+  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : []));
   // "35% off" or "you save ₹700" beside two amounts says which of them is the old one, also when it has no sign ("6% · 1,000 · ₹943").
   for (const low of out) {
     if (low.kind !== "plain" && low.kind !== "now") continue;

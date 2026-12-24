@@ -103,11 +103,11 @@ const LEADS: readonly (readonly [PriceKind, RegExp])[] = [
   ["ship", w("shipping|delivery|postage|versand(?:kosten)?|lieferung|livraison|envío|gastos de envío|spedizione|verzend(?:kosten|ing)?|frete|(?:orders?|purchases?|spend|carts?) (?:over|above|of|below|under)|free (?:over|above|from)|minimum(?: order| purchase)?|min\\.?(?: order| purchase)?")],
   ["part", w("emi|no[- ]cost emi|instal?ments?|payments? of|pay later|klarna|afterpay|clearpay|affirm|raten|monatsrate|rate ab|mensualités?|cuotas?|rate da|termijnen|parcelas?|\\d{1,2}\\s?x(?: de)?|x\\s?\\d{1,2}")],
   ["intro", w("free trial|trial|introductory|intro price|for the first \\w+(?: months?)?|first (?:month|year)|einführungspreis")],
-  ["extra", w("protection(?: plan)?|warranty|insurance|gift ?wrap|exchange(?: value| bonus| offer)?|deposit|pfand|garantie(?:verlängerung)?|assembly|installation|add[- ]on|screen care|handling|convenience fee|fee")],
+  ["extra", w("dont|davon|protection(?: plan)?|warranty|insurance|gift ?wrap|exchange(?: value| bonus| offer)?|deposit|pfand|garantie(?:verlängerung)?|assembly|installation|add[- ]on|screen care|handling|convenience fee|fee")],
   ["used", w("used|refurbished|renewed|open[- ]box|pre[- ]owned|second[- ]hand|other sellers|all sellers|new & used|new and used|gebraucht|refurbed|b-ware|occasion|reconditionné|usato|segunda mano|tweedehands")],
   ["coupon", w("coupon(?: price)?|with (?:the )?(?:code|coupon|offers?|bank offer|exchange|card)|use code|promo code|voucher|after (?:coupon|cashback|offers?|exchange)|effective price|buy at|bank offer|special offer price with|gutschein|mit code|avec (?:le )?code|con (?:el )?(?:código|codice)|met code|credit card|debit card|upi")],
   ["member", w("members?(?:hip)?(?: price)?|member's|club(?:card)?(?: price)?|prime(?: price| member)?|loyalty(?: price)?|plus price|rewards? price|insider(?: price)?|vip price|nectar(?: price)?|with a? ?free account|subscribe (?:&|and) save|subscription price|mitglieder(?:preis)?|adhérents?|socios?|soci|leden(?:prijs)?|neu ?pass|circle price|black price")],
-  ["was", w("was|were|list price|rrp|r\\.r\\.p\\.|srp|msrp|rcp|recommended(?: retail)? price|original(?:ly)?(?: price)?|old price|before|before discount|previous(?:ly)?(?: price)?|compare at(?: price)?|typical price|usual(?:ly)?(?: price)?|lowest price in (?:the )?last 30 days|30-day (?:low|price)|actual price|strike price|uvp|unverb\\.? preisempfehlung|statt|vorher|bisher(?:iger preis)?|alter preis|streichpreis|ursprünglich|niedrigster preis[^.]{0,30}|prix (?:de base|conseillé|habituel|barré|initial)|au lieu de|avant|précédent|precio (?:anterior|original|recomendado|habitual)|antes|pvpr|en vez de|prezzo (?:di listino|consigliato|precedente|originale)|invece di|listino|adviesprijs|normaal|was:|oude prijs|preço (?:original|normal)|preço de|de:|(?<=^\\W*)de(?=\\s*$)")],
+  ["was", w("was|were|list price|rrp|r\\.r\\.p\\.|srp|msrp|rcp|recommended(?: retail)? price|original(?:ly)?(?: price)?|old price|before|before discount|previous(?:ly)?(?: price)?|compare at(?: price)?|typical price|usual(?:ly)?(?: price)?|lowest price in (?:the )?last 30 days|30-day (?:low|price)|tiefstpreis[^€]{0,30}|(?:prix|precio|prezzo) (?:le )?(?:plus bas|más bajo|più basso)[^€]{0,30}|laagste prijs[^€]{0,30}|actual price|strike price|uvp|unverb\\.? preisempfehlung|statt|vorher|bisher(?:iger preis)?|alter preis|streichpreis|ursprünglich|niedrigster preis[^.]{0,30}|prix (?:de base|conseillé|habituel|barré|initial)|au lieu de|avant|précédent|precio (?:anterior|original|recomendado|habitual)|antes|pvpr|en vez de|prezzo (?:di listino|consigliato|precedente|originale)|invece di|listino|adviesprijs|normaal|was:|oude prijs|preço (?:original|normal)|preço de|de:|(?<=^\\W*)de(?=\\s*$)")],
   ["from", w("from|starts? (?:at|from)|starting (?:at|from|price)|as low as|onwards|ab|à partir de|dès|desde|a partire da|da|vanaf|a partir de|fra|från|od")],
   ["now", w("now|now only|only|just|today|sale(?: price)?|deal(?: price| of the day)?|special price|offer(?: price)?|our price|selling price|final price|current price|discounted price|price|your price|best price|buy now|buy for|jetzt|nur|angebot(?:spreis)?|aktionspreis|sonderpreis|preis|unser preis|neuer preis|maintenant|prix(?: promo| actuel| soldé)?|ahora|precio(?: final| actual)?|oferta|adesso|ora|prezzo(?: scontato| attuale)?|nu|voor|prijs|actie(?:prijs)?|por|preço|agora|कीमत|मूल्य")],
 ];
@@ -122,6 +122,9 @@ const TAILS: readonly (readonly [PriceKind, RegExp])[] = [
   ["member", /^\s*(?:for|with|as an?|für|pour|para|per|voor)\s+(?:our\s+)?(?:(?:\w+\s)?members?(?:hip)?|prime|clubcard|nectar|plus|mitglieder|(?:les\s)?adhérents|socios|soci|leden|subscribers)(?![\p{L}])/iu],
   ["member", /^\s*(?:member(?:s|ship)?|clubcard|nectar|prime)(?:\s+price)?(?![\p{L}])/iu],
   ["ship", /^\s*(?:shipping|delivery|postage|versand|livraison|envío|spedizione|verzending|away from free)(?![\p{L}])/iu],
+  ["ship", /^\s*[-–—,(]?\s*(?:entre|in|within|unter|sous|en|tra|binnen)\s+\d{1,2}\s*(?:(?:et|to|bis|y|e|en|-|–)\s*\d{1,2}\s*)?(?:jours|days|working|business|tage|werktage|días|giorni|dagen|werkdagen)(?![\p{L}])/iu],
+  // What a price already holds, or what comes on top of it: a recycling fee, a levy, a deposit.
+  ["extra", /^\s*(?:de\s+|d['’]\s?|pour\s+)?(?:éco[- ]?part\w*|copie privée|éco-?contribution|recycling fee|eco fee|pfand|deposit|assumed credit|statiegeld)(?![\p{L}])/iu],
   ["was", /^\s*\(?(?:uvp|rrp|msrp|m\.?r\.?p\.?|list price|statt)\)?\s*$/iu],
 ];
 const only = (re: RegExp) => new RegExp(String.raw`^\W*(?:${re.source})\W*$`, "iu");
@@ -175,7 +178,12 @@ export function pricesIn(line: string, page: PageWords = {}, above = ""): Money[
     let soft = lead?.soft;
     // "Save ₹200", "Delivery ₹40", "MRP ₹2,999" say it before; a tail only fills in what they leave open.
     if (lead && (!kind || (lead.kind !== "now" && lead.kind !== "from"))) kind = kind === "unit" || kind === "save" ? kind : lead.kind;
+    // "+ € 3,99": on top of the price, whatever it is for.
+    if (!kind && /(?:^|\s)\+\s*$/.test(before)) kind = "extra";
     if (!kind && i === 0 && !/[\p{L}]/u.test(before)) { const named = labelOf(above); if (named) { kind = named.kind; soft = named.soft; } }
+    // "€ 159,–€159,00": said twice, once for the eye and once for a screen reader.
+    const same = out[i - 1];
+    if (!kind && same && same.n === f.n && same.u === f.u && !before.trim()) { kind = same.kind === "plain" ? undefined : same.kind; soft = same.soft; }
     // "₹4,999 – ₹7,999": the first of a range is where it starts.
     if ((!kind || kind === "now") && next && /^\s*(?:-|–|—|to|bis|à|a|bis zu)\s*$/i.test(after)) kind = "from";
     if ((!kind || kind === "now") && i > 0 && out[i - 1]?.kind === "from" && /^\s*(?:-|–|—|to|bis|à|a)\s*$/i.test(before)) kind = "from";
