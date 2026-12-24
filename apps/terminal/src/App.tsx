@@ -1828,7 +1828,7 @@ export function App() {
                   body={error ? "No shell was started. The reason is above." : "Start a shell in your workspace folder; it keeps running when you close this view."}
                   actions={<>
                     <Button kind="primary" icon={error ? "refresh" : "plus"} disabled={noStart} onClick={() => void newSession()}>{error ? "Try again" : "New session"}</Button>
-                    {!error && closedName() && <Button icon="undo" disabled={noStart} onClick={() => void reopenClosed()}>Reopen closed tab</Button>}
+                    {!error && closedName() && <Button icon="refresh" disabled={noStart} onClick={() => void reopenClosed()}>Reopen closed tab</Button>}
                   </>} />
               </div>
             )}
@@ -1916,7 +1916,7 @@ export function App() {
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           {setupsLab.rows(() => setMoreMenu(null), noStart)}
-          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {(activeId || broadcastable || closedName()) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
@@ -1940,7 +1940,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
-          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
 
