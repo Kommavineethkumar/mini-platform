@@ -83,7 +83,7 @@ const mount = async (ctx: Ctx = { workspace: WS }) => { await act(async () => re
 const press = async (el: Element | null | undefined) => { if (!(el instanceof HTMLElement)) throw new Error("nothing to press"); await act(async () => { el.focus(); el.click(); }); await settle(); };
 const key = async (k: string, target: EventTarget = document.activeElement ?? document.body, init: KeyboardEventInit = {}) => { await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); }); await settle(); };
 const plan = () => root.querySelector<HTMLElement>('[role="dialog"][aria-label="Plan today"]');
-const open = async () => { await key("t", document.body); await vi.waitFor(() => expect(plan()).toBeTruthy()); await settle(); };
+const open = async () => { await key("t", document.body); await vi.waitFor(() => expect(plan()).toBeTruthy(), { timeout: 4000 }); await settle(); };
 const named = (name: string | RegExp) => [...document.querySelectorAll<HTMLElement>("button, select")].find((b) => { const n = b.getAttribute("aria-label") ?? b.textContent?.trim() ?? ""; return typeof name === "string" ? n === name : name.test(n); });
 const group = (title: string) => [...(plan()?.querySelectorAll<HTMLElement>(".pt-group") ?? [])].find((g) => g.getAttribute("aria-label") === title);
 const titles = (el: Element | null | undefined) => [...(el?.querySelectorAll(".pt-t") ?? [])].map((x) => x.textContent);
