@@ -49,8 +49,10 @@ import { startCollections } from "../collections";
 import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { startWatchesPages, watchesPages } from "../watchesPages";
+import { laterReadyAsk, startLaterReady } from "../laterReady";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
-import { WATCHED_LABEL, canWatch, openWatched, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { WATCHED_LABEL, canWatch, openWatched, startWatched, tableAsk, watchAsk, watchLabel, watchTab, watchesAny } from "../watchPages";
+import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
@@ -155,6 +157,7 @@ const LazyTypedSection = lazyModule(() => import("./TypedSection").then((m) => m
 const LazyVideoNotes = lazyModule(() => import("./VideoNotes").then((m) => m.VideoNotes));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyWatchDialog = lazyModule(() => import("./WatchDialog").then((m) => m.WatchDialog));
+const LazySignedDialog = lazyModule(() => import("./SignedWatch").then((m) => m.SignedDialog));
 const LazyWatchedPages = lazyModule(() => import("./WatchedPages").then((m) => m.WatchedPages));
 const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
@@ -163,10 +166,12 @@ const LazyTeamFindDialog = lazyModule(() => import("./TeamWantDialog").then((m) 
 const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamReplyDialog = lazyModule(() => import("./TeamReplyDialog").then((m) => m.TeamReplyDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyLaterReadyDialog = lazyModule(() => import("./LaterReadyDialog").then((m) => m.LaterReadyDialog));
 const LazyPageSetDialog = lazyModule(() => import("./PageSetDialog").then((m) => m.PageSetDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
 const LazyTeamSiteNote = lazyModule(() => import("./TeamSiteNote").then((m) => m.TeamSiteNote));
+const LazyWatchTable = lazyModule(() => import("./WatchTable").then((m) => m.WatchTable));
 const LazyTeamWatchDialog = lazyModule(() => import("./TeamWatchDialog").then((m) => m.TeamWatchDialog));
 const LazyTeamSiteDialog = lazyModule(() => import("./TeamSiteDialog").then((m) => m.TeamSiteDialog));
 const LazyTeamOldNote = lazyModule(() => import("./TeamOldNote").then((m) => m.TeamOldNote));
@@ -219,6 +224,7 @@ import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
 import { TabsNoteOffer } from "./TabsNoteOffer";
+import { EngineAgeNote } from "./EngineAgeNote";
 import { watchOffer } from "../watchOfferNow";
 import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -781,8 +787,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
-    stops.push(startReadLater());
+    stops.push(startReadLater(), startLaterReady(() => openInternal("readlater")));
     stops.push(startWatched());
+    if (!standalone) stops.push(startSigned());
     stops.push(startWatchesPages());
     stops.push(startCollections());
     if (!standalone) stops.push(startJobs(), mini.activeInterval(() => void endLost(), 60_000)); // jobs given to Mini in the address field, and answers from one page
@@ -956,6 +963,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     void zoomTab(current.id, factor).catch(toastErr);
   }
   function runCommand(name: string) {
+    // The tabs in order, 1 to 8; 9 is the last one, as in other browsers.
+    const nth = /^browser\.tab([1-9])$/.exec(name)?.[1];
+    if (nth) {
+      const t = nth === "9" ? switchableTabs().at(-1) : switchableTabs()[Number(nth) - 1];
+      if (t) void activate(t.id);
+      return;
+    }
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
@@ -1119,9 +1133,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (e.shiftKey && !e.altKey && (e.key.toLowerCase() === "l" || e.code === "KeyL")) return;
     if (!e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
       e.preventDefault();
-      const openTabs = switchableTabs();
-      const t = openTabs[e.key === "9" ? openTabs.length - 1 : Number(e.key) - 1];
-      if (t) void activate(t.id);
+      runCommand(`browser.tab${e.key}`);
       return;
     }
     if (e.metaKey && !e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
@@ -1605,7 +1617,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     files: canFiles,
     siteSearch: siteSearchLabel,
     watchPage: !standalone && canWatch(tab) ? watchLabel(tab.url) : undefined,
-    watchedPages: watched.value.length > 0,
+    watchedPages: watchesAny(),
     layout: tab && tabGetsLayout(tab) && siteKey(tab.url) ? layoutLabel(siteEditCount(tab.url)) : undefined,
     canSnooze: !!tab && !tab.agent && !tab.private,
     canWait: !!tab && mayWait(tab),
@@ -2083,8 +2095,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
             onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
             reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
-          {internal === "watched" && <LazyWatchedPages onOpenBackground={(w) => void openTab(w.url, { after: tab?.id, activate: false }).catch(toastErr)}
-            onOpen={(w) => void openTab(w.url, { after: tab?.id }).then((id) => { const said = w.lastMatch?.quote?.replace(/^…|…$/g, ""); if (said) return import("../passageOpen").then((m) => { void m.showPassage(id, said); }); }).catch(toastErr)} />}
+          {internal === "watched" && <LazyWatchedPages onOpenBackground={(w) => void openTab(w.posts?.home ?? w.url, { after: tab?.id, activate: false }).catch(toastErr)}
+            onOpen={(w) => void openTab(w.posts?.home ?? w.url, { after: tab?.id }).then((id) => { const said = w.lastMatch?.quote?.replace(/^…|…$/g, ""); if (said) return import("../passageOpen").then((m) => { void m.showPassage(id, said); }); }).catch(toastErr)} />}
           {internal === "answers" && <LazyAnswersPage onOpen={openAnswerPage} onShowTab={(id) => void activate(id).catch(toastErr)} />}
           {internal === "updates" && <LazyPageUpdatesPage onOpen={(u) => void import("../viewHandoff").then((m) => m.handleViewParams({ url: u.url, ...(u.quote ? { quote: u.quote.replace(/^…|…$/g, "") } : {}) })).catch(toastErr)} />}
           {internal === "collections" && <LazyCollectionsPage viewerId={tab?.id} onOpen={(x) => void openCard(x, true).catch(toastErr)} onOpenBackground={(x) => void openCard(x, false).catch(toastErr)} onOpenBeside={beside}
@@ -2191,6 +2203,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
       {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
       {!visibleNote && <TabsNoteOffer />}
+      {!visibleNote && web && !covered && !tab?.agent && info?.wvId && <EngineAgeNote engineId={info.engine} />}
       {tab && web && !covered && !(askAccess[0] || perm || fileAsk || visibleNote || showFind || tabsNoteOffer.value) && watchOffer.value && <LazyWatchOffer />}
 
       {tab?.agent && <ControlBar tab={tab} />}
@@ -2204,6 +2217,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {watchAsk.value && <LazyWatchDialog />}
+      {tableAsk.value && <LazyWatchTable />}
+      {signedAsk.value && <LazySignedDialog />}
       {teamAsk.value && <LazyTeamPageDialog />}
       {teamLinkAsk.value && <LazyTeamLinkDialog />}
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
@@ -2216,6 +2231,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamReplyAsk.value && <LazyTeamReplyDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {pageSetAsk.value && <LazyPageSetDialog />}
+      {laterReadyAsk.value && <LazyLaterReadyDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
@@ -2262,7 +2278,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
-            {(watched.value.length > 0 || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            {(watchesAny() || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
             {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}

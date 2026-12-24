@@ -45,13 +45,15 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), /** The message of the last import, while it offers Undo. */ imported = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
   const fail = useCallback((e: unknown) => { say({ text: typeof e === "string" ? e : explain(e), kind: "warn" }); }, []);
   const again = useRef<() => void>(() => {});
-  const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
+  const team = useTeam(() => again.current(), (text, offer) => {
+    const id: number = say({ text, kind: "warn", ...(offer ? { actions: [{ label: offer.label, run: () => { drop(id); void offer.run().then((done) => say({ text: done }), fail); } }] } : {}) });
+  });
   // A trip that a team no longer shares says so itself.
   const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {
@@ -98,6 +100,7 @@ export function App() {
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
         } catch (e) { fail(e); }
       } }] } : {}) });
+      if (typeof undo === "object" && undo.action === "trips.import.undo.v1") imported.current = id;
     },
   };
 
@@ -187,7 +190,7 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
-      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

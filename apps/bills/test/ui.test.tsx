@@ -401,6 +401,8 @@ describe("bringing in a file", () => {
     await press("More"); await press("Import bills");
     expect(words()).toContain("Last import: 1 bill from list.csv, 24 Dec.");
     await press("Take them back");
+    // The message of the import is gone with it: its Undo would find nothing.
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
     expect(await stored()).toEqual([]);
   });
   it("says why a file cannot be read, and asks for a column it did not find", async () => {

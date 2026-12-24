@@ -84,7 +84,7 @@ export { orderKey } from "./cardOrder";
 import { undoTogetherLab } from "./history";
 import { useHistory } from "./useHistory";
 import { HISTORY_TITLE, HistoryPanel } from "./ChangesPanel";
-import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
+import { appCardTimes, letCardGo, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -3221,6 +3221,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => (room ? onSessionTold((t) => {
     if (t.session === opening.session && rawRoom(t.room as object) === rawRoom(room)) offerUndo(room, { text: t.said, items: [], restore: t.undo });
   }) : undefined), [room, opening.session, offerUndo]);
+  // Once this person takes up Builder's card in a way older versions cannot see (a task, a sticker, a link), those leave it alone too.
+  const letGoOf = useRef(0);
+  useEffect(() => {
+    const w = room && !rs.readOnly ? letCardGo(rs.entries, me.id) : null;
+    if (!w || w.ifSeq === letGoOf.current) return;
+    // Tried once for each time the outline was written: a refused write would else be tried again and again.
+    letGoOf.current = w.ifSeq;
+    room?.batch([{ op: "set", ...w }]).catch(() => { /* someone wrote it first: looked at again then */ });
+  }, [room, rs.entries, rs.readOnly, me.id]);
   const renameNow = useRef(rename);
   renameNow.current = rename;
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base)).then((done) => {
@@ -5594,7 +5603,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <><span class="view-only"> · View only</span>{" · "}<LinkButton onClick={() => mini.collab.who?.({ ask: true, item: opening.title })}>Ask for access…</LinkButton></>}{origin && !trail && <span class="origin"> · {originWords(origin, opening.title)}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{onTasks && <OnTasksChip on={onTasks} />}<FollowUpChip plans={plans.followUps} open={plans.value.open} /></p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}{board.cards > 0 && <span class="muted">{" ·"}</span>}</span>{board.cards > 0 && <>{" "}<span class="tally">{tallyOf(board)}</span></>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <><span class="view-only"> · View only</span>{"\u00a0· "}<LinkButton onClick={() => mini.collab.who?.({ ask: true, item: opening.title })}>Ask for access…</LinkButton></>}{origin && !trail && <span class="origin"> · {originWords(origin, opening.title)}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{onTasks && <OnTasksChip on={onTasks} />}<FollowUpChip plans={plans.followUps} open={plans.value.open} /></p>
           {remixOn && remix && <RemixLine source={{ session: opening.session, title: opening.title, kind }} board={board} votesShown={!veiled} loaded={loaded} hooks={remix} />}
           {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">

@@ -4,6 +4,7 @@
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
 import type { PageAnswer, Speak } from "../../pageAnswer/core/types";
 import type { PartRef } from "../../core/pagePart";
+import type { TableRef } from "../table/ref";
 import type { Pick, ShopPage } from "../../shop/core/read";
 import type { StockState } from "../../shop/core/stock";
 
@@ -22,6 +23,8 @@ export type Rule =
   | { kind: "price"; below?: number; u?: string; by?: number; any?: true }
   /** It can be bought, in this size when one is named. */
   | { kind: "stock"; size?: string }
+  /** The site has a post, an article, a job that was not there before (watch/posts/, docs/design/new-posts.md). Of one part of a page: that part changed. */
+  | { kind: "posts" }
   /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */
   | { kind: "meaning" }
   /** Not whether something happened, but what the page says: `ask` is the one thing wanted from it (docs/design/page-answers.md). */
@@ -49,6 +52,7 @@ export type ProblemCode =
   | "empty"          // no words on it
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "part_gone"      // the page is there, the part of it that is watched is not
+  | "table_gone"     // the page is there, the table that is kept up to date is not
   | "not_public"     // an address on the person's own network
   | "never_kept"     // it leads to a site whose pages Mini never keeps, or its own site was put on that list
   | "blocked"        // the organization's policy does not let it open
@@ -58,7 +62,8 @@ export type ProblemCode =
   | "model_failed"
   | "no_price"       // a price is waited for, and Mini cannot tell which one it is
   | "no_stock"       // the page does not say whether it can be bought
-  | "other_money";   // the shop shows its price in another currency than before
+  | "other_money"    // the shop shows its price in another currency than before
+  | "no_posts";      // new posts are waited for, and Mini finds no list of them
 
 export interface Problem {
   code: ProblemCode;
@@ -99,6 +104,24 @@ export interface ShopState {
   seen?: Amount;
   stock?: StockState;
 }
+/** One post in what is told. Its words and its address are the site's own. */
+export interface PostBrief { title: string; url?: string }
+/** New posts: how many there are, and the newest few by name. */
+export interface PostsFound { n: number; list: PostBrief[] }
+/** Where a site's posts are read: its own feed, or the list on the page. */
+export interface PostsFrom {
+  from: "feed" | "page";
+  feed?: string;
+  /** Which list of the page it is (Articles' pagePosts.ts). */
+  place?: string;
+  /** The site's page to open, when the watched address is a feed itself. */
+  home?: string;
+  /** What the site named its last answer, so that it can say that nothing is different. */
+  etag?: string;
+  modified?: string;
+}
+/** A post that was seen before. `on`: it was on the list at the last look. */
+export interface KnownPost { id: string; url: string; title: string; at?: number; on?: true }
 /** The price from this moment on, until the next point. Without `n` the page had none. `out`: it could not be bought. */
 export interface PricePoint { at: number; n?: number; u?: string; per?: string; out?: true }
 
@@ -112,6 +135,8 @@ export interface Watch {
   rule: Rule;
   /** Only this part of the page counts (core/part.ts). Absent: the whole page. */
   part?: PartRef;
+  /** Only this table of the page counts, and Tables gets it after each check (table/link.ts). Never with `part`. */
+  table?: TableRef;
   /** Minutes between checks. */
   every: number;
   /** "08:00": the time of day of the checks, on this computer's clock. Only with `every` of a day or more. */
@@ -153,7 +178,7 @@ export interface Watch {
   /** Whether what was asked for held at the last good check. Absent before the first. */
   met?: boolean;
   matches: number;
-  lastMatch?: { at: number; quote?: string; price?: PriceNews };
+  lastMatch?: { at: number; quote?: string; price?: PriceNews; posts?: PostsFound };
   /** With the rule `answer`: what the page said at the last good check. Its words are the page's. */
   answer?: PageAnswer;
   /** What worked last time, so the next check starts there. */
@@ -164,6 +189,8 @@ export interface Watch {
   asked?: { day: string; n: number };
   /** With a `price` or `stock` rule. */
   shop?: ShopState;
+  /** With the rule `posts`: where they are read. */
+  posts?: PostsFrom;
 }
 /** Whether what this watch finds, or cannot read, is ever said to the person by Mini. */
 export const tellsPerson = (w: { tell: Watch["tell"] }): boolean => w.tell === "summary" || w.tell === "notice";
@@ -207,6 +234,8 @@ export interface WatchEvent {
   /** With the rule `answer`: what the page says now, and what it said before when that was something else. Untrusted. */
   answer?: PageAnswer;
   was?: PageAnswer;
+  /** With the rule `posts`: what is new. Untrusted. */
+  posts?: PostsFound;
 }
 
 /** A page as one check read it. */
@@ -224,7 +253,7 @@ export interface Reading {
   shop?: Omit<Partial<ShopPage>, "url" | "title">;
   /** There is a box for a password on it. */
   password: boolean;
-  /** `lines` are those of the part a person picked; the page itself was looked at before. */
+  /** `lines` are those of the part a person picked, or of a table's rows; the page itself was looked at before. */
   part?: true;
   /** A check that you are human. "page": it is the whole page. "box": there is one on it, as on many ordinary forms. */
   check?: "page" | "box";
@@ -236,6 +265,8 @@ export interface Memory {
   lines: string[];
   at: number;
   via: Via;
+  /** With the rule `posts`: the posts that are known, the newest first. */
+  posts?: KnownPost[];
   /** Where the address led when it first showed this page: some lead on to another page every time. */
   url?: string;
 }

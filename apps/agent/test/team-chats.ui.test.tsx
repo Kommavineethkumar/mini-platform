@@ -262,6 +262,25 @@ describe("going on with a teammate's chat", () => {
     expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
   });
 
+  it("shows Amy, on the checklist over her message box, which line Ben is on, and puts words for her agent in the box", async () => {
+    const amy = await shareWith();
+    const mine = () => document.querySelector(".todo .todo-help");
+    await settle(4);
+    expect(mine()).toBeNull();
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => button("I'll do this: Book the hall", pane())?.disabled === false);
+    await press("I'll do this: Book the hall", pane());
+    await until(() => team.held(PARTS_ROOM).length === 1);
+    await ben.hide();
+    await amy.show();
+    await until(() => mine()?.textContent?.includes("Ben is on this"));
+    await press("Tell my agent that Ben is on this: Book the hall");
+    await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value.startsWith("Ben is doing “Book the hall” on the checklist."));
+    expect(amy.c.state.conv?.items).toHaveLength(4);
+  });
+
   /** Ben goes on with Amy's chat, writes in it and shares it back. */
   const benCarriesOn = async (link = true) => {
     const ben = await agent(team.person("usr_ben", "Ben"));

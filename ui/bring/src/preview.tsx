@@ -1,6 +1,7 @@
 // What an import shows before anything changes: the count, the first few rows, what is already here, what stays behind, and every
 // row that is left out with its reason. And the line that offers to take the last import back. Words from a file are only ever text.
 import { Disclosure, LinkButton } from "@mini/kit";
+import "./found.css";
 import "./preview.css";
 
 const SHOWN_LEFT = 100;

@@ -74,6 +74,23 @@ fn messages_are_numbered_and_history_resumes_after_a_seq() {
 }
 
 #[test]
+fn what_a_team_rule_writes_for_somebody_reads_nothing_for_them() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = channel(&p, &c);
+    let unread = |t: &str| p.ok(p.get(&convs(&c), t))["conversations"][0]["unread"].as_i64().unwrap();
+    p.ok(send(&p, &c, &c.rahul, &id, json!({"body": "which colour?"})));
+    assert_eq!(unread(&c.priya), 1);
+    p.ok(send(&p, &c, &c.priya, &id, json!({"body": "Team rule: Please look", "via": "Team rule"})));
+    assert_eq!(unread(&c.priya), 2, "the question still waits for her");
+    // Written by herself, it is a sign that she was there.
+    p.ok(send(&p, &c, &c.priya, &id, json!({"body": "Blue."})));
+    assert_eq!(unread(&c.priya), 0);
+    p.ok(send(&p, &c, &c.priya, &id, json!({"body": "Team rule: Please look", "via": "Team rule"})));
+    assert_eq!(unread(&c.priya), 0, "nothing of her own is news to her");
+}
+
+#[test]
 fn a_retry_with_the_same_client_id_is_one_message_and_one_event() {
     let p = start();
     let c = crew(&p);

@@ -377,7 +377,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
             {sections.map((s, i) => (
               <div key={i} role="group" aria-label={s.title ?? title} class="lp-sec">
                 {s.title && <div class="pal-sec" aria-hidden="true">{s.title}</div>}
-                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
+                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} adds={!host.ours(place.appId) && (it.actions?.[0]?.do === "run" || it.actions?.[0]?.do === "form")} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
               </div>
             ))}
             {!shown && !error && <Waiting />}
@@ -407,9 +407,10 @@ export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["
   return l.sections.map((s, i) => ({ ...s, items: found[i] ?? [] })).filter((s) => s.items.length);
 }
 
-export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
+/** `adds`: a press on it changes something, so what it says is never cut (ThingParts.tsx `thingChanges`). */
+export function Row({ id, it, grid, adds, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; adds?: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
-    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
+    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : adds ? " adds" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
       <Mark it={it} grid={grid} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>

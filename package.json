@@ -19,6 +19,8 @@
     "test:rust": "node tools/test-rust.mjs",
     "test:fast": "node tools/test.mjs",
     "check:case": "node tools/check-case.mjs",
+    "check:chromium": "node tools/chromium-pack.mjs check",
+    "chromium:update": "node tools/chromium-pack.mjs update",
     "check:look-adoption": "node tools/check-look-adoption.mjs",
     "check:look-adoption:structure": "node tools/check-look-adoption.mjs --structure",
     "lint": "node tools/lint-ratchet.mjs",
