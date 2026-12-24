@@ -193,6 +193,12 @@ describe("looking", () => {
     const w = await run("chores.widget.due.v1", {});
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "list", subtitle: "due or soon", glance: { text: "1 due" }, items: [{ title: "Wash the bed sheets", subtitle: "Due 3 days ago" }, { subtitle: "Due tomorrow" }] });
+    const tick = w.items?.[0]?.action;
+    expect(tick).toMatchObject({ id: "chores.done.v1", icon: "check", done: "Marked done" });
+    await host.run(worker, tick?.id ?? "", tick?.input);
+    expect((await run("chores.widget.due.v1", {})).items?.map((i) => i.title)).not.toContain("Wash the bed sheets");
+    await host.run(worker, tick?.undo?.id ?? "", tick?.undo?.input);
+    expect(await run("chores.widget.due.v1", {})).toEqual(w);
     await run("chores.done.v1", { name: "sheets" });
     await run("chores.done.v1", { name: "laptop" });
     const calm = await run("chores.widget.due.v1", {});

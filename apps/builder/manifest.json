@@ -462,6 +462,14 @@
       "default": false
     }
   ],
+  "topbar": {
+    "activities": [
+      {"id": "app-ready", "kind": "generic", "title": "Your app is ready", "subtitle": "Open Builder to try it", "priority": "normal", "tint": "ok", "icon": "check", "privacy": "public", "expiresSec": 900, "compact": {"icon": "check", "text": "App ready", "tint": "ok"}, "expanded": {"body": "Builder finished your app and tried it out. Nothing is added to Mini until you say so."}, "triggers": [{"id": "told", "on": "app:build.ready", "minIntervalSec": 30}]},
+      {"id": "app-changed", "kind": "generic", "title": "Your app was changed", "subtitle": "Open Builder to see it", "priority": "normal", "tint": "ok", "icon": "check", "privacy": "public", "expiresSec": 300, "compact": {"icon": "check", "text": "App changed", "tint": "ok"}, "expanded": {"body": "Builder finished the change you asked for. The version before it is kept."}, "triggers": [{"id": "told", "on": "app:build.changed", "minIntervalSec": 30}]},
+      {"id": "app-asks", "kind": "generic", "title": "Builder needs an answer", "subtitle": "Open Builder to go on", "priority": "high", "tint": "warn", "icon": "info", "privacy": "public", "expiresSec": 900, "compact": {"icon": "info", "text": "Needs an answer", "tint": "warn"}, "expanded": {"body": "Builder waits for you before it goes on. Nothing more happens until you answer."}, "triggers": [{"id": "told", "on": "app:build.asks", "minIntervalSec": 30}]},
+      {"id": "app-stopped", "kind": "generic", "title": "Your app is not finished", "subtitle": "Open Builder to see why", "priority": "high", "tint": "warn", "icon": "warn", "privacy": "public", "expiresSec": 900, "compact": {"icon": "warn", "text": "App not finished", "tint": "warn"}, "expanded": {"body": "Builder could not finish what you asked for. Your words are kept, so you can try again."}, "triggers": [{"id": "told", "on": "app:build.stopped", "minIntervalSec": 30}]}
+    ]
+  },
   "intents": [
     { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
   ],

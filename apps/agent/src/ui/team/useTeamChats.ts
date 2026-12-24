@@ -6,8 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
-import { type Desk, type ListRoom, type Parcel, shareChat, stopSharing, sweep, updateChat } from "../../core/team/jobs";
+import { clearTips, type Desk, dropTip, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepTips, updateChat } from "../../core/team/jobs";
 import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedCopy } from "../../core/team/shared";
+import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
 
@@ -30,16 +31,26 @@ export interface TeamHost {
   stop: (chat: SharedChat) => Promise<void>;
   /** One of the person's own chats, as the dialog shows it, with what they shared of it before. */
   prepare: (chatId: string) => Promise<{ title: string; choices: Choices; before?: { chat: SharedChat; mine: Mine } } | undefined>;
+  /** What teammates suggested for a chat. */
+  tips: (chat: SharedChat) => Tips;
+  /** Suggestions can be sent and answered now. */
+  tipsLive: boolean;
+  suggest: (chat: SharedChat, text: string) => Promise<void>;
+  used: (tip: Tip) => Promise<void>;
+  drop: (tip: Tip) => Promise<void>;
   send: (parcel: Parcel, replaces: SharedChat | undefined, signal: AbortSignal) => Promise<SharedChat | undefined>;
 }
 
 const BROKEN = "This copy can't be read by this version of Mini. Update Mini, then try again.";
 
-export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean): TeamHost | undefined {
+export function useTeamChats(c: Controller, scope: CollabScope | undefined, showing: boolean, tipping = showing): TeamHost | undefined {
   const mini = c.mini, workspace = mini.context?.workspace, scopeKey = scope?.key;
   const { room, failed, retry } = useRoom(mini, scope ? CHATS_ROOM : null, scopeKey, checkChat);
   const live = useCollabRoom(room);
+  const tipRoom = useRoom(mini, scope && tipping ? TIPS_ROOM : null, scopeKey, checkTip).room;
+  const tipLive = useCollabRoom(tipRoom);
   const rows = useMemo(() => chatRows(live.entries), [live.entries]);
+  const tips = useMemo(() => tipsOf(tipLive.entries, rows), [tipLive.entries, rows]);
   const me = scope?.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
   const readOnly = !scope?.capabilities.canWrite || !me || (!!room && live.readOnly);
   const state: TeamState = failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live";
@@ -57,6 +68,15 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     if (!room || !device || !me || state !== "live" || readOnly) return;
     void sweep(desk(visit.current.signal)).catch(() => {});
   }, [room, device, state === "live", readOnly]);
+
+  const tipsReady = !!tipRoom && tipLive.status === "live" && state === "live" && !readOnly, tipDesk = () => {
+    if (!tipRoom) throw new ShareProblem(OFFLINE);
+    return tipRoom as unknown as ListRoom;
+  };
+  useEffect(() => {
+    if (!tipsReady || !device) return;
+    void sweepTips(desk(visit.current.signal), tipDesk()).catch(() => {});
+  }, [tipRoom, device, tipsReady]);
 
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
   const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
@@ -109,7 +129,15 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       const known = new Set([...mine.sent, ...mine.kept]);
       return { kind: "here", chat: mine.chat, fresh: now.choices.ok ? now.choices.turns.filter((t) => !known.has(t.id)).length : 0 };
     },
-    stop: (chat) => stopSharing(desk(visit.current.signal), chat),
+    tips: (chat) => tips.get(chat.id) ?? NO_TIPS,
+    tipsLive: tipsReady,
+    suggest: async (chat, text) => suggest(desk(visit.current.signal), tipDesk(), chat.id, text),
+    used: async (tip) => markUsed(desk(visit.current.signal), tipDesk(), tip),
+    drop: async (tip) => dropTip(desk(visit.current.signal), tipDesk(), tip),
+    stop: async (chat) => {
+      await stopSharing(desk(visit.current.signal), chat);
+      if (tipsReady) await clearTips(tipDesk(), chat.id);
+    },
     prepare: async (chatId) => {
       const now = await choices(chatId);
       if (!now) return undefined;

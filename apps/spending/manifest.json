@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -48,7 +48,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400,
-            "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday."
+            "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
           },
           "amount": {
             "type": "number",
@@ -1639,6 +1639,13 @@
         "caption": "$760 left of $2,000, about $63 a day",
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
+        },
+        "add": {
+          "id": "spending.add.v1",
+          "label": "Add spending",
+          "field": "text",
+          "placeholder": "12.50 lunch",
+          "done": "Written down"
         }
       }
     }

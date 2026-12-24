@@ -186,6 +186,8 @@ export const labUnfold = signal(false);
 export const labTilt = signal(false);
 /** Fledge (labs.fledge): a pane's menu has Open as an app, which gives the app its own window and its own icon in the Dock, taskbar or launcher (state/fledge.ts; docs/design/fledge.md). Desktop app only. */
 export const labFledge = signal(false);
+/** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
+export const labWidgetGlance = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);

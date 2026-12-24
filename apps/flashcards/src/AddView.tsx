@@ -24,7 +24,7 @@ interface JustAdded extends Pair { undo: Added["undo"] }
 /** Adding cards: one after the other, or a whole list. */
 export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
   deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
-  onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; onListAdded: (r: Added) => void;
+  onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
   const set = (patch: Partial<Draft>) => setD((was) => { const next = { ...was, ...patch }; draft.current = next; return next; });
@@ -81,7 +81,7 @@ export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow
         {note && <p class="muted">{note}</p>}
         {how === "one"
           ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} refresh={refresh} />
-          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs) => add(pairs, (r) => { set({ list: "" }); onListAdded(r); })} />}
+          : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
     </div>
@@ -153,7 +153,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   );
 }
 
-function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Partial<Draft>) => void; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[]) => void }) {
+function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Partial<Draft>) => void; deck: string; stamp: number; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const [cards, setCards] = useState<Card[]>([]);
   const wanted = d.list.trim() !== "";
@@ -178,7 +178,7 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
   return (
     <>
       <TextArea label="Your list, one card on each line" rows={wanted ? 6 : 9} value={d.list} onInput={(v) => { set({ list: v }); setMark("auto"); }} placeholder={"das Brot - bread\nder Käse - cheese\ndie Milch - milk"}
-        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too." />
+        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so do lines that begin with “Q:” and “A:”." />
       {wanted && (
         <>
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"
@@ -205,7 +205,7 @@ function PasteList({ d, set, deck, stamp, busy, onAdd }: { d: Draft; set: (p: Pa
           )}
           {list.rows.length > rows.length && <p class="muted">{`And ${grouped(list.rows.length - rows.length)} more.`}</p>}
           <div class="do sticky">
-            <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows)}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>
+            <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(list.rows, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>
             <Button onClick={() => set({ list: "" })}>Clear list</Button>
           </div>
         </>
