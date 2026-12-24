@@ -35,8 +35,8 @@ export function bytes(n?: number): string {
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
-const clockWords = dateWords({ hour: "2-digit", minute: "2-digit", hour12: false }, true);
-/** "14:05", as `toLocaleTimeString` with these options writes it (round 289: from one kept formatter). */
+const clockWords = dateWords({ hour: "numeric", minute: "2-digit" }, true);
+/** "2:05 PM", or "14:05" where a day has 24 hours, as `toLocaleTimeString` with these options writes it (round 289: from one kept formatter). */
 export function clock(ms: number): string {
   return clockWords(ms);
 }
