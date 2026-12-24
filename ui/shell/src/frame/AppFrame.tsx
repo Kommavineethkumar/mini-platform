@@ -23,6 +23,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -806,6 +807,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
             // An app in a workspace with no folder (`settings {section: "workspaces", edit, focus: "folder"}`): asked over it too.
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
+            // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
+            else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
