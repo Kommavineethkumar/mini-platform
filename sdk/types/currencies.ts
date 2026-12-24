@@ -96,16 +96,21 @@ const US_DOLLAR: Currency = { code: "USD", name: "US dollars", symbol: "$", digi
 export const isCurrency = (code: unknown): code is string => typeof code === "string" && BY_CODE.has(code);
 export const currencyOf = (code: string): Currency => BY_CODE.get(code) ?? US_DOLLAR;
 
-const currencyIn = (country: string | undefined): string | undefined =>
+export const currencyIn = (country: string | undefined): string | undefined =>
   country ? USED_IN.split(";").find((row) => row.slice(4).split(" ").includes(country))?.slice(0, 3) : undefined;
 
 /**
- * The currency to start with. The country in the person's language setting ("de-AT") says it, with one exception: computers
+ * The country the person is most likely in. The country in their language setting ("de-AT") says it, with one exception: computers
  * everywhere are left at American or British English, so with those the time zone wins when it is plainly another country's.
  */
-export function guessCurrency(locales: readonly string[], timeZone: string | undefined): string {
+export function guessCountry(locales: readonly string[], timeZone: string | undefined): string | undefined {
   const country = locales.map((l) => /[-_]([A-Z]{2})(?![A-Za-z0-9])/.exec(l)?.[1]).find((c) => c !== undefined);
   const zoneCountry = timeZone ? ZONES.split("|").find((row) => row.startsWith(`${timeZone} `))?.slice(-2) : undefined;
-  const byDefault = country === undefined || country === "US" || country === "GB";
-  return currencyIn(byDefault ? zoneCountry ?? country : country) ?? US_DOLLAR.code;
+  return country === undefined || country === "US" || country === "GB" ? zoneCountry ?? country : country;
 }
+
+/** The currency to start with, from where the person most likely is. */
+export const guessCurrency = (locales: readonly string[], timeZone: string | undefined): string => currencyIn(guessCountry(locales, timeZone)) ?? US_DOLLAR.code;
+
+/** Every country in the table, by its ISO 3166 code. */
+export const countries = (): string[] => USED_IN.split(";").flatMap((row) => row.slice(4).split(" "));

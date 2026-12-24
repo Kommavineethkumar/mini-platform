@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { finishFirstRunChoice, firstRunGoals, firstRunOffer, firstRunShown, layout, openView, ownViewOpen } from "../state/store";
 import { goalAdds, goalSub, startGoalNow } from "../state/startGoals";
 import { focusFrontView } from "./focusReturn";
+import { WhereLine } from "./WhereLine";
 
 export function FirstRunChoice() {
   const goals = firstRunGoals.value;
@@ -103,6 +104,7 @@ export function FirstRunChoice() {
       <ErrorNote error={stopped} />
       <p class="first-run-hint">Press {range} to choose, or <Kbd>{formatShortcut("Mod+K")}</Kbd> to search everything.</p>
       {goals.length > 0 && <Button kind="ghost" size="sm" icon="grid" onClick={() => openView({ appId: "core", viewId: "library" })}>See every app in the Library</Button>}
+      {goals.length > 0 && <WhereLine />}
     </section>
   );
 }
