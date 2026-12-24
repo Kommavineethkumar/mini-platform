@@ -8,7 +8,7 @@ import { fitTasks, nextOpen } from "../src/fitTasks";
 import { openStretches } from "../src/freeTime";
 import { focusStretches } from "../src/holdFocus";
 import { freeLeft } from "../src/lengths";
-import { MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay, weekDays, type Occurrence, type Person, type Span } from "../src/model";
+import { MINUTE, addDays, dayFromKey, dayKey, startOfDay, weekDays, type Occurrence, type Person, type Span } from "../src/model";
 import { openTimesFor } from "../src/openTime";
 import { inHours, reachesOf, riverWindow } from "../src/river";
 import { openTimes, workingDays } from "../src/shareFree";

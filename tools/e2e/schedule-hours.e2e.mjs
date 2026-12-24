@@ -17,7 +17,7 @@ const wed = new Date(); wed.setHours(9, 5, 0, 0); wed.setDate(wed.getDate() + ((
 const day = (n) => { const d = new Date(wed); d.setDate(d.getDate() + n); return d; };
 const LABS = { labsHoldFocus: true, labsDayLoad: true, labsRiver: true, labsShareFree: true, labsEveryonesDay: true };
 const open = async (o = {}, app = APP) => t.open(app, { w: 1180, h: 760, onPage: (p) => p.clock.setFixedTime(wed), ...o });
-const event = async (page, frame, id, title, n, time, minutes) => {
+const event = async (page, id, title, n, time, minutes) => {
   await page.evaluate(([i, a]) => window.__shell.send({ type: "command", name: "schedule.event.create.v1", id: i, args: a }), [id, { title, date: iso(day(n)), time, minutes }]);
   const reply = await (await page.waitForFunction((i) => window.__shell.messages.find((m) => m.type === "commandResult" && m.re === i), id)).jsonValue();
   assert.equal(reply.output?.created, true, JSON.stringify(reply));
@@ -31,7 +31,7 @@ try {
   for (const app of [BOARD, CAPITAL]) await t.host.install(app);
   const { page, frame } = await open({ settings: LABS });
   await frame.locator(".day-head").first().waitFor();
-  for (const [i, e] of [["Weekly planning", 0, "11:00", 60], ["Design review", 0, "14:30", 90], ["Workshop", 1, "10:00", 180], ["Budget check", 2, "09:30", 60]].entries()) await event(page, frame, `e${i}`, ...e);
+  for (const [i, e] of [["Weekly planning", 0, "11:00", 60], ["Design review", 0, "14:30", 90], ["Workshop", 1, "10:00", 180], ["Budget check", 2, "09:30", 60]].entries()) await event(page, `e${i}`, ...e);
 
   await check("nobody who has not set them sees any", async () => {
     assert.equal(await frame.locator(".off-hours").count(), 0);

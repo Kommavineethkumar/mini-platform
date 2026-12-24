@@ -78,7 +78,7 @@ export function goesBy(o: { onlyMe: boolean; offline: boolean; unknown: Person[]
   const things = ["the events on this schedule", o.onlyMe ? "your own Only me events" : "", busy ? sharersSaid(busy.shared, busy.people, busy.me) : ""].filter(Boolean);
   return [
     `Goes by ${things.length < 3 ? things.join(" and ") : `${things[0]}, ${things[1]} and ${things[2]}`}. Other calendars are not visible here.`,
-    `Times are in your working hours (${hoursWords(o.hours, o.hour12)})${busy && busy.people.some((p) => !samePerson(p, busy.me)) ? "; the hours other people work are not known" : ""}.`,
+    `Times are in your working hours (${hoursWords(o.hours, o.hour12)})${busy?.people.some((p) => !samePerson(p, busy.me)) ? "; the hours other people work are not known" : ""}.`,
     busy ? busyCaveats(busy.shared, busy.people, busy.me, busy.now, busy.until) : "",
     busy?.missing ? "The busy times people share could not be loaded." : "",
     o.unknown.length ? `No event here names ${someNames(o.unknown.map((p) => p.name), "or")}, so nothing is known about their time.` : "",

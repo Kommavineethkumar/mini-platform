@@ -137,7 +137,7 @@ function HoursDialog({ hours, weekStart, hour12, onSave, onClose }: { hours: Wor
       <div class="hours-form">
         <div class="hours-block">
           <h3 class="lbl" id={strip}>Days you work</h3>
-          <div class="hours-week" role="group" aria-labelledby={strip}>{order.map(dayButton)}</div>
+          <fieldset class="hours-week" aria-labelledby={strip}>{order.map(dayButton)}</fieldset>
           <p class={`hours-sum${problem || failed ? " wrong" : ""}`} id={problemId} role="status">
             {problem ?? (failed ? "Your hours could not be saved. Try again." : hoursSentence(ready, hour12))}
           </p>

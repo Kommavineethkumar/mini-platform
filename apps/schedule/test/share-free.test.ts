@@ -69,7 +69,6 @@ it("gives another zone's time by its city, with the day there when it is another
 });
 
 it("says what the times go by", () => {
-  const now = on(7, 9);
   expect(freeGoesBy({ onlyMe: "counted", offline: false, hours: USUAL, hour12: true })).toBe("Goes by the events you are on in this schedule and your Only me events, in your working hours (weekdays, 8 AM to 6 PM). Other calendars are not visible here.");
   expect(freeGoesBy({ onlyMe: "missing", offline: true, hours: USUAL, hour12: true })).toMatch(/not counted\. You are offline/);
   expect(noneOpen(3, 120, USUAL, true)).toBe("No open time of 2 hr or more in the next 3 working days (weekdays, 8 AM to 6 PM).");
