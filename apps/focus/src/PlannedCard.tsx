@@ -102,7 +102,7 @@ export function usePlanned(on: boolean, phase: Phase, workspace: string | undefi
     },
     aside: on && idle && !asking && !shown ? aside : undefined,
     /** Whether the card already has this task, so the list of open tasks leaves it out. */
-    has: (t: OfferedTask): boolean => ofPlan.some((p) => (p.taskId ? p.taskId === t.id : sameName(p.title) === sameName(t.title))),
+    has: (t: Pick<OfferedTask, "id" | "title">): boolean => ofPlan.some((p) => (p.taskId ? p.taskId === t.id : sameName(p.title) === sameName(t.title))),
     notNow: (t: PlannedItem) => { setAside(t); void kept.change((s) => withSkip(s, t.key)); },
     undo: (t: PlannedItem) => { setAside(undefined); void kept.change((s) => withoutSkip(s, t.key)); },
     /** The finished block's question was answered, and the plan may have changed with it. */
