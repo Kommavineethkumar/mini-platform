@@ -42,7 +42,7 @@ The page is read again when a value is pressed, so a place in it is never stored
 
 - Remove a page or a row, add a page, and move rows by dragging the label, from its menu, or with Alt and the arrow keys on the row's button. Removed rows can be shown again.
 - **Add a row** takes a name, then a note for each page, or **Pick it on the page**, the same pointing as live cards. The row says "Your row".
-- **Save to Notes** opens the same sheet as "Save page to Notes". **Copy for a spreadsheet** is tab-separated text, with cells that would start a formula made harmless; **Copy as Markdown** is a table. Each page's address goes with its name.
+- **Save to Notes** opens the same sheet as "Save page to Notes". **Copy for a spreadsheet** is tab-separated text, with cells that would start a formula made harmless; **Copy as Markdown** is a table. **Open in Tables** opens the same rows as a new table there, with each address as origin and path only. Each page's address goes with its name.
 
 At 320 px the table scrolls sideways with the labels in place, so one page stands beside its labels. A page at a time would hide the very thing the table is for: the value next door.
 

@@ -62,7 +62,7 @@ function AnswerTools({ desk, file, view: v, canSave, onAway, say }: { desk: Desk
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>
         <MenuItem icon="copy" onClick={pick(() => void copy())}>Copy as a table</MenuItem>
-        <MenuItem icon="note" onClick={pick(toNote)}>Put in a note</MenuItem>
+        <MenuItem icon="note" onClick={pick(toNote)}>Save to Notes</MenuItem>
         {canSave && <MenuItem icon="download" onClick={pick(() => void desk.saveAnswer(file, v))}>Save as a CSV file</MenuItem>}
       </Popover>}
     </span>
