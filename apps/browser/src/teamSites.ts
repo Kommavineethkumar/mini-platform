@@ -7,10 +7,10 @@ import type { Refusal } from "./core/teamPages";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
 import { uid } from "./state";
-import { TEAM_CLOSED, said, teamHere, teamPagesStatus, teamSites, teamWhy } from "./teamPages";
+import { TEAM_CLOSED, askOfTeam, said, teamHere, teamPagesStatus, teamSites, teamWhy } from "./teamPages";
 
 /** What the dialog is about: a site, and the note being changed when there is one. */
-export const teamSiteAsk = signal<{ site: string; nearby: boolean; row?: TeamSiteRow } | null>(null);
+export const teamSiteAsk = askOfTeam<{ site: string; nearby: boolean; row?: TeamSiteRow }>();
 
 const REFUSED: Record<Refusal, string> = {
   private: "Sites in private tabs are not shared.",

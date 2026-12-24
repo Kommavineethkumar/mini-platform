@@ -6,7 +6,7 @@
 // open is not told: whether the page in front is on the list is worked out here, and the page is named to Mini as a shared item
 // (which shows who has it open) only from when they press Discuss, or open it from a teammate's link, until they leave it. No agent
 // action reads or writes the list, and no other app is told of it.
-import { effect, signal } from "@preact/signals";
+import { effect, signal, type Signal } from "@preact/signals";
 import type { CollabRoom } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./core/readLater";
@@ -36,8 +36,11 @@ export const teamSites = signal<readonly TeamSiteRow[]>([]);
 export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
 /** Which list the Read later page shows. "team" counts only while there is a team. */
 export const laterSide = signal<"mine" | "team">("mine");
+/** What a dialog asks about this workspace. It goes when the workspace does: what was asked in one is never saved in another. */
+const asks: Signal<unknown>[] = [];
+export function askOfTeam<T>(): Signal<T | null> { const ask = signal<T | null>(null); asks.push(ask); return ask; }
 /** What the dialog is asked to add or change. */
-export const teamAsk = signal<{ offer: Offer; row?: TeamRow; /** Once it is on the list, pick the teammate to send it to. */ send?: true } | null>(null);
+export const teamAsk = askOfTeam<{ offer: Offer; row?: TeamRow; /** Once it is on the list, pick the teammate to send it to. */ send?: true }>();
 /** Pages whose line over the page was put away here. It comes back with the next start, until the page is marked as read. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
@@ -101,7 +104,7 @@ function leave() {
   teamPassages.value = {};
   teamPicks.value = {};
   teamSites.value = [];
-  teamAsk.value = null;
+  for (const ask of asks) ask.value = null;
   discussed.value = null;
   hidden.value = new Set();
 }
