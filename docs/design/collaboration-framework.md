@@ -272,6 +272,17 @@ It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry
 organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
 newest are kept, for thirty days.
 
+### A project's conversations
+
+A project's Home lists the channels and mail of that project that the person is in, the newest first, each with its last words, when
+that was and how much is unread. Three show, the rest behind "Show all". A press opens the conversation in Messages. "New channel"
+opens Messages' own form with the project already picked; nothing is made until the person names it and creates it. Somebody who may
+only read sees no such button, and no section while they are in no conversation there. Talk about one thing in an app is not listed
+twice: it stays with that thing under "What we are working from".
+
+It is read when the section is nearly on screen, again when somebody writes, and when the window is looked at after a minute away
+(`apps/portal/src/sections/ProjectTalk.tsx`).
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).

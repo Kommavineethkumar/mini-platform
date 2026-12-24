@@ -399,7 +399,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -448,7 +448,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
