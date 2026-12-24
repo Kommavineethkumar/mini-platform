@@ -18,7 +18,7 @@ describe("the manifest's actions for Chat", () => {
   it("the manifest declares both actions with the right side effect and handler, and every description is under 1024 characters", () => {
     const list = find("schedule.events.list.v1");
     expect(list).toMatchObject({ handler: "worker", sideEffect: "none" });
-    expect(Object.keys(list.input.properties)).toEqual(["from", "to", "limit", "person"]);
+    expect(Object.keys(list.input.properties)).toEqual(["from", "to", "limit", "person", "unattended"]);
     expect(list.input.required).toBeUndefined();
     const create = find("schedule.event.create.v1");
     expect(CREATE_ACTION).toBe("schedule.event.create.v1");
@@ -42,7 +42,7 @@ describe("the manifest's actions for Chat", () => {
 
   it("chatReadsPrivate defaults to false", () => {
     const s = manifest.settings.find((x) => x.key === "chatReadsPrivate");
-    expect(s).toMatchObject({ type: "boolean", default: false, title: "Let Chat and routines read my Only me events" });
+    expect(s).toMatchObject({ type: "boolean", default: false, title: "Let Chat read my Only me events" });
     expect(s?.description).toContain("kept out of shared lists and Rooms");
     expect(chatReadsPrivate({})).toBe(false);
     expect(chatReadsPrivate({ chatReadsPrivate: true })).toBe(true);

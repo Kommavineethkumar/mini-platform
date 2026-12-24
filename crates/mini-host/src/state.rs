@@ -526,6 +526,8 @@ pub struct HostState {
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
     /// `portal.api` GET answers kept for the callers that asked with `maxAgeMs` (portal_reads.rs).
     pub portal_reads: Mutex<crate::portal_reads::PortalReads>,
+    /// Who a team's people are heard from right now (people_here.rs).
+    pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
