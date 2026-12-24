@@ -59,7 +59,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null), bar = useRef<HTMLElement>(null);
   const slow = useDelayed(!got && !error);
-  const finding = useFinding(scroller), finds = useRef(false);
+  const finding = useFinding(scroller, reading.find), finds = useRef(false);
   finds.current = finding.open > 0;
 
   const post = known ?? got?.post;
@@ -95,9 +95,10 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   useLayoutEffect(() => {
     const el = scroller.current, start = got?.page?.progress ?? 0;
     if (!savedHere || !el) return;
-    if (!got?.page?.finishedAt && start > 0.02 && start < DONE) el.scrollTop = start * (el.scrollHeight - el.clientHeight);
+    // Opened where words were found, it stays there.
+    if (!finds.current && !got?.page?.finishedAt && start > 0.02 && start < DONE) el.scrollTop = start * (el.scrollHeight - el.clientHeight);
     place.current.at = place.current.told = start;
-    if (bar.current) bar.current.style.transform = `scaleX(${progressOf(el) === 1 && start < DONE ? start : progressOf(el)})`;
+    if (bar.current) bar.current.style.transform = `scaleX(${finds.current || (progressOf(el) === 1 && start < DONE) ? start : progressOf(el)})`;
     return tell;
   }, [savedHere]);
   const onScroll = () => {

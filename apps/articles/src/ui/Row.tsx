@@ -6,7 +6,7 @@ export interface RowProps {
   /** keyOf(reading), or "site:<id>": what the keyboard and the list's light look for. */
   id: string;
   side?: ComponentChildren;
-  title: string;
+  title: ComponentChildren;
   /** Goes under the title. */
   children?: ComponentChildren;
   current?: boolean;

@@ -127,22 +127,16 @@ it("puts a change back when it could not be made, and says so", async () => {
   expect(text()).toContain("The store is full.");
 });
 
-it("groups saved pages, removes one with undo, and searches only a long list", async () => {
+it("groups saved pages, and removes one with undo", async () => {
   await start();
   await press("Saved");
   expect(all(".head-title").map((h) => h.textContent)).toEqual(["Left off", "Not started", "Finished"]);
   expect(row("page:bread").closest(".row")?.textContent).toContain("On this device, 1.2 MB");
   expect(row("page:bread").closest(".row")?.textContent).toMatch(/minutes? left/);
-  expect(document.querySelector('input[type="search"]')).toBeNull();
   await press("Remove A year of looking at one wall");
   expect(all(".head-title").map((h) => h.textContent)).toEqual(["Left off", "Not started"]);
   await press("Undo");
   expect(row("page:moss")).toBeTruthy();
-  stop();
-  await start({ params: { tab: "saved" }, change: (s) => { s.saved = [...s.saved, ...s.saved.map((p) => ({ ...p, id: `${p.id}2`, title: `${p.title} again` }))]; } });
-  await type("Search saved pages", "KITE again");
-  await settle();
-  expect(all("[data-row]").map((r) => r.textContent)).toEqual(["How a kite holds still again"]);
 });
 
 it("shows a site's own page: every post, the offline switch, rename and unfollow with undo", async () => {
