@@ -104,7 +104,7 @@ describe("what shows the next run", () => {
 
 const history = (store: Map<string, unknown>, id: string) => (store.get(KEY.history + id) ?? []) as RunRecord[];
 type Any = Record<string, unknown>;
-const call = (id: string, input: unknown, ctx: unknown) => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<Any>>)[id]!(input, ctx);
+const call = (id: string, input: unknown, ctx: unknown) => (worker as unknown as Record<string, (i: unknown, c: unknown) => Promise<Any>>)[id]?.(input, ctx) ?? Promise.reject(new Error(id));
 const pause = (ctx: unknown, until?: number) => call("recipes.routines.pause.v1", until === undefined ? {} : { until }, ctx);
 const turnOn = (ctx: unknown) => call("recipes.routines.resume.v1", {}, ctx);
 
@@ -199,7 +199,7 @@ describe("the worker", () => {
 
   it("a file watch the host stopped for starting too often during the pause goes on, since nothing started", async () => {
     const m = await made();
-    m.store.set(KEY.routine + "rt_file", { ...m.stored(), id: "rt_file", schedule: { kind: "event" }, when: { on: "file", folder: "In" } });
+    m.store.set(`${KEY.routine}rt_file`, { ...m.stored(), id: "rt_file", schedule: { kind: "event" }, when: { on: "file", folder: "In" } });
     await pause(m.ctx);
     const reason = "It started 12 times in 10 minutes, so Mini paused it. It may be starting itself.";
     m.sched.set("rt_file", { id: "rt_file", enabled: false, pausedReason: reason, lastAt: NOW + 1000 });

@@ -100,8 +100,8 @@ export function PausedLine({ p, rows }: { p: PauseAllApi; rows: readonly Routine
   };
   return (
     <section class="rc-paused" aria-label="All routines are paused">
-      <Icon name="pause" size={14} />
-      <div class="rc-paused-say"><span role="status">{pausedLine(paused, clockNow(), Date.now())}</span><span class="rc-sub">Run now still works. New routines wait too.</span></div>
+      <span class="rc-paused-icon"><Icon name="pause" size={14} /></span>
+      <div class="rc-paused-say"><span class="rc-paused-line" role="status">{pausedLine(paused, clockNow(), Date.now())}</span><span class="rc-sub">Run now still works. New routines wait too.</span></div>
       <div class="rc-paused-acts">
         <LinkButton onClick={() => setChoosing(true)} disabled={p.busy}>{paused.until === undefined ? "Set an end day…" : "Change the day…"}</LinkButton>
         <Button size="sm" icon="play" onClick={() => void turnOn()} disabled={p.busy}>Turn back on</Button>

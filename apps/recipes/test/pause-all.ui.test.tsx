@@ -40,7 +40,7 @@ let rows: RoutineRow[] = [];
 beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ["Date"] }); });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); for (const f of [toast, toastError, calls]) f.mockReset(); kv.clear(); data.actions = []; });
 
-const settle = () => new Promise((r) => setTimeout(r, 25));
+const settle = () => new Promise<void>((r) => setTimeout(r, 25));
 async function open(list: RoutineRow[], params: Record<string, unknown> = { tab: "routines" }) {
   rows = list;
   // As the worker lists them: the ones that are on say that they wait.
@@ -95,7 +95,7 @@ describe("Pause all routines", () => {
     expect(toast).toHaveBeenCalledWith("Routines are back on. What they missed is not run");
     expect(document.activeElement?.className).toContain("rc-row-open");
     expect(v.root.querySelector("#routine-rt_a-when")?.textContent).toContain("Next run");
-    expect(kv.get(KEY.routine + "rt_b")).toMatchObject({ enabled: false });
+    expect(kv.get(`${KEY.routine}rt_b`)).toMatchObject({ enabled: false });
     await v.close();
   });
 
@@ -164,7 +164,7 @@ describe("Pause all routines", () => {
     expect(sheet.textContent).not.toContain("Next runs:");
     await click(button(sheet, "Save"));
     expect(toast).toHaveBeenCalledWith("Routine saved. All routines are paused, so this one starts when you turn them back on");
-    expect(kv.get(KEY.routine + "rt_a")).not.toHaveProperty("held");
+    expect(kv.get(`${KEY.routine}rt_a`)).not.toHaveProperty("held");
     await v.close();
   });
 });
