@@ -99,3 +99,32 @@ it("is where the person left the list when they come back from a file in a narro
   await press(button("Back to files"));
   expect(list().scrollTop).toBe(600);
 });
+
+const typeIn = async (field: HTMLInputElement, value: string) => { await act(async () => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const nameField = () => need(document.querySelector<HTMLInputElement>(".name-input"), "name field");
+
+it("marks the words of a file's name to be renamed, and offers its ending back when it was typed away", async () => {
+  await mount({ "scan0012.txt": "Lease" });
+  await press(row("scan0012.txt"));
+  await opened("scan0012.txt");
+  await fileAction("Rename file");
+  expect([nameField().selectionStart, nameField().selectionEnd]).toEqual([0, 8]);
+  await typeIn(nameField(), "flat lease");
+  await press(button("Keep .txt"));
+  expect(nameField().value).toBe("flat lease.txt");
+  expect(focused()).toBe(nameField());
+  expect(document.querySelector(".name-ending")).toBeNull();
+  await press(button("Rename"));
+  await vi.waitFor(() => expect([...disk.fake.files.keys()]).toEqual(["flat lease.txt"]));
+});
+
+it("marks all of a folder's name, which has no ending to keep", async () => {
+  await mount({ "site v1.old/a.txt": "a" });
+  await press(row("site v1.old"));
+  await vi.waitFor(() => expect(list().textContent).toContain("a.txt"));
+  await press(need(moreButton(root, "folder"), "folder More"));
+  await press(need(menuItem("Rename folder"), "Rename folder"));
+  expect([nameField().selectionStart, nameField().selectionEnd]).toEqual([0, 11]);
+  await typeIn(nameField(), "site");
+  expect(document.querySelector(".name-ending")).toBeNull();
+});

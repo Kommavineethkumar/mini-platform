@@ -360,6 +360,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
 .name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
+.name-ending { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.name-ending .btn { flex: none; }
 
 
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
