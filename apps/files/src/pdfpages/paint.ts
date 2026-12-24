@@ -18,20 +18,20 @@ const MOST_BYTES = 12 * 1024 * 1024;
 const WORDS = 200;
 const PIECE = 16;
 
-export interface Drawn { /** The first words on the page. */ words: string; /** Something on the page is not in the drawing. */ partial: boolean }
+export interface Drawn { /** The first words on the page. */ words: string; /** Something on the page is not in the drawing. */ partial: boolean; /** Most of the page is a picture that can't be drawn here. */ blank?: true }
 export interface PaintWatch { rest: () => Promise<void>; go: () => boolean }
 
 interface State {
   ctm: Matrix; fill: string; stroke: string; fillRgb: Rgb; fillSpace: Space; strokeSpace: Space; fillAlpha: number; strokeAlpha: number; line: number;
   font: Font | undefined; size: number; gap: number; wordGap: number; wide: number; lead: number; rise: number; mode: number;
 }
-const css = ([r, g, b]: Rgb) => `rgb(${Math.round(r)} ${Math.round(g)} ${Math.round(b)})`;
+const css = ([r, g, b]: Rgb) => `rgb(${Math.round(r)} ${Math.round(g)} ${Math.round(b)})`; // style-ok: the page's own colours
 const RTL = /[\u0590-\u08ff\ufb1d-\ufefc]/;
 
 /** Draws page `at` on `ctx`, which is `width` dots wide, upright as the file has it. */
 export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRenderingContext2D, width: number, screen: Screen, watch: PaintWatch): Promise<Drawn> {
   const { doc } = pdf, leaf = pdf.leaves[at], shape = pdf.shapes[at], N = (key: string) => l.PDFName.of(key);
-  let words = "", partial = false, steps = 0, since = Date.now(), lastLine = Number.NaN, lastEnd = 0;
+  let words = "", partial = false, unseen = 0, steps = 0, since = Date.now(), lastLine = Number.NaN, lastEnd = 0;
   if (!leaf || !shape) return { words, partial: true };
   const seen = seenSize(shape), k = width / seen.w, { x, y, w, h } = shape.box;
   // The page's own ground: from its lower left, upwards, to the canvas's upper left, downwards; then the file's own turn.
@@ -56,7 +56,7 @@ export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRen
     };
     const done = () => { if (clip) { path(); ctx.clip(clip); clip = undefined; } open = false; };
     const colour = (side: "fill" | "stroke", space: Space, values: readonly number[]) => {
-      const rgb = space.rgb(values);
+      const rgb = space.seen(values);
       now = side === "fill" ? { ...now, fillSpace: space, fillRgb: rgb, fill: css(rgb) } : { ...now, strokeSpace: space, stroke: css(rgb) };
     };
     /** One colour for a shade or a pattern: the middle of it. */
@@ -64,7 +64,7 @@ export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRen
       const held = dict?.get(N("Function")), several = arrayOf(l, doc, held), space = spaceOf(l, doc, dict?.get(N("ColorSpace")), list("ColorSpace"));
       if (!dict || !held) return undefined;
       const rules = (several ? several.asArray() : [held]).map((one) => ruleOf(l, doc, one));
-      return rules.every((rule) => !!rule) ? space.rgb(rules.flatMap((rule) => rule?.(.5) ?? [])) : undefined;
+      return rules.every((rule) => !!rule) ? space.seen(rules.flatMap((rule) => rule?.(.5) ?? [])) : undefined;
     };
     const paint = (side: "fill" | "stroke") => {
       const name = nameIn(args.at(-1));
@@ -116,7 +116,7 @@ export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRen
       ctx.globalAlpha = now.fillAlpha;
       ctx.transform(1, 0, 0, -1, 0, 1);
       if (image) { ctx.imageSmoothingQuality = "high"; ctx.drawImage(image, 0, 0, 1, 1); if ("close" in image) image.close(); }
-      else { partial = true; ctx.fillStyle = "rgb(228 228 228)"; ctx.fillRect(0, 0, 1, 1); }
+      else { partial = true; unseen += Math.abs(now.ctm[0] * now.ctm[3] - now.ctm[1] * now.ctm[2]); ctx.fillStyle = css([236, 236, 236]); ctx.fillRect(0, 0, 1, 1); }
       ctx.restore();
     };
     const inline = async ({ dict, bytes }: Inline) => {
@@ -230,7 +230,7 @@ export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRen
     ctx.restore();
   };
 
-  const fresh: State = { ctm: base, fill: "black", stroke: "black", fillRgb: [0, 0, 0], fillSpace: SPACES.gray, strokeSpace: SPACES.gray, fillAlpha: 1, strokeAlpha: 1, line: 1, font: undefined, size: 0, gap: 0, wordGap: 0, wide: 100, lead: 0, rise: 0, mode: 0 };
+  const fresh: State = { ctm: base, fill: css([0, 0, 0]), stroke: css([0, 0, 0]), fillRgb: [0, 0, 0], fillSpace: SPACES.gray, strokeSpace: SPACES.gray, fillAlpha: 1, strokeAlpha: 1, line: 1, font: undefined, size: 0, gap: 0, wordGap: 0, wide: 100, lead: 0, rise: 0, mode: 0 };
   ctx.save();
   ctx.setTransform(...base);
   const value = leaf.dict.get(N("Contents")), several = arrayOf(l, doc, value), pieces: Uint8Array[] = [];
@@ -269,5 +269,5 @@ export async function paintPage(l: Lib, pdf: OpenPdf, at: number, ctx: CanvasRen
     await form(look, fresh, own, 1, onto);
     ctx.restore();
   }
-  return { words: words.replace(/\s+/g, " ").trim(), partial };
+  return { words: words.replace(/\s+/g, " ").trim(), partial, ...(unseen > seen.w * seen.h * k * k * .5 ? { blank: true as const } : {}) };
 }

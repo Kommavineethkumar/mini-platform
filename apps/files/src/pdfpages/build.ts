@@ -138,7 +138,8 @@ function copier(l: Lib, out: PDFDocument, from: OpenPdf, places: readonly { at: 
   const text = (value: PDFObject | undefined) => value instanceof l.PDFString || value instanceof l.PDFHexString ? value.decodeText() : value instanceof l.PDFName ? value.decodeText() : undefined;
   const byName = () => {
     if (named) return named;
-    const all = named = new Map<string, PDFObject>();
+    const all = new Map<string, PDFObject>();
+    named = all;
     const old = dictOf(l, doc, doc.catalog.get(N("Dests")));
     for (const [key, value] of old?.entries() ?? []) all.set(key.decodeText(), value);
     const seen = new Set<PDFDict>(), walk = (value: PDFObject | undefined, deep: number) => {
@@ -261,6 +262,8 @@ const LEFT_INSIDE: ReadonlySet<string> = new Set(["StructParent", "StructParents
 async function finishForms(l: Lib, out: PDFDocument, parts: readonly FormPart[]): Promise<void> {
   const N = (key: string) => l.PDFName.of(key), used = parts.filter((part) => part.fields.length), all = l.PDFArray.withContext(out.context), names = new Set<string>();
   if (!used.length) return;
+  /** What stands behind a copied value, once it is there. */
+  const behind = async (part: FormPart, value: PDFObject | undefined) => { if (!(value instanceof l.PDFRef)) return value; await part.settle(); return out.context.lookup(value); };
   const form = l.PDFDict.withContext(out.context), fonts = l.PDFDict.withContext(out.context);
   for (const part of used) {
     await part.settle();
@@ -276,12 +279,9 @@ async function finishForms(l: Lib, out: PDFDocument, parts: readonly FormPart[])
       all.push(ref);
     }
     for (const key of ["DA", "Q", "NeedAppearances"]) { const value = part.from?.get(N(key)); if (value && !form.has(N(key))) form.set(N(key), part.copy(value)); }
-    const resources = part.from?.get(N("DR"));
-    const copied = resources && part.copy(resources), dict = copied instanceof l.PDFRef ? (await part.settle(), out.context.lookup(copied)) : copied;
-    if (dict instanceof l.PDFDict) {
-      const own = dict.get(N("Font")), list = own instanceof l.PDFRef ? (await part.settle(), out.context.lookup(own)) : own;
-      if (list instanceof l.PDFDict) for (const [key, value] of list.entries()) if (!fonts.has(key)) fonts.set(key, value);
-    }
+    const resources = part.from?.get(N("DR")), dict = await behind(part, resources && part.copy(resources));
+    const list = dict instanceof l.PDFDict ? await behind(part, dict.get(N("Font"))) : undefined;
+    if (list instanceof l.PDFDict) for (const [key, value] of list.entries()) if (!fonts.has(key)) fonts.set(key, value);
   }
   form.set(N("Fields"), all);
   if (fonts.keys().length) form.set(N("DR"), out.context.obj({ Font: fonts }));

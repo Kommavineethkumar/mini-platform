@@ -46,7 +46,7 @@ export function PagesSheet({ paths, left, onSave, onUndo, onClose }: {
   const [work, setWork] = useState<{ share: number; writing: boolean; stopping?: true }>();
   const [trouble, setTrouble] = useState(""), [said, setSaid] = useState(""), [made, setMade] = useState<Saved & { pages: number }>(), [hushed, setHushed] = useState(false);
   const live = useRef(true), stop = useRef(false), anchor = useRef<string>(), tag = useRef(0);
-  const scroller = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), line = useRef<HTMLDivElement>(null), hand = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), line = useRef<HTMLDivElement>(null), hand = useRef<HTMLDivElement>(null);
 
   const readNames = () => namesIn(folder).then((all) => { if (live.current) setNames(all); }, () => {});
   useEffect(() => {
@@ -103,7 +103,7 @@ export function PagesSheet({ paths, left, onSave, onUndo, onClose }: {
   const pressed = (event: MouseEvent) => {
     const id = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-page]")?.dataset.page : undefined;
     if (drag.justDropped() || still) return;
-    if (!id) { if (event.target === list.current || event.target === scroller.current) choose(NONE); return; }
+    if (!id) { if (event.target === list.current) choose(NONE); return; }
     const tick = event.target instanceof Element && !!event.target.closest("[data-tick]"), finger = (event as PointerEvent).pointerType === "touch";
     if (event.shiftKey) range(id, event.metaKey || event.ctrlKey ? chosen : NONE);
     else if (event.metaKey || event.ctrlKey || tick || finger) toggle(id);
@@ -247,12 +247,12 @@ export function PagesSheet({ paths, left, onSave, onUndo, onClose }: {
 
   return <Dialog class="pp-dialog" title={title} sub={<span class="pp-sub"><span class="num">{pagesWord(all.length)}{out ? `, ${out} taken out` : ""}</span>{!several && <bdi>{used[0]?.name}</bdi>}</span>} width={1160} first=".pp-list" onClose={close} canEscape={free} footer={foot}>
     <div class="pp">
-      {several && <div class="pp-files" role="group" aria-label="Where the pages come from">{used.map((source) => {
+      {several && <fieldset class="pp-files" aria-label="Where the pages come from">{used.map((source) => {
         const mine = pages.filter((page) => page.source === source.id);
         return <button key={source.id} type="button" class="pp-file" title={`Choose the ${mine.length === 1 ? "page" : "pages"} of ${source.name}`} onClick={() => { anchor.current = mine[0]?.id; choose(new Set(mine.map((page) => page.id)), mine[0]?.id); }}><i style={{ color: `var(--peer-${source.hue % 8})` }} aria-hidden="true">{peerShape(source.hue)}</i><bdi>{source.name}</bdi><span class="num">{mine.length}</span></button>;
-      })}</div>}
+      })}</fieldset>}
       <div class="pp-head">
-        <div class="pp-bar" role="group" aria-label={picked.length ? "Chosen pages" : undefined}>{bar}</div>
+        <fieldset class="pp-bar" aria-label={picked.length ? "Chosen pages" : "Pages"}>{bar}</fieldset>
         <div class="pp-tools">
           <Button size="sm" icon="plus" disabled={busy} haspopup="dialog" onClick={() => setAdding(true)}>{sources.reading ? "Opening…" : "Add pages…"}</Button>
           <button type="button" class="ib mini-ib" aria-label="Larger pages" title="Larger pages" aria-pressed={large} data-active={large ? "1" : undefined} onClick={() => setLarge(!large)}><SvgIcon svg={LARGER} size={16} /></button>
@@ -261,9 +261,9 @@ export function PagesSheet({ paths, left, onSave, onUndo, onClose }: {
         </div>
       </div>
       {notice && <div class="pp-notice">{notice}</div>}
-      <div ref={scroller} class="pp-scroll" onClick={pressed}>
-        <ul ref={list} class="pp-list" role="listbox" aria-multiselectable="true" aria-label="Pages, in order" aria-activedescendant={cursor ? tileId(cursor) : undefined} tabIndex={0} data-many={pages.length > 60 ? "" : undefined} data-large={large ? "" : undefined} data-still={still ? "" : undefined} data-only={only ? "" : undefined}
-          aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete L R" onKeyDown={keys}
+      <div ref={scroller} class="pp-scroll">
+        <div ref={list} class="pp-list" role="listbox" aria-multiselectable="true" aria-label="Pages, in order" aria-activedescendant={cursor ? tileId(cursor) : undefined} tabIndex={0} data-many={pages.length > 60 ? "" : undefined} data-large={large ? "" : undefined} data-still={still ? "" : undefined} data-only={only ? "" : undefined}
+          aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete L R" onKeyDown={keys} onClick={pressed}
           onPointerDown={(event) => { const id = event.target instanceof Element && !event.target.closest("[data-tick]") ? event.target.closest<HTMLElement>("[data-page]")?.dataset.page : undefined; if (id && !busy && pages.length > 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey) drag.down(event, id); }}>
           {pages.map((page, i) => {
             const source = sources.all.get(page.source) as Source, shape = source?.shapes[page.at], at = number.get(page.id);
@@ -272,11 +272,11 @@ export function PagesSheet({ paths, left, onSave, onUndo, onClose }: {
             return <PageTile key={page.id} id={tileId(page.id)} page={page} shape={shape} index={i} total={all.length} thumbs={sources.thumbs} thumbKey={thumbKey(source.id, page.at, source.kind)} number={at} chosen={chosen.has(page.id)} cursor={cursor === page.id} still={still}
               from={several ? { name: source.name, hue: source.hue, page: own } : undefined} was={several || at === page.at + 1 ? undefined : `was ${page.at + 1}`} />;
           })}
-        </ul>
+        </div>
         <div ref={line} class="pp-line" hidden aria-hidden="true" />
         <div ref={hand} class="pp-hand" hidden aria-hidden="true" />
       </div>
-      <p class="pp-hint">{[several ? "The new PDF is saved in the folder of the first file. The files stay as they are." : `The new PDF is saved beside ${used[0]?.name ?? "it"}, which stays as it is.`, ...facts.quiet, "Pages are only drawn simply here; the new PDF has them as they really look."].join(" ")}</p>
+      <p class="pp-hint"><span class="pp-where-to">{several ? "The new PDF is saved in the folder of the first file. The files stay as they are. " : `The new PDF is saved beside ${used[0]?.name ?? "it"}, which stays as it is. `}</span>{[...facts.quiet, "Pages are drawn simply here; the new PDF has them as they really look."].join(" ")}</p>
     </div>
     <div class="sr-only" role="status">{said}</div>
     {adding && <AddPicker start={folder} after={lastNumber ? `page ${lastNumber}` : undefined} onAdd={(files, where) => void addPages(files, where)} onClose={() => setAdding(false)} />}

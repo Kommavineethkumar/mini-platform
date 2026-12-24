@@ -11,7 +11,7 @@ const LONG = 720;
 /** The longest side of a picture that had to be drawn again: about 300 dots to an inch on A4. */
 const AGAIN = 3600;
 
-export interface Thumb { url: string; words: string; partial: boolean }
+export interface Thumb { url: string; words: string; partial: boolean; blank?: true }
 
 const canvasOf = (w: number, h: number) => {
   const canvas = document.createElement("canvas");
@@ -41,9 +41,9 @@ export async function thumbOfPage(l: Lib, pdf: OpenPdf, at: number, watch: Paint
   if (!shape) return undefined;
   const { w, h } = seenSize(shape), k = LONG / Math.max(w, h), { canvas, ctx } = canvasOf(w * k, h * k);
   try {
-    const { words, partial } = await paintPage(l, pdf, at, ctx, w * k, screen, watch);
+    const { words, partial, blank } = await paintPage(l, pdf, at, ctx, w * k, screen, watch);
     if (!watch.go()) return undefined;
-    return { url: URL.createObjectURL(await packed(canvas, "image/jpeg", .82)), words, partial };
+    return { url: URL.createObjectURL(await packed(canvas, "image/jpeg", .82)), words, partial, ...(blank ? { blank } : {}) };
   } finally { drop(canvas); }
 }
 

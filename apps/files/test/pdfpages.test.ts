@@ -4,6 +4,7 @@ import * as l from "pdf-lib";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { buildPdf, type Part, Stopped } from "../src/pdfpages/build";
 import { Reader } from "../src/pdfpages/content";
+import { unfax } from "../src/pdfpages/fax";
 import { namedGlyph, toUnicode } from "../src/pdfpages/glyphs";
 import { SPACES, toDots, unpredict } from "../src/pdfpages/images";
 import { asPages, back, begin, canJoin, forth, insertAt, lostWords, moveToGap, nudge, numbers, offeredName, type Page, rangeWords, setOut, step, turnPages } from "../src/pdfpages/model";
@@ -241,6 +242,13 @@ describe("a page drawn small", () => {
     const { map, bytes } = toUnicode("1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfchar <0003> <0020> endbfchar 2 beginbfrange <0010> <0012> <0041> <0020> <0021> [<00660069> <00E9>] endbfrange");
     expect([bytes, map.get(3), map.get(0x12), map.get(0x20), map.get(0x21)]).toEqual([2, " ", "C", "fi", "é"]);
     expect(["A", "eacute", "uni20AC", "one.alt", "g123"].map(namedGlyph)).toEqual(["A", "é", "€", "1", ""]);
+  });
+  it("opens a black and white scan as office scanners pack it, and comes through a broken one", () => {
+    // Made by libtiff: 16 by 8 dots, a dark box from 5, 2 to 10, 5.
+    const packed = Uint8Array.from(Buffer.from("ce17fe38008008", "hex")), rows = unfax(packed, 16, 8), all = "1".repeat(16);
+    expect(Array.from({ length: 8 }, (_, y) => ((rows[y * 2] ?? 0) * 256 + (rows[y * 2 + 1] ?? 0)).toString(2).padStart(16, "0"))).toEqual([all, all, ...Array.from({ length: 4 }, () => "1111100000011111"), all, all]);
+    expect(unfax(packed.subarray(0, 2), 16, 8)).toHaveLength(16);
+    expect(unfax(Uint8Array.from({ length: 200 }, (_, i) => i * 37), 300, 50)).toHaveLength(38 * 50);
   });
   it("undoes how rows are packed, and turns a black and white scan to greys", () => {
     expect([...unpredict(Uint8Array.of(1, 5, 1, 1, 2, 1, 1, 1), 15, 1, 8, 3)]).toEqual([5, 6, 7, 6, 7, 8]);

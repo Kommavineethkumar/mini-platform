@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { check, done, setup, snap } from "./lib.mjs";
 
-const { PDFDocument, StandardFonts, rgb, degrees, PDFName, PDFString, PDFRawStream, decodePDFRawStream } = createRequire(new URL("../../apps/files/package.json", import.meta.url))("pdf-lib");
+const { PDFDocument, StandardFonts, rgb, PDFName, PDFString, PDFRawStream, decodePDFRawStream } = createRequire(new URL("../../apps/files/package.json", import.meta.url))("pdf-lib");
 const t = await setup();
 const APP = "dev.mini.files";
 const INK = rgb(.12, .16, .2), QUIET = rgb(.42, .46, .5), SEA = rgb(.11, .36, .42);
@@ -42,7 +42,7 @@ async function lease(pages) {
     if (i % 4 === 1) for (let r = 0; r < 5; r++) {
       const row = [["Cost", "A month", "Who pays"], ["Rent", "1,150", "Tenant"], ["Water", "included", "Landlord"], ["Heating", "about 90", "Tenant"], ["Rubbish", "14", "Tenant"]][r];
       page.drawRectangle({ x: 64, y: 180 - r * 24, width: 467, height: 24, borderColor: QUIET, borderWidth: .6, ...(r ? {} : { color: rgb(.89, .93, .94) }) });
-      row.forEach((words, c) => page.drawText(words, { x: 74 + c * 156, y: 188 - r * 24, size: 11, font: sans, color: INK }));
+      for (const [c, words] of row.entries()) page.drawText(words, { x: 74 + c * 156, y: 188 - r * 24, size: 11, font: sans, color: INK });
     }
     page.drawText(`Studio lease, page ${i + 1} of ${pages}`, { x: 64, y: 40, size: 9, font: sans, color: QUIET });
   }
@@ -269,6 +269,10 @@ try {
     await pictured(frame, 8);
     await snap(page, "pdfpages-join-light-wide");
     await dialog(frame).getByRole("button", { name: "Dismiss message" }).click();
+    await dialog(frame).getByRole("button", { name: "Larger pages" }).click();
+    await page.waitForTimeout(300);
+    await snap(page, "pdfpages-large-light-wide");
+    await dialog(frame).getByRole("button", { name: "Larger pages" }).click();
     await tiles(frame).nth(0).click();
     await dialog(frame).getByRole("button", { name: "Add pages…" }).click();
     const picker = frame.getByRole("dialog", { name: "Add pages" });

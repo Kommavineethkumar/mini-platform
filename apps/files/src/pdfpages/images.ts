@@ -1,5 +1,6 @@
 // Join and split PDFs (Labs): the pictures on a page, made small enough for a page drawn small. No imports of the host.
 import type { PDFDict, PDFDocument, PDFObject } from "pdf-lib";
+import { unfax } from "./fax";
 import { arrayOf, dictOf, nameOf, numberOf, numbersOf, streamOf, type Lib } from "./pdf";
 
 /** More dots than this are not gone through for a small page. */
@@ -11,10 +12,10 @@ export type Rgb = [number, number, number];
 export const cmyk = (c: number, m: number, y: number, k: number): Rgb => [255 * (1 - Math.min(1, c)) * (1 - Math.min(1, k)), 255 * (1 - Math.min(1, m)) * (1 - Math.min(1, k)), 255 * (1 - Math.min(1, y)) * (1 - Math.min(1, k))];
 
 /** How a colour is written here: how many numbers, and what they come to on screen. Numbers go from 0 to 1. */
-export interface Space { parts: number; rgb: (v: ArrayLike<number>) => Rgb; /** A list of colours: the number is a place in it. */ indexed?: true; start: number[] }
-const gray: Space = { parts: 1, rgb: (v) => { const g = 255 * (v[0] ?? 0); return [g, g, g]; }, start: [0] };
-const rgb: Space = { parts: 3, rgb: (v) => [255 * (v[0] ?? 0), 255 * (v[1] ?? 0), 255 * (v[2] ?? 0)], start: [0, 0, 0] };
-const four: Space = { parts: 4, rgb: (v) => cmyk(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 0), start: [0, 0, 0, 1] };
+export interface Space { parts: number; seen: (v: ArrayLike<number>) => Rgb; /** A list of colours: the number is a place in it. */ indexed?: true; start: number[] }
+const gray: Space = { parts: 1, seen: (v) => { const g = 255 * (v[0] ?? 0); return [g, g, g]; }, start: [0] };
+const rgb: Space = { parts: 3, seen: (v) => [255 * (v[0] ?? 0), 255 * (v[1] ?? 0), 255 * (v[2] ?? 0)], start: [0, 0, 0] };
+const four: Space = { parts: 4, seen: (v) => cmyk(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 0), start: [0, 0, 0, 1] };
 export const SPACES = { gray, rgb, four };
 
 /** A small rule from numbers to numbers, as shades and named inks use it. Nothing for a kind that is a program of its own. */
@@ -47,16 +48,16 @@ export function spaceOf(l: Lib, doc: PDFDocument, value: PDFObject | undefined, 
   const kind = list && nameOf(l, doc, list.get(0));
   if (!list || !kind || deep > 4) return gray;
   if (kind === "ICCBased") { const n = numberOf(l, doc, dictOf(l, doc, list.get(1))?.get(l.PDFName.of("N"))); return n === 4 ? four : n === 1 ? gray : rgb; }
-  if (kind === "Lab") return { parts: 3, start: [0, 0, 0], rgb: (v) => { const g = 2.55 * (v[0] ?? 0); return [g, g, g]; } };
+  if (kind === "Lab") return { parts: 3, start: [0, 0, 0], seen: (v) => { const g = 2.55 * (v[0] ?? 0); return [g, g, g]; } };
   if (kind === "Indexed" || kind === "I") {
     const base = spaceOf(l, doc, list.get(1), named, deep + 1), held = list.get(3), found = held instanceof l.PDFRef ? doc.context.lookup(held) : held;
     let bytes: Uint8Array = new Uint8Array();
     try { bytes = found instanceof l.PDFRawStream ? l.decodePDFRawStream(found).decode() : found instanceof l.PDFString || found instanceof l.PDFHexString ? found.asBytes() : bytes; } catch { /* the colours stay dark */ }
-    return { parts: 1, indexed: true, start: [0], rgb: (v) => { const at = Math.round(v[0] ?? 0) * base.parts; return base.rgb(Array.from(bytes.subarray(at, at + base.parts), (b) => b / 255)); } };
+    return { parts: 1, indexed: true, start: [0], seen: (v) => { const at = Math.round(v[0] ?? 0) * base.parts; return base.seen(Array.from(bytes.subarray(at, at + base.parts), (b) => b / 255)); } };
   }
   if (kind === "Separation" || kind === "DeviceN") {
     const under = spaceOf(l, doc, list.get(2), named, deep + 1), rule = kind === "Separation" ? ruleOf(l, doc, list.get(3)) : undefined, parts = kind === "DeviceN" ? arrayOf(l, doc, list.get(1))?.size() ?? 1 : 1;
-    return { parts, start: Array.from({ length: parts }, () => 1), rgb: (v) => { if (rule) return under.rgb(rule(v[0] ?? 0)); const g = 255 * (1 - .85 * Math.max(...Array.from(v))); return [g, g, g]; } };
+    return { parts, start: Array.from({ length: parts }, () => 1), seen: (v) => { if (rule) return under.seen(rule(v[0] ?? 0)); const g = 255 * (1 - .85 * Math.max(...Array.from(v))); return [g, g, g]; } };
   }
   return kind === "CalGray" ? gray : rgb;
 }
@@ -92,7 +93,7 @@ export function toDots(data: Uint8Array, { w, h, bits, space, mask, decode }: Do
   const by = Math.max(1, Math.floor(Math.max(w, h) / SIDE)), tw = Math.ceil(w / by), th = Math.ceil(h / by), sum = new Float32Array(tw * th * 4), row = Math.ceil((w * space.parts * bits) / 8), most = 2 ** Math.min(bits, 8) - 1;
   const turned = (decode[0] ?? 0) > (decode[1] ?? 1), values = new Array<number>(space.parts), every = bits >= 8 && by > 3 ? Math.floor(by / 3) : 1;
   // Few enough colours are worked out once.
-  const known = space.parts === 1 ? Array.from({ length: most + 1 }, (_, v): Rgb => space.rgb([space.indexed ? v : (turned ? most - v : v) / most])) : undefined;
+  const known = space.parts === 1 ? Array.from({ length: most + 1 }, (_, v): Rgb => space.seen([space.indexed ? v : (turned ? most - v : v) / most])) : undefined;
   const read = (y: number, i: number) => {
     if (bits === 8) return data[y * row + i] ?? 0;
     if (bits === 16) return data[y * row + i * 2] ?? 0;
@@ -104,7 +105,7 @@ export function toDots(data: Uint8Array, { w, h, bits, space, mask, decode }: Do
     if (mask) { sum[to + 3] = (sum[to + 3] ?? 0) + ((read(y, x) ? 1 : 0) === (turned ? 1 : 0) ? 1 : 0); sum[to] = (sum[to] ?? 0) + 1; continue; }
     let dot: Rgb | undefined;
     if (known) dot = known[read(y, x)];
-    else { for (let i = 0; i < space.parts; i++) { const v = read(y, x * space.parts + i) / most; values[i] = turned ? 1 - v : v; } dot = space.rgb(values); }
+    else { for (let i = 0; i < space.parts; i++) { const v = read(y, x * space.parts + i) / most; values[i] = turned ? 1 - v : v; } dot = space.seen(values); }
     sum[to] = (sum[to] ?? 0) + (dot?.[0] ?? 0); sum[to + 1] = (sum[to + 1] ?? 0) + (dot?.[1] ?? 0); sum[to + 2] = (sum[to + 2] ?? 0) + (dot?.[2] ?? 0); sum[to + 3] = (sum[to + 3] ?? 0) + 1;
   }
   const rgba = new Uint8ClampedArray(tw * th * 4);
@@ -119,15 +120,15 @@ export function toDots(data: Uint8Array, { w, h, bits, space, mask, decode }: Do
 /** What is needed of the browser: a JPEG opened small, and dots put on something that can be drawn. */
 export interface Screen { jpeg: (bytes: Uint8Array, w: number, h: number) => Promise<CanvasImageSource | undefined>; dots: (dots: Dots) => CanvasImageSource | undefined }
 
-/** One picture of a page, or nothing for a kind that can't be drawn here (JPEG 2000 and two kinds fax machines use). */
+/** One picture of a page, or nothing for a kind that can't be drawn here (JPEG 2000 and JBIG2). */
 export async function pictureOf(l: Lib, doc: PDFDocument, value: PDFObject | undefined, colours: PDFDict | undefined, fill: Rgb, screen: Screen, deep = 0): Promise<CanvasImageSource | undefined> {
   const stream = streamOf(l, doc, value), N = (key: string) => l.PDFName.of(key);
   if (!(stream instanceof l.PDFRawStream)) return undefined;
   const { dict } = stream, get = (long: string, short: string) => dict.get(N(long)) ?? dict.get(N(short)), number = (long: string, short: string) => numberOf(l, doc, get(long, short));
   const w = number("Width", "W") ?? 0, h = number("Height", "H") ?? 0, filter = get("Filter", "F"), several = arrayOf(l, doc, filter);
   const filters = (several ? several.asArray() : filter ? [filter] : []).map((one) => nameOf(l, doc, one) ?? ""), last = filters.at(-1) ?? "", parms = get("DecodeParms", "DP");
-  if (/^(CCITTFaxDecode|CCF|JBIG2Decode|JPXDecode)$/.test(last)) return undefined;
-  const jpeg = last === "DCTDecode" || last === "DCT", before = jpeg ? filters.slice(0, -1) : filters;
+  if (/^(JBIG2Decode|JPXDecode)$/.test(last)) return undefined;
+  const jpeg = last === "DCTDecode" || last === "DCT", fax = last === "CCITTFaxDecode" || last === "CCF", before = jpeg || fax ? filters.slice(0, -1) : filters;
   let bytes = stream.contents;
   const LONG: Record<string, string> = { Fl: "FlateDecode", LZW: "LZWDecode", A85: "ASCII85Decode", AHx: "ASCIIHexDecode", RL: "RunLengthDecode" };
   for (const [i, one] of before.entries()) {
@@ -139,8 +140,15 @@ export async function pictureOf(l: Lib, doc: PDFDocument, value: PDFObject | und
     bytes = unpredict(bytes, p("Predictor", 1), p("Colors", 1), p("BitsPerComponent", 8), p("Columns", 1));
   }
   const mask = dict.get(N("ImageMask")) === l.PDFBool.True || dict.get(N("IM")) === l.PDFBool.True, soft = deep ? undefined : streamOf(l, doc, dict.get(N("SMask")));
+  if (fax) {
+    const own = dictOf(l, doc, several ? arrayOf(l, doc, parms)?.get(filters.length - 1) : parms), columns = numberOf(l, doc, own?.get(N("Columns"))) ?? 1728;
+    // Only the way of packing that office scanners use; the older two are for the telephone line.
+    if ((numberOf(l, doc, own?.get(N("K"))) ?? 0) >= 0 || own?.get(N("EncodedByteAlign")) === l.PDFBool.True || columns !== w || w * h > MOST_DOTS) return undefined;
+    bytes = unfax(bytes, columns, h);
+    if (own?.get(N("BlackIs1")) === l.PDFBool.True) for (let i = 0; i < bytes.length; i++) bytes[i] = ~(bytes[i] ?? 0);
+  }
   if (jpeg) return screen.jpeg(bytes, w, h);
-  const dots = toDots(bytes, { w, h, bits: mask ? 1 : number("BitsPerComponent", "BPC") ?? 8, space: mask ? gray : spaceOf(l, doc, get("ColorSpace", "CS"), colours), decode: numbersOf(l, doc, get("Decode", "D")), ...(mask ? { mask: fill } : {}) });
+  const dots = toDots(bytes, { w, h, bits: mask || fax ? 1 : number("BitsPerComponent", "BPC") ?? 8, space: mask ? gray : spaceOf(l, doc, get("ColorSpace", "CS"), colours), decode: numbersOf(l, doc, get("Decode", "D")), ...(mask ? { mask: fill } : {}) });
   if (!dots) return undefined;
   if (soft) await seeThrough(l, doc, soft, dots);
   return screen.dots(dots);
