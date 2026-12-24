@@ -172,7 +172,7 @@ function nextView(target: { appId: string; params: Record<string, unknown> }, op
 
 async function openAll(hits: readonly CrossHit[], c: GroupContext, actions: readonly ActionInfo[]): Promise<void> {
   const deps = { actions, invoke: api.invoke, context: () => contexts.peek()?.active, installed };
-  const web = (h: CrossHit) => h.kind === "bookmark" || h.kind === "history";
+  const web = (h: CrossHit) => h.kind === "bookmark" || h.kind === "teampage" || h.kind === "history";
   // A thing that has gone since says so instead of opening something else in its place.
   const checked = await Promise.all(hits.map(async (hit) => ({ hit, no: web(hit) ? stopped(hit) : await checkHit(hit, deps).then((r) => (r.ok ? null : r.message)) })));
   const gone = checked.flatMap(({ hit, no }) => (no ? [{ hit, why: no }] : []));

@@ -97,7 +97,13 @@ function SitesEditor({ lab, onDone }: { lab: SitesWaitLab; onDone: () => void })
   const [own, setOwn] = useState<string[]>(lab.sites);
   const [offered] = useState<string[]>(() => STARTERS.filter((s) => !hasSite(lab.sites, s)));
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLElement>(null), composing = useRef(false);
-  useLayoutEffect(() => { if (box.current && personActed()) settle(box.current, SETTLE_SM); input.current?.focus(); }, []);
+  useLayoutEffect(() => { if (box.current && personActed()) settle(box.current, SETTLE_SM); input.current?.focus({ preventScroll: true }); }, []);
+  // The editor grows under the plan's card and the presets, so its end can be below the window: what a press brings (a problem, one
+  // more row of sites) and Done come into sight with it. Where not all of it fits, the field that is typed in goes first.
+  useLayoutEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+    if (box.current?.contains(document.activeElement)) document.activeElement?.scrollIntoView?.({ block: "nearest" });
+  }, [error, lab.problem, lab.sites.length]);
   const known = [...own, ...offered], all = [...own, ...lab.sites.filter((s) => !hasSite(known, s)), ...offered];
   const full = lab.sites.length >= SITES_MAX;
   const add = () => {
