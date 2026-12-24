@@ -115,9 +115,20 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
     });
     expect(copy.me).toBe(id("Ben"));
-    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1 });
+    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1, broken: 0 });
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Ben").action("belongings.shared.v1", { query: "projector" })).toMatchObject({ count: 1, things: [{ name: "Projector", hasIt: "You", lookedAfterBy: "Asha", booked: [{ by: "You" }, { by: "Asha" }] }] });
+
+    // Ben says that it does not work: Asha looks after it, so it waits for her, and she says when it works again.
+    await ben.press("More for Projector");
+    await ben.anywhere("Say it does not work");
+    await ben.fill("What is wrong (optional)", "The lamp is gone");
+    await ben.anywhere("Tell the team");
+    for (const p of [asha, vic]) await p.says("Ben, today: The lamp is gone");
+    expect(vic.find("It works again")).toBeUndefined();
+    await until("both forms closed", () => !document.querySelector("[role=dialog]"));
+    await asha.press("It works again");
+    await until("it works for everyone", () => !words(vic.root).includes("Does not work") && !words(ben.root).includes("Does not work"));
 
     // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");

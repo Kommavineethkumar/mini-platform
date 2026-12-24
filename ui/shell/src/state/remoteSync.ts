@@ -15,6 +15,8 @@ import { endHand, handDigest, takeHandFromPhone, wireRemoteHand } from "./remote
 import { RUNCARD_VIEW } from "../../../../apps/remote/src/runcard";
 import { runCardDigest, takeRunCardFromPhone, wireRunCard } from "./runCardStore";
 import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
+import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
+import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { viewsOnShow } from "./sharedItems";
@@ -103,7 +105,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -145,6 +147,11 @@ export function wireRemoteSync(): void {
         // A pad an app put on the phone (`mini.phone`): the button that was pressed, on the same terms.
         if (cmd.appId === CORE && cmd.viewId === PHONEPAD_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takePadFromPhone(cmd.params);
+          break;
+        }
+        // An answer to what a teammate handed over or asks ("From your team" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === TEAM_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeTeamFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;
