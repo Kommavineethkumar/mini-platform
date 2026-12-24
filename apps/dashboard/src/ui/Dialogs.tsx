@@ -48,7 +48,7 @@ export function SettingsDialog({ instance, add }: { instance: Instance; /** Quic
     modal.value = null;
   };
   return (
-    <Dialog title={`${name} settings`} width={spec?.settings === "links" ? 640 : 460} onClose={() => (modal.value = null)}
+    <Dialog title={`${name} settings`} width={spec?.settings === "links" ? 640 : 460} typed={[title, raw, links.filter((l) => l.title.trim() || l.url !== "")]} onClose={() => (modal.value = null)}
       footer={<><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={Object.keys(built.errors).length > 0} onClick={save}>Save</Button></>}>
       <Field label="Title on the dashboard" value={title} placeholder={name} onInput={setTitle} />
       {spec?.settings === "links" ? <LinksEditor links={links} errors={tried ? done.errors : {}} onChange={setLinks} onEnter={save} /> : <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />}
@@ -108,7 +108,7 @@ export function IODialog() {
   const copy = async () => { try { await navigator.clipboard.writeText(json); store.say("Dashboard copied."); } catch { store.say("Copy was blocked. Select the text and copy it yourself."); } };
   const pickFile = (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; if (f.size > 2_000_000) { store.say("That file is too big to be a dashboard."); return; } f.text().then(setText); };
   return (
-    <Dialog title="Export or import" sub="Save your dashboard as a file, with its widgets, sizes and the widgets you built, or load one." width={560} onClose={() => (modal.value = null)}
+    <Dialog title="Export or import" sub="Save your dashboard as a file, with its widgets, sizes and the widgets you built, or load one." width={560} typed={[text]} onClose={() => (modal.value = null)}
       footer={tab === "export"
         ? <><Button icon="copy" onClick={copy}>Copy</Button><Button kind="primary" icon="download" onClick={download}>Download file</Button></>
         : <><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) { store.replaceDoc(parsed.doc); store.did(`Imported ${parsed.widgets} widgets.`); modal.value = null; } }}>Replace my dashboard</Button></>}>

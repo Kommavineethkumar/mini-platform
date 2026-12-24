@@ -1,11 +1,11 @@
 // Mini's own team rooms, as they travel: what the shell itself shares in a workspace or project (who has what open, the index of
-// discussions, the team shelf, who started the place with a set, what changed, what people say of themselves, what they picked of a question's answers, what the team's own words mean, what people wrote about themselves, what a team is working toward and how its weeks went) under the app id `core`. The shell and Platform tools read them with this. A teammate's Mini wrote
+// discussions, the team shelf, who started the place with a set, what changed, what people say of themselves, what they picked of a question's answers, what the team's own words mean, what people wrote about themselves, what a team is working toward and how its weeks went, what somebody asked everybody, its rules and what they did) under the app id `core`. The shell and Platform tools read them with this. A teammate's Mini wrote
 // what is in them, so a value is checked before it is used (discussionIndex.ts, teamShelf.ts).
 
 /** The app id the rooms are kept under. No installed app has it. */
 export const CORE_APP = "core";
 
-export type CoreRoom = "people" | "items" | "shelf" | "starters" | "activity" | "status" | "picks" | "words" | "about" | "goals";
+export type CoreRoom = "people" | "items" | "shelf" | "starters" | "activity" | "status" | "picks" | "words" | "about" | "goals" | "asked" | "rules" | "ruleruns";
 
 /** An entry as the Portal answers it. Its value was written by a teammate: check it before use. */
 export interface CoreEntry { id: string; value: unknown; seq: number; by: string; at: number }

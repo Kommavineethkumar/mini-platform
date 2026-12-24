@@ -1,0 +1,8 @@
+/* A comparison drawn line by line (DiffLines.tsx). `bare`: alone in a dialog, which has its own edges. */
+.diff-panel.bare { margin-top: 0; border-top: 0; padding-top: 0; }
+.diff-panel.bare pre { margin: 0; max-height: 18rem; }
+/* What came in and what went, on a wash as wide as the text box; the sign stays, so colour is not the only word. */
+.diff-line { display: block; margin: 0 calc(-1 * var(--sp-25)); padding: 0 var(--sp-25); }
+.diff-line.head { color: var(--muted); }
+.diff-line.add { background: var(--ok-wash); color: var(--ok-ink); }
+.diff-line.del { background: var(--danger-wash); color: var(--danger-ink); }

@@ -2,7 +2,7 @@
 // call loads its whole file before it runs, and the 1.1 MB of worker.ts cost more than a widget's read does, several times a minute.
 // worker.ts has these too, for a host that does not know the field. Import nothing here that a widget does not need.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import type { WidgetAvatar } from "@mini/types";
+import { botIconFor, type WidgetAvatar } from "@mini/types";
 import { readBotRuntime } from "./core/bot-engine";
 import { clampBotIdentity } from "./core/bot-limits";
 import { looksOf } from "./core/bot-looks";
@@ -54,12 +54,16 @@ async function botAvatars(kv: KvStore, wantedIds?: ReadonlySet<string>, preloade
   const convs = preloaded ?? await store.listConversations();
   const faces = new Map<string, WidgetAvatar>();
   const legacyIds: string[] = [];
-  const toWidgetAvatar = (look: { seed?: string; hue?: number; glyph?: string } | undefined, id: string) =>
-    avatarOfLook(look ? { seed: look.seed || id, ...(look.hue !== undefined ? { hue: look.hue } : {}), ...(look.glyph ? { glyph: look.glyph } : {}) } : undefined, id);
+  // As the bots list has it (bot-engine.ts `botRuntimeOf`): with no icon of its own, the one for what the bot is for.
+  const toWidgetAvatar = (c: { id: string; title: string; botRole?: string; botIdentity?: Conversation["botIdentity"] }) => {
+    const identity = clampBotIdentity(c.botIdentity), own = identity?.look;
+    const icon = own?.icon ?? botIconFor({ seed: own?.seed, title: c.title, role: c.botRole, tagline: identity?.tagline });
+    return avatarOfLook({ ...own, seed: own?.seed ?? c.id, ...(icon ? { icon } : {}) } as Parameters<typeof avatarOfLook>[0], c.id);
+  };
   for (const s of convs) {
     if (!s.bot || (wantedIds && !wantedIds.has(s.id))) continue;
     if (s.botIdentity !== undefined) {
-      const face = toWidgetAvatar(clampBotIdentity(s.botIdentity)?.look, s.id);
+      const face = toWidgetAvatar(s);
       if (face) faces.set(s.id, face);
     } else {
       legacyIds.push(s.id);
@@ -74,7 +78,7 @@ async function botAvatars(kv: KvStore, wantedIds?: ReadonlySet<string>, preloade
     for (let i = 0; i < legacyIds.length; i++) {
       const c = rawList[i] as Conversation | undefined;
       if (!c?.bot) continue;
-      const face = toWidgetAvatar(clampBotIdentity(c.botIdentity)?.look, c.id);
+      const face = toWidgetAvatar(c);
       if (face) faces.set(c.id, face);
     }
   }

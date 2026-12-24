@@ -95,8 +95,23 @@ export function stepAside(box: Box, others: readonly Box[], area: Box): { box: B
   return best ? { box: best, clear: true } : { box, clear: false };
 }
 
-/** Whether a card of this size, with what the other one takes (`used`, px²), leaves two thirds of the stage to the app. One that does not shows as its pill. */
-export const roomFor = (size: Size, area: Box, used = 0): boolean => size.w + 2 * KEPT_MARGIN <= area.w && size.h + 2 * KEPT_MARGIN <= area.h && used + size.w * size.h <= area.w * area.h / 3;
+/** Two cards side by side leave at least this much of the stage's width between them: an app's own buttons are in the middle. */
+const FREE_WIDTH = 0.4;
+
+/**
+ * Whether a card of this size, with what the other one takes (`used`, px²), leaves two thirds of the stage to the app, and with the one
+ * across from it (`across`, its width) room between the two. One that does not shows as its pill.
+ */
+export const roomFor = (size: Size, area: Box, used = 0, across = 0): boolean => size.w + 2 * KEPT_MARGIN <= area.w && size.h + 2 * KEPT_MARGIN <= area.h
+  && used + size.w * size.h <= area.w * area.h / 3 && (!across || across + size.w <= area.w * (1 - FREE_WIDTH));
+
+/** Where a card that steps aside goes: it stays where it stood while that is still clear, so what moves under it (the line being typed) does not have it move along at every step. */
+export function asideFrom(wanted: Box, stood: Box | null, others: readonly Box[], area: Box): { box: Box; clear: boolean } {
+  const to = stepAside(wanted, others, area);
+  if (to.box === wanted || !stood) return to;
+  const stay = stepAside(stood, others, area);
+  return stay.clear && stay.box === stood ? stay : to;
+}
 
 // ---------------------------------------------------------------- as it is stored
 
