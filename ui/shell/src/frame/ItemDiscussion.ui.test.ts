@@ -682,6 +682,26 @@ describe("a question with answers", () => {
     expect(strip()).toEqual([]);
   });
 
+  it("asks a teammate by name: @ in the question lists people, and Enter picks one before it goes on to the answers", async () => {
+    talk("launch", ["Hi"]);
+    await show(); await open();
+    await click(button("Ask with answers", sheet()));
+    await type(field("Question"), "@Pri");
+    expect(field("Question").getAttribute("aria-expanded")).toBe("true");
+    await press(field("Question"), "Escape");
+    // Escape closes the list and not the form.
+    expect([field("Question").value, field("Question").getAttribute("aria-expanded")]).toEqual(["@Pri", "false"]);
+    await type(field("Question"), "@Priy");
+    await press(field("Question"), "Enter");
+    expect([field("Question").value, document.activeElement]).toEqual(["@Priya ", field("Question")]);
+    await type(field("Question"), "@Priya Blue or green?");
+    await press(field("Question"), "Enter");
+    expect(document.activeElement).toBe(field("Answer 1"));
+    await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "Green");
+    await click(button("Ask", sheet()));
+    expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} Blue or green?\n1. Blue\n2. Green", subject: "question" });
+  });
+
   it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
     talk("launch", ["Hi"]);
     await show(); await open();

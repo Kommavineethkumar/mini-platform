@@ -141,16 +141,16 @@ export function RuntimeWindow() {
         {items.length > 1 && <span class="ttl rt-count">{items.length} panes</span>}
         <span style={{ flex: 1 }} />
         <IconButton icon="plus" label="Add app to this window" onClick={() => openLauncher()} />
-        <IconButton icon="columns" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
+        <IconButton icon="window" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
         <IconButton icon="more" label="Window options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={pick(showMainWindow)}>Show main window</MenuItem>
-            <MenuItem icon="sidebar" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
+            <MenuItem icon="move" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
             {shown && declaresSidebarPanel(shown) && <MenuItem icon="sidepanel" disabled={!mainThere} onClick={pick(() => { void dockInMainSidebar(shown.id); })}>Dock in main window's sidebar</MenuItem>}
-            {shown && shown.appId !== CORE && <MenuItem icon="pin" disabled={!mainThere} onClick={pick(() => { void dockInMainTopBar(shown.id); })}>Dock under main window's top bar</MenuItem>}
+            {shown && shown.appId !== CORE && <MenuItem icon="dock" disabled={!mainThere} onClick={pick(() => { void dockInMainTopBar(shown.id); })}>Dock under main window's top bar</MenuItem>}
             <MenuItem icon="columns" onClick={pick(() => openRuntimeSwitcher())}>Attach to window…</MenuItem>
-            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={pick(toggleFloat)}>Keep on top</MenuItem>}
+            {desktopWindowId() && <MenuItem icon="pin" check={floats} onClick={pick(toggleFloat)}>Keep on top</MenuItem>}
             <MenuSep />
             <MenuItem icon="sidebar" shortcut={formatShortcut("Mod+\\")} onClick={pick(() => toggleRuntimeSidebar())}>{sbOpen ? "Hide sidebar" : "Show sidebar"}</MenuItem>
             <MenuItem icon="window" check={scope === "app"} onClick={pick(() => setDetachedSidebarScope("app"))}>Sidebar: Current app</MenuItem>
@@ -223,8 +223,8 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={back}>Move back to main window</MenuItem>
             {!isCore && declaresSidebarPanel({ appId, viewId }) && <MenuItem icon="sidepanel" onClick={() => dock("side")}>Dock in main window's sidebar</MenuItem>}
-            {!isCore && <MenuItem icon="pin" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
-            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
+            {!isCore && <MenuItem icon="dock" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
+            {desktopWindowId() && <MenuItem icon="pin" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
             <MenuSep />
             <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeMainWindow(); }}>Close window</MenuItem>
           </Popover>

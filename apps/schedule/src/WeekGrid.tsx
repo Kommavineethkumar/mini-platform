@@ -14,6 +14,7 @@ import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./over
 import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
+import { iconFor, kindSaid } from "./about";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
@@ -379,14 +380,14 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
         class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md" && !ghost && !task), "--lines-narrow": titleLines(height, false, true) }}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md"), "--lines-narrow": titleLines(height, false, true) }}
       >
         <button
           type="button"
           class="ev-body"
           data-event={occ.eventId}
           {...stopProps(b.value, day)}
-          aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
+          aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${kindSaid(v)}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
           title={[clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
           onPointerDown={(e) => {
@@ -406,20 +407,20 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
           }}
         >
           <span class="ev-title">
-            <Icon name={ghost ? "kanban" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
+            <Icon name={ghost ? "kanban" : iconFor(v)} size={12} /><span class="t">{v.title}</span>
             {!ghost && (occ.repeating || occ.private || v.live || task || clashes || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
-                {occ.repeating && <Icon name="sync" size={11} />}
-                {occ.private && <Icon name="lock" size={11} />}
-                {v.live && <Icon name="play" size={11} />}
+                {occ.repeating && <Icon name="sync" size={12} />}
+                {occ.private && <Icon name="lock" size={12} />}
+                {v.live && <Icon name="play" size={12} />}
                 {clashes && <ClashMark words={clashes} />}
-                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={11} /></span>}
-                {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={11} /></span>}
+                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={12} /></span>}
+                {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={12} /></span>}
               </span>
             )}
           </span>
           <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
-          {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
+          {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
           {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
@@ -561,7 +562,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, a
               )}
               {(allDay[i] ?? []).map((it) => (
                 <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
-                  <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
+                  <Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span>
                 </button>
               ))}
             </div>
