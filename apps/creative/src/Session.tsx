@@ -23,6 +23,7 @@ import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho,
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
+import { LivePhone } from "./livePhone";
 import { ReactionFloat } from "./liveSignals";
 import { PlayAir, PlayTray, sendWave, usePlayLab } from "./PlayLayer";
 import { openSay, PlayMoments, PlaySayBox, PlaySays } from "./PlayMore";
@@ -99,6 +100,7 @@ import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
+import { useFirstField } from "./firstField";
 import { isGuest } from "./door";
 
 /** No moments: what Occasions adds while its lab is off. */
@@ -202,6 +204,7 @@ export const ARRIVED_MS = 3000;
 /** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
 export const SAVED_MS = 1200;
 const NONE: ReadonlySet<string> = new Set();
+const NO_ORDER: readonly string[] = [];
 /** Writing round (Labs): no card face down. */
 const NO_DOWN: readonly Down[] = [];
 /** How long the cards of a round that ended keep turning over, the last of them included. */
@@ -2338,6 +2341,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [full, setFull] = useState(false);
   const stageId = stageView?.id ?? null;
   const fullOpen = full && stageView !== null;
+  /** The cards the host goes through from their phone (livePhone.ts): the board from its first lane on, a pile by its top card. */
+  const phoneOrder = useMemo(() => (canShow ? board.lanes.flatMap((l) => (stacks ? laneWithStacks(l.cards, stacks, NONE) : l.cards).map((c) => c.id)) : NO_ORDER), [canShow, board, stacks]);
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = !veiled && (board.votes > 0 || order === "votes");
@@ -2350,6 +2355,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const left = rs.readOnly ? null : votesLeft(board, rules);
   const used = votesUsed(board);
   const spent = left === 0 ? spentText(rules.votes) : undefined;
+  const onStage = stageId === null ? undefined : cards.get(stageId);
   // Light up: the brightest card sets the scale, and faces take the colour their person has in the header. While the
   // votes are hidden the lights stay off too, since a glow or a face would tell what the counts hide.
   const most = useMemo(() => (lightUp && !veiled ? mostVotes(board.lanes) : undefined), [lightUp, veiled, board]);
@@ -3396,6 +3402,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     };
   }, [dragging]);
   const writable = room !== null && !rs.readOnly;
+  // Opened from the list with nothing on it yet: the first card can be written at once.
+  useFirstField({ on: enter, writable, cards: rs.status !== "loading" && rs.room === room ? board.cards : null, lanes: lanesRef });
   useEffect(() => {
     if (!writable) return;
     const onKey = (e: KeyboardEvent) => {
@@ -4031,6 +4039,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {live && (
         <>
           <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} next={copyable ? next : nextOne} readonly={rs.readOnly} />
+          <LivePhone live={live} title={opening.title} card={stageView} order={phoneOrder} voted={rs.readOnly || !onStage || (spent !== undefined && !onStage.mine) ? undefined : onStage.mine}
+            onVote={() => { if (onStage) act.vote(onStage); }} onShow={(id) => act.show(id)} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}

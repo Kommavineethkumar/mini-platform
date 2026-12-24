@@ -16,6 +16,7 @@ import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, type useReminder } from "./RemindDialog";
 import { type Away, doneWhen, lastText, thanksForMe, turnText, type SharedChore, type SharedDone } from "./shared";
 import { SharedPage } from "./SharedPage";
+import { LIST, show } from "./told";
 import { useWide } from "./useChores";
 import type { Shared } from "./useShared";
 
@@ -43,13 +44,13 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const due = rows.filter((r) => r.status === "due").length;
 
   useEffect(() => { if (list) mini.ui.setTitle("Chores", !rows.length ? undefined : due ? `${due} due` : "Nothing due"); }, [list, due]);
-  // Mini draws who else has it open, its discussion and "Hand to a teammate" around a chore that everyone here can open.
-  const key = open?.chore.id, title = open?.chore.name;
-  useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);
-  useEffect(() => () => mini.shared?.show(null), []);
+  // Mini draws who else has it open, its discussion and "Hand to a teammate" around the list, or the chore that is open.
+  const key = open?.chore.id ?? (list ? LIST : undefined), title = open?.chore.name ?? "Shared chores";
+  useEffect(() => { show(key ? { key, title } : null); }, [key, title]);
+  useEffect(() => () => show(null), []);
   useEffect(() => {
     if (!wanted || !list) return;
-    if (find(wanted)) setOpenId(wanted); else failed(new Error("That chore is not on the shared list any more."));
+    if (wanted === LIST) setOpenId(null); else if (find(wanted)) setOpenId(wanted); else failed(new Error("That chore is not on the shared list any more."));
     onWanted();
   }, [wanted, list]);
 
