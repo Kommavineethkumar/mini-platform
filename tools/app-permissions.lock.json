@@ -307,7 +307,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.12.0",
+    "version": "0.12.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -325,7 +325,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
