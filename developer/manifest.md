@@ -112,6 +112,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
 | `needsComputer?` | `boolean` | The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2. |
+| `requires?` | `string[]` | The app's own capabilities it cannot do its job without, for example `["host.pty"]` for a terminal. Each one is also listed in `capabilities`. It grants nothing: the Library says before an install that this computer lacks one. List only what the app has no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest. An older Mini refuses a package with a field it does not know, so set `minHost` too. CONTRACT § 2 "Requires". |
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
 | `dataVersion?` | `number` | The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. The data is shared by every place the app is installed, so it is migrated once per app. A version with a lower number than the data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your data to a new shape. |
@@ -131,8 +132,10 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
+| `launcher?` | `LauncherBlock` | Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). |
 | `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
-| `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
+| `devKeys?` | `string[]` | Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. |
+| `engine?` | `EngineBlock` | Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -394,6 +397,10 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 **New** (CONTRACT § 2 "Top-bar actions", § 3.7 "Presentation levels"; the guide is [Top-bar actions and widget privacy](top-bar-and-privacy.md)). `topbar.actions` lists up to 12 of your own actions to show as buttons in the top band while your app is focused (five at a time, the rest behind More). `widgets[].privacy` is `public`, `private` (the default) or `secret` and decides how much of a widget Presenting mode, the lock screen and team views draw.
 
 `topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
+
+## launcher
+
+**New** (CONTRACT § 2 "Launcher commands", § 5 "Launcher screens"; the guide is [Commands and screens in the launcher](launcher.md)). `launcher.commands` adds up to 20 rows to Mini's launcher. Each runs one of your actions (`mode: "run"`), opens one of your views (`"open"`), or asks one of your actions for a list or a detail that Mini draws in the launcher (`"screen"`).
 
 ## intro (Labs: First look)
 

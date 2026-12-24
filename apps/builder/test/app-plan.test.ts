@@ -1,5 +1,6 @@
 // Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, one
 // question when it truly matters, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
+import { catalogText, readCatalog } from "../src/core/app/crossApp";
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { draftOf } from "../src/core/blueprints";
@@ -445,6 +446,15 @@ describe("planning a large change", () => {
     expect(cleanChangePlan(EDIT)).toBeNull();
     expect(cleanChangePlan("ok")).toBeNull();
     expect(cleanChangePlan(`CHANGE: ${"y".repeat(5000)}`)!.length).toBeLessThanOrEqual(MAX_CHANGE_PLAN_CHARS);
+  });
+
+  it("plans a change with what an app can really do, and with the other apps its words name", () => {
+    const text = changeSystemPrompt();
+    for (const call of ["mini.fetch(", "mini.ask(", "mini.inbox(", "app:reminders", "FileReader"]) expect(text).toContain(call);
+    expect(text).not.toMatch(/offline HTML file|No internet/);
+    const catalog = readCatalog([{ id: "notes.list.v1", title: "List notes", appName: "Notes", description: "The notes.", sideEffect: "none", handler: "worker" }]);
+    expect(changePlanMessages(BRIEF, "Show my notes beside each guest", undefined, catalogText(catalog, "Show my notes beside each guest", true))[1].content).toContain("notes.list.v1");
+    expect(catalogText(catalog, "Add a total row", true)).toBe("");
   });
 
   it("plans a large change with thinking on, sends the plan with the edit, and folds it into the brief", async () => {
