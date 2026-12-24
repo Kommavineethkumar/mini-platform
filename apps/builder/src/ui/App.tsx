@@ -110,7 +110,7 @@ import { boardKitsOn, type KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { TeamApp, TeamComment, TeamPage } from "../core/teamApps";
 import { beforePublish } from "../core/teamAnswers";
-import { baseOf, suggestTo, whatChanged, withSuggested } from "../core/teamSuggest";
+import { baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../core/teamSuggest";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -1413,11 +1413,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const teamUi = useTeamApps(host, working && draft.app ? draft.projectId : undefined, teamKey, setTeamKey, openTeamOwn);
   const { team } = teamUi;
   const origin = team && !draft.visual ? suggestTo(draft, team.list()) : undefined;
-  const showToTeam = async (question: string, suggest: boolean) => {
+  const showToTeam = async (question: string, suggest: boolean, changed: string) => {
     const d = currentDraft.current;
     if (!team || !d?.app || !d.projectId) throw new Error("There is no app to show yet.");
     const { header, html, head } = d.app, of = suggest ? baseOf(d, teamUi.card) : undefined;
-    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, page: { header, html } });
+    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), page: { header, html } });
   };
   const copyTeamApp = async (from: TeamApp, page: TeamPage) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your own app. Make the copy when that is done.");
@@ -2142,7 +2142,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} {...(teamUi.card ? { shown: teamUi.card } : {})}
-            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} comments={teamUi.comments} answers={teamUi.answers} suggested={teamUi.suggested} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app) } } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
+            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card.number) } : {})} comments={teamUi.comments} answers={teamUi.answers} suggested={teamUi.suggested} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app) } } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(c: TeamComment) => { setTeamDialog(null); askInBox(c.part ? `On “${c.part.label}”: ${c.text}` : c.text); }}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />

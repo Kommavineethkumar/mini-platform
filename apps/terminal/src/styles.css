@@ -347,6 +347,10 @@ body { overflow: hidden; }
 .term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Commands from the history, offered under the saved ones. */
+.term .snippick .snipoffers { display: grid; flex: none; }
+.term .snippick .snipoffer { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: start; min-height: 28px; }
+.term .snippick .snipoffer:hover { background: var(--hover); color: var(--ink); }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snippick .sniprow:focus-within .snipedit { opacity: 1; }

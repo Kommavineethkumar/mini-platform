@@ -32,6 +32,7 @@ import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
 import { focusFell } from "./focusFell";
 import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
+import { StartTeam } from "./StartTeam";
 import { StartLater } from "./StartLater";
 import { useOpens, useStepSettle } from "./rowMotion";
 import { ClearDataPanel } from "./ClearData";
@@ -837,6 +838,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
+      {!privateTab && !viewer?.agent && <StartTeam onAll={() => onOpen("mini://readlater")} />}
       {!privateTab && !viewer?.agent && <StartLater profile={viewer?.profile} onAll={() => onOpen("mini://readlater")} middle={(url) => middleOpens(onOpenBackground, url)}
         onOpen={(url, e) => openPage(url, undefined, e, onOpen, undefined, { background: onOpenBackground, beside: onOpenBeside })} />}
       {fresh && (
