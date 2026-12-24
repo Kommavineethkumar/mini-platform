@@ -1066,7 +1066,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 bgrt.set_motion(pref);
                                 #[cfg(target_os = "macos")]
                                 let flew = opening.is_none()
-                                    && native.window_rc(&win).is_some_and(|w| match crate::unfold_dock_mac::Overlay::replay(pref, &w) {
+                                    && native.window_rc(&win).is_some_and(|w| match crate::unfold_dock_mac::Overlay::replay(&profile, pref, &w) {
                                         Some(o) => {
                                             opening = Some(o);
                                             replayed = Some(w);
