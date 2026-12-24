@@ -4,6 +4,7 @@ import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause
 import { digestText } from "./digestText";
 import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
+import { mayAskTaskTime, taskTime } from "./taskTime";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
 import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
@@ -20,7 +21,7 @@ import { minutesLeft } from "./focusTogether";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -368,6 +369,11 @@ export default defineWorker<Actions>({
  async "focus.together.start.v1"(i,c) { return startTogether(i,c); },
  async "focus.session.digest.v1"(i,c) { const r=await digest(i,c), from=await origins(c); return {...r,recent:r.recent.map(d=>{ const o=from.get(d.id); return o ? {...d,from:o} : d; })}; },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
+ async "focus.task.time.v1"(i,c) {
+   if (!mayAskTaskTime(c.actor, c.task)) throw Object.assign(new Error("Only Board can ask how long you focused on a task."), { code: "forbidden" });
+   guard(i,c); await settle(c);
+   return taskTime(await digests(c), i.task);
+ },
  async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
  async "focus.presets.save.v1"(i,c) {
    if (!validPresets(i.presets)) throw new Error("Invalid presets");
