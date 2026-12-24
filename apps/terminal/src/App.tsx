@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion, type DeskProject } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -17,7 +17,9 @@ import {
   tabOf, type ClosedTab, type Divider, type Place, type SplitDir, type Tab,
 } from "./layout";
 import { moveShown } from "./desk/model";
-import { deskFolder, deskTakesKeys, follow, newDesk, sayFolderGone, useDesk } from "./desk/useDesk";
+import { Past, openWhereItRan } from "./desk/past";
+import type { Ran } from "./desk/ran";
+import { deskFolder, deskTakesKeys, follow, newDesk, sayFolderGone, startedIn, useDesk } from "./desk/useDesk";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
@@ -266,6 +268,8 @@ export function App() {
   const history = useRef(new CommandHistory()).current;
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
+  /** Labs, with the desk: where each of those commands ran (desk/past.ts). */
+  const [past] = useState(() => new Past({ desk, history, persist: () => settingsRef.current.persistHistory, tab: (id) => tabOf(tabsRef.current, id), folder: (id) => folderOf(id) }));
   const settingsRef = useRef<TermSettings>(readSettings(mini.settings));
   /** Setting "Screen reader support", for the button that turns it on from here. */
   const [reading, setReading] = useState(settingsRef.current.screenReader);
@@ -343,7 +347,7 @@ export function App() {
     runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
     void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, ...desk.kept(tabsRef.current, activeTabRef.current), schemes: sch, places: where, runs: runs.current });
   }, 300, 1200)).current;
-  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
+  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); } }, 1000, 5000)).current;
 
   const setTabs = useCallback((next: Tab[], active?: string | null) => {
     tabsRef.current = next;
@@ -443,7 +447,7 @@ export function App() {
     onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
+    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) { past.typed(line, id, atPrompt); saveHistory(); } },
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
@@ -687,7 +691,7 @@ export function App() {
   const folderOf = useCallback((id: string): string => live.current.get(id)?.cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || places.current[id]?.cwd || "", []);
 
   /** `beside`: start in the folder of that session, as a split does with the pane it divides. `into`: an ended pane the new session takes the place of (same tab, same spot in its splits); with `quiet` the tab and the pane in front stay in front. */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; beside?: string; into?: string; quiet?: boolean; setup?: PaneStart; /** Not where the project starts its terminals: the caller was told another place. */ plain?: boolean; /** The project its tab is of, when that is not the one the person is in. */ project?: DeskProject; /** Said in the caller's own words when it returns true. */ failed?: (e: unknown) => boolean } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -696,7 +700,7 @@ export function App() {
     const beside = opts.beside ?? splitFrom?.focus;
     const near = !opts.cwd && !prof.cwd && beside ? folderOf(beside) : "";
     // The project the person is in: a new tab is of that one, and starts in its folder when nothing else says where.
-    const project = desk.here;
+    const project = opts.project ?? desk.here;
     const base = !opts.cwd && !near && !prof.cwd && !opts.into && !opts.setup && !opts.plain ? deskFolder(project) : "";
     const folder = opts.cwd || near || base || undefined;
     setBusy(true);
@@ -721,6 +725,7 @@ export function App() {
       });
       const id = String(created.id);
       agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
+      startedIn(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
@@ -997,6 +1002,11 @@ export function App() {
     if (!s) return;
     setHistOpen(null);
     s.insert(command);
+  };
+  const openPast = async (review: PickerTarget, command: string, ran: Ran) => {
+    if (historyTarget.current !== review || !currentPickerTarget(review)) return;
+    setHistOpen(null);
+    if (!(await openWhereItRan(command, ran, { desk, start: newSession, live: (id) => live.current.get(id), show: select }))) activeLive()?.focus();
   };
   const openSnippets = (draft?: string) => {
     const target = capturePickerTarget();
@@ -1403,8 +1413,8 @@ export function App() {
       void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
       void startedNow.then((read) => { if (!dead) loadStarted(read); });
       if (settingsRef.current.persistHistory) {
-        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
-      }
+        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) { history.restore(hist); past.linesRead(); } });
+      } else past.linesRead();
       const [saved, prof] = await Promise.all([
         kvGet<{ tabs?: unknown; active?: unknown; fronts?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
         mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
@@ -1458,9 +1468,9 @@ export function App() {
       sayIt.current?.refresh();
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
-      if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
+      if (prev.persistHistory && !next.persistHistory) { void kvDelete(HISTORY_KEY); past.drop(); }
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
-      if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
+      if (!prev.persistHistory && next.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); }
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
       if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
@@ -1483,7 +1493,7 @@ export function App() {
     const offCommand = mini.on("pty.command", (e) => {
       const id = String(e.id);
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
-      if (historyFeed.finished(id, e.command)) saveHistory();
+      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); }
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
@@ -1784,6 +1794,7 @@ export function App() {
   sayIt.current = say;
   const projectTabs = useDesk({
     desk, tabs, sessions: sessions ?? NO_SESSIONS, label: (t) => [tabLabel(t), numbers.get(t.key) || ""].join(" ").trim(), loaded: () => restored.current || tabsRef.current.length > 0, pick: select, strip: tabStripRef, side: sideListRef,
+    front: activeTab, folder: folderOf, past,
     turn: () => {
       const to = desk.turn(tabsRef.current, activeTabRef.current);
       if (to !== activeTabRef.current && !deskTakesKeys()) keepKeys.current = "";
@@ -1799,6 +1810,7 @@ export function App() {
   sessionNote.current = noteLab;
   const actions = (
     <>
+      {projectTabs.folder}
       {repeats.pill(pill, showLast) ?? (pill && (
         <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`} onClick={showLast}>
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
@@ -1967,7 +1979,8 @@ export function App() {
             {/* The panes are appended to the screen by hand; this keeps the dividers before them, since Tab stops at a terminal. */}
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
+            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}

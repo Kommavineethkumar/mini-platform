@@ -186,7 +186,7 @@ it("next tab, tab by number, the arrows and closing stay in the project, and a t
   expect(front()).toBeUndefined();
   // Nothing starts by itself in a project with none, and what was closed there comes back there.
   expect(root.textContent).toContain("No terminal in Shop yet.");
-  expect(root.querySelector(".endcwd")?.textContent).toBe("shop");
+  expect(root.querySelector(".desk-in")?.textContent).toBe("shop");
   expect(fx.spawned).toEqual([]);
   await press("Reopen closed tab");
   await vi.waitFor(() => expect(names()).toHaveLength(1));

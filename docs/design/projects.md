@@ -86,8 +86,16 @@ and have one choice beside it, "Everywhere", kept for each project while the Edi
 * **None yet.** A project without a terminal says so, and starts none by itself.
 * **What is kept.** One list of tabs, always whole. A tab carries its project's id, and each project's front tab is beside the list, so an
   older version reads it as before. A deleted project's tabs show with the others and are its own again after Undo.
+* **Past commands.** Command history knows where each line ran last: the project, the folder, when, and whether it failed. In a project its
+  own come first, under "In Shop", then "Everywhere else". Enter inserts one as always, and "Open where it ran" (⌘↵ or Ctrl+Enter) opens a
+  tab in its project and folder with it at the prompt, not run. These facts stand beside the list of lines and are stored only when that
+  is, under a key of their own (`history-places/v1`); a line that looks like a secret has none, and a folder goes nowhere else.
+* **Whose folder.** A shell can go into another project's folder than its tab's. Then "In Trip's folder" stands beside how the last command
+  ended, and in the tab's name and tooltip. A folder in the workspace folder is told by asking the host once, a full one by its path, and
+  one in `~` once a terminal was started in such a folder. When it is not certain, nothing is said.
 
-Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws).
+Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws; `ran.ts` and `past.ts` are the past commands, `where.ts` the
+folders).
 
 ## Environments
 
