@@ -44,11 +44,11 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
     cells[to]?.querySelector<HTMLElement>(".month-open")?.focus();
   };
   return (
-    <section class="month" aria-label="Month">
+    <section class="month" aria-label="Month" onKeyDown={onKeyDown}>
       <div class="month-head" aria-hidden="true">
         {(weeks[0] ?? []).map((d) => <span key={d}>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span>)}
       </div>
-      <div class="month-weeks" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(96px, 1fr))` }} onKeyDown={onKeyDown}>
+      <div class="month-weeks" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(96px, 1fr))` }}>
         {weeks.map((week) => (
           <div key={week[0]} class="month-week">
             {week.map((day) => {

@@ -35,7 +35,7 @@ const open = async (slot: string) => { m.mini.view.slot = slot; await act(async 
 const must = (sel: string) => { const el = document.querySelector<HTMLElement>(sel); if (!el) throw new Error(`nothing matches ${sel}`); return el; };
 const button = (text: string, from: ParentNode = document) => { const b = [...from.querySelectorAll<HTMLElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent ?? "").trim().startsWith(text)); if (!b) throw new Error(`no button ${text}`); return b; };
 const press = async (b: HTMLElement) => { act(() => b.focus()); await act(async () => b.click()); await flush(); };
-const escape = async () => { await act(async () => { (document.activeElement ?? document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+const pressEscape = async () => { await act(async () => { (document.activeElement ?? document).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
 const inside = (sel: string) => must(sel).contains(document.activeElement);
 
 beforeEach(() => { m.state.snap = { ...snapshot(), contextBoundActions: true }; m.state.pairing = { ...m.pairing }; m.state.acts = []; localStorage.clear(); });
@@ -49,7 +49,7 @@ it("opens the pairing dialog on its first choice, stays in it as sharing starts,
   await press(button("Pair on this network"));
   await vi.waitFor(() => expect(document.querySelector(".pair-live")).not.toBeNull());
   expect(inside(".pair-live")).toBe(true);
-  await escape();
+  await pressEscape();
   expect(document.querySelector('[aria-label="Pair a phone"][role="dialog"]')).toBeNull();
   expect(document.activeElement).toBe(must(".tb-btn.pair"));
 });
@@ -65,7 +65,7 @@ it("moves focus into an action's sheet and back to the action on Escape, without
   const name = needsMore().textContent;
   await press(needsMore());
   expect(inside(".sheet-modal")).toBe(true);
-  await escape();
+  await pressEscape();
   expect(document.querySelector(".sheet-modal")).toBeNull();
   expect(document.activeElement?.textContent).toBe(name);
   expect(m.state.acts.some((a) => a.op === "invoke_action")).toBe(false);
@@ -75,7 +75,7 @@ it("gives focus back to the app button when its panel closes", async () => {
   await open("pane");
   await press(must(".app-pill"));
   expect(inside(".panel")).toBe(true);
-  await escape();
+  await pressEscape();
   expect(document.activeElement).toBe(must(".app-pill"));
 });
 
@@ -83,12 +83,12 @@ it("in the dock's strip, goes into what replaced the bar and back to the button 
   await open("dock");
   await press(must(".app-pill"));
   expect(inside(".tb.sub .tb-scrub")).toBe(true);
-  await escape();
+  await pressEscape();
   expect(document.activeElement).toBe(must(".app-pill"));
   const name = needsMore().textContent;
   await press(needsMore());
   expect(inside(".tb.sub form")).toBe(true);
-  await escape();
+  await pressEscape();
   expect(document.activeElement?.textContent).toBe(name);
 });
 

@@ -199,7 +199,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
   const [stop, setStop] = useState<string | null>(null);
   const cellKey = (v: Cell, day: number) => `${v.item?.id ?? v.occ?.id}@${day}`;
   const cells = layouts.flatMap((blocks, col) => [...blocks].sort((a, b) => a.from - b.from || a.column - b.column)
-    .map((b) => ({ key: cellKey(b.value, days[col]!), col, from: b.from, to: b.to })));
+    .map((b) => ({ key: cellKey(b.value, days[col] ?? 0), col, from: b.from, to: b.to })));
   const todays = cells.filter((c) => days[c.col] === today);
   const tabStop = cells.some((c) => c.key === stop) ? stop : (todays.find((c) => c.to > minuteOfDay(now)) ?? todays[0] ?? cells[0])?.key;
   const stepTo = (e: KeyboardEvent) => {
@@ -354,7 +354,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
     `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
 
   return (
-    <div class="grid" role="group" aria-label="Week">
+    <div class="grid" role="group" aria-label="Week" onKeyDown={stepTo}>
       <div class="grid-head">
         <div class="gutter" />
         {days.map((d, i) => (
@@ -392,7 +392,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
           <div class="gutter" aria-hidden="true">
             {HOURS.map((h) => h > 0 && <span key={h} class="hour" style={{ top: px(h * 60) }}>{clock(atMinute(today, h * 60), hour12)}</span>)}
           </div>
-          <div class={`cols${gesture?.live ? " busy" : ""}`} ref={columns} onKeyDown={stepTo} style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
+          <div class={`cols${gesture?.live ? " busy" : ""}`} ref={columns} style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
             {days.map((d, i) => (
               <div
                 key={d}

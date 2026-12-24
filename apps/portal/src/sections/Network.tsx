@@ -438,7 +438,8 @@ export function NetworkCanvas(props: {
     const to = gridStep(e.key, from, order.length, { rects, ctrl });
     if (to === null) return;
     e.preventDefault();
-    canvasRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(order[to]!.id)}"]`)?.focus({ preventScroll: true });
+    const next = order[to]?.id ?? "";
+    canvasRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus({ preventScroll: true });
   };
 
   // Tab can land on a node outside the view: bring it in. The canvas never scrolls; it pans.

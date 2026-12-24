@@ -16,12 +16,13 @@ import { addDays, atMinute, dayKey, monthWeeks, weekDays, type Occurrence, type 
 
 const monday = +new Date(2026, 11, 7);
 const days = weekDays(monday, 1);
+const d = (i: number) => days[i] ?? 0;
 const now = atMinute(addDays(monday, 2), 12 * 60); // Wednesday, noon
 const occ = (id: string, day: number, hour: number, more: Partial<Occurrence> = {}): Occurrence => ({
   id, eventId: id, day: dayKey(day), readOnly: false, private: false, repeating: false,
   value: { title: id, kind: "meeting", start: atMinute(day, hour * 60), end: atMinute(day, (hour + 1) * 60), host: { id: "me", name: "Me" }, attendees: [] }, ...more,
 });
-const week = () => [occ("mon-9", days[0]!, 9), occ("mon-15", days[0]!, 15), occ("wed-8", days[2]!, 8), occ("wed-14", days[2]!, 14), occ("fri-10", days[4]!, 10)];
+const week = () => [occ("mon-9", d(0), 9), occ("mon-15", d(0), 15), occ("wed-8", d(2), 8), occ("wed-14", d(2), 14), occ("fri-10", d(4), 10)];
 
 const root = document.createElement("div");
 beforeEach(() => { document.body.append(root); });
@@ -53,7 +54,7 @@ function Page({ start = week() }: { start?: Occurrence[] }) {
 it("is one Tab stop in the week, and the arrows go from event to event and from day to day", async () => {
   await act(() => render(<Page />, root));
   expect(stops("[data-event]").map((b) => b.dataset.event)).toEqual(["wed-14"]); // what is next today
-  act(() => stops("[data-event]")[0]!.focus());
+  act(() => need(stops("[data-event]")[0]).focus());
   press("ArrowUp"); expect(at()).toBe("wed-8");
   press("ArrowUp"); expect(at()).toBe("wed-8");
   press("ArrowLeft"); expect(at()).toBe("mon-9"); // Tuesday has none; the one nearest in time
@@ -64,18 +65,18 @@ it("is one Tab stop in the week, and the arrows go from event to event and from 
 });
 
 it("keeps focus on an event moved to another day, or past its neighbour, with Alt and an arrow", async () => {
-  await act(() => render(<Page start={[occ("a", days[0]!, 9), occ("b", days[0]!, 9.25)]} />, root));
+  await act(() => render(<Page start={[occ("a", d(0), 9), occ("b", d(0), 9.25)]} />, root));
   act(() => need(root.querySelector<HTMLElement>('[data-event="b"]')).focus());
   press("ArrowRight", { altKey: true });
   expect(at()).toBe("b");
-  expect(document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day).toBe(dayKey(days[1]!));
+  expect(document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day).toBe(dayKey(d(1)));
   press("ArrowLeft", { altKey: true });
   for (let i = 0; i < 3; i++) press("ArrowUp", { altKey: true });
   expect(at()).toBe("b");
 });
 
 it("goes to the next event of the day after the one in hand is deleted, else to the view switch", async () => {
-  await act(() => render(<Page start={[occ("a", days[0]!, 9), occ("b", days[0]!, 11)]} />, root));
+  await act(() => render(<Page start={[occ("a", d(0), 9), occ("b", d(0), 11)]} />, root));
   const remove = (id: string) => {
     act(() => need(root.querySelector<HTMLElement>(`[data-event="${id}"]`)).focus());
     act(() => need(root.querySelector<HTMLElement>(`[data-event="${id}"]`)).click());
@@ -93,13 +94,13 @@ it("is one Tab stop in the month: the arrows go from day to day and only the day
   await act(() => render(<MonthGrid weeks={weeks} month={monday} entries={week()} overlays={[]} now={now} hour12={false} onOpen={none} onOpenItem={none} onOpenDay={none} />, root));
   const day = () => document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day;
   const inDays = () => [...new Set(stops("button").map((b) => b.closest<HTMLElement>("[data-day]")?.dataset.day))];
-  expect(inDays()).toEqual([dayKey(days[2]!)]);
-  act(() => stops(".month-open")[0]!.focus());
-  press("ArrowRight"); expect(day()).toBe(dayKey(days[3]!));
-  press("ArrowDown"); expect(day()).toBe(dayKey(addDays(days[3]!, 7)));
-  press("Home"); expect(day()).toBe(dayKey(addDays(days[0]!, 7)));
-  press("ArrowUp"); expect(day()).toBe(dayKey(days[0]!));
-  expect(inDays()).toEqual([dayKey(days[0]!)]);
+  expect(inDays()).toEqual([dayKey(d(2))]);
+  act(() => need(stops(".month-open")[0]).focus());
+  press("ArrowRight"); expect(day()).toBe(dayKey(d(3)));
+  press("ArrowDown"); expect(day()).toBe(dayKey(addDays(d(3), 7)));
+  press("Home"); expect(day()).toBe(dayKey(addDays(d(0), 7)));
+  press("ArrowUp"); expect(day()).toBe(dayKey(d(0)));
+  expect(inDays()).toEqual([dayKey(d(0))]);
   expect(stops(".month-ev")).toHaveLength(2);
 });
 
@@ -141,8 +142,8 @@ it("gives focus back to what was pressed when a save is refused", async () => {
 });
 
 it("goes on to the task in the list after Plan here, Undo and Done on the river", async () => {
-  const task = { id: "t2", title: "Write notes", due: dayKey(days[2]!), when: "due", open: { app: "dev.mini.teamboard", view: "main" } } as unknown as RiverProps["tasks"][number];
-  const props: RiverProps = { day: days[2]!, entries: [], tasks: [{ ...task, id: "t1", title: "Other" }, task], tasksNote: null, now, hour12: false, cannotPlan: null, onlyMe: true, planned: null,
+  const task = { id: "t2", title: "Write notes", due: dayKey(d(2)), when: "due", open: { app: "dev.mini.teamboard", view: "main" } } as unknown as RiverProps["tasks"][number];
+  const props: RiverProps = { day: d(2), entries: [], tasks: [{ ...task, id: "t1", title: "Other" }, task], tasksNote: null, now, hour12: false, cannotPlan: null, onlyMe: true, planned: null,
     onOpen: none, onOpenTask: none, onPlan: vi.fn(), onUndo: none, onDismissPlanned: none };
   await act(() => render(<River {...props} />, root));
   const pick = () => need(root.querySelector<HTMLElement>('[data-task="t2"]'));
