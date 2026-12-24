@@ -943,6 +943,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
             ...(msg.editable ? { editable: true } : {}),
             ...(place ? { place } : {}),
+            ...(msg.whereFrom ? { whereFrom: true as const } : {}),
           });
           break;
         }
