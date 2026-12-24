@@ -63,6 +63,7 @@ export function preview(v: unknown, max = 60): string {
     else if (t === "Map" || t === "Set") s = `${t}(${(v as Map<unknown, unknown>).size})`;
     else if (t === "Date") s = Number.isNaN((v as Date).getTime()) ? "Invalid Date" : (v as Date).toISOString();
     else if (t === "Error" || v instanceof Error) s = `${(v as Error).name}: ${(v as Error).message}`;
+    else if (isSpec(v)) s = specName(v);
     else if (t === "Object") { const k = Object.keys(v as object); s = `{ ${k.slice(0, 4).join(", ")}${k.length > 4 ? ", …" : ""} }`; }
     else s = String(v);
   } catch { s = `[${t}]`; }
@@ -99,7 +100,7 @@ export function table(rows: Iterable<unknown>, columns?: string[] | Record<strin
   const cols: [string, Fn<unknown>][] = Array.isArray(columns)
     ? columns.map((c) => [c, (r: any) => r?.[c]])
     : columns ? Object.entries(columns)
-    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 8).map((c) => [c, (r: any) => r?.[c]]);
+    : [...new Set(all.slice(0, 50).flatMap((r) => (isPlain(r) ? Object.keys(r) : [])))].slice(0, 24).map((c) => [c, (r: any) => r?.[c]]);
   return { kind: "table", columns: cols.map(([c]) => c), rows: all.map((r) => ({ cells: cols.map(([, f]) => str(f(r))), value: r })) };
 }
 
@@ -135,6 +136,33 @@ export function asSpec(x: unknown): ViewSpec {
   return Array.isArray(x) ? list(x) : text(preview(x, 500));
 }
 
+/** A drawing in words: "Bar chart (4)". */
+function specName(s: ViewSpec): string {
+  switch (s.kind) {
+    case "table": return `Table (${s.rows.length})`;
+    case "list": return `List (${s.rows.length})`;
+    case "bars": return `Bar chart (${s.items.length})`;
+    case "treemap": return `Treemap (${s.items.length})`;
+    case "graph": return `Graph (${s.nodes.length})`;
+    case "tree": return `Tree (${s.roots.length})`;
+    default: return s.kind;
+  }
+}
+
+/** What a view builder returns: `bars(...)`, `table(...)` and the rest, as the last line of a script. */
+export function isSpec(x: unknown): x is ViewSpec {
+  if (x === null || typeof x !== "object") return false;
+  const s = x as Record<string, unknown>;
+  switch (s.kind) {
+    case "table": return Array.isArray(s.columns) && Array.isArray(s.rows);
+    case "list": return Array.isArray(s.rows);
+    case "bars": case "treemap": return Array.isArray(s.items);
+    case "graph": return Array.isArray(s.nodes) && Array.isArray(s.edges);
+    case "tree": return Array.isArray(s.roots);
+    default: return false;
+  }
+}
+
 // --- built-in views ------------------------------------------------------------------------------------------------------
 const builtin = (id: string, title: string, priority: number, when: ViewDef["when"], build: ViewDef["build"]): ViewDef =>
   ({ id: `builtin:${id}`, title, priority, origin: "builtin", when, build });
@@ -152,6 +180,7 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
   const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);
   const numericObject = (v: unknown) => isPlain(v) && Object.keys(v).length > 0 && Object.values(v).every((x) => typeof x === "number");
   return [
+    builtin("drawing", "Drawing", -9, isSpec, (v) => v as ViewSpec),
     builtin("table", "Table", -10, arrayOfObjects, (v) => table(v as unknown[])),
     builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
     builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),

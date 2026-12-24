@@ -91,6 +91,15 @@ describe("what is spoken about a run", () => {
     expect(said()).toBe("The agent needs your approval: Send a mail.");
   });
 
+  it("does not go on saying an answer once an earlier version of it is on screen", async () => {
+    await show(run({ id: "second" }));
+    await show(run({ id: "second", status: "done", endedAt: Date.now(), segments: [text("Second try.")] }));
+    expect(said()).toBe("The agent answered: Second try.");
+    // "Previous version" on the message: the first answer, ended long ago, is in the thread. It is not news either.
+    await show(run({ id: "first", status: "done", endedAt: 5, segments: [text("First try.")] }));
+    expect(said()).toBe("");
+  });
+
   it("says a line of the chat's own that arrives, not the ones already there", async () => {
     const note = (id: string, t: string) => ({ kind: "note", id, text: t, at: 1 });
     await show(undefined, conv("c1", [note("n1", "Old line")]));

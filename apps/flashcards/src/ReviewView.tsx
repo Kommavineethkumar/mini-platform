@@ -1,0 +1,194 @@
+import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton, useDelayed, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Library, Tell } from "./App";
+import { call, words } from "./api";
+import { counted } from "./days";
+import { at, CARD_ANSWERED, CARD_GONE, MORE_NEW } from "./decks";
+import { EditCard } from "./dialogs";
+import { CountDone, Counted, useChanged, useSettled } from "./motion";
+import { More, useEscape, Words } from "./parts";
+import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
+import { back, begin, change, type Item, progress, type Sitting, step, summary } from "./session";
+
+const SHOWN_HARD = 8;
+/** The next card stands in the place of the last one: it is never gone, only new. */
+const NEXT_CARD = { opacity: 0.2 };
+/** Short text is read from further away than a paragraph, and one long word must not break. */
+const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l" : text.length <= 120 ? "m" : "s");
+
+/** One sitting. Each answer is saved as it is given, so leaving at any point keeps everything done so far. */
+export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
+  deck?: string; library: Library | null; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onAgain: () => void;
+}) {
+  const [sitting, setSitting] = useState<Sitting | null>(null);
+  const [shown, setShown] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const reveal = useRef<HTMLDivElement>(null);
+  const answerText = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    call("flashcards.review.list.v1", deck ? { deck } : {}).then((r) => { if (live) setSitting(begin(r.cards)); }, (e: unknown) => { if (live) setError(words(e)); });
+    return () => { live = false; };
+  }, []);
+
+  const item: Item | undefined = sitting?.queue[0];
+  const done = sitting !== null && !item && sitting.steps.length > 0;
+  const steps = sitting?.steps.length ?? 0;
+  // The heart of it: the answer drops in under the question, which makes room for it, and the next card settles where the last one
+  // was. Nothing holds back the next press.
+  const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null);
+  const onStage = item ? `${item.deck}/${item.card.id}/${steps}` : "";
+  useListMotion(stage, shown ? ["answer"] : [], { ready: !!item, still: useChanged(onStage) });
+  useSettled(stage, onStage, NEXT_CARD);
+  useSettled(finish, done);
+  // The focus follows the card: to Show answer, then to the answer itself (so it is read out), then to the end.
+  useEffect(() => {
+    if (editing) return;
+    if (done) end.current?.focus();
+    else if (shown) answerText.current?.focus({ preventScroll: true });
+    else reveal.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [item?.card.id, item?.deck, steps, shown, done]);
+  // What is ready and what comes next is only known again once this sitting's answers are counted.
+  const [isCounted, setCounted] = useState(false);
+  useEffect(() => { setCounted(false); if (done) void refresh().then(() => setCounted(true)); }, [done]);
+
+  const p = sitting ? progress(sitting) : null;
+  const where = done ? "Finished" : p?.total ? `${p.at} of ${p.total}` : "Nothing to review";
+  useEffect(() => { if (sitting) mini.ui.setTitle("Flashcards", where); }, [where, sitting !== null]);
+
+  /** One change at a time: a second key pressed while the first is being saved is left out. */
+  async function run(work: (s: Sitting) => Promise<void>) {
+    if (busy.current || !sitting) return;
+    busy.current = true;
+    try { await work(sitting); setError(""); } catch (e) {
+      const said = words(e);
+      if (said.includes(CARD_GONE) || said.includes(CARD_ANSWERED)) { setSitting(change(sitting, null)); setShown(false); tell(said); } else setError(said);
+    } finally { busy.current = false; }
+  }
+  const answer = (a: Answer) => run(async (s) => {
+    if (!item) return;
+    const { card } = await call("flashcards.review.answer.v1", { deck: item.deck, card: item.card.id, answer: a, reps: item.card.plan.reps });
+    setSitting(step(s, a, card, Date.now()));
+    setShown(false);
+  });
+  const undo = () => run(async (s) => {
+    const last = s.steps[s.steps.length - 1];
+    if (!last) return;
+    const { card } = await call("flashcards.review.undo.v1", { deck: last.item.deck, card: last.item.card.id, before: last.before, after: last.after });
+    setSitting(change(back(s), card));
+    // The answer was just seen, so the card comes back with it showing: a slip of the finger is one key to put right.
+    setShown(true);
+  });
+  const pause = () => run(async (s) => {
+    if (!item) return;
+    await call("flashcards.cards.update.v1", { deck: item.deck, card: item.card.id, paused: true });
+    setSitting(change(s, null));
+    setShown(false);
+    tell("Card paused. It is kept, and not shown in reviews.", () => call("flashcards.cards.update.v1", { deck: item.deck, card: item.card.id, paused: false }));
+  });
+
+  useEscape(onLeave);
+  // Keys work wherever the focus is, except in a field, a menu or a dialog. The handler reads the newest render through `keys`.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const target = e.target as HTMLElement | null;
+    if (editing || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
+    const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
+    const a = ANSWERS[nth - 1];
+    if (e.key === "u" || e.key === "U") void undo();
+    else if (item && (e.key === "e" || e.key === "E")) setEditing(true);
+    else if (item && shown && a) void answer(a);
+    else if (item && !shown && (e.key === " " || e.key === "Enter") && !target?.closest("button")) setShown(true);
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+
+  const now = at(Date.now());
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!sitting);
+
+  if (!sitting) return <div class="column">{error ? <><ErrorNote error={error} /><div><Button onClick={onLeave}>Go back</Button></div></> : slow && <Skeleton height={240} radius={12} />}</div>;
+
+  if (!item) {
+    const row = deck ? library?.decks.find((d) => d.id === deck) : undefined;
+    const known = isCounted || !done;
+    const ready = known ? (row ? row.ready : library?.ready) ?? 0 : 0, next = known ? (row ? row.next : library?.next) ?? null : null;
+    const sum = summary(sitting);
+    if (!done) {
+      return <div class="column first"><Empty level={1} icon="check" title="Nothing to review now" sub={next ? `Next: ${next}.` : "Add cards, and they are ready here."} action={<Button kind="primary" onClick={onLeave}>Go to your decks</Button>} /></div>;
+    }
+    return (
+      <div class="column finish" ref={finish}>
+        <header class="top"><h1 ref={end} tabIndex={-1}><CountDone text={`${counted(sum.reviewed, "card")} reviewed`} /></h1></header>
+        <ErrorNote error={error} />
+        <p>{[sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
+        {sum.hard.length > 0 && (
+          <ul class="pairs" aria-label="Cards that needed another look">
+            {sum.hard.slice(0, SHOWN_HARD).map((i) => <li key={`${i.deck}/${i.card.id}`}><Words lines>{i.card.front}</Words><Words lines class="muted">{i.card.back}</Words></li>)}
+            {sum.hard.length > SHOWN_HARD && <li class="muted">{`And ${sum.hard.length - SHOWN_HARD} more.`}</li>}
+          </ul>
+        )}
+        <div class="do">
+          {ready > 0 ? <><Button kind="primary" onClick={onAgain}>{`Review ${counted(ready, "card")}`}</Button><Button onClick={onLeave}>Done</Button></> : <Button kind="primary" onClick={onLeave}>Done</Button>}
+          {known && !ready && row && row.newWaiting > 0 && <Button onClick={() => run(async () => { await call("flashcards.review.more.v1", { deck: row.id }); onAgain(); })}>{`Learn ${Math.min(MORE_NEW, row.newWaiting)} more now`}</Button>}
+          <Button kind="ghost" icon="rotate-left" onClick={undo}>Undo the last answer</Button>
+        </div>
+      </div>
+    );
+  }
+
+  const { card } = item;
+  return (
+    <div class="review">
+      <header class="review-top">
+        <IconButton icon="x" label="Stop reviewing" shortcut="Esc" onClick={onLeave} />
+        <div class="progress">
+          <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
+          <span class="num"><Counted text={where} /></span>
+          {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
+        </div>
+        <IconButton icon="rotate-left" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
+        <More label="More" items={[
+          { label: "Edit card", icon: "edit", shortcut: "E", onSelect: () => setEditing(true) },
+          { label: "Pause card", icon: "pause", onSelect: pause },
+        ]} />
+      </header>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
+      <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
+        {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
+        <div class="side" data-size={sizeOf(card.front)}><Words lines>{card.front}</Words></div>
+        {shown && <div class="side answer" data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+      </section>
+      <footer class="answers-bar">
+        <ErrorNote error={error} />
+        {shown ? (
+          <fieldset class="answers" aria-label="How well did you know it?">
+            {ANSWERS.map((a, i) => (
+              <button type="button" key={a} data-answer={a} onClick={() => answer(a)}>
+                <span class="answer-word">{ANSWER_WORDS[a]}<Kbd silent>{i + 1}</Kbd></span>
+                <span class="sr-only">, comes back </span><span class="muted num">{comesBack(answered(card.plan, a, card.id, now), now)}</span>
+              </button>
+            ))}
+          </fieldset>
+        ) : (
+          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" onClick={() => setShown(true)}>Show answer</Button></div>
+        )}
+      </footer>
+      {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
+        const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
+        setSitting(change(sitting, r.card));
+        setEditing(false);
+      }} />}
+    </div>
+  );
+}

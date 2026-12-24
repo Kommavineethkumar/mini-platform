@@ -15,6 +15,7 @@ import type { Held } from "./useHeldSend";
 import type { BotLines } from "./useBots";
 import type { Keeper } from "./useKeep";
 import { lineToKeep } from "./keep";
+import { useArrived, usePushedLog } from "./motion";
 import { couldTake, jobOfCould, type CouldKind } from "./suggest";
 import { answersOf, briefOf, dayAt, dayLabel, lineKey, linesOf, readAnswer, answeredLine, short, stopsOf, type Answer, type Answers, type Brief, type Line, type Point, type Standing, type Stop, type Turn } from "./brief";
 import { MailHistoryTime, Words, when } from "./parts";
@@ -135,7 +136,7 @@ export function NothingWaits({ rows, theirs, onOpen, onTheirs }: {
       {next.length > 0 && <ul aria-label="Comes back later">
         {next.map(({ c, title, back }) => (
           <li key={c.id}><button type="button" class="brief-soon" onClick={(e) => onOpen(c.id, e)}>
-            <Icon name="clock" size={14} /><span class="ell">{c.kind === "channel" ? `# ${title}` : title}</span><span class="brief-first-sub num">{back}</span>
+            <Icon name="clock" size={14} /><span class="ell">{c.kind === "channel" && !c.open ? `# ${title}` : title}</span><span class="brief-first-sub num">{back}</span>
           </button></li>
         ))}
       </ul>}
@@ -156,15 +157,15 @@ export function WaitingFirst({ rows, names, me, onOpen, bot }: {
   const shown = rows.slice(0, WAITING_SHOWN);
   return (
     <div class="brief-first">
-      <h2>{rows.length === 1 ? "One conversation waits for your reply" : `${rows.length} conversations wait for your reply`}</h2>
+      <h2 data-flip-key="head">{rows.length === 1 ? "One conversation waits for your reply" : `${rows.length} conversations wait for your reply`}</h2>
       <ul>
         {shown.map((w) => { const { c, title, ask } = w, has = bot?.(askKey(w)); return (
-          <li key={c.id} class={has?.offer ? "brief-could" : undefined}>
+          <li key={c.id} data-flip-key={c.id} class={has?.offer ? "brief-could" : undefined}>
             <button type="button" onClick={(e) => onOpen(c.id, e)}>
               <Face from={ask.from} names={names} me={me} size={32} />
               <span class="brief-first-main">
                 <span class="brief-first-ask">{short(previewText(ask.text, names, 200), 140)}</span>
-                <span class="brief-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
+                <span class="brief-first-sub ell">{firstName(ask.from, names, me)}{c.kind === "dm" ? "" : ` in ${c.kind === "channel" && !c.open ? "#" : ""}${title}`} · {shortWhen(ask.at)}{ask.more ? ` · ${ask.more} more question${ask.more === 1 ? "" : "s"}` : ""}</span>
               </span>
               {has?.is ?? (!has?.offer && <Icon name="right" size={14} />)}
             </button>
@@ -172,7 +173,7 @@ export function WaitingFirst({ rows, names, me, onOpen, bot }: {
           </li>
         ); })}
       </ul>
-      {rows.length > shown.length && <p class="muted">{rows.length - shown.length} more under Your reply.</p>}
+      {rows.length > shown.length && <p class="muted" data-flip-key="more">{rows.length - shown.length} more under Your reply.</p>}
     </div>
   );
 }
@@ -197,6 +198,8 @@ export interface BriefThread {
   typed: Map<string, string>;
   /** How far the reader had read when the conversation opened. */
   newFrom: number;
+  /** Where the messages are. */
+  log: RefObject<HTMLDivElement>;
 }
 
 export function useBriefThread({ on, items, names, log, readSeq, ready }: {
@@ -260,19 +263,20 @@ export function useBriefThread({ on, items, names, log, readSeq, ready }: {
     return () => { cancelAnimationFrame(frame); box.removeEventListener("scroll", soon); };
   }, [on, stops, log]);
 
-  return { brief, answers, stops, today, lit, opened, open, day, go, went, answering, answer, typed, newFrom: mark.current ?? 0 };
+  return { brief, answers, stops, today, lit, opened, open, day, go, went, answering, answer, typed, newFrom: mark.current ?? 0, log };
 }
 
 /** What the conversation comes to, in one row: whose turn, what is still asked, the next day it names, what was agreed. */
 export function Facts({ b, turn, conv, names, me }: { b: BriefThread; turn: Turn | null; conv: Conversation; names: Names; me: Address }) {
   const [shown, setShown] = useState<"open" | "days" | "agreed" | null>(null);
+  const follow = usePushedLog(b.log, shown ?? "");
   const { open, days, agreed } = b.brief;
   const next = days.find((d) => d.day >= b.today);
   const list: Point[] = shown === "open" ? open : shown === "days" ? days : shown === "agreed" ? agreed : [];
   useEffect(() => { if (shown && !list.length) setShown(null); }, [shown, list.length]);
   if (!turn && !open.length && !days.length && !agreed.length) return null;
   const fact = (id: "open" | "days" | "agreed", label: string, value: ComponentChildren) => (
-    <button type="button" class="brief-fact" aria-expanded={shown === id} aria-controls="brief-list" onClick={() => setShown(shown === id ? null : id)}>
+    <button type="button" class="brief-fact" aria-expanded={shown === id} aria-controls="brief-list" onClick={() => { follow(true); setShown(shown === id ? null : id); }}>
       <span class="brief-label">{label}</span><span class="brief-value">{value}<Icon name="down" size={11} /></span>
     </button>
   );
@@ -284,10 +288,10 @@ export function Facts({ b, turn, conv, names, me }: { b: BriefThread; turn: Turn
         {days.length > 0 && fact("days", next ? "Next date" : "Dates", next ? dayLabel(next.day, b.today) : <span class="num">{days.length}</span>)}
         {agreed.length > 0 && fact("agreed", "Agreed", <span class="num">{agreed.length}</span>)}
       </div>
-      <ul id="brief-list" class="brief-points" hidden={!shown}>
+      <ul key={shown ?? ""} id="brief-list" class="brief-points" hidden={!shown}>
         {list.map((p) => (
           <li key={"day" in p ? String(p.day) : p.key}>
-            <button type="button" onClick={() => { setShown(null); b.go(p.message.id, p.line); }}>
+            <button type="button" onClick={() => { follow(false); setShown(null); b.go(p.message.id, p.line); }}>
               {shown === "days" && <span class="brief-when num">{dayLabel((p as Point & { day: string }).day, b.today)}</span>}
               <span class="brief-point">{previewText(p.line.text, names, 200)}</span>
               <span class="brief-by">{firstName(p.message.from, names, me)}</span>
@@ -409,8 +413,10 @@ function SendState({ failed, held }: { failed?: string; held?: boolean }) {
 /** In a letter thread the answer itself stands beside the line it answers; here is when it came, and the way there. */
 function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessage; day: string; quote: string; names: Names; me: Address; failed?: string; onGo: () => void }) {
   const who = m.from ? firstName(m.from, names, me) : "You";
+  const row = useRef<HTMLLIElement>(null);
+  useArrived(row, isHeld(m));
   return (
-    <li class="brief-came" data-id={m.pending ? undefined : m.id} data-day={day} tabIndex={-1}>
+    <li ref={row} class="brief-came" data-id={m.pending ? undefined : m.id} data-day={day} tabIndex={-1}>
       <button type="button" onClick={onGo}>
         <Face from={m.from ?? me} names={names} me={me} size={18} />
         <span class="ell"><b>{who}</b> answered “{short(quote, 90)}”</span>
@@ -423,6 +429,8 @@ function AnsweredRow({ m, day, quote, names, me, failed, onGo }: { m: ChatMessag
 /** A mail as a letter: who, when, the words at a comfortable width, and the answers to its lines beside them. */
 function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, onDm, onAnswer, extra, keep, bots, could, via = (v) => v }: BriefItemsProps & { m: ChatMessage; day: string; last: boolean; subject?: string }) {
   const stored = m.pending || m.notice ? null : m;
+  const row = useRef<HTMLLIElement>(null);
+  useArrived(row, isHeld(m));
   // What was read before and asks nothing more is one line, so the letter that matters is the one on screen.
   const waits = !!stored && b.brief.open.some((q) => q.message.id === stored.id);
   const folded = !!stored && !last && !waits && stored.seq <= b.newFrom && !b.opened.has(stored.id);
@@ -440,7 +448,7 @@ function Letter({ b, m, day, last, subject, conv, names, me, failed, canAnswer, 
     );
   }
   return (
-    <li class="brief-letter" data-id={stored?.id} data-day={day} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-lit={stored && b.lit === stored.id ? "" : undefined} tabIndex={-1}>
+    <li ref={row} class="brief-letter" data-id={stored?.id} data-day={day} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-lit={stored && b.lit === stored.id ? "" : undefined} tabIndex={-1}>
       <div class="brief-from">
         <Face from={from} names={names} me={me} size={30} />
         <div class="brief-names">
@@ -463,8 +471,10 @@ function Said({ b, m, day, follows, quote, names, me, failed, canAnswer, onDm, o
   const stored = m.pending || m.notice ? null : m;
   const from = m.from ?? me;
   const host = m.from ? addressLabel(m.from, names).host : null;
+  const row = useRef<HTMLLIElement>(null);
+  useArrived(row, isHeld(m));
   return (
-    <li class="brief-item brief-said" data-follows={follows ? "" : undefined} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={stored?.id} data-day={day}
+    <li ref={row} class="brief-item brief-said" data-follows={follows ? "" : undefined} data-mine={from === me ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={stored?.id} data-day={day}
       data-lit={stored && b.lit === stored.id ? "" : undefined} tabIndex={-1}>
       {!follows && <Face from={from} names={names} me={me} />}
       <div class={follows ? "brief-meta sr-only" : "brief-meta"}>

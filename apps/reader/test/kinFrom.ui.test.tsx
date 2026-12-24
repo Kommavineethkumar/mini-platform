@@ -42,9 +42,10 @@ const stub = vi.hoisted(() => ({
   props: null as PageScrollerProps | null,
   scrollToPage: vi.fn(),
 }));
-vi.mock("@mini/sdk", () => {
+vi.mock("@mini/sdk", async () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
+    ...(await import("../../../sdk/js/src/source")),
     mini: {
       context: fx.context, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },

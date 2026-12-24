@@ -20,7 +20,7 @@ import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
   addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
-  removeFromProject, renamingProject,
+  removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
@@ -28,6 +28,8 @@ import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarMo
 import { canCloseRow } from "./closeUndo";
 import { sidebarCommand, sidebarCreate } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
+import { shareMenuFor } from "./projectMenu";
+import { TeamShelf } from "./ProjectShare";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
 import { EnvironmentLine } from "./ProjectEnvironment";
@@ -352,6 +354,7 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
   const title = onlyYou.value ? i.title : maskedTitle(i);
   const site = i.kind === "tab" && onlyYou.value ? prettySite(domainOf(i.url)) : "";
   const icon = { appId: i.appId, id: i.id, kind: i.kind, title } as SbEntry;
+  const share = shareMenuFor(p, i);
   return (
     <div class="sb-item pj-kept" data-rest-scope="" data-kept={itemKey(i)}>
       <button type="button" class="sb-r" aria-label={[title, site, "not open"].filter(Boolean).join(", ")} title={[title, site].filter(Boolean).join("\n")} onClick={() => void openKept(p.id, i, (e) => sidebarCommand(e, "activate"))}
@@ -360,7 +363,7 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
         <span class="t">{title}</span>
         {site && <span class="sb-sub">{site}</span>}
       </button>
-      <span class="sb-hov"><button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={11} stroke={1.7} /></button></span>
+      <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="users" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={11} stroke={1.7} /></button></span>
     </div>
   );
 }
@@ -371,6 +374,11 @@ function makeHere(p: Project, appId: string) {
   if (appId === "dev.mini.terminal" && p.env && canStartTerminal(p.env)) return void startTerminal(p, p.env);
   expectMade(p.id, appId);
   void sidebarCreate(appId);
+}
+
+/** A small mark on a thing the team can open. */
+function Shared({ on, children }: { on: boolean; children: ComponentChildren }): ComponentChildren {
+  return on ? <div class="pj-shared">{children}<span class="pj-shared-mark" title="The team can open this"><Icon name="users" size={9} stroke={2.2} /><span class="sr-only">Shared with the team</span></span></div> : children;
 }
 
 function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held: readonly Held[]; onMenu: (m: MenuAt) => void }) {
@@ -386,8 +394,8 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
       <SectionHead id={id} title={appName(appId)} count={isOpen ? undefined : held.length}>
         {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} stroke={1.7} /></button>}
       </SectionHead>
-      {isOpen && live.map((h) => <EntryRow key={h.key} node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} />)}
-      {isOpen && early.map((h) => <KeptRow key={itemKey(h.item)} p={p} h={h} />)}
+      {isOpen && live.map((h) => <Shared key={h.key} on={sharedKeys.value.has(h.key)}><EntryRow node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} /></Shared>)}
+      {isOpen && early.map((h) => <Shared key={itemKey(h.item)} on={sharedKeys.value.has(itemKey(h.item))}><KeptRow p={p} h={h} /></Shared>)}
       {isOpen && rest.length > 0 && (
         <EarlierFold label="More" count={rest.length} noun="item" open={folded.value.has(`open:${more}`)} onToggle={() => toggleFold(`open:${more}`)}>{rest.map((h) => <KeptRow key={itemKey(h.item)} p={p} h={h} />)}</EarlierFold>
       )}
@@ -431,6 +439,7 @@ export function ProjectList({ p, onMenu }: { p: Project; onMenu: (m: MenuAt) => 
           <p>Go back to {activeLabel.value.workspace} and drop anything from the list on this project, or press P on it.</p>
         </div>
       )}
+      <TeamShelf p={p} />
       <Offered p={p} rows={shelves.length ? offered : offered.filter((e) => !e.selected)} onMenu={onMenu} />
     </div>
   );

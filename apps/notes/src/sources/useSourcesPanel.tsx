@@ -1,0 +1,165 @@
+// "Sources in this note", from the note's More menu: a side sheet with every page and PDF the note quotes, once each, and the
+// quotes taken from it. It opens a source, goes to a quote in the note, writes a source list at the note's end the way typing
+// does, and copies that list. Nothing is read but the note's own text.
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { SourceRef } from "@mini/sdk";
+import { Button, ListRow, Portal, Sheet } from "@mini/kit";
+import { MAX_TEXT } from "../core";
+import type { Edit } from "../insert/rules";
+import { applyEdit } from "../insert/textEdit";
+import { lineStart, showSpot } from "../placeView";
+import { focusMore } from "../ui/EditorMenus";
+import type { Ref, Sel } from "../ui/types";
+import { PANEL_FROM, detailOf, hasList, listEdit, listMarkdown, listSources, type ListedSource } from "./list";
+import { citesOf, type Quote } from "./parse";
+import "./sources.css";
+
+/** Quotes shown under a source before "Show all". */
+const QUOTES = 4;
+
+export interface SourcesPanelProps {
+  sel: Sel;
+  /** The note's text, and the copy of it the preview draws (a moment behind while typing). */
+  draft: string; text: string;
+  taRef: Ref<HTMLTextAreaElement | null>; previewRef: Ref<HTMLElement | null>;
+  composition: Ref<HTMLTextAreaElement | null>;
+  /** The text is not the person's to change now: the sources can still be opened and copied. */
+  fixed: boolean;
+  /** An earlier version is drawn in place of the note. */
+  previewing: boolean;
+  onInput: (text: string) => void;
+  onOpen: (source: SourceRef) => void;
+}
+
+export function useSourcesPanel({ sel, draft, text, taRef, previewRef, composition, fixed, previewing, onInput, onOpen }: SourcesPanelProps): { start?: () => void; sheet: ComponentChildren } {
+  const key = sel.kind === "note" ? sel.id : sel.kind;
+  const [open, setOpen] = useState<string | null>(null);
+  const offered = useMemo(() => citesOf(text).length >= PANEL_FROM, [text]) && (sel.kind === "note" || sel.kind === "new") && !previewing;
+  // A new note gets its id on its first save: the sheet over it stays.
+  const was = useRef(key);
+  useEffect(() => {
+    if (was.current === "new" && sel.kind === "note" && open === "new") setOpen(key);
+    was.current = key;
+  }, [key, sel.kind, open]);
+  const shown = open !== null && (open === key || (open === "new" && was.current === "new"));
+
+  /** The text becomes what `edit` makes it, through the text box where there is one, so its own Undo has the step too. */
+  const write = (edit: Edit): { before: string; after: string } | null => {
+    if (fixed || composition.current) return null;
+    const ta = taRef.current, before = ta?.value ?? draft;
+    const after = before.slice(0, edit.from) + edit.insert + before.slice(edit.to);
+    if (after.length > MAX_TEXT) return null;
+    if (!ta) { onInput(after); return { before, after }; }
+    const at = [ta.selectionStart, ta.selectionEnd] as const, top = ta.scrollTop, back = document.activeElement as HTMLElement | null;
+    applyEdit(ta, edit);
+    ta.setSelectionRange(Math.min(at[0], ta.value.length), Math.min(at[1], ta.value.length));
+    ta.scrollTop = top;
+    if (back?.isConnected && back !== ta) back.focus({ preventScroll: true });
+    return { before, after: ta.value };
+  };
+  const goTo = (q: Quote) => {
+    setOpen(null);
+    // The sheet gives the keyboard back as it closes; the note takes it after that.
+    setTimeout(() => {
+      const now = taRef.current?.value ?? draft, at = lineStart(now, q.from), last = lineStart(now, q.to), end = now.indexOf("\n", last);
+      showSpot(now, at, end < 0 ? now.length : end, taRef.current, previewRef.current);
+    }, 0);
+  };
+  return {
+    start: offered ? () => setOpen(key) : undefined,
+    sheet: shown && (
+      <Portal>
+        <SourcesSheet text={draft} now={() => taRef.current?.value ?? draft} write={fixed ? undefined : write} goTo={goTo} onOpen={onOpen}
+          onClose={() => { setOpen(null); setTimeout(focusMore, 0); }} />
+      </Portal>
+    ),
+  };
+}
+
+function SourcesSheet({ text, now, write, goTo, onOpen, onClose }: {
+  text: string; now: () => string;
+  /** Make an edit of the note; answers what it was and became, or null when it was not made. Absent where the note is view only. */
+  write?: (edit: Edit) => { before: string; after: string } | null;
+  goTo: (q: Quote) => void; onOpen: (source: SourceRef) => void; onClose: () => void;
+}) {
+  const sources = useMemo(() => listSources(citesOf(text)), [text]);
+  const [all, setAll] = useState<ReadonlySet<string>>(new Set());
+  const [said, setSaid] = useState("");
+  const [made, setMade] = useState<{ before: string; after: string } | null>(null);
+  const listed = useMemo(() => hasList(text), [text]);
+  const current = listed && !listEdit(text, sources);
+  // The offer to take it back stands while the note is as the list left it.
+  const undo = made && write && text === made.after ? made : null;
+
+  const add = () => {
+    const at = now(), edit = listEdit(at, listSources(citesOf(at)));
+    if (!edit || !write) return;
+    const had = hasList(at), done = write(edit);
+    setMade(done);
+    setSaid(done ? (had ? "The source list is up to date." : "Added at the end of the note.") : "The list was not added. Finish typing, or shorten the note, then try again.");
+  };
+  const takeBack = () => {
+    if (!undo || !write) return;
+    // Only what the list changed: the text before and after it is left alone.
+    const { before, after } = undo;
+    let from = 0, end = 0;
+    const least = Math.min(before.length, after.length);
+    while (from < least && before[from] === after[from]) from++;
+    while (end < least - from && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+    const insert = before.slice(from, before.length - end);
+    if (!write({ from, to: after.length - end, insert, selFrom: from, selTo: from })) return;
+    setMade(null);
+    setSaid("Taken back. The note is as it was.");
+  };
+  const copy = async () => {
+    const list = listMarkdown(sources);
+    try {
+      try { await navigator.clipboard.writeText(list); }
+      catch { if (!copyByHand(list)) throw new Error("copy blocked"); }
+      setSaid("Copied, ready to paste.");
+    } catch { setSaid("Could not copy. Add the list to the note and copy it from there."); }
+  };
+
+  const row = (s: ListedSource) => {
+    const quotes = all.has(s.key) ? s.quotes : s.quotes.slice(0, QUOTES);
+    return (
+      <li key={s.key}>
+        <ListRow wrap icon={s.open.kind === "page" ? "globe" : "doc"} title={s.title} sub={detailOf(s)} trail={s.open.kind === "page" ? "Open" : "Open in Reader"} onClick={() => onOpen(s.open)} />
+        {quotes.length > 0 && (
+          <ul class="sources-quotes" aria-label={`Quotes from ${s.title}`}>
+            {quotes.map(({ quote }) => (
+              <li key={quote.from}><button type="button" class="sources-quote" title="Go to this quote in the note" onClick={() => goTo(quote)}><span>{quote.text}</span></button></li>
+            ))}
+            {quotes.length < s.quotes.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(new Set([...all, s.key]))}>{`Show all ${s.quotes.length} quotes`}</Button></li>}
+          </ul>
+        )}
+      </li>
+    );
+  };
+  return (
+    <Sheet title="Sources in this note" sub={`${sources.length} ${sources.length === 1 ? "source" : "sources"}`} width={440} scrim onClose={onClose} footer={
+      <>
+        <span class="sources-said" role="status">{said}</span>
+        {undo && <Button kind="ghost" onClick={takeBack}>Undo</Button>}
+        <Button icon="copy" disabled={!sources.length} onClick={() => void copy()}>Copy sources</Button>
+        {write && !current && sources.length > 0 && <Button kind="primary" onClick={add}>{listed ? "Update the source list" : "Add a source list at the end"}</Button>}
+      </>}>
+      {sources.length ? <ul class="sources-list">{sources.map(row)}</ul> : <p class="muted">This note names no sources now.</p>}
+    </Sheet>
+  );
+}
+
+/** Copy without the clipboard API: where the page may not use it, a text box that is gone again at once still can. */
+function copyByHand(text: string): boolean {
+  const ta = document.createElement("textarea"), back = document.activeElement as HTMLElement | null;
+  ta.value = text;
+  Object.assign(ta.style, { position: "fixed", left: "-9999px", top: "0" });
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  back?.focus({ preventScroll: true });
+  return ok;
+}

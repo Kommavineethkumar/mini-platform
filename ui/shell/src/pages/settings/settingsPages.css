@@ -39,6 +39,8 @@
 /* Vault: a label and its value share one line height, so they line up beside an icon button too. */
 .vault-kv > div:first-child { align-items: start; }
 .vault-kv > div:first-child > span { min-height: var(--hit-sm); display: flex; align-items: center; }
+.vault-hides { font-size: var(--fs-sm); }
+.vault-hides-soon { color: var(--ink); }
 .vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
 /* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
 .vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
@@ -57,6 +59,10 @@
 
 /* About: a hairline between packages, as between any two rows. */
 .lic-row { border-top: 1px solid var(--hair); }
+/* A package's line opens its licence: the wash reaches a step past the words, which stay on the card's edge. */
+.lic-hit { display: flex; align-items: baseline; gap: var(--sp-25); box-sizing: border-box; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.lic-hit:hover { background: var(--hover); }
+.lic-hit:active { background: var(--press); }
 
 /* Remote access: what a quick tunnel cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
 .relay-kind-note { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
@@ -80,3 +86,8 @@
 .acp-count { font-size: var(--fs-sm); }
 .acp-count:empty { display: none; }
 .acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+
+/* Models: what is under "Models and usage" reads as notes under its fold, not as the browser's paragraphs and list. */
+.mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.mdl-use > ul { padding: 0 0 0 var(--sp-5); font-variant-numeric: tabular-nums; }
+.mdl-use > strong { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }

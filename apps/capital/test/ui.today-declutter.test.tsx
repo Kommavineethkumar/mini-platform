@@ -17,7 +17,7 @@ const noop = () => {};
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string } = {}) =>
-  <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} intention="" setIntention={noop}
+  <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
     expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={categories[0]} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
@@ -110,7 +110,7 @@ describe("Capital Today, decluttered", () => {
 
   it("names an hour's status in plain words", async () => {
     await act(() => render(view({ hours: [
-      { id: "h1", date: day(), startTime: "10:00", intention: "Done", category: "Learning", status: "completed" },
+      { id: "h1", date: day(), startTime: "08:00", intention: "Done", category: "Learning", status: "completed" },
       { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Learning", status: "planned" },
     ] }), host));
     const rows = [...host.querySelectorAll("article p")].map(p => p.textContent);

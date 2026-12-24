@@ -3,13 +3,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, ListRow, Radio, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
 import { ROOM_OPTS, collabApi } from "../ui/collabApi";
 import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
+import { headingsToAddUnder } from "./add";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
+import { useLabSwitch } from "../labSwitch";
+import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
 
 type Place = "mine" | "team";
@@ -21,7 +24,8 @@ const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "characte
 // Every sender shares these words (the Browser's page, selection, highlights and lassoed region, an Agent answer, Voice, the
 // Reader, the shell's Lasso), so they name only what is in the capture: a page or a file, a part of a longer text, a transcript.
 export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: string } {
-  if (m === "bookmark") return { label: "Bookmark", sub: c.url ? "The title and address only" : "The title, file and page only" };
+  if (c.picture && !c.selection && !c.pageText) return { label: "Picture", sub: c.url ? "With the page's title and address" : "As a note of its own" };
+  if (m === "bookmark") return { label: "Bookmark", sub: c.picture && c.url ? "The picture, title and address" : c.url ? "The title and address only" : "The title, file and page only" };
   // "The part you chose" only beside the whole of it (an Agent answer); alone, the text may be a selection, a region or a page.
   if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : c.pageText ? "The part you chose, as a quote" : "The text, as a quote" };
   if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
@@ -137,6 +141,10 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   const [place, setPlace] = useState<Place>("mine");
   const [existing, setExisting] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
+  // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
+  const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
+  const headings = useMemo(() => (target ? headingsToAddUnder(target.text) : []), [target]);
+  const heading = under && under.note === target ? headings[under.index] : undefined;
   const [phase, setPhase] = useState<Phase>("form");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -203,16 +211,20 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   const preview = previewOf(capture, mode);
   const from = sourceLine(capture);
   const needsMore = line !== "" || place !== "mine" || existing;
-  const previewBox = preview.text
+  const showPicture = useLabSwitch("labsPictures");
+  const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
+  const textBox = preview.text
     ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
+  // Under a picture the title and address would only say again what is over it.
+  const previewBox = <>{pictureBox}{(!pictureBox || preview.text) && textBox}</>;
   const canSave = phase === "form" && (!existing || !!target);
 
   const save = async () => {
     if (busy.current || !canSave) return;
     busy.current = true; setPhase("saving"); setError(null); setNotice(null);
     try {
-      const result = existing && target ? await store.append(target, capture, mode, line) : await store.create(capture, mode, line);
+      const result = existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
       handoff.finish();
       setSaved({ result, place }); setPhase("saved");
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());
@@ -331,8 +343,13 @@ function Sheet({ capture, busy, handoff, setHeading }: {
         <fieldset class="capture-group" disabled={saving}>
           <legend>Add to</legend>
           <Radio name="capture-add" checked={!existing} onChange={() => setExisting(false)} label="New note" />
-          <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub="Added as a new block at the end" />
+          <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub={heading ? `Added under “${heading.title}”` : "Added as a new block at the end"} />
           {existing && <NotePicker key={place} store={store} value={target} onPick={setTarget} disabled={saving} />}
+          {existing && target && headings.length > 0 && (
+            <Select label="Where in the note" value={heading && under ? String(under.index) : "end"} disabled={saving}
+              onChange={(v) => setUnder(v === "end" ? null : { note: target, index: Number(v) })}
+              options={[{ value: "end", label: "At the end" }, ...headings.map((h, i) => ({ value: String(i), label: `${"\u00a0\u00a0".repeat(h.depth)}Under ${h.title}` }))]} />
+          )}
         </fieldset>
       </details>
 

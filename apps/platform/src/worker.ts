@@ -2,6 +2,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
+import { logAnswer, logPlan, type LogAsk } from "./commits";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -13,7 +14,7 @@ export type Actions = {
   "platform.command.run.v1": { input: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }; output: { code: number | null; stdout: string; stderr: string; timedOut: boolean; truncated: boolean } };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
-  "platform.git.log.v1": { input: { limit?: number }; output: Json };
+  "platform.git.log.v1": { input: LogAsk; output: Json };
   "platform.git.commit.v1": { input: { message: string; paths?: string[]; all?: boolean }; output: Json };
   "platform.notify.v1": { input: { text: string }; output: { shown: boolean } };
   "platform.store.get.v1": { input: { key: string }; output: { key: string; value: unknown; found: boolean } };
@@ -74,7 +75,8 @@ export default defineWorker<Actions>({
     return r;
   },
   async "platform.git.log.v1"(input, ctx) {
-    return ctx.cap<Json>("host.git", "log", { limit: bounded(input.limit, 20, 1, 100) });
+    const plan = logPlan(input, Date.now());
+    return logAnswer(await ctx.cap<Json>("host.git", "log", { limit: plan.ask }), plan);
   },
   async "platform.git.commit.v1"(input, ctx) {
     const message = text(input.message, "A commit message", 5000);

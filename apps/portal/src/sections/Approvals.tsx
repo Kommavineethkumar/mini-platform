@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, Note, RiskPill, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
@@ -52,6 +52,9 @@ export function Approvals() {
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
   const [listingSel, setListingSel] = useState("");
   const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
+  // Asked for one request while the page is already open (the "Waiting for approval" widget): that one is shown.
+  const asked = s.nav.params.id;
+  useEffect(() => { if (asked) { setTab("waiting"); setSel(asked); setPicked("agent"); } }, [s.nav]);
   const now = useNow(30_000);
   const checks = useRef(new Map<string, DecisionCheck>());
   const [, updateChecks] = useState(0);
@@ -150,7 +153,7 @@ export function Approvals() {
         <Panel shows={kind}>
         {kind === "agent" ? (<>
         {tab === "decided" && decided.length > 1 && <search class="adm-queue-find">
-          <SearchBox value={find} onInput={setFind} placeholder="Find a decision" />
+          <SearchBox value={find} onInput={setFind} placeholder="Find a decision" page />
           {find.trim() !== "" && <p class="muted" role="status"><span class="num">{found.length}</span> of {plural(decided.length, "decision")}</p>}
         </search>}
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={tab === "decided" && decided.length > 0 ? <EmptyState icon="search" title="No decisions match" sub="Try a person, a word from the request or what was decided." action={<Button onClick={() => setFind("")}>Show all decisions</Button>} />

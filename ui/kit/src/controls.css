@@ -101,6 +101,7 @@ textarea.inp::-webkit-resizer {
 .mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mini-num-steps button:active:not(:disabled) { background: var(--press); }
 .mini-num-steps button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mini-num-steps button:disabled { opacity: var(--op-disabled); }
 
