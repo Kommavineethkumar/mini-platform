@@ -93,7 +93,7 @@ describe("what planning offers first", () => {
     expect(suggestion(week(only, []), [], backlog)).toMatchObject({ key: "backlog:b", title: "Read the contract", category: "Learning", note: "Learning, 0 of 4 hours this week" });
     const taken = hour(today, "14:00", "Learning", "planned", { intention: "Read the contract" });
     expect(suggestion(week(only, [before, taken]), [before, taken], backlog)).toMatchObject({ title: "French", note: "Learning, 0 of 4 hours this week, 1 planned" });
-    expect(suggestion(week(only, []), [], [])).toMatchObject({ title: "An hour for Learning", unnamed: true });
+    expect(suggestion(week(only, []), [], [])).toMatchObject({ title: "An hour for learning", unnamed: true });
     expect(suggestion(week({}, []), [], backlog)).toBeNull();
   });
 });

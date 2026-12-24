@@ -1,7 +1,7 @@
 // What the trip costs, as Shared costs has it: the total, how the person stands, and the latest. Everything is added and changed there.
 import { Button, EmptyPanel, Icon, ListRow, Skeleton } from "@mini/kit";
 import { plural } from "./core";
-import { type CostGroup, money, type TripCosts } from "./costs";
+import { budgetText, type CostGroup, money, type TripCosts } from "./costs";
 import { dateText } from "./days";
 import { dots } from "./parts";
 import type { TripOut } from "./worker";
@@ -31,7 +31,7 @@ export function CostsTab({ data, costs }: { data: TripOut; costs: TripCosts }) {
           <p class="muted">{g.costs ? plural(g.costs, "cost") : "No costs yet"}</p>
           {g.budget && <div class="tr-budget">
             {g.costs > 0 && <span class="tr-track" aria-hidden="true"><span style={{ width: `${Math.min(1, g.total / g.budget.amount) * 100}%` }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-            <p class="num">{g.budget.text}</p>
+            <p class="num">{budgetText({ ...g, budget: g.budget })}</p>
           </div>}
           {g.costs > 0 && <p class="tr-cost-mine">{g.mine}</p>}
         </section>

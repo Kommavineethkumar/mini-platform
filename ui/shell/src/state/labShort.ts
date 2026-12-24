@@ -48,6 +48,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
+  workspacehistory: "History shows the pages of the workspace you are in, and the rest on a press.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
@@ -194,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cuesheet: "Plan a meeting as steps, and move from one to the next.",
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
+  pieces: "Use a working part of one website, like its search bar, anywhere in Mini.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
   projectevents: "Put events in your projects, and see when each one is next.",
@@ -334,8 +336,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
+  notesteps: "Opens a note's commands as steps, and shows how each one went.",
   repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
+  runtime: "Says about how long a command still takes, and puts one on your Schedule for later.",
+  termcard: "How the last command went, its table in Tables, or the run in Notes.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
@@ -426,6 +431,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
+  codehelp: "Marks mistakes in code as you type, says what each name is, and offers repairs.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
@@ -441,6 +447,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Home page
   acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
+  keptonhome: "Your own list on the home page, from any app and any workspace, in your order.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",

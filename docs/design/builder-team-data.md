@@ -28,6 +28,10 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
   everyone, as it was, and the others read who did, also whoever had removed it. A guest or viewer sees what was removed and has no button.
 
+- When a teammate works on the same records with another version of the app, the line says so: "Kim has a newer version of this app."
+  **Manage** says which one, and that Mini's Library or Kim has it. Whoever has the newer one reads there who is still on an older one, before they
+  take a field away. A maker often has the next version first, so with more than two people the line waits until a second person has it.
+
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
@@ -64,7 +68,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
 - `mini.people()` gives the app the names of those who joined and may change records, to suggest when work is given to someone.
   Each person's own app writes their entry (`p-<id>` beside `sharing`) when they join and takes it off when they go back to their
-  own records; stopping clears them all. It is not the workspace's member list, which an app does not get. Someone taken out of
+  own records; stopping clears them all. The entry also says which version of the app they have, as Mini told the page; for someone with two devices, the newer. It is not the workspace's member list, which an app does not get. Someone taken out of
   the workspace stays named until sharing stops.
 - Sharing turns the switch on first, straight to the Portal, and only then sends the person's own records. If the connection goes
   before the switch is on, nothing left the device and nothing waits to be sent. After it, they wait like any change.
@@ -141,6 +145,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - What changed is told only of what a person did by hand: within a few seconds of a press or a key, and once the Portal has it. What the
   app does by itself, what its actions do for the Agent and what is changed offline is not. An app published before this tells nothing
   until it is published again.
+- An app published before this does not say its version, so nobody is told that someone has that one. Guests and viewers write nothing, so theirs is not known either.
 - A comment can be taken back by whoever wrote it, not by an admin; an admin can delete the shared records with all of them.
 - Every record, and what is said about it, is seen by everyone in the workspace. There is no "only my manager sees this": do not share salaries this way.
 

@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
         shell_build_id: mini_assets::SHELL_BUILD_ID,
         local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
         local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
     use objc2_app_kit::NSApplication;

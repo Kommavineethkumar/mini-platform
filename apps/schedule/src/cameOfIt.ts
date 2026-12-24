@@ -57,10 +57,12 @@ export const taskId = (step: string): string => `k${step.slice(1)}`;
 export const doneId = (step: string): string => `d${step.slice(1)}`;
 
 export interface Decided { id: string; /** The point it is about; nobody's when there is none. */ point: string; text: string; about: string | null; by: string; name: string; at: number; seq: number; pending: boolean }
+/** A step's task as the Board has it now. */
+export interface TaskOn { column: string; done: boolean; due: string | null }
 export interface NextStep {
   id: string; text: string; who: Person; due: string | null; by: string; name: string; at: number; seq: number; pending: boolean;
   /** `making`: somebody is on it right now. */
-  task: { state: "making"; name: string } | { state: "made"; id: string } | null;
+  task: { state: "making"; name: string } | { state: "made"; id: string; /** Where it stands on the Board (stepStands.ts); left out while that is not known. */ on?: TaskOn } | null;
   /** Who said that it is done, and when. */
   done: { by: string; name: string; at: number } | null;
 }
@@ -75,8 +77,8 @@ const inOrder = <T extends { at: number; id: string }>(a: T, b: T): number => a.
 
 /** What one time of an event left behind; `all`: every time that left something; `from`: whether that day of a series or a later one left anything. */
 export interface LeftReader { (event: string, day: string): Left; from: (event: string, day: string) => boolean; all: () => { event: string; day: string; left: Left }[] }
-/** What each time of each event left behind. Anything malformed, or a step written under another person's id, is left out. */
-export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) => Home | null, names: ReadonlyMap<string, string>, now: number): LeftReader {
+/** What each time of each event left behind. `stands`: how the tasks stand on the Board, where that is known. Anything malformed, or a step written under another person's id, is left out. */
+export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) => Home | null, names: ReadonlyMap<string, string>, now: number, stands?: ReadonlyMap<string, TaskOn>): LeftReader {
   const meetings = new Map<string, { outcomes: Map<string, Decided>; steps: NextStep[] }>();
   const at = (place: Place): { outcomes: Map<string, Decided>; steps: NextStep[] } | null => {
     const home = homes(place);
@@ -88,6 +90,7 @@ export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) =>
   const good = entries.filter((e) => isLeftId(e.id) && leftProblem(e.id, e.value) === null);
   const tasks = new Map(good.filter((e) => e.id.startsWith("k~")).map((e) => [e.id, e]));
   const ticks = new Map(good.filter((e) => e.id.startsWith("d~")).map((e) => [e.id, e]));
+  const madeTask = (id: string): NextStep["task"] => { const on = stands?.get(id); return { state: "made", id, ...(on ? { on } : {}) }; };
   const nameOf = (id: string, kept: string) => names.get(id) || cut(kept, NAME_MAX) || "Someone";
   for (const e of good) {
     const said = { id: e.id, by: e.by, seq: e.seq, pending: !!e.pending };
@@ -100,7 +103,7 @@ export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) =>
       const tick = ticks.get(doneId(e.id)), d = tick?.value as StepDone | undefined;
       at(v)?.steps.push({
         ...said, text: oneLine(v.text), who: { id: v.who.id, name: nameOf(v.who.id, v.who.name) }, due: v.due ?? null, name: nameOf(e.by, v.name), at: v.at,
-        task: !task || !t || abandoned(task, now) ? null : t.state === "made" ? { state: "made", id: t.task } : { state: "making", name: nameOf(task.by, t.name) },
+        task: !task || !t || abandoned(task, now) ? null : t.state === "made" ? madeTask(t.task) : { state: "making", name: nameOf(task.by, t.name) },
         done: tick && d ? { by: tick.by, name: nameOf(tick.by, d.name), at: d.at } : null,
       });
     }
@@ -137,6 +140,20 @@ export const lineProblem = (text: string): string | null => (oneLine(text).lengt
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 export const dueSaid = (due: string): string => { const at = dayFromKey(due); return at === null ? due : dayFmt.format(at); };
 
+/** Whether it is done: somebody ticked it off here, or its task is finished on the Board. */
+export const stepDone = (s: Pick<NextStep, "task" | "done">): boolean => !!s.done || (s.task?.state === "made" && !!s.task.on?.done);
+/** By when: once it is a task, the day the task has. */
+export const stepDue = (s: Pick<NextStep, "task" | "due">): string | null => (s.task?.state === "made" && s.task.on ? s.task.on.due : s.due);
+/** "On the Board: Doing"; "On the Board" while it is not known how the task stands. */
+export const taskSaid = (on: TaskOn | undefined): string => (on?.done ? "Done on the Board" : on?.column ? `On the Board: ${on.column}` : "On the Board");
+/** Whose it is and how it stands, in one line: "You, by Fri, Feb 9", "Ben, on the Board: Doing", "Ben, done". */
+export function stepSaid(s: NextStep, me: string): string {
+  const who = s.who.id === me ? "You" : s.who.name, due = stepDue(s);
+  if (stepDone(s)) return `${who}, done`;
+  const task = s.task?.state === "made" ? taskSaid(s.task.on) : "";
+  return `${who}${due ? `, by ${dueSaid(due)}` : ""}${task ? `, ${task[0]?.toLowerCase()}${task.slice(1)}` : ""}`;
+}
+
 /** The whole of it as plain text, in the order it is shown. */
 export function summaryText(o: { title: string; when: string; points: readonly TalkPoint[]; left: Left; over: boolean }): string {
   const { outcomes, steps } = o.left, of = new Map(outcomes.map((d) => [d.point, d]));
@@ -149,7 +166,7 @@ export function summaryText(o: { title: string; when: string; points: readonly T
       ...o.points.flatMap((p) => { const d = of.get(p.id); return d ? [decided(p.text, d)] : []; }),
       ...looseOf(outcomes, o.points).map((d) => decided(d.about, d)),
     ]),
-    ...part("Next steps", steps.map((s) => `- ${s.text} (${s.who.name}${s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""})`)),
+    ...part("Next steps", steps.map((s) => `- ${s.text} (${stepSaid(s, "")})`)),
     ...part("Still open", open.map((p) => `- ${p.text}`)),
   ].join("\n\n");
 }
