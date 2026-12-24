@@ -1097,6 +1097,12 @@
               "number",
               "null"
             ]
+          },
+          "every": {
+            "type": "string"
+          },
+          "daily": {
+            "type": "string"
           }
         },
         "required": [
@@ -1138,6 +1144,12 @@
                     "number",
                     "null"
                   ]
+                },
+                "every": {
+                  "type": "string"
+                },
+                "daily": {
+                  "type": "string"
                 }
               },
               "required": [
