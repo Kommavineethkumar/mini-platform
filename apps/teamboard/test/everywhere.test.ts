@@ -1,6 +1,6 @@
 // My tasks everywhere: which places there are, what each may answer, and one list of it all. Everything read is untrusted.
 import { describe, expect, it } from "vitest";
-import { CHIPS_FROM, FOLD, MAX_DIGEST, contextOf, dayGroups, digestOf, everyGroups, folded, listed, localTasks, nameHere, onThisBoard, orgTasksOf, placeColours, placeLabels, placesWithTasks, readDigest, readPlaces, sameDigest, sourceHere, sourcesOf } from "../src/everywhere";
+import { CHIPS_FROM, FOLD, MAX_DIGEST, contextOf, digestOf, everyGroups, folded, listed, localTasks, nameHere, onThisBoard, orgTasksOf, placeColours, placeLabels, placesWithTasks, readDigest, readPlaces, sameDigest, sourceHere, sourcesOf } from "../src/everywhere";
 import { seedState } from "../src/personal";
 import type { PersonalState } from "../src/personal";
 import type { Task } from "../src/core";
@@ -131,7 +131,7 @@ describe("the list", () => {
   const all = orgTasksOf([row("none", { updatedAt: 9 }), row("far", { due: "2027-02-01" }), row("near", { due: "2026-12-26" }), row("late", { due: "2026-12-01" }), row("later", { due: "2026-12-20" }), row("now", { due: TODAY }), row("new", { updatedAt: 10 })], orgAt(2));
   it("goes by day, the nearest date first, and what has no date by its last change", () => {
     expect(everyGroups(all, TODAY).map((g) => [g.label, g.items.map((t) => t.id)])).toEqual([["Overdue", ["late", "later"]], ["Today", ["now"]], ["Upcoming", ["near", "far"]], ["No date", ["new", "none"]]]);
-    expect(dayGroups([], TODAY)).toEqual([]);
+    expect(everyGroups([], TODAY)).toEqual([]);
   });
 
   it("folds a long group after eight, but not for a single row", () => {

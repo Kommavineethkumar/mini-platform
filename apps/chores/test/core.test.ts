@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changeEntry, compareRows, findByName, lastSentence, LOG_MAX, markDone, newChore, nextDue, NOTES_MAX, parsePast, parseRhythm, putOffTo, readChore, removeEntry, rowOf, soonDays, summaryText, usualGap, withFields, type Chore,
+  changeEntry, compareRows, findByName, lastSentence, LOG_MAX, markDone, newChore, nextDue, NOTES_MAX, parseLater, parsePast, parseRhythm, putOffTo, readChore, removeEntry, rowOf, soonDays, summaryText, usualGap, withFields, type Chore,
 } from "../src/core";
 import { addDays, addMonths, addRhythm, agoText, aheadText, dateText, daysBetween, gapText, isDay, localDay, monthsText } from "../src/days";
 import { IDEAS, STARTERS } from "../src/ideas";
@@ -66,7 +66,9 @@ describe("when a chore is due", () => {
     expect(rowOf(chore({ log: [T] }), T)).toMatchObject({ status: "later", doneToday: true, last: "last done today", when: "due 24 Mar" });
   });
   it("shows under Soon for a time that fits the rhythm", () => {
-    expect([soonDays(1, "day"), soonDays(3, "day"), soonDays(1, "week"), soonDays(2, "week"), soonDays(1, "month"), soonDays(3, "month"), soonDays(6, "month"), soonDays(12, "month"), soonDays(1, "year")]).toEqual([0, 0, 1, 2, 4, 7, 14, 21, 21]);
+    expect([soonDays(1, "day"), soonDays(3, "day"), soonDays(1, "week"), soonDays(2, "week"), soonDays(1, "month"), soonDays(3, "month"), soonDays(6, "month"), soonDays(12, "month"), soonDays(1, "year")]).toEqual([0, 1, 1, 2, 4, 7, 14, 21, 21]);
+    const each3 = (last: string) => rowOf(newChore("a", { name: "A", rhythm: "3 days", lastDone: last }, T), T).status;
+    expect([each3("2026-12-21"), each3("2026-12-22"), each3("2026-12-23")]).toEqual(["due", "soon", "later"]);
     const weekly = (last: string) => rowOf(chore({ every: 1, unit: "week", log: [last] }), T).status;
     expect([weekly("2026-12-17"), weekly("2026-12-18"), weekly("2026-12-19")]).toEqual(["due", "soon", "later"]);
     const yearly = (last: string) => rowOf(chore({ every: 1, unit: "year", log: [last] }), T).status;
@@ -114,6 +116,12 @@ describe("when a chore is due", () => {
       expect(putOffTo({ due: "2026-12-01" }, "few-days", T)).toBe("2026-12-27");
       expect(putOffTo({}, "week", T)).toBe("2026-12-31");
       expect(putOffTo({ due: "2027-01-31" }, "month", T)).toBe("2027-02-28");
+    });
+    it("goes to a day of one's own choosing, but not to one before its own date", () => {
+      expect(parseLater(off, "2026-12-26", T)).toBe("2026-12-26");
+      expect(() => parseLater(off, T, T)).toThrow("Give a day after today to put it off to.");
+      expect(() => parseLater(off, "", T)).toThrow("Give a day after today");
+      expect(() => parseLater(chore({ log: [T] }), "2027-01-02", T)).toThrow("is not due before 24 Mar. Pick a day after that.");
     });
   });
 

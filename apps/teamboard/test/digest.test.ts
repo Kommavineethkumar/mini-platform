@@ -81,6 +81,14 @@ it("never touches the person's store from an organisation's workspace", async ()
   expect(asked).not.toContain("storage.person");
 });
 
+it("has the digest right after a file was imported by action, and taken back", async () => {
+  const w = world();
+  const done = await worker["teamboard.import.v1"]({ name: "list.csv", text: "Title,Status\nBuy soil,To do\nCall Sam,To do\n" }, w.ctx) as { id: string };
+  expect(w.titles()?.sort()).toEqual(["Buy soil, To do", "Call Sam, To do"]);
+  await worker["teamboard.import.undo.v1"]({ id: done.id }, w.ctx);
+  expect(w.titles()).toEqual([]);
+});
+
 it("passes on a save that failed, and keeps no digest of it", async () => {
   const calls: string[] = [];
   const person: PersonStore = async (op) => { calls.push(op); return {}; };

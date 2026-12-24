@@ -7,7 +7,7 @@ import { PHOTOS_MAX } from "./thing";
 import type { Shown } from "./useThings";
 
 /** Chooses pictures, or takes one that is pasted while this is on screen. `have` is how many the thing has already. */
-export function PictureAdder({ have, busy, onFiles }: { have: number; busy: boolean; onFiles: (files: File[]) => void }) {
+export function PictureAdder({ have, one, busy, onFiles }: { have: number; /** Only one is wanted. */ one?: boolean; busy: boolean; onFiles: (files: File[]) => void }) {
   const take = useRef(onFiles);
   take.current = onFiles;
   const place = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function PictureAdder({ have, busy, onFiles }: { have: number; busy: bool
   return (
     <div ref={place}>
       {have >= PHOTOS_MAX ? <p class="hint">{`${PHOTOS_MAX} photos, the most a thing can have.`}</p>
-        : <FilePicker accept={ACCEPT} multiple disabled={busy} buttonLabel="Add photos" emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
+        : <FilePicker accept={ACCEPT} multiple={!one} disabled={busy} buttonLabel={one ? "Add a picture" : "Add photos"} emptyText={busy ? "Adding…" : "or paste a picture"} onFiles={(files) => { if (files.length) onFiles(files); }} />}
     </div>
   );
 }
@@ -41,8 +41,8 @@ export function PhotoRow({ name, count, photos, onOpen }: { name: string; count:
   );
 }
 
-export function PhotoDialog({ name, photos, start, onFirst, onRemove, onClose }: {
-  name: string; photos: readonly Shown[]; start: number; onFirst: (photo: string) => void; onRemove: (photo: string) => void; onClose: () => void;
+export function PhotoDialog({ name, photos, start, onFirst, onRemove, onSaved, onClose }: {
+  name: string; photos: readonly Shown[]; start: number; onFirst: (photo: string) => void; onRemove: (photo: string) => void; onSaved: (words: string) => void; onClose: () => void;
 }) {
   const [shown, setShown] = useState(photos[start]?.id);
   /** How wide the picture is drawn when zoomed in; 0 when all of it fits. */
@@ -72,7 +72,7 @@ export function PhotoDialog({ name, photos, start, onFirst, onRemove, onClose }:
       footer={<>
         <Button kind="ghost" class="bl-foot-start" onClick={() => onRemove(photo.id)}>Remove photo</Button>
         {index > 0 && <Button onClick={() => onFirst(photo.id)}>Show in the list</Button>}
-        <Button onClick={() => saveFile(`${name}${photos.length > 1 ? ` ${index + 1}` : ""}.jpg`.replace(/[\\/:*?"<>|]/g, "-"), jpegOf(photo.url), "image/jpeg")}>Save to a file</Button>
+        <Button onClick={() => onSaved(saveFile(`${name}${photos.length > 1 ? ` ${index + 1}` : ""}.jpg`.replace(/[\\/:*?"<>|]/g, "-"), jpegOf(photo.url), "image/jpeg"))}>Save to a file</Button>
         <Button pressed={!!large} onClick={zoom}>{large ? "Zoom out" : "Zoom in"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys do what the two buttons do */}

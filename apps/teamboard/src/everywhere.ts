@@ -7,8 +7,10 @@
 // Everything here arrives from storage, the host or a portal: read strictly, and what does not fit is left out.
 import type { Context } from "@mini/types";
 import { bare, dueInfo, inOrganisation, isBotTask } from "./core";
-import type { Ctx } from "./core";
-import { PERSONAL_COLUMNS, isPersonalState, isUntouchedStarter, upgradeAssignee } from "./personal";
+import type { Ctx, Task } from "./core";
+import { dueGroups } from "./dueGroups";
+import type { DueGroup } from "./dueGroups";
+import { PERSONAL_COLUMNS, validState, isUntouchedStarter, upgradeAssignee } from "./personal";
 
 export interface Named { id: string; name: string }
 /** One workspace of the person's. `id` is the host's own (`acct_1/ws_2` for an organisation's). */
@@ -106,9 +108,13 @@ const byDue = (a: { due: string | null; updatedAt: number }, b: { due: string | 
 
 /** What is open for the person on a saved personal board, as "My open tasks" counts it. Null when it is no board. */
 export function digestOf(saved: unknown, now: number): Digest | null {
-  if (!isPersonalState(saved)) return null;
+  return validState(saved) ? openDigest(saved.tasks, now) : null;
+}
+
+/** The same for the tasks of a personal board that was read already. */
+export function openDigest(tasks: readonly unknown[], now: number): Digest {
   const last = PERSONAL_COLUMNS.at(-1)?.id;
-  const open = saved.tasks.filter(isRecord as (t: unknown) => boolean).map(upgradeAssignee).filter((t) => t.column !== last && !isBotTask(t) && !isUntouchedStarter(t)).flatMap((t) => {
+  const open = (tasks as Task[]).filter(isRecord as (t: unknown) => boolean).map(upgradeAssignee).filter((t) => t.column !== last && !isBotTask(t) && !isUntouchedStarter(t)).flatMap((t) => {
     const row = digestRow({ ...t, column: PERSONAL_COLUMNS.find((c) => c.id === t.column)?.name ?? t.column });
     return row ? [row] : [];
   }).sort(byDue);
@@ -155,25 +161,11 @@ export function orgTasksOf(raw: unknown, source: Extract<Source, { kind: "org" }
 
 // ---------------------------------------------------------------- the list
 
-export type DayKey = "overdue" | "today" | "soon" | "none";
-export interface DayGroup<T> { key: DayKey; label: string; items: T[] }
-
-/** The groups of My tasks: Overdue, Today, Upcoming, No date. Inside a dated one the nearest date is first; the rest keep their order. */
-export function dayGroups<T extends { due: string | null }>(tasks: readonly T[], today: string): DayGroup<T>[] {
-  const day = (key: DayKey, label: string): DayGroup<T> => ({ key, label, items: [] });
-  const overdue = day("overdue", "Overdue"), now = day("today", "Today"), soon = day("soon", "Upcoming"), none = day("none", "No date");
-  for (const t of tasks) {
-    const d = dueInfo(t.due, today);
-    (!d ? none : d.tone === "overdue" ? overdue : d.tone === "today" ? now : soon).items.push(t);
-  }
-  const g = [overdue, now, soon, none];
-  for (const x of g) if (x !== none) x.items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
-  return g.filter((x) => x.items.length);
-}
+export type DayKey = DueGroup<unknown>["key"];
 
 /** Every place's tasks in one list, by day; inside a day the ones changed last come first. */
-export const everyGroups = (tasks: readonly EveryTask[], today: string): DayGroup<EveryTask>[] =>
-  dayGroups([...tasks].sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key)), today);
+export const everyGroups = (tasks: readonly EveryTask[], today: string): DueGroup<EveryTask>[] =>
+  dueGroups([...tasks].sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key)), today);
 
 export const FOLD = 8;
 /** What a group shows before "N more". One that is a single row over shows it: the button would take the same room. */

@@ -72,6 +72,7 @@ const button = (name: string | RegExp) => [...root.querySelectorAll<HTMLButtonEl
 const press = async (b: HTMLElement | undefined) => { if (!b) throw new Error("nothing to press"); await act(() => { b.focus(); b.click(); }); await settle(); };
 const rows = () => [...root.querySelectorAll(".mine-title")].map((x) => x.textContent);
 const metas = () => [...root.querySelectorAll(".mine-meta")].map((x) => x.textContent);
+const box = (title: string) => [...root.querySelectorAll<HTMLInputElement>(".mine-row input")].find((i) => i.closest("label")?.textContent === `Finish ${title}`);
 const text = () => root.textContent ?? "";
 
 it("is not there with the lab off: no choice, no other place read, nothing written", async () => {
@@ -82,8 +83,11 @@ it("is not there with the lab off: no choice, no other place read, nothing writt
   expect(h.personOps).toEqual([]);
   await act(() => render(null, root));
   await mount({ workspace: HOME });
-  expect(text()).toContain("Your personal board");
-  expect(h.personOps).not.toContain("set");
+  expect(rows()).toEqual(["Water the plants"]);
+  expect(box("Water the plants")).toBeTruthy();
+  expect(root.querySelector('input[aria-label="Add a task"]')).toBeTruthy();
+  for (const name of ["Here", "Everywhere", "Refresh my tasks"]) expect(button(name)).toBeUndefined();
+  expect(new Set(h.personOps)).toEqual(new Set(["list", "delete"])); // the digest left while it was on is taken away
 });
 
 it("starts an organisation's panel with Here, and puts every place in one list on Everywhere, by day", async () => {
@@ -194,14 +198,33 @@ it("goes at once when the lab is turned off, with every digest", async () => {
   expect(h.person.size).toBe(0);
 });
 
-it("is the panel in a personal workspace, reads the board in front itself and leaves its digest", async () => {
+it("walks the tasks of every place with the arrow keys, Home and End", async () => {
+  await mount(ACME);
+  await press(button("Everywhere"));
+  const key = async (k: string) => { await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const at = () => document.activeElement?.querySelector(".mine-title")?.textContent;
+  root.querySelector<HTMLButtonElement>("button.mine")?.focus();
+  const seen = [at()];
+  for (const k of ["ArrowDown", "ArrowDown", "Home", "End"]) { await key(k); seen.push(at()); }
+  expect(seen).toEqual(["Ship the release", "Frame the print", "Frame the print", "Ship the release", "Frame the print"]);
+});
+
+it("offers the choice in a personal workspace: Here is the board's own list, and its digest is left for the others", async () => {
   await mount({ workspace: HOME });
   expect(rows()).toEqual(["Water the plants", "Ship the release", "Frame the print"]);
   expect(button("Everywhere")?.getAttribute("aria-checked")).toBe("true");
-  await press(button("Here"));
-  expect(rows()).toEqual(["Water the plants"]);
+  expect(root.querySelector(".tb-head-count")?.textContent).toBe("3 open");
   await settle(450);
   expect(h.person.get(digestKey(HOME))).toMatchObject({ total: 1, tasks: [{ id: "h_1", title: "Water the plants" }] });
+  await press(button("Here"));
+  expect(rows()).toEqual(["Water the plants"]);
+  await press(box("Water the plants"));
+  expect(rows()).toEqual([]);
+  expect(button("Undo")).toBeTruthy();
+  await press(button("Everywhere"));
+  expect(rows()).toEqual(["Ship the release", "Frame the print"]);
+  await settle(450);
+  expect(h.person.get(digestKey(HOME))).toMatchObject({ total: 0, tasks: [] });
 });
 
 it("adds to the board in front and says which, and the digest follows", async () => {
@@ -211,17 +234,35 @@ it("adds to the board in front and says which, and the digest follows", async ()
   await act(() => { input.value = "Buy soil"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   await settle(450);
-  expect(h.toast).toHaveBeenCalledWith("Task added in Home.");
+  expect([...root.querySelectorAll("[role=status]")].map((s) => s.textContent)).toContain("Buy soil was added in Home.");
   expect(rows()).toContain("Buy soil");
   expect(JSON.stringify(h.person.get(digestKey(HOME)))).toContain("Buy soil");
   expect(JSON.stringify(h.person.get(digestKey(SIDE)))).not.toContain("Buy soil");
 });
 
-it("never makes a first board by looking", async () => {
+it("counts nothing of a board nobody has used yet, and makes none by looking from elsewhere", async () => {
   h.kv.clear();
+  await mount(ACME);
+  await press(button("Everywhere"));
+  expect([...h.kv.keys()].filter((k) => k.includes(personalKey(HOME)))).toEqual([]);
+  await act(() => render(null, root));
   await mount({ workspace: HOME });
+  expect(rows()).toEqual(["Ship the release", "Frame the print"]);
   await settle(450);
-  expect([...h.kv.keys()]).toEqual([]);
+  expect(h.person.get(digestKey(HOME))).toMatchObject({ total: 0, tasks: [] });
+});
+
+it("says the board in front could not be read, keeps the rest, and reads it again", async () => {
+  const saved = h.kv.get(`${HOME}|${personalKey(HOME)}`), get = h.kv.get.bind(h.kv);
+  const refused = vi.spyOn(h.kv, "get").mockImplementation((k) => { if (k === `${HOME}|${personalKey(HOME)}`) throw new Error("Mini is locked."); return get(k); });
+  try {
+    await mount({ workspace: HOME });
+    expect(root.querySelector(".every-failed")?.textContent).toContain("Could not read Home.");
+    expect(rows()).toEqual(["Ship the release", "Frame the print"]);
+  } finally { refused.mockRestore(); }
+  expect(saved).toBeTruthy();
+  await press(button("Try again to read Home"));
+  expect(rows()).toContain("Water the plants");
 });
 
 it("still lists the board in front, and says why, when the workspaces cannot be listed", async () => {
@@ -237,7 +278,7 @@ it("shows no choice of one, and says so when nothing is open", async () => {
   h.kv.set(`${HOME}|${personalKey(HOME)}`, board([]));
   await mount({ workspace: HOME });
   expect(button("Everywhere")).toBeUndefined();
-  expect(text()).toContain("Nothing open here");
+  expect(text()).toContain("Nothing open");
 });
 
 it("says once that it is offline when no organisation can be read", async () => {

@@ -1,19 +1,15 @@
-// My tasks everywhere (Labs, off by default): the open tasks of every workspace the person has, in one list by day. In an
-// organisation it is the other half of My tasks ("Here | Everywhere"); in a personal workspace it is the panel itself.
+// My tasks everywhere (Labs, off by default): the open tasks of every workspace the person has, in one list by day. It is
+// the other half of My tasks ("Here | Everywhere"), in an organisation (MyTasks.tsx) and in a personal workspace (PersonalTasks.tsx).
 // What each place holds is read by useEverywhere.ts and put together by everywhere.ts.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { AVATAR_COLORS, Badge, Button, Chip, ChipGroup, Dot, Empty, Icon, IconButton, Segmented, Skeleton, inShell, useListMotion } from "@mini/kit";
-import { dayString, dueInfo, explain } from "./core";
+import { AVATAR_COLORS, Badge, Button, Chip, ChipGroup, Dot, Empty, Icon, Segmented, Skeleton, useListMotion } from "@mini/kit";
+import { dueInfo } from "./core";
 import type { Ctx } from "./core";
-import { CHIPS_FROM, contextOf, everyGroups, folded, listed, nameHere, onThisBoard, placeColours, placeLabels, placesWithTasks } from "./everywhere";
+import { CHIPS_FROM, contextOf, everyGroups, folded, listed, onThisBoard, placeColours, placeLabels, placesWithTasks } from "./everywhere";
 import type { DayKey, EveryTask, Source } from "./everywhere";
-import { personalBoard } from "./personal";
-import { tellRecipes } from "./tellRecipes";
-import { telling } from "./tellRoutines";
-import { useEverywhere } from "./useEverywhere";
 import type { Everywhere, Where } from "./useEverywhere";
-import { viewStore } from "./viewStore";
+import { walkRows } from "./walkRows";
 
 const tasksOf = (every: Everywhere): EveryTask[] => every.sources.flatMap((s) => every.read(s).tasks);
 export const countEverywhere = (every: Everywhere): number => tasksOf(every).length;
@@ -66,7 +62,8 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
   const open = (t: EveryTask) => mini.ui.openView({ view: "main", params: { task: t.id }, ...(onThisBoard(t, ctx) ? {} : { context: contextOf(t) }) });
 
   return (
-    <div ref={box} class="panel-scroll every" tabIndex={-1}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it
+    <div ref={box} class="panel-scroll every" tabIndex={-1} onKeyDown={(e) => walkRows(e, box.current)}>
       <p class="sr-only" role="status">{settled ? `${tasks.length} open ${tasks.length === 1 ? "task" : "tasks"}` : ""}</p>
       {chips && (
         <ChipGroup label="Show one place" class="every-chips">
@@ -90,8 +87,7 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
       ))}
       {wait && <div class="panel-skel" role="status" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div class="every-gap" /><Skeleton width="40%" height={9} /></div>)}</div>}
       {settled && !tasks.length && !failed.length && <Empty icon="check"
-        title={every.where === "everywhere" ? "Nothing open anywhere" : "Nothing open here"}
-        sub={every.where === "everywhere" ? "Open tasks from all your workspaces show up here." : "Open tasks on this workspace's board show up here."} />}
+        title="Nothing open anywhere" sub="Open tasks from all your workspaces show up here." />}
       {groups.map((g) => (
         <div key={g.key}>
           <div class="sec" data-flip-key={`sec:${g.key}`}>{g.label}<Badge>{g.items.length}</Badge></div>
@@ -101,7 +97,7 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
               <div key={t.key} data-flip-key={t.key}><button type="button" class="mine" title={onThisBoard(t, ctx) ? undefined : `Opens in ${name}. This window moves there.`} onClick={() => open(t)}>
                 <span class="every-dot" aria-hidden="true">{dot(t.place.key)}</span>
                 <span class="mine-main">
-                  <span class="mine-title">{t.title}</span>
+                  <span class="mine-title" title={t.title}>{t.title}</span>
                   <span class="mine-meta"><span class="ell">{[name, t.project?.name, t.column].filter(Boolean).join(" · ")}</span>{d && <><span class="mine-sep"> · </span><span class={`due ${d.tone}`}>{d.label}</span></>}</span>
                 </span>
                 <Icon name="right" size={12} />
@@ -114,50 +110,6 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
       {!wait && loading.length > 0 && <p class="every-note" role="status">Reading {listed(loading.map((r) => r.source.name))}…</p>}
       {more.map((r) => <p key={r.source.key} class="every-note">{r.source.name} has {r.more} more open {r.more === 1 ? "task" : "tasks"} on its board.</p>)}
       {never.length > 0 && <p class="every-note">Not here yet: {listed(never.map((r) => r.source.name))}. Open the board there once and its tasks show here.</p>}
-    </div>
-  );
-}
-
-/** My tasks in a personal workspace: this board's open tasks, and every other place's. */
-export function MyTasksPersonal({ ctx }: { ctx: Ctx }) {
-  const every = useEverywhere(ctx);
-  const api = useMemo(() => telling(personalBoard(viewStore(ctx.workspace), ctx).api, tellRecipes), [ctx.workspace]);
-  const [text, setText] = useState("");
-  const [adding, setAdding] = useState(false);
-  const busy = useRef(false);
-  const name = every.where === "everywhere" ? nameHere(every.places, ctx) : "";
-  const words = name ? `Add a task in ${name}` : "Add a task";
-  useEffect(() => { try { mini.ui.setTitle("My tasks", "Board"); } catch { /* not hosted */ } }, []);
-  const add = async (draft: string) => {
-    if (!draft.trim() || busy.current) return;
-    busy.current = true;
-    setAdding(true);
-    try {
-      await api.createTask({ title: draft.trim() });
-      setText((now) => (now === draft ? "" : now));
-      mini.ui.toast(name ? `Task added in ${name}.` : "Task added.");
-      every.refresh();
-    } catch (e) { mini.ui.toastError(explain(e)); }
-    finally { busy.current = false; setAdding(false); }
-  };
-  const count = countEverywhere(every);
-  return (
-    <div class="tb mini-root panel">
-      <div class="panel-head">
-        {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
-        {count > 0 && <Badge>{count}</Badge>}
-        <WhereChoice every={every} />
-        <span class="grow" />
-        <IconButton icon="refresh" label="Refresh my tasks" onClick={every.refresh} />
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
-      </div>
-      <div class="panel-add">
-        <input class="inp" aria-label={words} placeholder={words} value={text} maxLength={200} readOnly={adding} aria-busy={adding}
-          onInput={(e) => setText(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return; e.preventDefault(); void add(e.currentTarget.value); }} />
-      </div>
-      <WhereNote every={every} />
-      <EverywhereList every={every} ctx={ctx} today={dayString(new Date())} />
     </div>
   );
 }

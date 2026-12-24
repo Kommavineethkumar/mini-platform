@@ -7,8 +7,9 @@ answers for all of them, in one list.
 ## What the person sees
 
 * **Here | Everywhere** in the panel's head, only when there is more than one place to look. The choice is remembered on this device
-  for each workspace: a personal workspace starts with Everywhere, an organisation's with Here.
-* **By day first**: Overdue, Today, Upcoming, No date, as in My tasks. A group folds after eight rows. Each row has a coloured dot and
+  for each workspace: a personal workspace starts with Everywhere, an organisation's with Here. **Here** is My tasks as it is without
+  the lab (`MyTasks.tsx`, `PersonalTasks.tsx`), so finishing a task in place and handing work over are there.
+* **By day first**: Overdue, Today, Upcoming, No date, as in My tasks. A group folds after eight rows. The arrow keys, Home and End go from task to task. Each row has a coloured dot and
   the name of its workspace (and project). The organisation's name is added only where two places share a name.
 * **A chip for each place**, with a count, once three or more places have tasks. Pressing one shows only that place; again shows all.
 * **A press opens the task on its own board.** The shell's `openView` with a `context` moves the window to that workspace, for a
@@ -23,7 +24,7 @@ answers for all of them, in one list.
 | --- | --- | --- |
 | Which workspaces there are | `storage.person` op `contexts` | no |
 | An organisation, once for each account | `GET /orgs/{org}/tasks?assignee=me` as that account | in the view's memory only |
-| The personal board in front | its own `storage.kv` value | as always |
+| The personal board in front | the list My tasks reads itself | as always |
 | Another personal board | its digest in `storage.person` | on this device |
 
 Each place is asked by itself, with 20 seconds to answer. One that fails says so by name with Try again; the others show
@@ -53,4 +54,5 @@ meanwhile. What was read before stays, unless the portal says it is not the pers
 ## Files
 
 `everywhere.ts` (pure: places, digests, merging, names), `digest.ts` (keeping digests), `viewDigest.ts` and `boardStore` in
-`worker.ts` (the two sides), `useEverywhere.ts` (reading), `EverywhereList.tsx` (the list, and the panel in a personal workspace).
+`worker.ts` (the two sides), `useEverywhere.ts` (reading), `EverywhereList.tsx` (the list), `walkRows.ts` (its arrow
+keys, shared with My tasks). The day groups are `dueGroups.ts`, one for every list of My tasks.
