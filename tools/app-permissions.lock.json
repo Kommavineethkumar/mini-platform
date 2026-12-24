@@ -465,6 +465,23 @@
       }
     }
   },
+  "dev.mini.tables": {
+    "version": "0.3.0",
+    "permissions": {
+      "host.fs": {
+        "mode": "rw",
+        "roots": [
+          "${workspace}"
+        ]
+      },
+      "model": {},
+      "shell.sidebar": {
+        "create": "Open a table",
+        "privacy": "private"
+      },
+      "storage.kv": {}
+    }
+  },
   "dev.mini.teamboard": {
     "version": "1.11.0",
     "permissions": {

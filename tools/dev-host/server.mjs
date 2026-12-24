@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, existsSync, realpathSync, renameSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -249,9 +249,28 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const data = bytes.toString(a.encoding === "base64" ? "base64" : "utf8");
         return ranged ? { size: st.size, offset, length: actual, eof: offset + actual >= st.size, content: data, data, encoding: a.encoding === "base64" ? "base64" : "utf8" } : { content: data };
       }
-      case "host.fs/write": { const p = confine(app, a.path, true); if (a.createDirs) mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, a.content, a.encoding === "base64" ? "base64" : "utf8"); return {}; }
+      // As crates/mini-caps/src/fs.rs: `create` never writes over a file, `append` adds to one, and `rename` replaces a file only with `overwrite`.
+      case "host.fs/write": case "host.fs/create": {
+        const p = confine(app, a.path, true);
+        if (a.createDirs) mkdirSync(dirname(p), { recursive: true });
+        if (op === "create" && existsSync(p)) throw new CapError(409, "conflict", "a file with that name already exists");
+        writeFileSync(p, a.content, { encoding: a.encoding === "base64" ? "base64" : "utf8", flag: op === "create" ? "wx" : a.append ? "a" : "w" });
+        return {};
+      }
+      case "host.fs/rename": {
+        const from = confine(app, a.from ?? a.path, true), to = confine(app, a.to, true);
+        if (!existsSync(from)) throw new CapError(404, "not_found", "nothing to rename at that path");
+        if (from !== to && existsSync(to) && (!a.overwrite || statSync(from).isDirectory() || statSync(to).isDirectory())) throw new CapError(409, "conflict", "something already exists at the destination (pass overwrite to replace a file)");
+        renameSync(from, to);
+        return { ok: true };
+      }
       case "host.fs/list": { const p = confine(app, a.path); return { entries: readdirSync(p, { withFileTypes: true }).map((d) => { const st = statSync(join(p, d.name)); return { name: d.name, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }) }; }
-      case "host.fs/stat": { const st = statSync(confine(app, a.path)); return { kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs) }; }
+      case "host.fs/stat": {
+        const p = confine(app, a.path);
+        if (!existsSync(p)) return { exists: false };
+        const st = statSync(p);
+        return { exists: true, kind: kindOf(st), size: st.size, mtime: Math.round(st.mtimeMs), readonly: !(st.mode & 0o222) };
+      }
       case "host.fs/mkdir": mkdirSync(confine(app, a.path, true), { recursive: true }); return {};
       case "host.fs/remove": rmSync(confine(app, a.path, true), { recursive: !!a.recursive, force: false }); return {};
       case "host.pty/spawn": {
