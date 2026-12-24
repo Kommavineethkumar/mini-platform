@@ -20476,14 +20476,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "c32ee63abb1e4a43e6632757e2beac713e60a2e159d375dde220bf2b50f4e8dc",
     "size": 220689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26900,14 +26900,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32550,14 +32550,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "2a71c8f2fb9f1ab8dcb39c4bf45bbcdd98a0c531034510e835345510ba7c4438",
     "size": 243876,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -39958,14 +39958,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "sha256": "90c5598e45e0dde6f09f3d42230f7ae85d8ae1949bcd5859bfa0aec63b423355",
     "size": 703354,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42376,14 +42376,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.2.0",
-    "sha256": "383318ca3e9350fadf75b774ba89fe808fe3184444766fa8fdef515576eccc83",
-    "size": 259303,
+    "version": "0.3.0",
+    "sha256": "35b3b53980edf6ade13108e767f850984eb2454286be80f34cc11e1612d3deed",
+    "size": 278152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42586,6 +42586,104 @@
           "preview": {
             "kind": "text",
             "template": "Makes one contact of two; Undo splits them again"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.links.v1",
+          "title": "List who is connected",
+          "description": "Which of your contacts belong together, and what they are to each other. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.v1",
+          "title": "Connect two people",
+          "description": "Notes that two people belong together and what the one is to the other, such as a partner or a child. The other can be a contact or a name only. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "of": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "word": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "of"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Connects two people on this device; Undo takes it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.disconnect.v1",
+          "title": "Take off a connection",
+          "description": "Takes off what connects two people. Both contacts stay. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes off the connection; both contacts stay, and Undo puts it back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.connect.card.v1",
+          "title": "Add a connected person",
+          "description": "Makes a contact of someone who was only a name on another contact's page, and keeps them connected. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the person as a contact on this device; Undo makes them a name again"
           },
           "handler": "worker"
         },
@@ -48566,14 +48664,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "sha256": "300e7a96bb19f73e5e55786478c9c5d32e551e69355c783f0dbf02c245e655cd",
     "size": 342439,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

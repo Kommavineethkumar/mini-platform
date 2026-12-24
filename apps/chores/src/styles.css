@@ -50,6 +50,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .mini-seg .ch-yours { margin-inline-start: var(--sp-15); }
 .chores .ch-notice { color: var(--muted); }
 /* Whose turn it is reads as words; one's own is only heavier, so it needs no colour to be told apart. */
+.ch-away { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ch-days { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .ch-turn { color: var(--ink2); }
 .ch-turn[data-yours] { color: var(--ink); font-weight: var(--fw-semibold); }
 .ch-line { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
