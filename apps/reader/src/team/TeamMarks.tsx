@@ -140,18 +140,18 @@ function ShareDialog({ st, title, onClose, onDone }: { st: TeamState; title: str
     <Dialog title={`Share highlights with ${st.where}`} width={460} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>{busy ? "Sharing…" : "Share highlights"}</Button></>}>
       <div class="team-ask">
-        <p>Teammates in {st.where} will see:</p>
+        <p class="team-text">Teammates in {st.where} will see:</p>
         <ul class="team-sees">
           <li>the title of this document, “{title}”</li>
           <li>the words of each passage you highlight, up to {LIMITS.quote} characters, and where they are on the page</li>
           <li>the notes you write on them</li>
           <li>your name</li>
         </ul>
-        <p>The file itself is not sent. A code worked out from it goes along, so that Mini can tell when a teammate has the same file. They see your highlights on its pages.</p>
-        <p>Your highlights are the passages you keep in Study. Each new one, and each change to a note, is shared as you make it, until you stop.</p>
+        <p class="team-text">The file itself is not sent. A code worked out from it goes along, so that Mini can tell when a teammate has the same file. They see your highlights on its pages.</p>
+        <p class="team-text">Your highlights are the passages you keep in Study. Each new one, and each change to a note, is shared as you make it, until you stop.</p>
         {n > 0 && (
           <div role="radiogroup" aria-labelledby={head} class="team-which">
-            <p id={head}>What to share</p>
+            <p id={head} class="team-text">What to share</p>
             <Radio name={name} checked={!all} disabled={busy} onChange={() => setAll(false)} label="Only new ones from now on" />
             <Radio name={name} checked={all} disabled={busy} onChange={() => setAll(true)} label={n === 1 ? "The one I have now, too" : `The ${n} I have now, too`} />
           </div>
@@ -200,11 +200,11 @@ function TeamBar({ st, keeps, canShare, ask }: { st: TeamState; keeps: boolean; 
         <Segmented kind="choice" label="Whose highlights to show" value={st.view === "everyone" ? "everyone" : "mine"} onChange={st.setView}
           items={[{ value: "everyone", label: "Everyone" }, { value: "mine", label: "Mine" }]} />
       )}
-      {line && <p>{line}</p>}
-      {st.offline && <p role="status">Not connected right now. {team.mine ? "Changes are shared once the connection is back." : "Teammates' new highlights show once the connection is back."}</p>}
-      {st.left > 0 && <p role="status">{st.left === 1 ? "1 highlight is" : `${st.left} highlights are`} not shared. {FULL(where)}</p>}
-      {st.failed && !st.offline && <p role="status">Couldn't share your last change. <LinkButton size="inline" onClick={st.retry}>Try again</LinkButton></p>}
-      {st.others.length > 0 && st.canWrite && <p><LinkButton size="inline" onClick={() => ask({ kind: "list" })}>{st.others.length === 1 ? "1 other document" : `${st.others.length} other documents`} you share highlights in…</LinkButton></p>}
+      {line && <p class="team-text">{line}</p>}
+      {st.offline && <p role="status" class="team-text">Not connected right now. {team.mine ? "Changes are shared once the connection is back." : "Teammates' new highlights show once the connection is back."}</p>}
+      {st.left > 0 && <p role="status" class="team-text">{st.left === 1 ? "1 highlight is" : `${st.left} highlights are`} not shared. {FULL(where)}</p>}
+      {st.failed && !st.offline && <p role="status" class="team-text">Couldn't share your last change. <LinkButton size="inline" onClick={st.retry}>Try again</LinkButton></p>}
+      {st.others.length > 0 && st.canWrite && <p class="team-text"><LinkButton size="inline" onClick={() => ask({ kind: "list" })}>{st.others.length === 1 ? "1 other document" : `${st.others.length} other documents`} you share highlights in…</LinkButton></p>}
     </section>
   );
 }
@@ -267,7 +267,7 @@ function Replies({ st, to, about }: { st: TeamState; to: string; about: string }
     <div class="team-replies" onClick={(ev) => ev.stopPropagation()}>
       {list.length > seen.length && <LinkButton size="inline" onClick={() => setAll(true)}>Show all {list.length} replies</LinkButton>}
       {seen.length > 0 && (
-        <ul aria-label={`Replies to ${about}`}>
+        <ul class="team-reply-list" aria-label={`Replies to ${about}`}>
           {seen.map((r) => (
             <li key={r.id}>
               <p class="team-who"><Who id={r.by} name={r.by === st.me ? "You" : r.name} />
