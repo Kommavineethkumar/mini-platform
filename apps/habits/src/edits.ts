@@ -181,3 +181,16 @@ export function skipped(h: Habit, day: number, was: Mark, on: boolean, today: nu
   if (h.stopped !== undefined && day >= h.stopped) throw conflict(`You stopped tracking ${h.name}. Start it again first.`);
   return { n: was.n >= planOn(h, day).amount ? 0 : was.n, skip: true };
 }
+
+/** How to take a change back (CONTRACT, "Undo from the bar"): one of Habits' own actions with its input. */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+/**
+ * The way back from a tick or a skip, from what was marked before: a skip takes the place of a tick, and part of an amount is not
+ * nothing. What was counted is taken off again, so what was added since stays. Null when it was so already.
+ */
+export function backTo(h: Habit, date: string, was: Mark, now: Mark, counted: boolean): Undo | null {
+  if (was.n === now.n && was.skip === now.skip) return null;
+  const on = { id: h.id, date }, title = `Put “${h.name}” back as it was`;
+  if (was.skip !== now.skip && (was.skip || was.n === now.n)) return { action: "habits.skip.v1", input: { ...on, skip: was.skip }, title };
+  return { action: "habits.tick.v1", input: { ...on, ...(counted ? { add: was.n - now.n } : { amount: was.n }) }, title };
+}

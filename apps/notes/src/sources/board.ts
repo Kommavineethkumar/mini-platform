@@ -7,6 +7,7 @@ import { atQuote, citesOf, readSource, sourceAtLine } from "./parse";
 const MARKED = /^\s{0,3}(?:>|[-*+]\s|\d{1,9}[.)]\s|\||```|~~~)/;
 /** A line of tags alone files the note; it says nothing on a board. */
 const TAGS = /^(?:#[\p{L}\p{N}_/-]+\s*)+$/u;
+const SAID = /^\s{0,3}>\s?(?:—|–|--)\s*Source:\s*\S/;
 const ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?/;
 
 /** The note's own text with its title taken off, line for line: the title names the board already. A list or a quote is no title. */
@@ -30,6 +31,8 @@ export function noteBoard(text: string, title: string, id?: string): BoardPutInp
   const lines = body(text), cites = citesOf(text), note = id ? parseSource({ kind: "note", id, title }) : null;
   // The line that names a source becomes the way back on the stickies of its quotes, not a sticky.
   for (const c of cites) lines[c.line] = "";
+  // Nor does one that only says it in words ("Source: Harbours · via Canvas", a chat): it is not something the note says.
+  lines.forEach((l, i) => { if (SAID.test(l)) lines[i] = ""; });
   const groups = boardSections(lines.join("\n")).map((s) => ({
     title: s.title || title,
     items: s.items.filter((i) => i.kind !== "text" || !TAGS.test(i.text)).map((i): BoardNote => {

@@ -164,4 +164,23 @@ describe("the cards", () => {
     expect(root.textContent).toContain("Closed. Most picked Blue.");
     expect(button("Blue")).toBeUndefined();
   });
+  it("offers what the inbox does for a look, a task somebody wants back and words that ask nothing", async () => {
+    const look = { ...ask, good: true as const }, back = { ...ask, id: "t-4", take: true as const, back: true as const, read: undefined }, told = { ...ask, id: "t-5", nod: "Got it" as const };
+    expect(parseTeamDigest(digest([look, told]))).toEqual(digest([look, told]));
+    expect(parseTeamDigest(digest([{ ...told, nod: "Buy now" } as unknown as TeamEntry]))?.items[0]).not.toHaveProperty("nod");
+    await show(digest([look, back, told] as TeamEntry[]));
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Looks good", "Reply", "Mark read", "Give back", "I still have this", "Reply", "Got it", "Reply", "Mark read"]);
+    for (const name of ["Looks good", "Give back", "Got it"]) await act(async () => { button(name).click(); });
+    expect(sent.map((w) => [w.item, w.press])).toEqual([["t-3", "good"], ["t-4", "back"], ["t-5", "nod"]]);
+    expect(sent.map((w) => parseTeamWire(w)?.press)).toEqual(["good", "back", "nod"]);
+  });
+  it("says who is done with what, to open or to put away", async () => {
+    const done: TeamEntry = { id: "t-6", kind: "done", who: "Ben", title: "Guest list", app: "Notes", at: Date.now() - 60_000 };
+    expect(parseTeamDigest(digest([done]))).toEqual(digest([done]));
+    await show(digest([done]));
+    expect(root.querySelector("article")?.getAttribute("aria-label")).toBe("Ben is done with this: Guest list in Notes");
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Open on computer", "OK"]);
+    await act(async () => { button("OK").click(); });
+    expect(sent).toEqual([{ team: 1, item: "t-6", press: "later", cmd: "c1" }]);
+  });
 });

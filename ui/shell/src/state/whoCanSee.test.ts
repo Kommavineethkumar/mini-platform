@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Member } from "./newHere";
-import { askDraft, findSeers, summary, whoCanLift, whoSees, whyLook, type Lists } from "./whoCanSee";
+import { askDraft, deedDone, deedMeans, deedWords, deedsFor, findSeers, manages, summary, whoCanLift, whoSees, whyLook, type Lists } from "./whoCanSee";
 
 const m = (userId: string, role = ""): Member => ({ userId, name: userId[0].toUpperCase() + userId.slice(1), role });
 const lists = (over: Partial<Lists> = {}): Lists => ({ runs: [m("olga", "owner")], guests: new Set(), leaving: new Set(), workspace: [m("asha", "admin"), m("ben", "member"), m("vic", "viewer")], project: null, ...over });
@@ -63,5 +63,48 @@ describe("who can give more", () => {
     expect(whyLook("project", names)).toContain("Whoever manages the project can change that.");
     expect(askDraft("Atlas", "project", "Launch plan")).toBe("Hi, I can look at Atlas but not change it. Could you let me? I would like to work on “Launch plan”.");
     expect(askDraft("Atlas", "guest")).toBe("Hi, I can look at Atlas but not change it, because I am a guest. Could you let me?");
+  });
+});
+
+describe("what a manager can do about it", () => {
+  const words = (l: Lists, me: string, id: string, n = names) => deedsFor(l, n, me, id).map((d) => deedWords(d, n, n.isProject ? "Atlas" : "Design"));
+  it("is for whoever manages the place, about other people, and never about somebody who runs it", () => {
+    const l = lists();
+    expect(words(l, "asha", "vic")).toEqual(["Let Vic change things here", "Take Vic out of Design…"]);
+    expect(words(l, "olga", "ben")).toEqual(["Let Ben only look", "Take Ben out of Design…"]);
+    for (const [me, id] of [["ben", "vic"], ["vic", "ben"], ["asha", "asha"], ["olga", "asha"], ["asha", "olga"]]) expect([me, id, words(l, me, id)]).toEqual([me, id, []]);
+    expect(manages(lists({ guests: new Set(["asha"]) }), "asha", "workspace")).toBe(false);
+    expect(manages(lists({ leaving: new Set(["olga"]) }), "olga", "workspace")).toBe(false);
+  });
+  it("offers in a project only what really comes to something there", () => {
+    const l = lists({ project: [m("pia", "manager"), m("ben", "viewer"), m("zoe", "member"), m("vic", "member")] });
+    // Ben sees it through the workspace too, so taking him off the project's own list would change nothing.
+    expect(words(l, "pia", "ben", inProject)).toEqual(["Let Ben change things here"]);
+    expect(words(l, "pia", "zoe", inProject)).toEqual(["Let Zoe only look", "Take Zoe out of Atlas…"]);
+    // Vic is a viewer in the whole workspace: that is not Pia's to change, and Asha is told how far it goes.
+    expect(words(l, "pia", "vic", inProject)).toEqual([]);
+    expect(words(l, "asha", "vic", inProject)).toEqual(["Let Vic change things in all of Design"]);
+    // A viewer twice is lifted in both, by somebody who may do both.
+    const twice = lists({ project: [m("pia", "manager"), m("vic", "viewer")] });
+    expect(words(twice, "pia", "vic", inProject)).toEqual([]);
+    expect(deedsFor(twice, inProject, "asha", "vic")).toEqual([{ kind: "let", at: "workspace", user: "vic", name: "Vic", steps: [{ at: "workspace", was: "viewer", role: "member" }, { at: "project", was: "viewer", role: "member" }] }]);
+    // Somebody in the workspace only is on no list of the project's.
+    expect(words(lists({ project: [] }), "asha", "ben", inProject)).toEqual([]);
+  });
+  it("takes a guest out, and lets only who runs the organisation make them a member", () => {
+    const l = lists({ workspace: [m("asha", "admin"), m("gia", "member"), m("gus", "viewer")], guests: new Set(["gia", "gus"]) });
+    expect(words(l, "asha", "gia")).toEqual(["Take Gia out of Design…"]);
+    expect(words(l, "olga", "gia")).toEqual(["Make Gia a member of Acme…", "Take Gia out of Design…"]);
+    // As a member he would still be a viewer here, so that is not what would let him change things.
+    expect(words(l, "olga", "gus")).toEqual(["Take Gus out of Design…"]);
+  });
+  it("asks before the two that go further, and says what came of each", () => {
+    const [join, out] = deedsFor(lists({ workspace: [m("gia", "member")], guests: new Set(["gia"]) }), names, "olga", "gia");
+    expect(deedMeans(join, names, "Design")?.title).toBe("Make Gia a member of Acme?");
+    expect(deedMeans(out, names, "Design")?.body).toContain("Gia can no longer open it");
+    expect([join, out].map((d) => deedDone(d, names, "Design"))).toEqual(["Gia is a member of Acme now", "Gia is out of Design"]);
+    const [let_] = deedsFor(lists(), names, "asha", "vic");
+    expect(deedMeans(let_, names, "Design")).toBeNull();
+    expect(deedDone(let_, names, "Design")).toBe("Vic can change things in Design now");
   });
 });

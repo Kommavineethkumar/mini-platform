@@ -454,7 +454,7 @@ export default defineWorker<Actions>({
 
   async "spending.widget.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);
-    const { book, months } = await read(ctx, [month]);
-    return monthWidget(months.get(month) ?? [], book, now);
+    const last = previousMonth(month), { book, months } = await read(ctx, [month, last]);
+    return monthWidget(months.get(month) ?? [], book, now, months.get(last) ?? []);
   },
 });
