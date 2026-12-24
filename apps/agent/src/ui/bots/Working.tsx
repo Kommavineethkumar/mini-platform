@@ -29,7 +29,7 @@ function Piece({ c, s, piece }: { c: Controller; s: UiState; piece: StartedPiece
   const going = startedGoing(piece);
   const body = (
     <>
-      <BotFaceOf s={s} id={piece.botId} otherwise={<Icon name={piece.kind === "helper" ? "cpu" : "users"} size={13} color="var(--agent)" />} />
+      <BotFaceOf s={s} id={piece.botId} otherwise={<Icon name={piece.kind === "helper" ? "cpu" : "users"} size={14} color="var(--agent)" />} />
       <span class="bot-working-title">{piece.title}</span>
       <span class="bot-working-who">{doneBy(piece)}</span>
       <span class="bot-working-state">{startedLine(piece)}</span>
