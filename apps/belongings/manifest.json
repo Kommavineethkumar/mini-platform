@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.belongings",
   "name": "Belongings",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2289,6 +2289,313 @@
         "kind": "text",
         "template": "Deletes for good all deleted things and photos. This cannot be undone"
       }
+    },
+    {
+      "id": "belongings.import.v1",
+      "title": "Import a list of belongings",
+      "description": "Adds up to 100 things from a file. A thing with the same name, maker, model and serial number as one in the list is not added again. Belongings uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single thing, use Add a belonging.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The file's name, to show the person."
+          },
+          "things": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What it is, like “Washing machine”",
+                  "maxLength": 200
+                },
+                "place": {
+                  "type": "string",
+                  "description": "Where it is kept, like Kitchen or Garage",
+                  "maxLength": 200
+                },
+                "maker": {
+                  "type": "string",
+                  "description": "Like Bosch",
+                  "maxLength": 200
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Like WAN28281GB",
+                  "maxLength": 200
+                },
+                "serial": {
+                  "type": "string",
+                  "description": "Serial number",
+                  "maxLength": 200
+                },
+                "bought": {
+                  "type": "string",
+                  "description": "The day it was bought: YYYY-MM-DD, “today” or “yesterday”"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The shop it came from",
+                  "maxLength": 200
+                },
+                "price": {
+                  "type": "number",
+                  "description": "What it cost, in the app's currency, without a sign",
+                  "minimum": 0
+                },
+                "returnDays": {
+                  "type": "integer",
+                  "description": "How many days after buying it can be returned. Needs “bought”",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "returnUntil": {
+                  "type": "string",
+                  "description": "Or the last day itself, YYYY-MM-DD"
+                },
+                "warrantyMonths": {
+                  "type": "integer",
+                  "description": "How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”",
+                  "minimum": 0,
+                  "maximum": 600
+                },
+                "warrantyUntil": {
+                  "type": "string",
+                  "description": "Or the last day itself, YYYY-MM-DD"
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Anything else worth knowing",
+                  "maxLength": 4000
+                },
+                "lent": {
+                  "type": "object",
+                  "description": "Who has it now.",
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "A date like 2026-11-02."
+                    },
+                    "back": {
+                      "type": "string",
+                      "description": "A date like 2026-11-02."
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "since"
+                  ]
+                },
+                "gone": {
+                  "type": "string",
+                  "description": "The day it was sold or gone, like 2026-11-02."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "things"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The id each thing got, in the order given, or null for one that is there already."
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Belongings' own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the things from {name}; Undo takes them back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.photo.v1",
+      "title": "Import a photo of a belonging",
+      "description": "Adds a photo from a file to a thing the same import added. Belongings uses it for its Import window.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import the thing came with."
+          },
+          "id": {
+            "type": "string",
+            "description": "The thing's id."
+          },
+          "photo": {
+            "type": "string",
+            "description": "A JPEG picture as a data address, under 350 KB",
+            "maxLength": 500000
+          },
+          "thumb": {
+            "type": "string",
+            "description": "The same as a small square, under 8 KB",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "import",
+          "id",
+          "photo",
+          "thumb"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "added"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a photo to an imported thing"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.last.v1",
+      "title": "See the last import of belongings",
+      "description": "Tells which file was imported last and how many things it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              },
+              "things": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "at",
+              "things"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "belongings.import.undo.v1",
+      "title": "Take back an import of belongings",
+      "description": "Removes the things one import added, with the photos that came along. Things the person changed since then stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from Import a list of belongings or See the last import."
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the things that import added, except the ones changed since"
+      },
+      "handler": "worker"
     },
     {
       "id": "belongings.currency.set.v1",
