@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { opens, watchHostQuiet } from "./hostQuiet";
 import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
@@ -2583,9 +2584,11 @@ export async function init() {
 
   /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
   let newSession = false;
+  // Only for the Mini on this computer: over a network a slow answer is the network's.
+  const quiet = /^http:\/\/(127\.|localhost\b|\[::1\])/.test(hostUrl()) ? watchHostQuiet({ ask: () => api.status(), sure: () => opens(eventsUrl(hostUrl(), shellToken()), 1_500) }) : undefined;
   const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
-    onEvent: handleEvent,
+    onEvent: (ev) => { quiet?.heard(); handleEvent(ev); },
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {
