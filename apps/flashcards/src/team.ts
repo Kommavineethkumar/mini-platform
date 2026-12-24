@@ -28,6 +28,8 @@ export const ownEntry = (id: string): string => `o:${id}`;
 export const byEntry = (id: string): string => `b:${id}`;
 /** Beside it, how many of its cards somebody asks about (checks.ts). */
 export const askedEntry = (id: string): string => `q:${id}`;
+/** Beside it, how many cards of it wait for somebody who knows the answer (wanted.ts). */
+export const openEntry = (id: string): string => `n:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -67,6 +69,8 @@ export interface KnowBy extends Head { day: number }
 export interface Own extends Head { tag: string; day: number; cards: number }
 /** `asked`: how many cards of it wait for somebody to say that they are right, or to change them. */
 export interface Asked extends Head { asked: number }
+/** `open`: how many cards wait for an answer. */
+export interface Open extends Head { open: number }
 export interface TeamCard extends Pair { who: string }
 
 export const TAG = /^[a-z0-9]{6,24}$/;
@@ -82,6 +86,7 @@ export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("o:")) return TAG.test(id.slice(2)) && isHead(v) && typeof v.tag === "string" && TAG.test(v.tag) && isDay(v.day) && Number.isInteger(v.cards) && (v.cards as number) > 0 ? null : "not a round in one's own time";
   if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
   if (id.startsWith("q:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.asked) && (v.asked as number) > 0 ? null : "not how many cards are asked about";
+  if (id.startsWith("n:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.open) && (v.open as number) > 0 ? null : "not how many cards wait for an answer";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }
