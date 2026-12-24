@@ -1402,7 +1402,7 @@ export function App() {
   const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const lastRow = useRef({ id: "", at: 0, trash: false });
-  const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
+  const files = useNoteFiles({ current, draft, open: sel.kind === "note" || sel.kind === "new", canImport: !room && !readOnly, load, workspace, announce });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]), [sections]);
   useListMotion(rowsRef, keptEntry ? NO_ROWS : rowKeys, { view: [keptEntry?.id, inTrash ? "trash" : "", query, kind, tag, quick, workspace.current, room?.scope.key].join("\u0003") });

@@ -40,7 +40,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
-  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
+  files: Pick<NoteFiles, "exportAs" | "exportSlides" | "print" | "pick">;
   /** Find in this note (labs): opens its bar. Absent: not offered. */
   find?: () => void;
   surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
@@ -81,7 +81,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canKind, find, files.print, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
@@ -120,6 +120,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
           {onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          {/* The menu closes first, so it is not on the paper. */}
+          {files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>}
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           {!long && fileRows}
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
