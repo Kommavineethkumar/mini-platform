@@ -2,7 +2,7 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ruleId, ruleValue, rulesOf, runsOf, type RuleWords } from "@mini/types/teamRules";
+import { ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
@@ -37,8 +37,8 @@ vi.mock("../api/client", async (orig) => {
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
     if (more) { t.commentCount++; return {}; }
     if (method === "PATCH") { const b = portal.before; portal.before = null; b?.(); }
-    const { base, ...body } = sent ?? {}, was = (base as { labels?: unknown } | undefined)?.labels;
-    if (was && JSON.stringify(was) !== JSON.stringify(t.labels ?? [])) throw new m.HostError(409, { code: "conflict", message: "A teammate changed labels." } as never);
+    const { base, ...body } = sent ?? {};
+    for (const [k, was] of Object.entries(base ?? {})) if (k in body && JSON.stringify(was) !== JSON.stringify(t[k] ?? (k === "labels" ? [] : null))) throw new m.HostError(409, { code: "conflict", message: `A teammate changed ${k}.`, detail: { reason: "field_conflict", field: k } } as never);
     if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
     if (method === "DELETE") { delete portal.tasks[id]; return {}; }
     return { task: structuredClone(t), standing: { done: t.column === "done", columnName: NAMES[t.column] ?? t.column } };
@@ -287,6 +287,12 @@ describe("when a step does not go through", () => {
 });
 
 describe("labels", () => {
+  it("leaves a task with whoever a teammate gives it to between the look and the write", async () => {
+    rule("g", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t2");
+    portal.before = () => { (portal.tasks.t2 as Task).assignee = "user:u_zoe"; };
+    await move("t2", "review");
+    expect([portal.tasks.t2?.assignee, did()[0]]).toEqual(["user:u_zoe", ["Not given to Priya: somebody else passed it on meanwhile"]]);
+  });
   it("runs only for a task that has the label, and adds one beside those it has", async () => {
     rule("r", { when: { on: "moved", column: REVIEW, label: "Design" }, does: [{ do: "label", label: "Look" }] }); task("t1", { labels: ["web"] }); task("t2", { labels: ["design", "web"] });
     await move("t1", "review");
@@ -519,6 +525,15 @@ describe("taking it back", () => {
     portal.refuse = {};
     expect(await undoRun(activeTeamScope.value as never, runs()[0] as never)).toBe("What the rule did is taken back");
     expect([portal.tasks.t1?.assignee, runs()[0]?.state]).toEqual([null, "undone"]);
+  });
+  it("does not give back what a teammate passes on in that moment, and does not say it was taken back", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1");
+    await move("t1", "review");
+    portal.before = () => { (portal.tasks.t1 as Task).assignee = "user:u_zoe"; };
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
+    expect(toasts.value.at(-1)?.text).toBe("Nothing was taken back: somebody has changed it since");
+    expect(runs().map((r) => [r.state, undoable(r)])).toEqual([["done", false]]);
   });
   it("leaves what somebody has worked on since", async () => {
     rule("r", ALL); task("t1");

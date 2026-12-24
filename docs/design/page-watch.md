@@ -347,6 +347,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| Something else done by itself | The row's own menu: When it changes, do…, where Recipes is installed ([recipes-page-change.md](recipes-page-change.md#ready-made-ones)) |
 | A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
 | A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |

@@ -258,7 +258,7 @@ export function withNames<T extends RuleWords>(r: T, place: { columns: readonly 
 /** What this person just did to a task, from the Portal's events of a few seconds, and the task as it is after them. */
 export interface TaskDid {
   added: boolean; moved: boolean; given: boolean;
-  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; labels?: readonly string[]; milestone?: string | null; /** The day it is due. */ due?: string | null; /** A rule added it. */ made?: boolean };
+  now: { column: string; done: boolean; /** The person who has it. */ assignee: string | null; /** The bot that has it, by its address. */ bot?: string | null; /** Who has it in words alone, from before bots had an address. */ words?: string | null; labels?: readonly string[]; milestone?: string | null; /** The day it is due. */ due?: string | null; /** A rule added it. */ made?: boolean };
 }
 /** A rule for one label leaves every task without it. */
 export const labelFits = (w: When, labels: readonly string[] | undefined): boolean => { const l = whenLabel(w); return !l || hasLabel(labels, l); };
@@ -293,6 +293,9 @@ export const fitsMoment = (w: When, d: Moment, app: string): boolean => w.on ===
 export const needless = (s: Step, now: TaskDid["now"] | null): boolean => (!now ? false : s.do === "give" || s.do === "hand" ? s.to.id === now.assignee : s.do === "move" ? s.column.id === now.column : s.do === "label" ? hasLabel(now.labels, s.label) : s.do === "due" ? !!now.due : s.do === "task" && !!now.made);
 
 // ---------------------------------------------------------------- what a rule did
+
+/** The same rule has the same id whoever adds it, so two people who add it at once have it once. */
+export const sameId = (r: RuleWords): string => shortHash(JSON.stringify([r.when, r.does]));
 
 /** What to undo of a step: the task it added, the item it put on the shelf, or how the task was. */
 export type Back =

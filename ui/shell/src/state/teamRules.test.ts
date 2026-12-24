@@ -1,6 +1,6 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
 import { appChoices, appsOf, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
@@ -224,6 +224,10 @@ describe("what rules did", () => {
     expect(oldRuns(all, now).map((e) => e.id)).toHaveLength(10);
     expect(oldRuns(all, now)).not.toContainEqual(expect.objectContaining({ id: "run-0" }));
     expect(oldRuns([entry("run-old", run(), "u_ben", now - RUNS_MS - 1), entry("junk", 5, "u_ben", now)], now).map((e) => e.id)).toEqual(["run-old", "junk"]);
+  });
+  it("gives a rule the same id whoever adds it", () => {
+    expect(sameId(rule())).toBe(sameId(rule()));
+    expect(sameId(rule())).not.toBe(sameId(rule({ when: { on: "added" } })));
   });
   it("remembers what it did in the last day, however much that is, for a Mini that sees to it later", () => {
     const now = 100 * RUNS_MS, all = Array.from({ length: 300 }, (_, i) => entry(`run-${i}`, run(), "u_ben", now - i * 60_000, i + 1));
