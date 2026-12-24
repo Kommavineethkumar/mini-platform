@@ -1414,7 +1414,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         let raw = axum::body::Bytes::from(serde_json::to_vec(&payload).unwrap_or_default());
         let etag = format!("\"{}\"", &crate::state::sha256_hex(&raw)[..16]);
         let gz = if raw.len() >= 1024 {
-            assets::gzip_maybe_offload(raw.clone()).await.filter(|g| g.len() < raw.len())
+            assets::gzip_to_keep(raw.clone()).await.filter(|g| g.len() < raw.len())
         } else {
             None
         };

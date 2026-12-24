@@ -87,10 +87,21 @@ END
     embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required().unwrap();
 }
 
-/// asInvoker (no UAC prompt, no file virtualisation), Windows 10/11 and long paths. DPI awareness is set by the window
-/// library at run time, so it is not repeated here.
+/// asInvoker (no UAC prompt, no file virtualisation), Windows 10/11 and long paths.
+///
+/// * Common Controls 6: without this line a message box or a folder dialog is drawn in the Windows 95 style.
+/// * DPI awareness from the first instruction: the window library (tao) also sets it, but only when the event loop starts,
+///   and Windows stretches (blurs) what was shown before that. tao's own call then fails with "access denied", which it
+///   ignores. Systems before 1703 read `PerMonitor`, and before 1607 `dpiAware`.
+/// * UTF-8 as the process code page, so C code that opens a file by an 8-bit name finds one called "Zoë.txt". Read by
+///   Windows 10 1903 and later.
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>
@@ -100,8 +111,11 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
     </application>
   </compatibility>
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
-    <windowsSettings xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings">
+    <windowsSettings xmlns:ws1="http://schemas.microsoft.com/SMI/2005/WindowsSettings" xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings" xmlns:ws3="http://schemas.microsoft.com/SMI/2019/WindowsSettings">
+      <ws1:dpiAware>true/pm</ws1:dpiAware>
+      <ws2:dpiAwareness>PerMonitorV2, PerMonitor</ws2:dpiAwareness>
       <ws2:longPathAware>true</ws2:longPathAware>
+      <ws3:activeCodePage>UTF-8</ws3:activeCodePage>
     </windowsSettings>
   </application>
 </assembly>

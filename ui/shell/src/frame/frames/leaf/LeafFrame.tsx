@@ -6,54 +6,46 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The drawer's open/close rules are pure (../drawer.ts).
-import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
-import { Icon, formatShortcut, longTip } from "@mini/kit";
+import { useEffect, useId, useReducer, useRef } from "preact/hooks";
+import { Icon, longTip } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { openApp } from "../../../state/launcher";
-import { focused, itemTitle, openCore } from "../../../state/store";
+import { itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { useOptimisticCurrent } from "../useCurrent";
 import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { useNarrow } from "../narrow";
+import {
+  appStatusLabel,
+  entryHint,
+  paneKind,
+  SCROLL_MARGIN,
+  SplitButton,
+  TabCloseButton,
+  useDismissLayer,
+  useFrameLists,
+  useScrollFade,
+  WorkingStatusPill,
+} from "../shared";
 import { Mark, markOf } from "./marks";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); they come before Apps, the focused app's own lists after. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** The current row keeps this much room above and below it when the lists scroll to show it. */
-const SCROLL_MARGIN = 28;
-/** A kit menu, list or dialog layered over the page (they render through the kit's portal, so they are found by role, not by
- *  place): one opened from inside the drawer takes Escape and focus before the drawer does. Read-only; nothing here draws one. */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-// A menu that has just closed leaves an inert, hidden copy of itself for its exit fade (kit exit.ts); that copy is not a layer, or a
-// second Escape right after the menu closed would be taken as the menu's and never reach the drawer.
-const layerOpen = (): boolean => document.querySelector(LAYERS.split(", ").map((l) => `${l}:not([inert])`).join(", ")) !== null;
 
 // ───────────── rows ─────────────
 
 /** A list's row: the name, which activates the entry; a tab also has a close button. */
 function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
   return (
     <li class="leaf-row" data-st={rowState(e)}>
-      <button type="button" class="leaf-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
+      <button type="button" class="leaf-hit" title={entryHint(e)} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <Mark kind={markOf(e.kind)} />
         <span class="leaf-lb">{e.title}</span>
         {e.kind === "chat" && e.subtitle && <em class="leaf-hint">{e.subtitle}</em>}
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit leaf-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={11} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="leaf-x" size={11} />
     </li>
   );
 }
@@ -63,7 +55,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   const click = props.onClick;
   return (
     <li class="leaf-row" data-st={working ? "working" : needs ? "new" : undefined}>
@@ -124,50 +116,10 @@ function Leaf() {
   const leafId = useId();
   const shut = narrow && !open;
 
-  const f = focused.value;
-  const appId = f?.appId ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  // Tabs and Chats are drawn first, then Apps, then the focused app's own lists, where the mock's Bookmarks stand.
-  const globalLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const ownLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" sits on the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to, so
-  // Chats has its "+" while a Browser is focused.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...globalLists, ...ownLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
+  const { currentKey, activate, globalLists, ownLists, adds, apps, name, context, palette } = useFrameLists();
 
   useIndicator(run, noMark, '.leaf-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
-
-  // More rows than the leaf is tall: they scroll inside it (no scrollbar, as the mock), and the cut edge fades so that reads as "more".
-  useEffect(() => {
-    const box = run.current;
-    if (!box) return;
-    const fade = () => {
-      const more = box.scrollHeight - box.clientHeight > 1;
-      const start = more && box.scrollTop > 1, end = more && box.scrollTop + box.clientHeight < box.scrollHeight - 1;
-      if (start && end) box.dataset.fade = "both"; else if (end) box.dataset.fade = "end"; else if (start) box.dataset.fade = "start"; else delete box.dataset.fade;
-    };
-    fade();
-    box.addEventListener("scroll", fade, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
-    ro?.observe(box);
-    const mo = new MutationObserver(fade);
-    mo.observe(box, { childList: true, subtree: true });
-    return () => { box.removeEventListener("scroll", fade); ro?.disconnect(); mo.disconnect(); };
-  }, []);
+  useScrollFade(run, [], { observeMutations: true });
 
   // The window widening past the narrow width closes the drawer.
   useEffect(() => { send({ type: "resize", width: window.innerWidth }); }, [narrow]);
@@ -187,41 +139,15 @@ function Leaf() {
     if (inLeaf || ((!a || a === document.body) && focusInLeaf.current)) strip.current?.focus();
   }, [narrow]);
 
-  // While open: a press on the stage (anywhere outside the drawer and its button) closes it; so does Escape, which puts focus
-  // back on the strip button, unless something nearer took it (a menu or dialog opened from inside the drawer); and so does
-  // focus leaving for somewhere that is neither the drawer, its button nor a menu or dialog opened from it.
-  // A layout effect, so Escape pressed right after opening already finds its listener (a passive effect waits for a paint).
-  useLayoutEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (nav.current?.contains(t) || strip.current?.contains(t)) return;
-      send({ type: "stage" });
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const handled = e.defaultPrevented || layerOpen();
-      send({ type: "escape", handled });
-      if (handled) return;
-      e.preventDefault();
-      strip.current?.focus();
-    };
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  // Bound on the drawer itself (onFocusOut below), so it always listens on the element that is drawn.
-  const focusOut = (e: FocusEvent) => {
-    if (!open) return;
-    const to = e.relatedTarget;
-    // Focus going nowhere (the window blurring, a press on blank page) is the stage press's business, not this one's.
-    if (!(to instanceof Element)) return;
-    const inside = !!nav.current?.contains(to) || !!strip.current?.contains(to) || !!to.closest(LAYERS);
-    send({ type: "focusout", inside });
-  };
+  const focusOut = useDismissLayer(open, {
+    container: nav,
+    opener: strip,
+    extraInside: strip,
+    ignoreInertLayers: true,
+    onStage: () => send({ type: "stage" }),
+    onEscape: (handled) => send({ type: "escape", handled }),
+    onFocusOut: (inside) => send({ type: "focusout", inside }),
+  });
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
   const section = (l: ChromeList) => (
@@ -276,28 +202,12 @@ export function LeafChrome() {
 
 // ───────────── a pane head: crumb and title, then the field's ruled line ─────────────
 
-/**
- * Shows "Agent is working" as the mock's scrawl while the focused pane's app has a working island entry, for any app (the mock
- * shows it only for the Agent because the Agent is the only app there that publishes one, and in the shell any app can), and
- * never inside the Agent's own pane, which shows its own work.
- */
-function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
-  const entry = frameApps.value.find((a) => a.app.id === item.appId);
-  if (!entry?.working || item.appId === AGENT) return null;
-  const label = `${entry.app.manifest.name} is working`;
-  return (
-    <button type="button" class="frame-hit leaf-status" aria-label={label} title={label} onClick={() => openApp(entry.app)}>
-      <i class="leaf-scrawl" aria-hidden="true" /><span>{label}</span>
-    </button>
-  );
-}
-
 export function LeafPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHeadProps) {
   const app = itemTitle(item).app;
   const view = viewTitle(item);
   const title = view || app;
   const split = useSplit();
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   return (
     <>
       <div class="leaf-head" data-app={kind} onPointerDown={onPointerDown} title="Drag to move this view"
@@ -308,12 +218,8 @@ export function LeafPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
           <span title={longTip(title)}>{title}</span>
         </h2>
         <div class="leaf-tools">
-          {focusedPane && <WorkingStatus item={item} />}
-          {split && (
-            <button type="button" class="frame-hit leaf-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-              <Icon name="split" size={18} stroke={1.6} />
-            </button>
-          )}
+          {focusedPane && <WorkingStatusPill item={item} class="leaf-status" marker={<i class="leaf-scrawl" aria-hidden="true" />} />}
+          <SplitButton split={split} class="frame-hit leaf-ib" size={18} stroke={1.6} />
           <MoreActionsButton class="frame-hit leaf-ib">
             <Icon name="more" size={18} stroke={1.6} />
           </MoreActionsButton>

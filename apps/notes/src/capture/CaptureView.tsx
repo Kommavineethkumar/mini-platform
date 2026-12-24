@@ -246,7 +246,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
           <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
           {!r.appended && <div class="muted capture-sm">{r.title}</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
-          {error && <div class="capture-error" role="alert">{error}</div>}
+          {error && <Problem text={error} />}
           <div class="capture-actions">
             {canOpen && <Button kind="primary" onClick={() => { mini.ui.openView({ view: "main", params: { noteId: r.id } }); closeSheet(); }}>Open note</Button>}
             {r.undo && <Button onClick={() => void undo()} disabled={undoing}>Undo</Button>}
@@ -337,7 +337,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
       </details>
 
       {sourceWords(capture) && <p class="muted capture-sm capture-fine">{sourceWords(capture)}</p>}
-      {error && <div class="capture-error" role="alert">{error}</div>}
+      {error && <Problem text={error} />}
 
       <footer class="capture-actions">
         <Button onClick={() => { handoff.finish(); setPhase("cancelled"); closeSheet(); }} disabled={saving}>Cancel</Button>
@@ -345,6 +345,11 @@ function Sheet({ capture, busy, handoff, setHeading }: {
       </footer>
     </div>
   );
+}
+
+/** What went wrong, marked with an icon and a box as well as the colour. */
+function Problem({ text }: { text: string }) {
+  return <div class="capture-error" role="alert"><Icon name="warn" size={12} /><span>{text}</span></div>;
 }
 
 /** The view opened with nothing to save (from the Library, or a reload after the hand-off was used). */
@@ -405,7 +410,7 @@ function NotePicker({ store, value, onPick, disabled }: { store: CaptureStore; v
       <Field ariaLabel="Search notes" placeholder="Search notes" icon="search" value={query} onInput={setQuery} disabled={disabled} />
       <fieldset class="capture-rows" ref={list} aria-label={query.trim() ? "Matching notes" : "Recent notes"}>
         {rows === null ? <div class="muted capture-sm capture-empty">Loading notes</div>
-          : failed ? <div class="capture-error" role="alert">{failed}</div>
+          : failed ? <Problem text={failed} />
           : rows.length === 0 ? <div class="muted capture-sm capture-empty">{query.trim() ? "No note matches that." : "No notes yet. Save this as a new note."}</div>
           : rows.map((n) => <ListRow key={n.id} size="sm" title={n.title} meta={ago(n.updatedAt)} selected={value?.id === n.id} disabled={disabled} onClick={() => onPick(n)} />)}
       </fieldset>

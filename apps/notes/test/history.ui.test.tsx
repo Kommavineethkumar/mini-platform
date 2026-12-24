@@ -145,6 +145,20 @@ describe("Notes history", () => {
     },
   );
 
+  it("draws an earlier version like the note while Preview is on, and as it is written otherwise", async () => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue([{ ...must(REVS[0]), text: "Plan\n- [ ] first" }]);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await act(async () => { must(button(/^History$/)).click(); });
+    await tick();
+    await act(async () => { host.querySelector('.mk-rewind [role="slider"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    expect(host.querySelector(".rev-preview")?.textContent).toBe("Plan\n- [ ] first");
+    await act(async () => { [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Preview")?.click(); });
+    expect(host.querySelector(".rev-preview h1")?.textContent).toBe("Plan");
+    expect(host.querySelector<HTMLInputElement>('.rev-preview input[type="checkbox"]')?.disabled).toBe(true);
+  });
+
   it("toggles a RewindScrubber, previews an earlier version read-only, and restores it", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockResolvedValue(REVS);

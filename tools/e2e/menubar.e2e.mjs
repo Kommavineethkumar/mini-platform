@@ -166,7 +166,7 @@ try {
     await menu.getByRole("radio", { name: "Build" }).click();
     await box().fill("A habit tracker with a name and a done date");
     await box().press("Enter");
-    await menu.locator(".mb-made", { hasText: /Draft ready/ }).waitFor({ timeout: 30000 });
+    await menu.locator(".mb-made", { hasText: "press Make it" }).waitFor({ timeout: 30000 });
     await shot("menubar-build");
     await menu.locator(".mb-made").getByRole("button", { name: "Open" }).click();
     await until(() => main.frames().some((f) => f.url().includes("/apps/dev.mini.builder/")), "Builder opens in Mini");
@@ -191,6 +191,14 @@ try {
     await until(async () => /^Paused/.test((await menu.locator(".mb-line").textContent()) ?? ""), "paused");
     assert.equal(await view(), "panel");
     await menu.locator(".mb-tile", { hasText: "Pause work" }).click();
+  });
+
+  await check("control panel: a pinned app opens in Mini", async () => {
+    await menu.getByRole("region", { name: "Your apps" }).waitFor();
+    await shot("menubar-apps");
+    await menu.getByRole("button", { name: "Open Notes" }).click();
+    await until(async () => sent.some((m) => m.type === "glance.act" && m.act.target?.appId === "dev.mini.notes"), "the press");
+    await main.locator('iframe[title*="Notes"], [data-app="dev.mini.notes"]').first().waitFor({ timeout: 10000 });
   });
 
   await check("pick up: a recent chat goes on in the window, in the same chat", async () => {

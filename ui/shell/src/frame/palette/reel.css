@@ -9,7 +9,7 @@
   border: 1px solid var(--hair);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: ns-resize;
@@ -35,15 +35,14 @@
 .pal-reel[data-dir="down"] .pal-reel-on { animation: pal-reel-in-down 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
 .pal-reel[data-dir="up"] .pal-reel-on { animation: pal-reel-in-up 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
 
-/* The neighbours, faded and blurred above and below, like the next symbols on a reel. */
+/* The neighbours, small and quiet above and below, like the next symbols on a reel. They name what the arrows go to, so they are
+   text a person reads: set apart by size and ink, not faded and blurred (that was 1.9:1). */
 .pal-reel-ghost {
   position: absolute;
   left: 17px;
   font-size: var(--fs-micro);
   white-space: nowrap;
-  color: var(--muted);
-  opacity: 0.4;
-  filter: blur(1.2px);
+  color: var(--faint);
   pointer-events: none;
 }
 
@@ -71,12 +70,12 @@
   font-size: var(--fs-meta);
   white-space: nowrap;
   color: var(--muted);
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
   animation: pal-reel-pill-in 200ms ease-out;
 }
 
 .pal-reel-pill.searching {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
@@ -129,7 +128,7 @@
 }
 
 .pal-reel-pill.trying {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
