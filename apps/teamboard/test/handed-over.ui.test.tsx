@@ -55,7 +55,7 @@ it("starts closed, stays open once opened, shows five and then the rest, and ope
   await vi.waitFor(() => expect(fold()?.open).toBe(true));
   const rows = () => [...root.querySelectorAll<HTMLButtonElement>(".handed .mine")];
   expect(rows()).toHaveLength(5);
-  expect(rows()[0]?.textContent).toContain("Ben has it · Studio · To do");
+  expect(rows()[0]?.textContent).toContain("Ben · Studio · To do");
   await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Show 3 more")?.click(); });
   expect(rows()).toHaveLength(8);
   // The button went with its press: the keyboard is on the first task it showed, and the arrows go on from there.

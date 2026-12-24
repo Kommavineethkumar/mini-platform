@@ -2946,7 +2946,7 @@
         "kind": "list",
         "unit": "coming up",
         "title": "Keep in touch",
-        "subtitle": "2 dates in the next 30 days",
+        
         "glance": {
           "text": "Birthday tomorrow",
           "icon": "cal"
@@ -2984,7 +2984,29 @@
                   "talked": false
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a week",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "week"
+                },
+                "done": "Back in a week"
+              },
+              {
+                "id": "keepintouch.notnow.v1",
+                "label": "Not now, for a month",
+                "icon": "clock",
+                "input": {
+                  "id": "leena",
+                  "for": "month"
+                },
+                "done": "Back in a month"
+              }
+            ]
           }
         ]
       }
