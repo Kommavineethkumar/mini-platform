@@ -932,6 +932,16 @@ export function endsView(starts: number, ends: number, now: number): EndsView {
   return { text: timeLeft(ends, now), share, tone: "ok" };
 }
 
+/** The last stretch of the host's timer, which the live bar then marks; a timer no longer than this has none. */
+export const TIMER_LAST_MS = 60_000;
+export const TIMER_LAST_SAID = "1 minute left";
+/** Whether a timer is in its last minute, and how long until that changes (null: not any more). */
+export function timerLast(timer: { startedAt: number; endsAt: number } | null, now: number): { last: boolean; next: number | null } {
+  if (!timer || timer.endsAt - timer.startedAt <= TIMER_LAST_MS || now >= timer.endsAt) return { last: false, next: null };
+  const left = timer.endsAt - now;
+  return left <= TIMER_LAST_MS ? { last: true, next: left } : { last: false, next: left - TIMER_LAST_MS };
+}
+
 /** How long until the words of endsView change: the next whole minute before the end, so the line ticks on time. */
 export function nextEndsTick(ends: number, now: number): number | null {
   const ms = ends - now;

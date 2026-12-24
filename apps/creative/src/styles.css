@@ -208,11 +208,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-time-tick { animation: creative-fade var(--dur-base) var(--ease); }
 @media (prefers-reduced-motion: reduce) { .creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }
+/* The host's timer and the raised hands, to be read from across a room: large figures on a plain ground. The last minute takes a wash
+   of the session's colour and an edge, and Time is up is the one filled pill. Each also says so in words, and nothing blinks. */
+.creative-app .live-bar .live-timer { gap: var(--sp-2); padding: var(--sp-05) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.creative-app .live-bar .live-timer > :last-child { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.creative-app .live-bar:has(+ .timer-last[data-last]) .live-timer { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+.creative-app .live-bar .live-timer[data-done="true"] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
+.creative-app .live-bar .live-hands { padding-inline: var(--sp-25); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: var(--lh-tight); }
+.creative-app .live-bar .live-hands svg { width: 1em; height: 1em; }
+@media (forced-colors: active) { .creative-app .live-bar .live-hands { border: 1px solid CanvasText; } .creative-app .live-bar:has(+ .timer-last[data-last]) .live-timer { border-width: 2px; border-color: Highlight; } .creative-app .live-bar .live-timer[data-done="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 /* A scheduled session's time left, under the live bar: the words lead, a slim line echoes them and shrinks with the
    time. Under two minutes both take the warning ink and the words say so; at the end only "Time is up" stays, still. */
-.creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-lead); color: var(--muted); }
 .creative-app .session-time-text { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.creative-app .session-time[data-tone="low"], .creative-app .session-time[data-tone="up"] { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .session-time[data-tone="low"], .creative-app .session-time[data-tone="up"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .creative-app .session-time-line { display: block; height: 3px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
 .creative-app .session-time-line > span { display: block; height: 100%; background: var(--k); transform-origin: left center; transition: transform var(--dur-slow) var(--ease, ease-out); }
 .creative-app .session-time[data-tone="low"] .session-time-line > span { background: var(--warn-ink); }
@@ -800,7 +809,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The last minutes of a scheduled session: the clock breathes softly (opacity only, never a flash, never red); the words
    already say "Almost out of time". */
-.creative-app .session-time-clock { display: inline-flex; }
+.creative-app .session-time-clock { display: inline-flex; color: var(--warn-ink); }
 @keyframes creative-breathe { from { opacity: 1; } to { opacity: .45; } }
 .creative-app .session-time[data-tone="low"] .session-time-clock { animation: creative-breathe var(--dur-loop) ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .creative-app .session-time[data-tone="low"] .session-time-clock { animation: none; } }
@@ -1025,7 +1034,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    and turn over one after another when the round ends. The line above the board says the time left in words too. */
 .creative-app .round-bar { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 10%, var(--raised)); font-size: var(--fs-sm); overflow: hidden; }
 .creative-app .round-lamp { display: inline-grid; place-items: center; color: var(--warn-ink); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warn) 70%, transparent)); }
-.creative-app .round-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
+.creative-app .round-clock { font-size: var(--fs-head); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--warn-ink); }
 .creative-app .round-line { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--warn); transform: scaleX(var(--round-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
 .creative-app .round-bar.last .round-line { background: var(--warn-ink); }
 .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: .86; transition: opacity var(--dur-slow) var(--ease); }

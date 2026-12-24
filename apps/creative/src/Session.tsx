@@ -14,7 +14,7 @@ import {
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
-  appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, laneText, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, oneLine, recapDay, recapOf, recapText, RECAP_LANE_CARDS, RECAP_TOP, removalOf, roomOf, RULES_ID, rulesOf,
+  appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, laneText, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, recapOf, recapText, RECAP_LANE_CARDS, RECAP_TOP, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardFind, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type SessionInfo, type VoteRules,
 } from "./model";
@@ -1428,10 +1428,29 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   );
 }
 
+/** Beside the live bar while its timer runs: says the last minute once, and marks it so the timer shows it (styles.css). */
+function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: number } | null; onSaid: (text: string) => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const { last, next } = timerLast(timer, now);
+  // A timer joined in its last minute shows that, and is not read out.
+  const was = useRef(last);
+  useEffect(() => {
+    if (last && !was.current) onSaid(TIMER_LAST_SAID);
+    was.current = last;
+  }, [last]);
+  useEffect(() => {
+    if (next === null) return;
+    const t = setTimeout(() => setNow(Date.now()), next);
+    return () => clearTimeout(t);
+  }, [next, now]);
+  useEffect(() => { setNow(Date.now()); }, [timer?.startedAt, timer?.endsAt]);
+  return <span hidden class="timer-last" data-last={last ? "" : undefined} />;
+}
+
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, next, readonly = false, cards = false }: { live: LiveSession; opening: Opening; /** The board holds cards. */ cards?: boolean; onPeople: () => void; onStart: () => Promise<unknown> | void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false }: { live: LiveSession; opening: Opening; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** The board holds cards. */ cards?: boolean; onPeople: () => void; onStart: () => Promise<unknown> | void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -1466,6 +1485,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   return (
     <>
       <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
+      {running && <TimerLast timer={snap.state?.timer ?? null} onSaid={onSaid} />}
       {running && opening.starts !== undefined && opening.ends !== undefined && (
         <SessionTime starts={opening.starts} ends={opening.ends} />
       )}
@@ -4065,7 +4085,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} onSaid={setSaid} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}

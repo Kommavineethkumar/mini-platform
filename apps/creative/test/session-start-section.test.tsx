@@ -8,7 +8,7 @@ import { type CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Opening } from "../src/model";
+import { timerLast, TIMER_LAST_SAID, type Opening } from "../src/model";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
@@ -217,4 +217,36 @@ it("waits to become slim until nobody is typing, so the field does not move unde
   await act(async () => { field?.blur(); });
   await wait(1);
   expect(section()?.classList.contains("slim")).toBe(true);
+});
+
+describe("the host's timer, to be read from across a room", () => {
+  const withTimer = (minutes: number, ago = 0) => ({ ...hosting(), state: { ...(hosting().state as object), timer: { label: "", startedAt: Date.now() - ago, endsAt: Date.now() - ago + minutes * MIN } } });
+  const last = () => root.querySelector<HTMLElement>(".live-bar + .timer-last");
+  const said = () => root.querySelector("main.creative-app > .sr-only[role=status]")?.textContent;
+  it("marks its last minute and says it once, and leaves the end to Time is up", async () => {
+    await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+    await live(withTimer(3));
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+    await wait(2 * MIN + 10);
+    expect(last()?.hasAttribute("data-last")).toBe(true);
+    expect(said()).toBe(TIMER_LAST_SAID);
+    await wait(MIN);
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+    expect(root.querySelector(".live-timer")?.getAttribute("data-done")).toBe("true");
+    // Another timer begins plain again.
+    await live(withTimer(5));
+    expect(last()?.hasAttribute("data-last")).toBe(false);
+  });
+  it("shows it to someone who joins in the last minute without reading it out", async () => {
+    fx.snap = withTimer(3, 2.5 * MIN);
+    await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+    expect(last()?.hasAttribute("data-last")).toBe(true);
+    expect(said()).not.toBe(TIMER_LAST_SAID);
+  });
+  it("has no last minute when it is a minute long", () => {
+    expect(timerLast({ startedAt: 0, endsAt: MIN }, 10)).toEqual({ last: false, next: null });
+    expect(timerLast({ startedAt: 0, endsAt: 3 * MIN }, MIN)).toEqual({ last: false, next: MIN });
+    expect(timerLast({ startedAt: 0, endsAt: 3 * MIN }, 2 * MIN)).toEqual({ last: true, next: MIN });
+    expect(timerLast(null, 0)).toEqual({ last: false, next: null });
+  });
 });

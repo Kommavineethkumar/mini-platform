@@ -89,6 +89,7 @@ Before it starts, the section reads `Starting adds a timer, raised hands and rea
 
 While it runs, the live bar shows `Live`, the title, the kind and the running clock, and who hosts. Everyone has `Raise hand` and `React` (five reactions behind one button). The host also has `Timer` and `End`, which asks `End for everyone?` with `End session` and `Keep going`. When the host has left, someone can `Take over as host`. The raised-hands count opens People.
 
+- **Timer and hands.** The host's timer and the number of raised hands stand in large figures, to be read from across a room. The last minute gives the timer a light wash and an edge, and screen readers hear `1 minute left` once; at the end it is one filled pill, `Time is up`. Nothing blinks.
 - **Time left.** A session from the Schedule shows how long is left (`12 min left`) with a thin line that shrinks, then `Almost out of time` under 2 minutes (its clock icon breathes softly, never flashing) and `Time is up` at the end.
 - **On screen.** The card the host puts on screen shows above the board under `On screen for everyone`, with `Full view` and, for the host, `Take off screen`. Another card put there fades in over the old one.
 - **Full view.** Shows that card big over the whole window, with its vote. It follows the host. If the host takes the card off screen, Full view closes and says `The host took this card off screen.`
