@@ -186,7 +186,7 @@ describe("a teammate's change", () => {
     theirs({ to: [LEE], path: "src/lee.js" }); theirs({ to: [ADA], words: "Look at the total" });
     await arrive();
     expect(text(panel())).toContain("Changes to look at (2)");
-    expect(items().map(text)).toEqual(["cart.jsFor youFrom Sam Reyes, Just nowNobody has looked yet", "lee.jsFrom Sam Reyes, Just nowNobody has looked yet"]);
+    expect(items().map(text)).toEqual(["cart.jsFor youFrom Sam Reyes, just nowNobody has looked yet", "lee.jsFrom Sam Reyes, just nowNobody has looked yet"]);
     expect([...root.querySelectorAll(".ed-comments [role=status]")].map(text)).toContain("Sam Reyes asks you to look at a change to cart.js");
     expect(text((await more("Comments"))?.closest("button"))).toContain("1 for you");
   });
@@ -335,7 +335,7 @@ describe("one's own change", () => {
     await pressOn("Close…", pane() ?? undefined);
     expect(text(dialog())).toContain("Teammates no longer see its lines.");
     await pressOn("Close it", dialog() ?? undefined);
-    await until(() => expect(text(pane())).toContain("You closed this, Just now. Its lines are no longer shared."));
+    await until(() => expect(text(pane())).toContain("You closed this, just now. Its lines are no longer shared."));
     expect(JSON.stringify(space().entries.get(changeKey(c.id)))).not.toContain("line five");
     expect(text(pane()?.querySelector(".ed-lk-people"))).toBe("Sam ReyesLooks good");
     await pressOn("Delete", pane() ?? undefined);
