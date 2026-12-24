@@ -3,7 +3,7 @@ use mini_contract::{CapCall, CapOutput, MiniError, MiniResult};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 /// Environment variables passed through to children; everything else (tokens, keys) stays in the host.
@@ -18,6 +18,38 @@ pub const PASS_ENV: &[&str] = &[
     "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE",
     "HOMEPATH",
 ];
+
+/// The folder a program is started in. `canonicalize` gives Windows paths their `\\?\` form, which Mini's own checks need and
+/// programs do not take: Command Prompt says "UNC paths are not supported" and starts in C:\Windows instead.
+pub(crate) fn start_folder(dir: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(plain) = dir.to_str().and_then(plain_windows_path) {
+            return PathBuf::from(plain);
+        }
+    }
+    dir
+}
+
+/// `\\?\C:\code` as `C:\code` and `\\?\UNC\nas\work` as `\\nas\work`. `None` for any other path, and for one too long to be
+/// written the short way (Windows takes at most 259 characters there).
+fn plain_windows_path(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    let plain = match rest.strip_prefix(r"UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None if rest.as_bytes().get(1) == Some(&b':') => rest.to_string(),
+        None => return None,
+    };
+    (plain.chars().count() < 248).then_some(plain)
+}
+
+/// The file names a bare program name may stand for on Windows, in the order Windows tries them: `ssh`, `ssh.COM`, `ssh.EXE`…
+pub(crate) fn program_file_names(name: &str, pathext: Option<&str>) -> Vec<String> {
+    let has_ext = Path::new(name).extension().is_some();
+    let exts = pathext.filter(|e| !e.trim().is_empty()).unwrap_or(".COM;.EXE;.BAT;.CMD");
+    let with_ext = exts.split(';').map(str::trim).filter(|e| e.starts_with('.')).map(|e| format!("{name}{e}"));
+    // A file called just `ssh` is not a program there, so the name as typed counts only when it says what it is.
+    has_ext.then(|| name.to_string()).into_iter().chain(with_ext).collect()
+}
 
 pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
     args.get(key)
@@ -160,5 +192,29 @@ mod tests {
         assert_eq!(home_from(Some("relative".into()), Some(other.clone().into())), Some(PathBuf::from(&other)));
         assert_eq!(home_from(Some("".into()), None), None);
         assert_eq!(home_from(None, None), None);
+    }
+}
+
+#[cfg(test)]
+mod windows_path_tests {
+    use super::*;
+
+    #[test]
+    fn a_program_starts_in_the_plain_form_of_a_folder() {
+        assert_eq!(plain_windows_path(r"\\?\C:\Users\Pat\mini").as_deref(), Some(r"C:\Users\Pat\mini"));
+        assert_eq!(plain_windows_path(r"\\?\UNC\nas\work").as_deref(), Some(r"\\nas\work"));
+        for other in [r"C:\Users\Pat", r"\\nas\work", r"\\?\Volume{1}\x", "/home/pat"] {
+            assert_eq!(plain_windows_path(other), None, "{other}");
+        }
+        assert_eq!(plain_windows_path(&format!(r"\\?\C:\{}", "a".repeat(300))), None);
+        #[cfg(not(windows))]
+        assert_eq!(start_folder(PathBuf::from("/home/pat")), PathBuf::from("/home/pat"));
+    }
+
+    #[test]
+    fn a_bare_name_stands_for_the_programs_windows_would_run() {
+        assert_eq!(program_file_names("ssh", Some(".COM;.EXE")), ["ssh.COM", "ssh.EXE"]);
+        assert_eq!(program_file_names("pwsh.exe", Some(".EXE")), ["pwsh.exe", "pwsh.exe.EXE"]);
+        assert_eq!(program_file_names("node", None)[1], "node.EXE");
     }
 }
