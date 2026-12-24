@@ -36,7 +36,6 @@
 
 .zip-plan { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
 .zip-plan > p { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-height: 26px; line-height: 1.45; font-variant-numeric: tabular-nums; }
-.zip-plan > p > svg { flex: none; }
 .zip-plan > .zip-warn { color: var(--warn-ink); }
 .zip-plan > .zip-warn > .btn { margin-left: auto; }
 .zip-small { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.5; }
