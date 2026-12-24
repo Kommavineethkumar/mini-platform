@@ -508,7 +508,7 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
 }
 
 /** A selected card wears the accent ring over its usual shadow (both card paths share it). */
-const SELECTED_CARD_SHADOW = "0 0 0 1.5px var(--sys-accent), var(--card-shadow)";
+const SELECTED_CARD_SHADOW = "0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow)";
 
 function ClickableCard({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);

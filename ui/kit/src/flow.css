@@ -8,6 +8,8 @@
   border-radius: var(--r-pill); background: var(--wash); box-shadow: inset 0 0 0 .5px var(--hair2); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh-tight); white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease);
 }
+/* A whole pixel below a 2x screen, one step lighter: at half a pixel the pill kept only its top and left edge there. */
+@media (max-resolution: 1.99dppx) { .conn-pill { box-shadow: inset 0 0 0 1px var(--hair); } }
 .conn-pill .conn-glyph { flex: none; display: block; color: var(--conn-idle); }
 .conn-pill .conn-word { font-weight: var(--fw-semibold); }
 .conn-pill .conn-lat { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -33,6 +35,11 @@
 .code-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .code-cell[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); background: var(--danger-wash); }
 .code-cell[data-valid] { box-shadow: inset 0 0 0 1.5px var(--ok); background: var(--ok-wash); }
+/* Below a 2x screen these rings are whole pixels, so all four sides of a cell are the same (controls.css says why). */
+@media (max-resolution: 1.99dppx) {
+  .code-cell[aria-invalid="true"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--danger); }
+  .code-cell[data-valid] { box-shadow: inset 0 0 0 var(--bw-strong) var(--ok); }
+}
 .code-ok { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); color: var(--ok-ink); font-size: var(--fs-meta); }
 .code-help { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .conn-pill .conn-note { color: var(--muted); font-weight: var(--fw-regular); }

@@ -70,11 +70,15 @@ describe("scale tokens are declared exactly once, in :root", () => {
   for (const [scale, names] of Object.entries(added)) {
     it(`${scale}: ${names.join(" ")}`, () => {
       for (const name of names) {
-        expect(countAll(name), `${name} declarations in tokens.css`).toBe(1);
+        expect(countAll(name), `${name} declarations in tokens.css`).toBe(name === "--bw-md" ? 2 : 1); // and once more below a 2x screen, checked next
         expect(countRoot(name), `${name} declarations in :root`).toBe(1);
       }
     });
   }
+});
+
+it("below a 2x screen the middle line width is a whole pixel, the only other place it is set", () => {
+  expect(code).toContain("@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}");
 });
 
 describe("the scales climb strictly", () => {

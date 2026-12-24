@@ -32,6 +32,8 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
 .inp:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+/* A whole two pixels below a 2x screen: 1.5 px was two on the right and bottom and one on the left and top. The colour field and the code cells do the same. */
+@media (max-resolution: 1.99dppx) { .inp[aria-invalid="true"], .mini-color[aria-invalid="true"]:not(:focus-visible) { box-shadow: 0 0 0 var(--bw-strong) var(--danger); } }
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
