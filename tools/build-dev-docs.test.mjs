@@ -61,3 +61,12 @@ test('a page left out of order.txt is a problem', () => {
   assert.equal(r.status, 1);
   assert.deepEqual(r.problems, ['problem: stray.md is not listed in order.txt']);
 });
+
+test("the UI guidelines list the kit's icon names, all of them", async () => {
+  const { readFileSync } = await import("node:fs");
+  const text = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const names = [...text("../ui/kit/src/icons.ts").matchAll(/^\s*"([A-Za-z0-9-]+)": "</gm)].map((m) => m[1]);
+  const listed = [...(text("../developer/ui-guidelines.md").match(/^The icon names[^\n]*?: ([^\n]*)\. An unknown/m)?.[1] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  assert.ok(names.length > 100);
+  assert.deepEqual(listed, names, "change the list in developer/ui-guidelines.md with ui/kit/src/icons.ts");
+});
