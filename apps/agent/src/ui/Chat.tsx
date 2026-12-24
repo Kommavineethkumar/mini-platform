@@ -40,6 +40,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
 import { FindInChat } from "./FindInChat";
@@ -390,6 +391,14 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
       mo?.disconnect();
     };
   }, []);
+  // Another chat opens at its end from the first frame, wherever the one before it was scrolled to: drawn at its top first, it
+  // showed old messages for a moment and mounted still earlier ones.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node || chatId === undefined) return;
+    pinned.current = true;
+    node.scrollTop = node.scrollHeight;
+  }, [chatId]);
   const said = useRef({ chatId, sent });
   useEffect(() => {
     if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
@@ -997,28 +1006,29 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
   );
 }
 
-/** A chat longer than this mounts only its latest `THREAD_WINDOW` items, with a button for the earlier ones. */
-const THREAD_WINDOW_AT = 40;
-const THREAD_WINDOW = 30;
-
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
   // A long chat mounts its latest turns only; "Show earlier messages" mounts more, and the count resets with the chat.
-  const [earlier, setEarlier] = useState<{ id?: string; n: number; reveal?: string }>({ n: 0 });
+  const [earlier, setEarlier] = useState<{ id?: string; at: ThreadWindow; reveal?: string }>({ at: LATEST });
   const items = s.conv?.items;
-  const extra = earlier.id === s.conv?.id ? earlier.n : 0;
-  const start = items && items.length > THREAD_WINDOW_AT ? Math.max(0, items.length - THREAD_WINDOW - extra) : 0;
+  const count = items?.length ?? 0;
+  // Away and back again starts at the latest turns, however far back was read before.
+  useEffect(() => setEarlier((x) => (x.id !== undefined && x.id !== s.conv?.id ? { at: LATEST } : x)), [s.conv?.id]);
+  const mounted = mountedOf(count, earlier.id === s.conv?.id ? earlier.at : LATEST);
+  /** Changes with what is mounted. */
+  const mountKey = `${mounted.first}:${mounted.gap?.from ?? ""}:${mounted.gap?.to ?? ""}`;
   useEffect(() => {
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const at = items?.findIndex((x) => x.id === id) ?? -1;
-      if (!items || !s.conv || at < 0 || at >= start) return;
+      if (!items || !s.conv || at < 0 || mounted.has(at)) return;
       e.preventDefault();
-      setEarlier({ id: s.conv.id, n: items.length - THREAD_WINDOW - at, reveal: id });
+      const conv = s.conv;
+      setEarlier((x) => ({ id: conv.id, at: withItem(items.length, x.id === conv.id ? x.at : LATEST, at), reveal: id }));
     };
     document.addEventListener(REVEAL_ITEM, on);
     return () => document.removeEventListener(REVEAL_ITEM, on);
-  }, [items, start, s.conv]);
+  }, [items, mountKey, s.conv]);
   useEffect(() => {
     if (!earlier.reveal) return;
     scrollToItem(earlier.reveal);
@@ -1104,7 +1114,18 @@ export function Chat({ c }: { c: Controller }) {
     const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
-    setEarlier((prev) => ({ id: convId, n: (prev.id === convId ? prev.n : 0) + THREAD_WINDOW }));
+    setEarlier((prev) => ({ id: convId, at: withEarlier(count, prev.id === convId ? prev.at : LATEST) }));
+  }, [s.conv, scroll]);
+  /** The messages between an earlier part and the latest, from the side the person comes to them: up from below keeps the view where it is. */
+  const gapEl = useRef<HTMLDivElement>(null);
+  const loadBetween = useCallback(() => {
+    const el = scroll.current;
+    if (!s.conv || !el) return;
+    const convId = s.conv.id;
+    const view = el.getBoundingClientRect();
+    const fromAbove = (gapEl.current?.getBoundingClientRect().top ?? view.bottom) > view.top + view.height / 2;
+    if (!fromAbove) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
+    setEarlier((prev) => (prev.id === convId ? { id: convId, at: withBetween(count, prev.at, fromAbove) } : prev));
   }, [s.conv, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
@@ -1113,7 +1134,7 @@ export function Chat({ c }: { c: Controller }) {
     earlierAnchor.current = null;
     const delta = el.scrollHeight - a.h;
     if (delta > 0) el.scrollTop = a.top + delta;
-  }, [start, scroll]);
+  }, [mountKey, scroll]);
   useScrollEdges(scroll, tick);
   useThreadSettle(scroll, page === "chat" ? convId : page, () => !!items?.some((x) => x.kind === "user" && justSent(x.at)));
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
@@ -1189,8 +1210,8 @@ export function Chat({ c }: { c: Controller }) {
   // Pins as places: a pinned chat keeps the message the person was reading; going back puts the view there (only the view).
   const itemIds = useMemo(() => items?.map((x) => x.id), [items]);
   const placeNote = useThreadPlace({
-    convId, itemIds, start, active: page === "chat", tick, scroller,
-    mountFrom: (at) => { if (items && convId) setEarlier({ id: convId, n: Math.max(0, items.length - THREAD_WINDOW - at) }); },
+    convId, itemIds, start: mounted.first, mounted: mounted.has, active: page === "chat", tick, scroller,
+    mountFrom: (at) => { if (items && convId) setEarlier((x) => ({ id: convId, at: withItem(items.length, x.id === convId ? x.at : LATEST, at) })); },
     showThread: () => setPage("chat"),
   });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
@@ -1316,13 +1337,18 @@ export function Chat({ c }: { c: Controller }) {
                 <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
               )}
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
-              {start > 0 && (
+              {mounted.first > 0 && (
                 <div class="ag-earlier">
-                  <AutoChunkSentinel enabled={start > 0} root={scroll.current} rootMargin="320px 0px" onReach={loadEarlier} />
-                  <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({start})</Button>
+                  <AutoChunkSentinel key={mounted.first} enabled root={scroll.current} rootMargin="320px 0px" onReach={loadEarlier} />
+                  <Button size="sm" kind="ghost" onClick={loadEarlier}>Show earlier messages ({mounted.first})</Button>
                 </div>
               )}
-              {conv.items.map((it, i) => i < start ? null :
+              {conv.items.map((it, i) => !mounted.has(i) ? (mounted.gap?.from !== i ? null : (
+                <div class="ag-earlier" key="between" ref={gapEl}>
+                  <AutoChunkSentinel key={mountKey} enabled root={scroll.current} rootMargin="320px 0px" onReach={loadBetween} />
+                  <Button size="sm" kind="ghost" onClick={loadBetween}>{mounted.gap.to - mounted.gap.from === 1 ? "Show the message in between" : `Show the ${mounted.gap.to - mounted.gap.from} messages in between`}</Button>
+                </div>
+                )) :
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
@@ -1330,7 +1356,7 @@ export function Chat({ c }: { c: Controller }) {
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} {...later(i)}>
                     <h2 class="visually-hidden">{actor?.name ?? "The agent"} answered</h2>
-                    {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+                    {actor && (!mounted.has(i - 1) || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,

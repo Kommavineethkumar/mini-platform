@@ -667,22 +667,40 @@ describe("Long chats", () => {
   };
   const shown = () => root.querySelectorAll(".note-line").length;
 
-  it("mounts every item of a chat of 40 or fewer", async () => {
-    await open(40);
-    expect(shown()).toBe(40);
-    expect(btn("Show earlier messages (10)")).toBeUndefined();
+  it("mounts every item of a chat of 24 or fewer", async () => {
+    await open(24);
+    expect(shown()).toBe(24);
+    expect(btn("Show earlier messages (8)")).toBeUndefined();
   });
 
-  it("mounts the latest 30 of a longer chat, and the earlier ones on request", async () => {
-    await open(75);
-    expect(shown()).toBe(30);
-    expect(root.querySelector('[data-item="n45"]')).not.toBeNull();
-    expect(root.querySelector('[data-item="n44"]')).toBeNull();
-    await act(() => btn("Show earlier messages (45)")?.click());
-    expect(shown()).toBe(60);
-    await act(() => btn("Show earlier messages (15)")?.click());
-    expect(shown()).toBe(75);
+  it("mounts the latest 16 of a longer chat, and the earlier ones on request", async () => {
+    await open(27);
+    expect(shown()).toBe(16);
+    expect(root.querySelector('[data-item="n11"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="n10"]')).toBeNull();
+    await act(() => btn("Show earlier messages (11)")?.click());
+    expect(shown()).toBe(22);
+    await act(() => btn("Show earlier messages (5)")?.click());
+    expect(shown()).toBe(27);
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("starts at the latest turns, at the end, when the person comes back to it", async () => {
+    const c = await open(75);
+    await act(() => { c.set({ conv: { ...c.state.conv, id: "long" } as Conv }); });
+    await act(() => btn("Show earlier messages (59)")?.click());
+    expect(shown()).toBe(22);
+    const long = c.state.conv as Conv;
+    const scroller = root.querySelector<HTMLElement>(".ag-scroll");
+    if (!scroller) throw new Error("no thread");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 5000 });
+    // Read back a little here, then another chat: it opens at its own end.
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event("scroll"));
+    await act(() => { c.set({ conv: { ...long, id: "other", items: notes(3) } as Conv }); });
+    expect(scroller.scrollTop).toBe(5000);
+    await act(() => { c.set({ conv: long }); });
+    expect(shown()).toBe(16);
   });
 
   it("mounts back to an earlier item a timeline jump asks for", async () => {
@@ -703,7 +721,7 @@ describe("Long chats", () => {
   it("jumps from a turn-rail dash to a message the window had dropped", async () => {
     const { c } = await setup();
     await act(async () => { await c.newChat(); });
-    // Each turn is a message and two notes, so the 30-item window holds only the last 10 turns while the rail reaches back 25.
+    // Each turn is a message and two notes, so the 16-item window holds only the last 5 turns while the rail reaches back 25.
     const items = Array.from({ length: 60 }, (_, i) => [
       { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i },
       { kind: "note" as const, id: `a${i}`, text: `Answer ${i}`, at: i },
