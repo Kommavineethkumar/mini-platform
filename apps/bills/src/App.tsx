@@ -23,6 +23,8 @@ import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { type Starter, STARTERS } from "./starters";
 import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
+import { sayPrice, sayYear } from "./Price";
+import { teamCsv, teamText } from "./teamFile";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
 import { isLong, needsMe, type Row, subKey, type Told } from "./teamSubs";
@@ -205,6 +207,15 @@ export function App() {
     say("Copied as text");
   });
 
+  const copyTeam = () => attempt(async () => {
+    if (!(await copyText(teamText(team ?? "the team", subs.rows, today, sayPrice, sayYear)))) throw new Error("The list could not be copied from this window.");
+    say("Copied as text");
+  });
+  const exportTeam = () => attempt(async () => {
+    const name = `subscriptions-${today}.csv`;
+    if (!saveCsv(name, teamCsv(subs.rows))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${name}`);
+  });
   const exportAs = (format: "csv" | "ics") => attempt(async () => {
     const f = await bills.call("bills.export.v1", { format });
     if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
@@ -298,6 +309,7 @@ export function App() {
   const all = list?.bills ?? [], open = onTeam ? undefined : all.find((b) => b.id === openId), running = all.some((b) => b.group !== "over");
   const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
+  const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };
   const add = (starter?: Starter) => setDialog({ kind: "add", ...(starter ? { starter } : {}) });
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
   // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
@@ -324,7 +336,7 @@ export function App() {
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
-          {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onRemind={() => setDialog({ kind: "remind" })} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
+          {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onMore={openMore} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Add your subscriptions and regular bills to see what is next, what it all costs and when to cancel. Bills never pays anything itself."
               action={{ label: "Add bill", onClick: () => add(), haspopup: "dialog" }}>
               <div class="bi-first">
@@ -340,7 +352,7 @@ export function App() {
                 {running && <p class="muted"><Figures text={averageText(list, inWords)} /></p>}
               </div>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
+              <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
             </header>
             {tabs}
             <div ref={panel}>
@@ -365,7 +377,12 @@ export function App() {
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
         <MenuItem icon="trash" danger onClick={pick(() => remove(menu.bill))}>Delete</MenuItem>
       </Popover>}
-      {more && list && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+      {more && onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+        {subs.rows.some((r) => r.where !== "over") && <MenuItem icon="copy" onClick={pick(copyTeam)}>Copy as text</MenuItem>}
+        <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+        {subs.rows.length > 0 && <><MenuSep /><MenuItem icon="download" onClick={pick(exportTeam)}>Export as CSV</MenuItem></>}
+      </Popover>}
+      {more && list && !onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>

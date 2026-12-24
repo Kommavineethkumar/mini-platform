@@ -167,6 +167,19 @@ describe("before it renews", () => {
     await press("The next 12 months");
     expect(text()).toContain("What is to be cancelled counts until the day it would renew.");
   });
+  it("goes out as a message and as a file, also for somebody who may only look", async () => {
+    const copied = vi.fn(() => Promise.resolve()), made = vi.fn((_: Blob) => "blob:1");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: made, revokeObjectURL: () => {} }));
+    team.put("u1", "s:1", mail);
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    await press("More"); await press("Copy as text");
+    expect(copied).toHaveBeenCalledWith(expect.stringContaining("Mailbox: ₹499 every month, renews in 6 days, 30 Dec, Asha looks after it"));
+    await press("More"); await press("Export as CSV");
+    expect(text()).toContain("Exported subscriptions-2026-12-24.csv");
+    expect(await made.mock.calls[0]?.[0].text()).toContain("Mailbox,499,INR,every month");
+  });
   it("takes a second decision while the first is still on its way", async () => {
     team.put("me", "s:1", hosting);
     await mount();
@@ -215,7 +228,7 @@ describe("when it cannot be changed", () => {
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
     // A viewer without bills of their own can still be reminded.
-    await press("Remind me in the morning");
+    await press("More"); await press("Remind me in the morning");
     expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
@@ -591,7 +604,7 @@ describe("finding somebody else to look after one", () => {
   it("asks for one at once, says so on its page, and can be taken back", async () => {
     team.put("me", "s:1", hosting);
     await mount();
-    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Find someone to look after it");
     expect(values()["o:1"]).toEqual({ kind: "offer", id: "me", name: "Ben", on: "2026-12-24", of: "me" });
     expect(shell.did).toEqual(["Hosting: asked for someone else to look after it"]);
     expect(text()).toContain("You, until someone else does");
@@ -604,7 +617,7 @@ describe("finding somebody else to look after one", () => {
   it("offers the others that the same person looks after, only one of them picked", async () => {
     team.put("me", "s:1", hosting); team.put("me", "s:3", domain); team.put("u1", "s:2", mail);
     await mount();
-    await press("Studio"); await press("Keep or cancel Hosting"); await press("More"); await press("Find someone to look after it");
+    await press("Studio"); await press("Keep or cancel Hosting"); await press("More for Hosting"); await press("Find someone to look after it");
     const ticks = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].map((i) => i.checked);
     expect(ticks()).toEqual([true, false]);
     await press("Pick all 2");
