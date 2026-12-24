@@ -1,7 +1,7 @@
 // Help for a teammate who said that they are stuck, in the task sheet under what they said: "I can help" for everybody else who
 // may write here, who is helping, and for the holder a way to answer each offer. When it is offered and what is sent is
 // @mini/briefs/help, as on a project's Home in Portal. The offer gives nobody the task.
-import { useEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, Icon } from "@mini/kit";
 import { helpingWords, type Stuck } from "@mini/briefs/handover";
@@ -33,8 +33,8 @@ export function StuckHelp({ stuck, task, meId, api, may, locked, isOpen, onRows,
     seen: (r) => { if (isOpen()) onRows(r.comments as Comment[], false); },
     over: (words) => mini.ui.toast(words),
   });
-  // The button goes with its press: the keyboard stays with the line that says who is helping.
-  useEffect(() => { if (pressed.current && !help.act && document.activeElement === document.body) { pressed.current = false; line.current?.focus({ preventScroll: true }); } }, [help.act]);
+  // The button goes with its press: the keyboard stays with the line that says who is helping, from the moment it is drawn.
+  useLayoutEffect(() => { if (pressed.current && !help.act && document.activeElement === document.body) { pressed.current = false; line.current?.focus({ preventScroll: true }); } }, [help.act]);
   const open = mine ? stuck.helpers.filter((h) => !h.answered) : [];
   return (
     <div ref={line} class="hg-help" tabIndex={-1}>

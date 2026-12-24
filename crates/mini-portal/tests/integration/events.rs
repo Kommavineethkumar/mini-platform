@@ -1192,6 +1192,17 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));
     assert_eq!(rows(&c.rahul, &looked).last().map(String::as_str), Some("task/read/settled"), "what was sent back is done too");
 
+    // What a rule of the team writes for him is not his answer: neither to a question, nor to a look he was asked for, nor to the task.
+    let ruled = give("A rule writes");
+    say(&c.rahul, &ruled, format!("@{{{bob_id}}} which colour?"));
+    say(&c.rahul, &ruled, format!("Ready for review. @{{{bob_id}}}"));
+    let before = rows(&bob, &ruled);
+    assert!(before.iter().all(|r| r.ends_with("/unread")), "{before:?}");
+    for body in ["Looks good.", "I have this.", "Team rule: Please look"] {
+        p.ok(p.post(&format!("/tasks/{ruled}/comments"), &bob, json!({"body": body, "via": "Team rule"})));
+        assert_eq!(rows(&bob, &ruled), before, "{body}");
+    }
+
     // Finished work that came back open waits, also after its comment was seen, until it is done again.
     let open = give("Not quite");
     p.ok(p.patch(&format!("/tasks/{open}"), &bob, json!({"column": "done"})));
