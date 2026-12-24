@@ -1,5 +1,5 @@
 // Tidy loose tabs (flow TAB-07): the review card under the loose tray. Each proposed stack shows its name (editable), its
-// tabs (untick one to leave it loose) and a button that drops the whole stack (and brings it back). "Group all" makes the
+// tabs (untick one to leave it ungrouped) and a button that drops the whole stack (and brings it back). "Group all" makes the
 // kept stacks; "Ask the agent to tidy" hands the same tabs to the Agent app instead; Cancel or Escape closes the card and
 // nothing moves. The proposal and its rule are in state/tidyProposal.ts; the buttons' work in tidyApply.ts.
 import { Icon } from "@mini/kit";
@@ -74,11 +74,11 @@ export function TidyReview() {
       </div>
       <p class="tidy-line">
         {p.stacks.length
-          ? "Grouped by site, then by words the titles share. Untick a tab to leave it loose."
-          : "No two loose tabs share a site or words in their titles."}
+          ? "Grouped by site, then by words the titles share. Untick a tab to leave it ungrouped."
+          : "No two ungrouped tabs share a site or words in their titles."}
       </p>
       {p.stacks.length > 0 && <ul class="tidy-stacks" aria-label="Proposed groups">{p.stacks.map(stack)}</ul>}
-      {p.stacks.length > 0 && <p class="tidy-line" aria-live="polite">{`${moving} ${moving === 1 ? "tab" : "tabs"} into ${kept.length} ${kept.length === 1 ? "group" : "groups"}; ${left} ${left === 1 ? "stays" : "stay"} loose.`}</p>}
+      {p.stacks.length > 0 && <p class="tidy-line" aria-live="polite">{`${moving} ${moving === 1 ? "tab" : "tabs"} into ${kept.length} ${kept.length === 1 ? "group" : "groups"}; ${left} ${left === 1 ? "stays" : "stay"} ungrouped.`}</p>}
       <div class="tidy-foot">
         {p.stacks.length > 0 && (
           <button type="button" class="tidy-go" disabled={busy || !kept.length} onClick={() => { void groupAll(); }}>

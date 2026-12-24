@@ -118,7 +118,7 @@ it("shows loose tabs and returns to the selected stack", () => {
   sidebarEntries.value = [entry("Grouped", { group: { id: "g", title: "Project" }, state: { active: true } }), entry("Loose")];
   act(() => render(h(StacksList, { onMenu: vi.fn() }), root));
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Project");
-  act(() => root.querySelector<HTMLButtonElement>('[title="Show the loose tabs"]')!.click());
+  act(() => root.querySelector<HTMLButtonElement>('[title="Show the ungrouped tabs"]')!.click());
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Tabs");
   expect(root.querySelector(".sb-onscreen")?.textContent).toContain("Loose");
   act(() => root.querySelector<HTMLButtonElement>(".sb-pilerow")!.click());
