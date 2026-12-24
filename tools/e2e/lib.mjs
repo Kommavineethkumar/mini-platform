@@ -129,8 +129,9 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
 }
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
- *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
-export function shellPage(context, workspaceId, settings) {
+ *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`).
+ *  `collab`: the scope its shared rooms are in, for an app that opens some. */
+export function shellPage(context, workspaceId, settings, collab) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
   // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
   const swap = (marker, value) => {
@@ -138,7 +139,7 @@ export function shellPage(context, workspaceId, settings) {
     if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
     html = html.replace(marker, value);
   };
-  if (settings) swap("settings: {} })", `settings: ${JSON.stringify(settings)} })`);
+  if (settings || collab) swap("settings: {} })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
   if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
   else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
   return html;
@@ -207,9 +208,10 @@ export async function setup({ packageDir } = {}) {
   /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
   /** `settings`: the app's saved settings, handed to it in `init` the way Mini's shell does. */
+  /** `collab`: the scope of its shared rooms, handed to it the same way. */
   /** `shell`: the name of the app's button; opens the view in Mini's own shell (the host's page) the way a person does, so
    *  what that shell mounts around it (the island, Voice's session view) is there too. Real host only. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, shell } = {}) {
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, collab, shell } = {}) {
     if (shell && !host.install) throw new Error(`open(${app}, { shell }) needs the real host: pass --binary`);
     if (host.install) await host.install(app);
     const owner = fresh ? await launch() : browser;
@@ -222,7 +224,7 @@ export async function setup({ packageDir } = {}) {
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
     // With `settings`, the dev host's own page is served the same way so the app gets them in `init` there too.
-    if (host.install || settings) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings) }));
+    if (host.install || settings || collab) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings, collab) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");

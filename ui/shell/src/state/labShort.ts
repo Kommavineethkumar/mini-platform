@@ -280,6 +280,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   parts: "Jump to a heading, function or column from a short list.",
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
+  gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
@@ -292,6 +293,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
+  afterfail: "After a failure: open the errors, ask the Agent or run it again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",

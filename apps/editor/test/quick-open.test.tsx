@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { fuzzy } from "../src/fuzzy";
@@ -250,4 +250,49 @@ it("keeps three hints in the footer and the editor keys in its tooltip", () => {
   expect(foot.textContent).not.toContain("go to line");
   expect(foot.getAttribute("title")).toMatch(/go to line · .* find in this file$/);
   act(() => render(null, root)); root.remove();
+});
+
+describe("a pasted place", () => {
+  const root = document.createElement("div");
+  const pick = vi.fn();
+  const files = ["src/a.ts", "src/b.ts", "notes.md"];
+  const draw = async (current?: { path: string; name: string }) => {
+    document.body.append(root); pick.mockClear();
+    await act(() => { render(<QuickOpen files={files} open={[]} current={current} loading={false} truncated={false} onPick={pick} onClose={() => {}} />, root); });
+  };
+  const type = (text: string) => act(() => { const input = must(root.querySelector("input")); input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const enter = () => act(() => { must(root.querySelector("input")).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const first = () => root.querySelector('[role="option"]')?.textContent ?? "";
+  afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+  it.each(["src/a.ts:12", "./src/a.ts#L12", "/home/me/work/src/a.ts:12", 'File "src/a.ts", line 12'])("opens the file at the line for %s", async (text) => {
+    await draw(); await type(text);
+    expect(first()).toContain("a.ts");
+    expect(first()).toContain("Line 12");
+    await enter();
+    expect(pick).toHaveBeenCalledExactlyOnceWith("src/a.ts", { line: 12 });
+  });
+
+  it("hands on the column when there is one", async () => {
+    await draw(); await type("src/b.ts(12,5)"); await enter();
+    expect(pick).toHaveBeenCalledExactlyOnceWith("src/b.ts", { line: 12, column: 5 });
+  });
+
+  it("says no line for an ordinary name, and tells about the line form in the field", async () => {
+    await draw(); await type("notes");
+    expect(first()).not.toContain("Line");
+    expect(must(root.querySelector("input")).placeholder).toContain("name:12");
+  });
+
+  it(":12 goes to the line in the open file, and says what is missing without one", async () => {
+    await draw({ path: "src/b.ts", name: "b.ts" }); await type(":");
+    expect(root.textContent).toContain("Type a line number after the colon.");
+    await type(":12");
+    expect(first()).toContain("b.ts"); expect(first()).toContain("Line 12");
+    await enter();
+    expect(pick).toHaveBeenCalledExactlyOnceWith("src/b.ts", { line: 12 });
+    act(() => render(null, root));
+    await draw(); await type(":12");
+    expect(root.textContent).toContain("Open a file first");
+  });
 });
