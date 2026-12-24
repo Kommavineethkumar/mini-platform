@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: A plan before a big job
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D165 | A plan before a big job | (1) In Work, the Agent shows a short plan before a big job and changes nothing until the person starts it. Small requests go straight ahead. (2) The loop decides at the first change, from the run's own checklist (4 or more open items) or from how many different things it changes (8 or more); the model may also offer one earlier. (3) It is held by the run's guard and the host, not only by the prompt. (4) Starting a plan loosens no rule or approval. (5) On by default in Work, off in Vibe, and each chat keeps its own choice. (6) Afterwards each step is reported as done, partly or not done; "done" is questioned when its change was refused or failed. Builder's call; the numbers are judgement. | `docs/design/agent-plan-first.md` |
+
 ## 2026-12-24: Undoing what the agent changed (see "Flow AGT-22" in `docs/design/mini-vision/SHELL-IDEAS-BUILT.md`)
 
 | # | Topic | Decision | Consequence |

@@ -114,7 +114,8 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   const words = typed ?? wrap.record.value?.notes.find((n) => n.day === today)?.text ?? "";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const w = useMemo(() => (input ? buildWrap(veiled(wrap.whole(input)), now) : null), [input, carried, now, audience.value]);
-  const days = useMemo(() => carryDays(now), [today]);
+  const working = wrap.working.value;
+  const days = useMemo(() => carryDays(now, undefined, working), [today, working]);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Choice>>(() => new Map());
   const steps = w && input ? stepsOf(w.settle, chosen, days, today, input.canPick === true) : [];
   // One main button at a time: while there is something to settle, that is it.

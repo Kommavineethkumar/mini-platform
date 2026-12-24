@@ -56,7 +56,9 @@
 }
 
 /* Home › Needs you: a row is a label, what it is about, and its own buttons; in a narrow pane the buttons wrap under the text. */
-.pt-need { align-items: flex-start; flex-wrap: wrap; }
+/* The kind is one column, on the first line, so what is asked starts at the same place in every row. */
+.portal-row.pt-need { align-items: flex-start; flex-wrap: wrap; }
+.pt-need > span:first-child { box-sizing: border-box; min-width: 6.5rem; justify-content: center; margin-top: 1px; }
 .pt-need:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pt-need-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
 .pt-need-body p { margin: var(--sp-05) 0 0; }
