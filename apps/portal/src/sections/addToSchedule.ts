@@ -25,8 +25,8 @@ export function useAddToSchedule(): (request: EventRequest | null) => Promise<vo
     sending.current = true;
     try {
       const sent = await mini.intents.send(request).catch(() => undefined);
-      // Nothing needs saying to someone who closed the choice of apps.
-      if (!current() || sent?.status === "cancelled") return;
+      // Someone who closed the choice of apps knows, and with no app to take it Mini has said so itself, with where to get one.
+      if (!current() || sent?.status === "cancelled" || sent?.status === "none") return;
       const said = usedWords("event", sent);
       toast(said.text, said.bad ? "error" : "ok");
     } finally { sending.current = false; }

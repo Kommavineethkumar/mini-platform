@@ -94,11 +94,11 @@ it("adds the target date from the Overview, and not once it has passed", async (
   expect(find("Add to Schedule")).toBeUndefined();
 });
 
-it("says so in plain words when no app takes it or Schedule does not open", async () => {
+it("leaves it to Mini to say that no app takes it, and says in plain words when Schedule does not open", async () => {
   w.send.mockResolvedValueOnce({ ok: false, status: "none", handler: null }).mockRejectedValueOnce(new Error("bridge timeout"));
   await open({ tab: "milestones" });
   await press("Add Launch to Schedule");
-  expect(root.textContent).toContain("Install Schedule to add dates.");
+  expect(root.textContent).not.toContain("Install Schedule");
   await press("Add Launch to Schedule");
   expect(root.textContent).toContain("Schedule could not be opened. Try again.");
   expect(root.textContent).not.toContain("bridge timeout");
