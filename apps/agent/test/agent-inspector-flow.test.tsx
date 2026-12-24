@@ -249,7 +249,7 @@ describe("AGT-17 · the inspector's Rules and Health tabs", () => {
     const rows = dl(byLabel("Health", body));
     expect(rows.Model).toBe("Fake");
     expect(rows["Last error"]).toBe("Rate limited");
-    expect(rows.Slots).toMatch(/^0 of \d+ in use$/);
+    expect(rows["Running now"]).toMatch(/^0 of \d+ at once$/);
     expect(rows["This chat"]).toBe("Idle");
     expect(body.textContent).toContain("Needs a look");
     expect(body.textContent).toContain("nothing is sent to check");

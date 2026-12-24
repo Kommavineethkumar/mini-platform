@@ -104,7 +104,7 @@ export type FsEncoding = "utf8" | "base64";
 export interface FsReadRangeOptions { offset: number; length: number; encoding?: FsEncoding }
 export interface FsReadRange { size: number; offset: number; length: number; eof: boolean; data: string; encoding: FsEncoding }
 export interface FsByteRange { start: number; end: number }
-export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
+export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret" | "json"; title: string; description?: string; options?: string[]; default?: unknown; min?: number; max?: number }
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
@@ -825,7 +825,7 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
+export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
   /** The organisation's own look, when it chose one: `#rrggbb`, and an SVG to show as a picture only (never put into a page as markup). */
@@ -1109,6 +1109,8 @@ export type BridgeMessage =
   | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
   | { mini: 1; type: "surface.open"; id: string; app: string }
   | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
+  | { mini: 1; type: "surface.long"; id: string; long: boolean }
+  | { mini: 1; type: "surface.choose"; id: string; rev: number; pick: number }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }

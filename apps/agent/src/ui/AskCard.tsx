@@ -32,7 +32,7 @@ export function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-export const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
+export const Dot = () => <span class="ask-dot" style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 

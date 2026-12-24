@@ -51,6 +51,12 @@ describe("what the wrap-up says", () => {
     expect([none.lines.length, none.empty]).toEqual([0, "Nothing on your schedule tomorrow."]);
   });
 
+  it("does not call tomorrow empty when Schedule says it could not read all its events", () => {
+    const w = buildWrap(input({ schedule: { installed: true, out: { events: [], incomplete: true } } }), NOW);
+    expect(w.sections[2].empty).toBe("No event found for tomorrow.");
+    expect(w.notes).toEqual(["Schedule holds more events than could be read, so one may be missing here."]);
+  });
+
   it("says what could not be read instead of calling it nothing", () => {
     const bad = { installed: true, error: "Stopped." };
     const w = buildWrap(input({ focus: bad, runs: bad, board: { installed: true, out: "?" }, schedule: { installed: true, out: { events: [], problem: "Mini is locked. Unlock it, then ask again." } } }), NOW);

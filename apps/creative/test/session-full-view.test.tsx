@@ -47,7 +47,6 @@ vi.mock("@mini/sdk", async original => {
 
 const by = { id: "me", name: "Rico" };
 const amy = { id: "amy", name: "Amy" };
-const nova = { id: "nova", name: "Nova" };
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Record<string, unknown> => ({
   state: null, phase: "idle", people: [me], hands: [], bursts: [],
@@ -108,11 +107,8 @@ async function open(entries: Row[], readOnly = false) {
 }
 
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
-const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text);
-const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
 const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
   .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
-const item = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(i => i.textContent?.trim() === name);
 const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
 
 

@@ -79,7 +79,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       {p.toast && <div class="pv-toast" role="status"><Icon name="info" size={13} />{p.toast}<IconButton icon="x" label="Dismiss message" size={12} onClick={p.clearToast} /></div>}
 
       <details class="calls" open>
-        <summary>Pretend SDK calls <span class="muted num">{p.calls.length}</span></summary>
+        <summary>Pretend calls to Mini <span class="bd-apps-count num">{p.calls.length}</span></summary>
         {p.calls.length === 0 ? <p class="muted small pad">Nothing yet. Use the preview and the calls it makes show up here, with the permission each one needs.</p> : (
           <ol class="log" aria-label="Calls the preview made">
             {p.calls.slice(-12).map((c) => (

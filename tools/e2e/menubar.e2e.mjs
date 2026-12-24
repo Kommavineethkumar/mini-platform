@@ -83,8 +83,8 @@ try {
     await box().fill("Hello there");
     await box().press("Enter");
     await menu.locator(".mb-head.is-chat").waitFor();
-    await answers().first().waitFor({ timeout: 30000 });
-    assert.match(await answers().first().textContent(), /I'm Mini's agent/);
+    // An answer shows from its first word, so wait for the words and not for the row.
+    await answers().first().filter({ hasText: "I'm Mini's agent" }).waitFor({ timeout: 30000 });
     await until(async () => (await menu.locator(".mb-line").textContent()) === "Your conversation", "an answered chat is not called running");
     await shot("menubar-chat");
   });
@@ -110,7 +110,8 @@ try {
     const before = await menu.locator(".mb-mini").count();
     await box().fill("Tell me slowly");
     await box().press("Enter");
-    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    // The window may show the very first word on its own; the rest of the sentence follows.
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer', { hasText: "word1 " });
     await part.waitFor({ timeout: 10000 });
     const early = await part.textContent();
     assert.match(early, /^First words\. word1 /);
@@ -244,6 +245,56 @@ try {
     await until(async () => /Still with me\?.*Hello! I'm Mini's agent/s.test(await menu.locator(".mb-chat").textContent()) && !(await menu.locator(".mb-going").count()), "an answer in the chat that was picked up", 30000);
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
+  });
+
+  await check("copied: a picture and long text wait as chips and go to the agent with the message", async () => {
+    // A press on the paste keys needs a real clipboard; the page is handed the same event instead.
+    await menu.evaluate(() => {
+      const box = document.querySelector("textarea");
+      const paste = (fill) => { const d = new DataTransfer(); fill(d); box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); };
+      const c = document.createElement("canvas");
+      c.width = 2400; c.height = 1500; // larger than a model looks at, so it is made smaller on the way
+      const g = c.getContext("2d");
+      for (let i = 0; i < 4000; i++) { g.fillStyle = `hsl(${(i * 37) % 360} 70% 60%)`; g.fillRect((i * 131) % 2400, (i * 173) % 1500, 40, 24); }
+      c.toBlob((b) => paste((d) => d.items.add(new File([b], "x.png", { type: "image/png" }))), "image/png");
+      paste((d) => d.setData("text/plain", "Minutes of the garden club. ".repeat(100)));
+    });
+    await until(async () => (await menu.locator(".mb-file").count()) === 2, "two chips", 10000);
+    await shot("menubar-copied");
+    await box().fill("What is in these?");
+    await box().press("Enter");
+    await until(async () => (await menu.locator(".mb-you-files").count()) === 1 && !(await menu.locator(".mb-going").count()), "an answer", 30000);
+    assert.equal(await menu.locator(".mb-file").count(), 0);
+    const ask = model.calls.map((c) => JSON.stringify(c.messages)).find((m) => m.includes("What is in these?"));
+    assert.match(ask, /image_url/);
+    assert.match(ask, /garden club/);
+    const press = JSON.stringify(sent.filter((m) => m.type === "glance.act" && m.act.files).at(-1) ?? "").length;
+    assert.ok(press > 1000 && press < 2 * 1024 * 1024, `the desktop takes the press: ${press}`);
+    assert.doesNotMatch(JSON.stringify(latest), /garden club|base64/);
+  });
+
+  await check("rows: the next event, the focus timer and my tasks show while there is something to say", async () => {
+    await menu.getByRole("button", { name: "Back", exact: true }).click();
+    const rows = async () => (await menu.locator('[aria-label="Status"] .mini-lr').allTextContents()).join(" | ");
+    const act = (action, input = {}) => call("POST", "/actions/invoke", { action, input });
+    const reopen = async () => { await run(main, "glanceWatch", { open: false }); await run(main, "glanceWatch", { open: true }); };
+    for (const app of ["dev.mini.schedule", "dev.mini.focus", "dev.mini.teamboard"]) await host.install(app);
+    await reopen();
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(await rows(), "", "nothing planned, no row");
+    const at = new Date(Date.now() + 25 * 60_000), two = (n) => String(n).padStart(2, "0");
+    await act("schedule.event.create.v1", { title: "Dentist", date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: `${two(at.getHours())}:${two(at.getMinutes())}` });
+    await act("teamboard.task.create.v1", { title: "Send the invoice", assignee: "me" });
+    await act("focus.session.start.v1", { minutes: 25 });
+    await reopen();
+    await until(async () => /Up next.*Next in 2\d min.*Focus.*2\d min left.*My open tasks.*1 open/.test(await rows()), "three rows", 15000);
+    await shot("menubar-rows");
+    assert.doesNotMatch(JSON.stringify(latest.widgets), /Dentist|invoice/, "a row never says a title");
+    await call("PUT", "/settings", { "menubar.surface": { widgets: [], actions: [], hideActivities: [], hideStatus: [], offWidgets: [{ app: "dev.mini.schedule", widget: "next" }] } });
+    await until(async () => !/Up next/.test(await rows()) && /My open tasks/.test(await rows()), "a row that was turned off is gone");
+    await call("PUT", "/settings", { "menubar.surface": null });
+    await act("focus.session.cancel.v1");
+    await until(async () => /Up next/.test(await rows()) && !/Focus/.test(await rows()), "the ended session's row is gone", 10000);
   });
 
   await check("bots: one of the person's bots is picked from the name and answers in its own chat", async () => {

@@ -1,12 +1,12 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
-import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
-import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
+import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, isNotRepo, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
 import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
@@ -109,6 +109,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const currentScope = useRef<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
+  const [noRepo, setNoRepo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
@@ -164,7 +165,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     try {
       const result = await c.gitChanges(scope, target);
       if (request !== generation.current) return;
-      setData(result); setError("");
+      setData(result); setError(""); setNoRepo(false);
       // One patch per file and scope with notes, however many notes it has.
       const noted = new Map(reviewNoteQueues.get(queueKey).map((n) => [patchKey(n), n]));
       const hashes = new Map(await Promise.all([...noted].map(async ([key, n]): Promise<[string, string | null]> => {
@@ -173,7 +174,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       })));
       if (request !== generation.current) return;
       editNotes((all) => applyStale(all, hashes));
-    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
+    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setNoRepo(isNotRepo(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
@@ -305,6 +306,13 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   }, { rows: ".ag-change", only: ".ag-change, .ag-changes-sum, .ag-changes-confirm" });
   const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
 
+  // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
+  if (noRepo && !wt && !notes.length) return (
+    <div class="ag-changes" aria-label="Changes in the repository">
+      <EmptyPanel size="compact" icon="branch" title="This folder keeps no history" body="It is not a git repository, so there is nothing to compare. The files a run wrote still show below."
+        secondary={{ label: "Check again", icon: "refresh", disabled: busy, onClick: refresh }} />
+    </div>
+  );
   return (
     <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
