@@ -635,6 +635,14 @@ describe("Shared costs", () => {
     await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
     await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
   });
+  it("calls the phone number of a booking with one press, and only shows what is not clearly one number", async () => {
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", phone: "+39 055 123 4567" });
+    await run("trips.booking.add.v1", { trip: id, type: "other", title: "Table for two", from: "2027-05-15", phone: "Ask at the desk, ext. 12" });
+    await mount({ trip: id, tab: "bookings" });
+    const links = [...root.querySelectorAll<HTMLAnchorElement>('a[href^="tel:"]')];
+    expect(links.map((a) => [a.getAttribute("href"), nameOf(a), a.textContent, a.target])).toEqual([["tel:+390551234567", "Call Hotel Giotto, +39 055 123 4567", "+39 055 123 4567", "_blank"]]);
+    expect(has("Copy the phone number of Hotel Giotto")).toBe(true); expect(text()).toContain("Ask at the desk, ext. 12");
+  });
   it("sends what a booking was for and its day, and nothing else of it", async () => {
     await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", code: "HX7K2P", phone: "+39 055 1", place: "Via Roma 6", note: "Ask for Luca" });
     await run("trips.booking.add.v1", { trip: id, type: "flight", title: "Flight to Pisa", from: "2027-05-01" });

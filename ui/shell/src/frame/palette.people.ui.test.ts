@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, eventTaps, layout, paletteOpen, toasts } from "../state/store";
+import { protection } from "../state/lock";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { __resetPeopleHereForTests, wirePeopleHere } from "../state/peopleHere";
@@ -203,6 +204,33 @@ describe("where it stays quiet", () => {
     await open("sam", { standalone: true });
     expect(people()).toEqual([]);
     expect(calls).toEqual([]);
+  });
+  it("forgets the names from Keep in touch and People when Mini locks, and when the workspace changes", async () => {
+    apps.value = [...apps.value, app(CONTACTS, "People")] as never;
+    answers["people.launcher.names.v1"] = () => ({ people: [{ id: "c3", name: "Sam Tailor", has: ["phone"] }] });
+    const silent = () => { answers["keepintouch.people.search.v1"] = answers["people.launcher.names.v1"] = () => new Promise(() => {}); };
+    const names = { ...answers };
+    await open("sam", { standalone: true });
+    expect(people()).toEqual(expect.arrayContaining(["Sam Ortiz", "Sam Tailor"]));
+    // Asked again and not answered yet: nothing read before may stand in for the answer.
+    silent();
+    await act(async () => { paletteSession.value = { ...paletteSession.value, locked: true }; }); await flush();
+    expect(people()).toEqual([]);
+    await act(async () => { paletteSession.value = { ...paletteSession.value, locked: false }; }); await flush();
+    if (field().value !== "sam") await type("sam");
+    expect(people()).not.toEqual(expect.arrayContaining(["Sam Ortiz"])); expect(people()).not.toEqual(expect.arrayContaining(["Sam Tailor"]));
+    act(() => render(null, root)); answers = { ...names };
+    await open("sam"); expect(people()).toEqual(expect.arrayContaining(["Sam Ortiz", "Sam Tailor"]));
+    silent();
+    await act(async () => { contexts.value = tree({ workspace: "local" }); }); await flush();
+    expect(people()).toEqual([]);
+  });
+  it("shows nobody in the window while Mini is locked", async () => {
+    const was = protection.value;
+    await open("sam"); expect(people()).toContain("Sam Ortiz");
+    await act(async () => { protection.value = { state: "locked" } as never; }); await flush();
+    expect(people()).toEqual([]);
+    protection.value = was;
   });
   it("the floating launcher sends the pick to the main window and never says who is away", async () => {
     await open("sam lee", { standalone: true });
