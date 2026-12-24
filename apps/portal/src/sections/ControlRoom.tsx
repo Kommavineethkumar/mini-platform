@@ -73,7 +73,7 @@ export function ControlRoom() {
 }
 
 function Order({ order, reload, onOpenRun, isSelected, escalation }: {
-  order: api.ControlOrder; reload: () => Promise<unknown> | void; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
+  order: api.ControlOrder; reload: () => unknown; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
 }) {
   const [reason, setReason] = useState("");
   const [lifetime] = useState(() => new AbortController());

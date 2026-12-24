@@ -24,7 +24,7 @@ export function Spans({ spans, query }: { spans: Span[]; query?: string }): JSX.
     let node: ComponentChildren = content;
     if (s.i) node = <i>{node}</i>;
     if (s.b) node = <b>{node}</b>;
-    return <>{node}</>;
+    return <Fragment key={key}>{node}</Fragment>;
   };
   if (!q) return <>{spans.map((s, i) => wrap(s, s.t, i))}</>;
   // Match across the whole run of text so a phrase split between styled spans is still found.

@@ -777,7 +777,7 @@ export function pairCodeFrom(loc: { hash?: string; search?: string }): string | 
     if (!s) return null;
     const p = new URLSearchParams(s.replace(/^[#?]/, ""));
     const v = p.get("pair") ?? p.get("code");
-    return v && v.trim() ? v.trim() : null;
+    return v?.trim() ? v.trim() : null;
   };
   return read(loc.hash) ?? read(loc.search);
 }

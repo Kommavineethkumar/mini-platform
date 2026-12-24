@@ -455,7 +455,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           confirmed(item, m);
         }
         offline.clear();
-        blocked.forEach((k) => offline.add(k));
+        for (const k of blocked) offline.add(k);
         if (offline.size) schedule();
         else { retries = 0; if (timer) { clearTimeout(timer); timer = null; } }
       } finally { flushing = null; }

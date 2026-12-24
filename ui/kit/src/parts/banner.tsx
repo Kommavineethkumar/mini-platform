@@ -108,7 +108,7 @@ export function Banner<N extends string>({ tone = "info", title, children, actio
 
   const dismiss = () => {
     const el = root.current;
-    if (el && el.contains(el.ownerDocument.activeElement)) (returnFocus?.() ?? focusAfter(el))?.focus();
+    if (el?.contains(el.ownerDocument.activeElement)) (returnFocus?.() ?? focusAfter(el))?.focus();
     onDismiss?.();
   };
   const onKeyDown = (e: KeyboardEvent) => {
