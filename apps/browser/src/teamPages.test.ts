@@ -60,6 +60,7 @@ const collab = {
       get: (id: string) => entries.get(id), entries: () => [...entries.values()],
       update: async (id: string, value: Held) => { guard(id, value); write(need(at.self).id, id, value); },
       remove: async (id: string) => { guard(id); entries.delete(id); for (const l of [...listeners]) l(); },
+      batch: async (ops: { op: "del"; id: string }[]) => { for (const o of ops) { guard(o.id); entries.delete(o.id); } for (const l of [...listeners]) l(); },
       subscribe: (ev: string, cb: () => void) => { if (ev === "change") listeners.add(cb); return () => { listeners.delete(cb); }; },
       close: () => {},
     };
@@ -305,6 +306,14 @@ describe("the list", () => {
     expect(entries.has("p:tide")).toBe(false);
   });
 
+  it("goes for good when two people had added it at the same moment", async () => {
+    write("u_asha", "p:mine", bens({ at: 4, by: people.asha }));
+    write("u_ben", "p:tide", bens({ at: 5 }));
+    write("u_ben", "p:rest", bens({ at: 6, url: "https://rest.example/", title: "Rest" }));
+    await show();
+    await press("More for Tide tables"); await press("Remove for everyone");
+    expect([...entries.keys()]).toEqual(["p:rest"]);
+  });
   it("lets the person change their own title and reason", async () => {
     write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
     await show();
