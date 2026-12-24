@@ -478,7 +478,9 @@ export const watchActions = {
       const every = rest.every ?? was.every, { at: _at, ...base } = was, keepAt = input?.at === undefined ? was.at : at;
       let next: Watch = { ...base, ...rest, every, ...(keepAt && every >= 1440 ? { at: keepAt } : {}), updatedAt: now, ...(url ? { url } : {}), ...(days ? { until: now + days * DAY } : {}) };
       const brings = was.rule.kind === "answer", rule = ruleFor(next.ask, input?.answer ?? (was.rule.kind === "answer" ? was.rule.speak : undefined));
-      const other = next.url !== was.url, words = next.ask !== was.ask || brings !== (rule.kind === "answer");
+      // The same page at the address it moved to goes on with its history; another page starts one.
+      const other = next.url !== was.url, moved = other && was.problem?.code === "moved" && was.problem.to !== undefined && watchUrl(was.problem.to) === next.url && part === undefined && !was.part;
+      const words = next.ask !== was.ask || brings !== (rule.kind === "answer");
       if (rule.kind === "answer") { next.rule = rule; next.once = false; }
       // Another page has none of the parts of the last one.
       if (part !== undefined || other) { const { part: _p, ...whole } = next; next = { ...whole, ...(part ? { part } : {}) }; }
@@ -495,7 +497,7 @@ export const watchActions = {
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
       if (next.status === "on") next.nextAt = now;
-      return { watches: watches.map((w) => (w.id === was.id ? next : w)), result: next, ...(other || !samePart(next.part, was.part) ? { drop: [was.id] } : {}) };
+      return { watches: watches.map((w) => (w.id === was.id ? next : w)), result: next, ...(moved ? { anew: [was.id] } : other || !samePart(next.part, was.part) ? { drop: [was.id] } : brings !== (rule.kind === "answer") ? { forget: [was.id] } : {}) };
     });
     if (!out) throw fail("not_found", "This page is not being watched.");
     await syncSchedule(ctx, await readWatches(ctx));

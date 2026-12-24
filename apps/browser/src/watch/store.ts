@@ -1,9 +1,11 @@
 // Where watches are kept, on this device (`storage.kv`): the list with every watch's state, what each remembers of its page, its last
 // checks, and the events of all. A check is saved in one write, only if the watch is still as it was when the check began: a watch the
 // person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
 import { readPartRef } from "../core/pagePart";
 import { mended } from "./core/cadence";
 import { fitEvents } from "./core/eventRoom";
+import { fit, joined, unpack, withCheck, type Costs, type History, type Version } from "./core/history";
 import { ruleOf, readRule } from "./core/rule";
 import { addPoint, readPoints } from "./core/shop";
 import type { EventDraft, Settled } from "./core/step";
@@ -22,6 +24,8 @@ export const WATCH_KV = {
   checks: (id: string) => `browser.watch.checks.${id}`,
   /** How the price has moved (core/shop.ts). */
   prices: (id: string) => `browser.watch.prices.${id}`,
+  /** How the page has changed: versions of its text (core/history.ts). */
+  history: (id: string) => `browser.watch.history.${id}`,
   /** When the person last looked at each page's news (updates.ts). */
   seen: "browser.watch.seen",
 } as const;
@@ -50,18 +54,25 @@ export const readMemory = async (ctx: StoreCtx, id: string): Promise<Memory | un
 };
 export const readChecks = async (ctx: StoreCtx, id: string): Promise<Check[]> => { const c = await get<Check[]>(ctx, WATCH_KV.checks(id)); return Array.isArray(c) ? c : []; };
 export const readPrices = async (ctx: StoreCtx, id: string): Promise<PricePoint[]> => readPoints(await get(ctx, WATCH_KV.prices(id)));
+export const readHistory = async (ctx: StoreCtx, id: string): Promise<Version[]> => unpack(await get(ctx, WATCH_KV.history(id)));
 export const readEvents = async (ctx: StoreCtx): Promise<WatchEvent[]> => eventsOf(await get<Events>(ctx, WATCH_KV.events)).events;
 
 const TRIES = 12;
 
+/**
+ * What a plan for the list may bring along. `drop`: everything kept of these goes. `anew`: all but its
+ * history. `forget`: its history alone, with the checks and prices that are part of it. */
+interface Along { drop?: string[]; anew?: string[]; forget?: string[]; events?: EventDraft[] }
+const PARTS = { drop: [WATCH_KV.page, WATCH_KV.checks, WATCH_KV.prices, WATCH_KV.history], anew: [WATCH_KV.page, WATCH_KV.checks, WATCH_KV.prices], forget: [WATCH_KV.checks, WATCH_KV.prices, WATCH_KV.history] } as const;
+
 /** Change the list, again from the start when another call changed it first. `plan` answers null to change nothing. */
-export async function changeWatches<T>(ctx: StoreCtx, plan: (watches: Watch[]) => { watches: Watch[]; result: T; drop?: string[]; events?: EventDraft[] } | null): Promise<T | null> {
+export async function changeWatches<T>(ctx: StoreCtx, plan: (watches: Watch[]) => ({ watches: Watch[]; result: T } & Along) | null): Promise<T | null> {
   for (let i = 0; i < TRIES; i++) {
     const raw = await get<List>(ctx, WATCH_KV.list), next = plan(listOf(raw));
     if (!next) return null;
     const checks: Record<string, unknown> = { [WATCH_KV.list]: wrap(raw) }, entries: Record<string, unknown> = { [WATCH_KV.list]: { v: 1, watches: next.watches } satisfies List };
     if (next.events?.length) await addEvents(ctx, next.watches, next.events, checks, entries);
-    const deleteKeys = (next.drop ?? []).flatMap((id) => [WATCH_KV.page(id), WATCH_KV.checks(id), WATCH_KV.prices(id)]);
+    const deleteKeys = (["drop", "anew", "forget"] as const).flatMap((how) => (next[how] ?? []).flatMap((id) => PARTS[how].map((key) => key(id))));
     if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries, ...(deleteKeys.length ? { deleteKeys } : {}) }))?.swapped) return next.result;
   }
   throw Object.assign(new Error("The list of watched pages kept changing. Try again."), { code: "conflict" });
@@ -107,8 +118,42 @@ export async function saveCheck(ctx: StoreCtx, before: Watch, s: Settled): Promi
       ...(s.memory ? { [WATCH_KV.page(before.id)]: s.memory } : {}),
       ...(prices ? { [WATCH_KV.prices(before.id)]: prices } : {}),
     };
+    const versions = await nextHistory(ctx, before, s, { was: points[points.length - 1], now: prices?.[prices.length - 1], moved: !!prices });
+    if (versions) entries[WATCH_KV.history(before.id)] = versions;
+    // Its own site is one Mini keeps nothing of now: what was kept of the page goes too. A page that led to such a site once keeps it.
+    const never = s.check.problem === "never_kept" && onNeverList(before.url, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)));
+    const deleteKeys = never ? [WATCH_KV.page(before.id), WATCH_KV.history(before.id)] : [];
     const events = s.events.length ? await addEvents(ctx, watches, s.events, checks, entries) : [];
-    if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries }))?.swapped) return { watch: s.watch, events };
+    if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks, entries, ...(deleteKeys.length ? { deleteKeys } : {}) }))?.swapped) return { watch: s.watch, events };
   }
   return null;
+}
+
+/** Its history with this check in it, or null when nothing worth keeping changed: most checks read and write nothing here. */
+async function nextHistory(ctx: StoreCtx, before: Watch, s: Settled, costs: Costs): Promise<History | null> {
+  // For the Browser's own use of a check nobody looks at a history.
+  if (before.tell === "off" || (s.watch.lastChangeAt !== s.check.at && !costs.moved)) return null;
+  const [have, memory] = await Promise.all([readHistory(ctx, before.id), readMemory(ctx, before.id)]), next = withCheck(have, before, s, memory, costs);
+  return next && fit(next, s.check.at);
+}
+
+/** How a page has changed, as an Undo needs it. */
+export interface KeptHistory { versions: Version[]; checks: Check[]; prices: PricePoint[] }
+
+/**
+ * Delete what was kept of how a page changed: its versions, its last checks and its prices. The watch goes on, and starts again from how
+ * the page is now. Null when it is no longer watched. A check that runs meanwhile counts for nothing, so it brings none of it back.
+ */
+export async function deleteHistory(ctx: StoreCtx, id: string): Promise<KeptHistory | null> {
+  const [versions, checks, prices] = await Promise.all([readHistory(ctx, id), readChecks(ctx, id), readPrices(ctx, id)]);
+  const done = await changeWatches(ctx, (watches) => (watches.some((w) => w.id === id) ? { watches: watches.map((w) => (w.id === id ? { ...w, updatedAt: Math.max(Date.now(), w.updatedAt + 1) } : w)), result: true, forget: [id] } : null));
+  return done ? { versions, checks, prices } : null;
+}
+/** The Undo of it, with what was kept meanwhile. */
+export async function putHistoryBack(ctx: StoreCtx, id: string, was: KeptHistory): Promise<void> {
+  const now = Date.now(), [versions, checks, prices] = await Promise.all([readHistory(ctx, id), readChecks(ctx, id), readPrices(ctx, id)]);
+  const all = fit(joined(was.versions, versions), now), set = (key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+  if (all?.versions.length) await set(WATCH_KV.history(id), all);
+  if (was.checks.length) await set(WATCH_KV.checks(id), [...was.checks, ...checks].slice(-CHECKS_KEPT));
+  if (was.prices.length) await set(WATCH_KV.prices(id), readPoints([...was.prices, ...prices]));
 }

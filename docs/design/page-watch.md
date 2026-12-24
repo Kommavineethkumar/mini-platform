@@ -17,7 +17,7 @@ monthly, and notifies on a match ([Apple's guide](https://support.apple.com/guid
 | --- | --- |
 | Every sentence goes to Apple Intelligence: some languages, some regions, daily limits | "When it says “Sold out”" and "when anything changes" are checked on the computer, with no model, in any language. Only words that need a reader go to one, the person's own, and only after a yes |
 | The alert says that an update was found | The alert quotes the line that made it true and opens the page at it |
-| No history of what changed | The last 40 checks are kept, with the lines that were new and gone |
+| No history of what changed | A timeline of up to 100 versions, any two compared ([watch-history.md](watch-history.md)), and the last 40 checks |
 | Apple's guide does not say what happens when a page needs a sign-in or stops answering | Every failure has a reason in plain words and one thing to do; one notice, however many pages it hit; and every watch says when its page was last really read |
 | No published end for a forgotten watch | Every watch has a last day (90 days unless chosen), and says when it ends |
 | Once an hour at most | Every 15 minutes at most |
@@ -128,7 +128,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
-| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too, its history included |
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
@@ -318,6 +318,9 @@ months.
 is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
 about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
+
+**Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept
+of it ([watch-history.md](watch-history.md), `ui/WatchHistory.tsx`).
 
 **Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the
 setting `labsLookAgain`; before that it was What changed on a page in Labs). A watched page is one Mini checks by itself; this is for
