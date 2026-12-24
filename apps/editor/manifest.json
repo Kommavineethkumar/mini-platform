@@ -435,6 +435,11 @@
       "view": "main"
     },
     {
+      "intent": "open.places",
+      "title": "Open the places in a text",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"

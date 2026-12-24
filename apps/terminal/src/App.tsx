@@ -33,6 +33,7 @@ import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIn
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
+import { type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
@@ -152,7 +153,7 @@ export function App() {
     setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
   useEffect(() => watchCopyCall(mini), []);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; places?: SelectedPlaces | null } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
@@ -393,7 +394,11 @@ export function App() {
 
   const hooks = useCallback((): LiveHooks => ({
     onSelection: (t) => updateSelection(t),
-    onContextMenu: (x, y) => setMenu({ x, y }),
+    onContextMenu: (x, y) => {
+      const text = selectionRef.current, id = activeRef.current;
+      if (!text.trim()) setMenu({ x, y });
+      else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
+    },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -2045,6 +2050,7 @@ export function App() {
           copy={doCopy} paste={doPaste} openCall={copyCall && selCall ? openSelectedCall : undefined}
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
+          places={menu.places && { label: menu.places.label, sub: menu.places.sub, open: () => { const { send } = menu.places as SelectedPlaces; setMenu(null); void mini.intents.send(send).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e))); } }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
@@ -2124,6 +2130,8 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
 function TerminalMenu(p: {
   x: number; y: number; onClose: () => void; selected: boolean; agentNote?: string; sk: (sc: Shortcut) => string;
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
+  /** The selection names lines in files: open them in the Editor. */
+  places?: { label: string; sub?: string; open: () => void } | null;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
@@ -2143,6 +2151,7 @@ function TerminalMenu(p: {
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+      {p.selected && p.places && <MenuItem icon="code" onClick={p.places.open} sub={p.places.sub}>{p.places.label}</MenuItem>}
       {!p.selected && p.copyOutput && <MenuItem icon="copy" onClick={p.copyOutput}>Copy last command's output</MenuItem>}
       {!p.selected && p.runAgain && <>
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
@@ -2153,12 +2162,13 @@ function TerminalMenu(p: {
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
-        <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
+        {!p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
+        {p.selected && p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>

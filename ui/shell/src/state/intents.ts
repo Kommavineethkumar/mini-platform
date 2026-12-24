@@ -102,7 +102,7 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -113,10 +113,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed and the places a text names, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -150,6 +150,7 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "show.file": { verb: "Show in", noun: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "showing what changed" },
+  "open.places": { verb: "Open the places in", noun: "opening places in files" },
   "create.note": { verb: "New note", noun: "new notes" },
   "create.task": { verb: "New task", noun: "new tasks" },
   "ask.agent": { verb: "Ask", noun: "questions" },
@@ -158,7 +159,7 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
 export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
