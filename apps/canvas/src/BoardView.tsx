@@ -1266,7 +1266,7 @@ function LayersList({
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        if (id === renaming) return <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}><LayerRename shape={s} onDone={doneRow(id)} /></li>;
+        if (id === renaming) return <li key={id} data-flip-key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}><LayerRename shape={s} onDone={doneRow(id)} /></li>;
         return <LayerRow key={id} id={id} shape={s} name={nameOf(id)} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} where={where(id, s)} pick={pick} start={startRow} menu={menuRow} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}

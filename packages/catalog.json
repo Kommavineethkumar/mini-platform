@@ -10300,14 +10300,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "d3b1e625e9db3b7802a8ed5279a83f1a761a8fbd228f87114787f726e3b7be67",
     "size": 644389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13217,14 +13217,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "sha256": "7432035364836f370a51d78bbcac53e779ffa7a4f7a9ec83786b0ea645319d0f",
     "size": 242054,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19363,14 +19363,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.4.1",
+    "version": "0.6.0",
     "sha256": "015d87d3f663f00fce7709016f3afdb344e2350eca57fa057bfad0b5559fb652",
     "size": 1190837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.4.1",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19578,6 +19578,92 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "portal.page.publish.v1",
+          "title": "Publish a page to your organisation",
+          "description": "Publishes a note's title and text as a page that everyone in the current team workspace's organisation can read, or replaces a page you published with its next revision (pageId and revision). Answers only the Notes app acting for you: no agent and no other app can publish. Text that looks like a password or key is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "content": {
+                "type": "string"
+              },
+              "pageId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "title",
+              "content"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "pageId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "organisation": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pageId",
+              "revision"
+            ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Publishes {title} for everyone in your organisation to read"
+          },
+          "sideEffect": "external",
+          "handler": "worker"
+        },
+        {
+          "id": "portal.page.takeDown.v1",
+          "title": "Take down an organisation page",
+          "description": "Takes down a page you published, so nobody in the organisation can open it. The note it came from is not changed. Answers only the Notes app acting for you.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "pageId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pageId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Takes down a page in your organisation"
+          },
+          "sideEffect": "external",
+          "handler": "worker"
         }
       ],
       "provides": [
@@ -19640,8 +19726,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
