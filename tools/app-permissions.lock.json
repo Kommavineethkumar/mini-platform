@@ -264,7 +264,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -378,7 +378,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -480,7 +480,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -490,7 +490,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -596,7 +596,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.9.0",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

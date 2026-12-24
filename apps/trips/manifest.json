@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -307,6 +307,17 @@
                     "what": {
                       "type": "string",
                       "description": "What happens with a booking then, like “Check in” or “Leaves, arrives 12:40”"
+                    },
+                    "forYou": {
+                      "type": "boolean",
+                      "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                    },
+                    "forOthers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                     }
                   },
                   "required": [
@@ -374,7 +385,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -567,6 +578,17 @@
                       "open": {
                         "type": "boolean",
                         "description": "On a shared trip, a booking that nobody made yet"
+                      },
+                      "forYou": {
+                        "type": "boolean",
+                        "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                      },
+                      "forOthers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                       }
                     },
                     "required": [
@@ -646,6 +668,17 @@
                 "open": {
                   "type": "boolean",
                   "description": "On a shared trip, a booking that nobody made yet"
+                },
+                "forYou": {
+                  "type": "boolean",
+                  "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                },
+                "forOthers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                 }
               },
               "required": [
@@ -725,6 +758,17 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "forYou": {
+                  "type": "boolean",
+                  "description": "On a shared trip, for a booking that is only for some: whether it is for the person"
+                },
+                "forOthers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
                 }
               },
               "required": [
@@ -816,6 +860,13 @@
                 "open": {
                   "type": "boolean",
                   "description": "On a shared trip, whether nobody booked it yet"
+                },
+                "for": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
                 }
               },
               "required": [
@@ -2105,6 +2156,15 @@
             "type": "string",
             "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
             "maxLength": 120
+          },
+          "for": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "On a shared trip: whom it is for, by their names, or “me”. Left out or empty for everyone who goes"
           }
         },
         "required": [
@@ -2178,6 +2238,13 @@
               "open": {
                 "type": "boolean",
                 "description": "On a shared trip, whether nobody booked it yet"
+              },
+              "for": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
               }
             },
             "required": [
@@ -2296,6 +2363,19 @@
             "type": "string",
             "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
             "maxLength": 120
+          },
+          "for": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "On a shared trip: whom it is for, by their names, or “me”. Empty for everyone who goes"
+          },
+          "forMe": {
+            "type": "boolean",
+            "description": "On a shared trip: true adds the person to those it is for, false takes them off"
           }
         },
         "required": [
@@ -2369,6 +2449,13 @@
               "open": {
                 "type": "boolean",
                 "description": "On a shared trip, whether nobody booked it yet"
+              },
+              "for": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes"
               }
             },
             "required": [

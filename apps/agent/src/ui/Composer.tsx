@@ -26,7 +26,7 @@ import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
@@ -698,12 +698,22 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
 /** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
 const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
+/** Where the room above `el` begins: the lowest top of the parts around it that cut off what goes past them (a new chat's box
+ *  is in the scrolling pane under the header), or the top of the window. */
+function clipTop(el: HTMLElement): number {
+  let top = 0;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+  }
+  return top;
+}
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
   const measure = () => {
-    const top = ref.current?.parentElement?.getBoundingClientRect().top;
-    if (top === undefined || !Number.isFinite(top)) return;
-    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+    const box = ref.current?.parentElement;
+    const room = box ? box.getBoundingClientRect().top - clipTop(box) : Number.NaN;
+    if (!Number.isFinite(room)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(room - LIST_MARGIN))));
   };
   // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
   // Setting the same number is a no-op, so this does not loop.
@@ -2022,11 +2032,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  const todo = c.todoItems();
+  const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
