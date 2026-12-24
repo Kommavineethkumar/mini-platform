@@ -502,6 +502,8 @@ describe("messages from outside the org", () => {
   it("keep where they came from and the portal's notice, so a reader never takes a notice for its sender's words", () => {
     const base = { id: "m1", conversation: "c1", seq: 2, from: "user:u1", body: "Not delivered", mentions: [], hops: 0, at: 5 };
     expect(parseMessage({ ...base, origin: "mini.acme.com" })).toMatchObject({ origin: "mini.acme.com" });
+    expect(parseMessage({ ...base, edited: 7, removed: "no" })).toMatchObject({ edited: 7 });
+    expect(parseMessage({ ...base, edited: 7, removed: "no" })).not.toHaveProperty("removed");
     expect(parseMessage({ ...base, notice: { code: "not_delivered", message: "m0", to: ["user:u2@other.test", "nonsense"] } })?.notice)
       .toEqual({ code: "not_delivered", message: "m0", to: ["user:u2@other.test"], reasons: [] });
     expect(parseMessage({ ...base, notice: { code: "something_new" } })?.notice).toBeDefined();

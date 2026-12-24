@@ -15,11 +15,19 @@ const SECTIONS = [
 ];
 
 describe("searchSettings", () => {
+  it("opens the setting itself, not a button or an experiment that shares its word", () => {
+    const all = [...SECTIONS, { value: "relay", label: "Use Mini remotely", icon: "link" }, { value: "labs", label: "Labs", icon: "zap" }];
+    expect(searchSettings(all, "remote access")[0]).toMatchObject({ value: "relay", row: "relay-status" });
+    expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
+    expect(searchSettings(all, "pair")[0]).toMatchObject({ value: "relay", row: "relay-pair-link" });
+    expect(searchSettings(all, "pair").map((h) => h.value)).toContain("labs");
+  });
   it("finds what round 1 renamed by its old words, on the row it is now", () => {
     const all = [...SECTIONS, { value: "accounts", label: "Accounts and organisations", icon: "org" }, { value: "engine", label: "Browser engine", icon: "cpu" }, { value: "diagnostics", label: "Diagnostics", icon: "cpu" }];
     for (const old of ["Thread + Lens", "Tab Zero", "Classic layout", "To do layout"]) expect(searchSettings(all, old)[0], old).toMatchObject({ value: "appearance", row: "sidebar-layout" });
     expect(searchSettings(all, "lens").map((h) => h.value)).toContain("appearance");
     expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
+    expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
     expect(searchSettings(all, "join an organisation")[0]).toMatchObject({ value: "accounts", row: "account" });
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });

@@ -10,6 +10,7 @@ import type { Conversation, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
+import { teamChatsFor } from "../src/ui/team/look";
 import { pickMore } from "./headerMore";
 
 const APP = "dev.mini.agent", AT = Date.now() - 60_000;
@@ -82,6 +83,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // Ben's agent finds it too, by the words in it, and is told whose they are. A run in another workspace is told nothing of it.
+    const looks = teamChatsFor(mb, APP), from = { chat: "his", scope: { workspace: mb.context.workspace } };
+    const found = await looks.look({ find: "tuesday free" }, from);
+    expect(found).toMatchObject({ is: "list", unread: 0, chats: [{ title: "Launch plan", by: "Asha", lines: ["Asha: Is Tuesday right?", "Asha's agent: **Tuesday** is free."] }] });
+    expect(JSON.stringify(await looks.look({ chat: (found as { chats: { id: string }[] }).chats[0]?.id ?? "" }, from))).toContain("Blocked: Book the hall (Waits for Finance)");
+    expect(await looks.look({}, { ...from, scope: { workspace: "acc_x/ws_x" } })).toEqual({ is: "elsewhere" });
+
     // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
     asha = await openAgent(ma, "c1");
     await asha.pick("Team prompts");
@@ -129,6 +137,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await press("Stop sharing…");
     await press("Stop sharing");
     await until("gone for everyone", () => list.entries().length === 0);
+    expect(await looks.look({ find: "tuesday" }, from)).toEqual({ is: "none" });
     await until("nothing said of it", () => now.entries().length === 0);
     now.close();
     await asha.close();
