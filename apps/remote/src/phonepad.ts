@@ -42,7 +42,7 @@ export function parsePadWire(raw: unknown): PadWire | null {
   return press ? { phonepad: 1, pad: raw.pad, press, cmd: raw.cmd } : null;
 }
 
-export const padItem = (d: PadDigest) => ({ appId: PHONEPAD_STATUS, appName: "Pad on the phone", icon: "remote", phonepad: d });
+export const padItem = (d: PadDigest) => ({ appId: PHONEPAD_STATUS, appName: "Pad on the phone", icon: "phone", phonepad: d });
 
 /** A pad read back defensively (it crossed the host and the relay). Null when it is not one. */
 export function parsePadDigest(raw: unknown): PadDigest | null {

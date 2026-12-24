@@ -233,7 +233,7 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
           <Icon name="search" size={14} />
           <input ref={field} class="pocket-field" type="search" value={q} aria-label={`Search ${appName}'s commands`} placeholder={`Search ${appName}`} onInput={(e) => setQ(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !composing(e) && found[0]) { e.preventDefault(); onRun(found[0]); } }} />
-          <button type="button" class="tb-btn icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>
+          <button type="button" class="tb-btn icon" aria-label="Close" title="Close" onClick={onClose}><Icon name="x" size={14} /></button>
         </div>
         <div class="pocket-list">
           {found.map((c) => (

@@ -127,7 +127,7 @@ const cutLine = "Only the first part fits, so the rest stays here.";
 /** The mark of the app it came from, else what kind of thing it is. */
 function Mark({ s, app, kind }: { s: SentToPhoneApi; app?: string; kind: string }) {
   const from = app ? s.appNamed(app) : undefined;
-  return <span class="tp-ic">{from ? <AppGlyph app={from} size={20} via="mini" /> : <Icon name={kind === "link" ? "globe" : "doc"} size={15} />}</span>;
+  return <span class="tp-ic">{from ? <AppGlyph app={from} size={20} via="mini" /> : <Icon name={kind === "link" ? "globe" : "doc"} size={16} />}</span>;
 }
 
 function FromLine({ s, from, name }: { s: SentToPhoneApi; from: string; name?: string }) {
@@ -143,7 +143,7 @@ function PairStep({ reach, onPair, size }: { reach: PhoneReach; onPair?: () => v
   if (!onPair || (reach !== "none" && reach !== "cannot")) return null;
   const label = reach === "none" ? "Pair a phone" : "Change how it is paired";
   return size === "strip"
-    ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={13} />{label}</button>
+    ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={14} />{label}</button>
     : <Button size="sm" class="tp-go" kind={reach === "none" ? "primary" : undefined} icon="qr" onClick={onPair}>{label}</Button>;
 }
 
@@ -169,8 +169,8 @@ export function SentStrip({ s, onPair }: { s: SentToPhoneApi; onPair?: () => voi
   const here = s.items.some((x) => x.id === a.id);
   return (
     <section ref={ref} class="tb sub tp-strip" tabIndex={-1} aria-label="Send to my phone" onKeyDown={(e) => { if (e.key === "Escape") s.dismiss(); }}>
-      <button type="button" class="tb-btn icon close" aria-label="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
-      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : s.doneOn ? "check" : "send"} size={15} /></span>
+      <button type="button" class="tb-btn icon close" aria-label="Close" title="Close" onClick={s.dismiss}><Icon name="x" size={14} /></button>
+      <span class="tp-ic"><Icon name={a.state === "refused" || a.state === "failed" ? "warn" : s.doneOn ? "check" : "send"} size={16} /></span>
       <span class="tp-words">
         <strong title={a.item?.title}>{a.item?.title ?? "Not sent"}</strong>
         <span class="tp-sub"><span role="status">{arrivalLine(s)}{a.item?.kind === "text" && a.item.cut && a.state === "sent" ? ` ${cutLine}` : ""}</span> <FromLine s={s} from={a.from} /></span>
@@ -221,7 +221,7 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
             <span class="tp-words"><strong>{sending.item.title}</strong><span class="tp-sub" role="status">Sending…</span></span></li>
         )}
         {done?.item && (
-          <li key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={15} /></span>
+          <li key={done.id} class="tp-row"><span class="tp-ic"><Icon name="check" size={16} /></span>
             <span class="tp-words"><strong>{done.item.title}</strong><span class="tp-sub" role="status">Done on {s.doneOn}.</span></span></li>
         )}
         {s.items.map((x) => {
