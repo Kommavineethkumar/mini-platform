@@ -6,7 +6,8 @@ import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
-import { fileRequest } from "./sendTo";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
+import { fileRequest, fileToTask } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -2091,6 +2092,12 @@ export function App() {
     await sendTo(mini, req, () => { if (activeRef.current === t.path) view.current?.focus(); });
   };
 
+  /** "Add to a task…": Board asks which task. Mini itself says when no app takes it, so only a send that broke is said here. */
+  const fileOnTask = (path: string, name: string) => {
+    setMoreMenu(null);
+    void Promise.resolve(mini.intents.send(fileToTask(path, name))).catch(() => mini.ui.toastError("The Editor could not hand this file over. Try again."));
+  };
+
   /** Run and fix (Labs, ./run): this project's own commands in Terminal, and what failed marked where it is. */
   const run = useRun({
     view, front: activeRef, tabs: tabsRef, states, saved, shows: textShows, save: (path) => save(false, path, true), open: openFile, ask: (s) => { void askAbout("fix", s); },
@@ -3071,6 +3078,7 @@ export function App() {
           <Rare n={2} rows={(showEditor ? 1 : 2) + (neighbours.files ? 1 : 0) + (neighbours.terminal ? 1 : 0)}>{tab && !tab.draft && <PathRows path={tab.path} to={neighbours} run={(fn) => () => { setMoreMenu(null); fn(); }}
             withLine={showEditor ? () => (view.current && activeRef.current === tab.path ? pathWithLine(tab.path, view.current.state) : undefined) : undefined} />}</Rare>
           <Rare n={6}>{isText && <MenuItem icon="send" sub={showEditor && picked && picked.to > picked.from ? "Only the text you selected" : undefined} onClick={() => void sendFile()}>{SEND_TO}</MenuItem>}</Rare>
+          <Rare n={14}>{tab && !tab.draft && !tab.unavailable && <MenuItem icon={TASK_LINK_ICON} onClick={() => fileOnTask(tab.path, tab.name)}>{TASK_LINK_LABEL}</MenuItem>}</Rare>
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
