@@ -54,6 +54,21 @@ export interface DateItem {
   detail?: string;
   /** Where a press opens it, in the PROVIDER's own app. */
   open: KeptOpen;
+  /** Left out: nothing can be ticked off from outside. */
+  done?: DateDone;
+}
+/**
+ * How a person ticks this date off without opening the app: a chore that was done, a bill that was paid. `action` is one of the
+ * provider's OWN actions, declared `sideEffect: "local"` and answered by its worker; Schedule runs no other. When its answer has
+ * `undo: { action, input }`, one of the same kind, Schedule offers Undo.
+ */
+export interface DateDone {
+  /** The button: "Mark done", "Mark paid". At most 40 characters. */
+  label: string;
+  /** What it did, for the message after it: "Marked done". At most 40 characters. */
+  said: string;
+  action: string;
+  input?: Record<string, unknown>;
 }
 export interface DatesInput { from: string; to: string }
 export interface DatesList {
@@ -80,11 +95,28 @@ export function dayNumber(v: unknown): number | null {
 
 const own = (o: Record<string, unknown>, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
 
+const ACTION_ID = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+\.v\d{1,3}$/;
+/** An action to run, `{ action, input? }`, with an input that is plain data and not too big. Null when it is not one. Never throws. */
+export function parseAct(raw: unknown): { action: string; input?: Record<string, unknown> } | null {
+  if (!isRecord(raw)) return null;
+  const action = own(raw, "action"), input = own(raw, "input");
+  if (typeof action !== "string" || action.length > 128 || !ACTION_ID.test(action)) return null;
+  if (input === undefined || input === null) return { action };
+  const params = parseKeptOpen({ view: "main", params: input })?.params;
+  return params ? { action, input: params } : null;
+}
+function parseDateDone(raw: unknown): DateDone | null {
+  const act = parseAct(raw);
+  if (!act || !isRecord(raw)) return null;
+  const label = keptLine(own(raw, "label"), 40), said = keptLine(own(raw, "said"), 40);
+  return label && said ? { label, said, ...act } : null;
+}
+
 /**
  * One date, or null when it cannot be used: an `id` that is not 1..128 characters as it is, a `title` that is not text, a
  * `day` that is not a real day, an `until` before the day or over a year on, a `time` that is not one, or an `open` that
  * names no view. A date half understood would stand on the wrong day, so those are dropped and never mended. Cut to one
- * line: `title`, `detail`. A length out of range is left out. Unknown fields are not copied. Never throws.
+ * line: `title`, `detail`. A length out of range, or a `done` that is not one, is left out. Unknown fields are not copied. Never throws.
  */
 export function parseDateItem(raw: unknown): DateItem | null {
   try {
@@ -108,6 +140,8 @@ export function parseDateItem(raw: unknown): DateItem | null {
     }
     const detail = keptLine(own(raw, "detail"), DATES_LIMITS.detail);
     if (detail) out.detail = detail;
+    const done = parseDateDone(own(raw, "done"));
+    if (done) out.done = done;
     return out;
   } catch {
     return null;
@@ -153,6 +187,15 @@ export function findDatesProviders(catalog: unknown, opts: { exclude?: string } 
     if (!had || a.id < had.list) found.set(a.appId, { appId: a.appId, appName: keptLine(a.appName, 60) ?? a.appId, list: a.id });
   }
   return [...found.values()].sort((a, b) => a.appName.localeCompare(b.appName) || (a.appId < b.appId ? -1 : 1));
+}
+
+/**
+ * What Schedule may run of an app to tick one of its dates off, by action id: the app's own actions that change its own data and
+ * that its worker answers. Never one that deletes, sends or costs something, and never another app's, whatever an answer names.
+ */
+export function ownActs(catalog: unknown, appId: string): Set<string> {
+  const list = Array.isArray(catalog) ? catalog : isRecord(catalog) && Array.isArray(catalog.actions) ? catalog.actions : [];
+  return new Set(list.slice(0, 5000).flatMap((a) => (isRecord(a) && a.appId === appId && typeof a.id === "string" && a.sideEffect === "local" && a.handler === "worker" ? [a.id] : [])));
 }
 
 // ---------------------------------------------------------------- the provider's side
