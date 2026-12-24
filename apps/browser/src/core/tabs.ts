@@ -779,7 +779,8 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       // A reopened tab goes back where it was. It keeps its own group, whatever its neighbour is in.
       const back = at < 0 && a.before && !tab.private && !tab.peek ? placeBackAt(src, a.before, isPinned) : -1;
       if (at >= 0) {
-        tab.group = tab.group ?? nth(tabs, at).group ?? null;
+        // A tab opened beside another joins its group, unless the open names one; `group: null` names none.
+        if (a.group === undefined) tab.group = nth(tabs, at).group ?? null;
         tabs.splice(at + 1, 0, tab);
         placed = at + 1;
       } else if (back >= 0) {
