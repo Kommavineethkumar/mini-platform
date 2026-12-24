@@ -8,7 +8,9 @@ import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { ChangePassword, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
+import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
+import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
 import { focusFell } from "./focus";
@@ -281,6 +283,7 @@ function PasswordGenerator({ id = "vault-gen", store, hideSignal, onCopy, onMess
       <input type="checkbox" checked={forSites} onChange={() => setForSites(!forSites)} />
       <span>Add capitals and a number <small>For sites that ask for them.</small></span>
     </label>}
+    {mode === "phrase" && onCopy && <CheckPassphrase id={`${id}-check`} hideSignal={hideSignal} />}
   </aside>;
 }
 
@@ -315,10 +318,19 @@ export function App() {
   };
   const savePending = useRef(false);
   const [formError, setFormError] = useState("");
+  const [siteError, setSiteError] = useState(false);
   const [userDetailsOpen, setDetailsOpen] = useState(false);
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  // Said once the person leaves the password or rests, not while its first letters are typed.
+  const [passwordTyped, setPasswordTyped] = useState(false);
+  useEffect(() => {
+    if (!form.password || passwordTyped) return;
+    const timer = setTimeout(() => setPasswordTyped(true), 1000);
+    return () => clearTimeout(timer);
+  }, [form.password, passwordTyped]);
+  const easy = passwordTyped && newKind === "login" ? easyBecause(form.password, form) : null;
   // Escape in a form that holds typed values asks once more before it drops them.
   const [escapeAgain, setEscapeAgain] = useState(false);
   // The import and export cards. One thing is open at a time: a card, or the new item form.
@@ -532,7 +544,7 @@ export function App() {
     savePending.current = true;
     const typed = currentForm.current;
     const site = newKind === "login" ? typedSite(typed.site) : "";
-    if (site === null) { savePending.current = false; setFormError("Give the site as a web address, such as example.com."); return; }
+    if (site === null) { savePending.current = false; setSiteError(true); focusOn(".site-field input"); return; }
     const payload = newKind === "login"
       ? { kind: "login" as const, name: typed.name, site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
@@ -598,7 +610,7 @@ export function App() {
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (holdChange.current?.()) return; setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setFormOpen(true); }
+  function startCreate() { if (holdChange.current?.()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   function openPanel(next: "import" | "export") { if (holdChange.current?.()) return; closeForm(); setDetail(null); setPanel(next); }
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
@@ -799,20 +811,22 @@ export function App() {
           </div>
           <div class="segments kind-picker" role="group" aria-label="Item type">
             {([["login", "Login"], ["api_key", "API key"], ["note", "Secure note"]] as [NewKind, string][]).map(([kind, label]) => (
-              <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); }}>{label}</button>
+              <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); setSiteError(false); }}>{label}</button>
             ))}
           </div>
           <form onSubmit={e => void saveItem(e)}>
             <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>
             {newKind === "login" && <>
-              <label class="field">Site<input required inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => setForm(current => ({ ...current, site: e.currentTarget.value }))} placeholder="e.g. example.com" /></label>
+              <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
+              {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
               <label class="field">Password
                 <div class="input-action">
-                  <input required type="password" autoComplete="new-password" value={form.password} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
+                  <input required type="password" autoComplete="new-password" aria-describedby={easy ? "vault-easy" : undefined} value={form.password} onFocusOut={() => setPasswordTyped(!!currentForm.current.password)} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
                   <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
                 </div>
               </label>
+              <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
                 <label class="field">Notes<textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>

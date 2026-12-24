@@ -570,6 +570,13 @@ h1, h2, h3, p { margin: 0; }
 .studio > .gen-option { margin-top: 0; }
 .gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
 
+/* What is plainly weak about a password as it is typed, and the answer to "Check an older passphrase". */
+.easy-note, .check-answer.easy { color: var(--warn-ink); }
+.easy-note, .check-answer { font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.easy-note:empty, .check-answer:empty { display: none; }
+.check-answer { margin-top: var(--sp-2); }
+.easy-note { margin-bottom: var(--sp-25); }
+
 .strength {
   display: inline-flex;
   align-items: center;

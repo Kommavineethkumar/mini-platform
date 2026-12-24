@@ -673,6 +673,8 @@ it("takes a site without https:// and says so in the form when it is no address,
   await fill("Name", "GitHub"); await fill("Site", "not a site"); await fill("Password", "s3cret-s3cret");
   await act(async () => { press("Save item"); }); await flush();
   expect(host.querySelector(".create-card [role=alert]")?.textContent).toBe("Give the site as a web address, such as example.com.");
+  expect(document.activeElement).toBe(input("Site"));
+  expect(isHidden("#vault-more-details-body")).toBe(true);
   expect(mock.create).not.toHaveBeenCalled();
   await fill("Site", "github.com/login");
   await act(async () => { press("Save item"); }); await flush();
@@ -696,4 +698,42 @@ it("in a narrow pane an open item takes the list's place, with focus on it, and 
     await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
     expect(seen[0]).toBe("Mail");
   } finally { style.mockRestore(); into.mockRestore(); }
+});
+
+const leaveField = (name: string) => act(async () => { input(name).dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+
+it("says a typed password is easy to guess once the field is left, never repeats it, and still saves it", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  const note = () => host.querySelector(".easy-note")?.textContent;
+  await fill("Name", "Netflix"); await fill("Site", "netflix.com"); await fill("Password", "Summer2026");
+  expect(note()).toBe("");
+  await leaveField("Password");
+  expect(note()).toBe("Easy to guess: it is a common word with little added. Suggest password makes a strong one.");
+  expect(host.textContent).not.toContain("Summer2026");
+  await fill("Password", "amber-moss-river-pine");
+  expect(note()).toContain("from the 71 an earlier Vault picked from");
+  await act(async () => press("Suggest password"));
+  expect(note()).toBe("");
+  await fill("Password", "Summer2026");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ password: "Summer2026" }));
+});
+
+it("checks an older passphrase here, forgets it when Vault is hidden, and stores nothing", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => { clickOn("#vault-gen-btn"); });
+  expect(host.querySelector("#vault-gen-check-btn")).toBeNull();
+  await act(async () => press("Passphrase"));
+  await act(async () => { clickOn("#vault-gen-check-btn"); });
+  const answer = () => host.querySelector(".check-answer")?.textContent;
+  expect(input("Passphrase").getAttribute("type")).toBe("password");
+  await fill("Passphrase", "Amber-Moss-River-Pine-Sky-Tide-4");
+  expect(answer()).toBe("Easy to guess: all its words are from the 71 an earlier Vault picked from. Open its login here and choose Change password.");
+  await fill("Passphrase", "zebra-moss-river-pine-sky-tide");
+  expect(answer()).toBe("This one is not from the 71 words.");
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/moss/i);
+  expect(host.innerHTML).not.toMatch(/moss/i);
+  await act(async () => { mock.handlers.visibility?.({ visible: false }); mock.handlers.visibility?.(false); });
+  expect(input("Passphrase").value).toBe("");
 });
