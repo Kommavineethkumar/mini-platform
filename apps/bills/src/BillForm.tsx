@@ -1,7 +1,7 @@
 // Adding a bill, and changing one. A name chooses the kind; what few people need waits under "More details", open when something is
 // filled in there. Only what was changed is sent, so a price or a date nobody touched keeps its history.
 import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
 import { currencyOf } from "./currencies";
@@ -9,7 +9,6 @@ import { dayOfMonth, fullDate, isDay, lastDayOf, monthOf, type Unit } from "./da
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "./money";
 import type { BillOut } from "./outlook";
-import type { Starter } from "./starters";
 import { explain } from "./useBills";
 import type { Spending } from "./useSpending";
 
@@ -19,13 +18,13 @@ const WORDS: Record<string, string> = { "1 week": "Every week", "2 week": "Every
 type Often = (typeof USUAL)[number] | "other";
 type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith"; text: string };
 
-export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: BillOut; starter?: Starter; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, spending, onSave, onClose }: { bill?: BillOut; spending: Spending; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null);
   const wasAmount = bill ? typedAmount(m, bill.amount) : "";
-  const wasEvery = bill?.every ?? starter?.every ?? 1, wasUnit: Unit = bill?.unit ?? starter?.unit ?? "month", wasNext = bill?.next ?? "";
-  const [name, setName] = useState(bill?.name ?? starter?.name ?? "");
+  const wasEvery = bill?.every ?? 1, wasUnit: Unit = bill?.unit ?? "month", wasNext = bill?.next ?? "";
+  const [name, setName] = useState(bill?.name ?? "");
   const [amount, setAmount] = useState(wasAmount);
-  const [varies, setVaries] = useState(bill?.changesEachTime ?? starter?.changesEachTime ?? false);
+  const [varies, setVaries] = useState(bill?.changesEachTime ?? false);
   const [often, setOften] = useState<Often>(bill?.howOften === "once" ? "once" : USUAL.find((u) => u === `${wasEvery} ${wasUnit}`) ?? "other");
   const [every, setEvery] = useState<number | null>(wasEvery);
   const [unit, setUnit] = useState<Unit>(wasUnit);
@@ -43,9 +42,6 @@ export function BillForm({ bill, starter, spending, onSave, onClose }: { bill?: 
   const [from, setFrom] = useState(wasNext);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Problem | null>(null);
-
-  // A starter has its name: the amount is what is left to type.
-  useEffect(() => { if (starter) box.current?.querySelectorAll("input")[1]?.focus(); }, []);
 
   const kind = chosenKind ?? guessKind(name), rhythm = often === "other" ? (every === null ? "" : `${every} ${unit}`) : often, once = rhythm === "once";
   const monthly = /month|year/.test(rhythm);

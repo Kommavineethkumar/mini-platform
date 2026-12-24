@@ -17,6 +17,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
+.bi-first > .bi-line { width: 100%; max-width: 440px; }
+.bi-line { display: grid; gap: var(--sp-2); }
+.bi-line-row { display: flex; align-items: center; gap: var(--sp-2); }
+.bi-line-row > .inp { flex: 1; min-width: 0; }
+.bi-line-says { min-height: 1.5em; color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
+.bi-line-says b { color: var(--ink); font-weight: var(--fw-semibold); }
+.bi-main > .bi-line > .bi-line-says:empty { display: none; }
+.bi-line-says[data-wrong] { color: var(--danger-ink); }
 
 /* ---------------------------------------------------------------- list */
 .bi-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
