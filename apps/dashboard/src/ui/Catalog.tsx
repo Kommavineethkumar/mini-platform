@@ -45,6 +45,9 @@ export function tileOf(e: CatEntry, items: readonly Instance[]): Instance | unde
   return items.find((i) => refKey(i.ref) === key);
 }
 
+/** The entries that are not on the dashboard, then those that are; each part keeps its order. */
+export const missingFirst = (list: CatEntry[], had: ReadonlySet<string>): CatEntry[] => [...list.filter((e) => !had.has(e.key)), ...list.filter((e) => had.has(e.key))];
+
 /** Search and app filter. `app` is an app id or "*" for all. */
 export function filterCatalog(list: CatEntry[], q: string, app: string): CatEntry[] {
   const t = q.trim().toLowerCase();
@@ -104,7 +107,10 @@ export function Catalog() {
   // Only what is offered here counts as new: a team's widget is noted in a personal workspace, not counted there.
   const fresh = useMemo(() => { const keys = newKeys(seen.next, Date.now()); return new Set(all.flatMap((e) => (keys.has(e.key) ? [e.key] : []))); }, [seen, all]);
   const [onlyNew, setOnlyNew] = useState(false);
-  const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
+  // What is on the dashboard already comes last: the catalog is opened for what is missing. Read once, as it opens, so a card
+  // stays where it is when it is added.
+  const [had] = useState(() => new Set(all.flatMap((e) => (tileOf(e, store.doc.peek()?.items ?? []) ? [e.key] : []))));
+  const shown = missingFirst(filterCatalog(all, q, app), had).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
   const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);

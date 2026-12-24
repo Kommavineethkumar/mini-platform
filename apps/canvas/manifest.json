@@ -14,7 +14,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Put on a board", "view": "main" },
-    { "intent": "share.url", "title": "Put on a board", "view": "main" }
+    { "intent": "share.url", "title": "Put on a board", "view": "main" },
+    { "intent": "share.file", "title": "Put on a board", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },

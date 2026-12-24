@@ -102,7 +102,7 @@ export function usePlanned(on: boolean, phase: Phase, workspace: string | undefi
     },
     aside: on && idle && !asking && !shown ? aside : undefined,
     /** Whether the card already has this task, so the list of open tasks leaves it out. */
-    has: (t: OfferedTask): boolean => ofPlan.some((p) => (p.taskId ? p.taskId === t.id : sameName(p.title) === sameName(t.title))),
+    has: (t: Pick<OfferedTask, "id" | "title">): boolean => ofPlan.some((p) => (p.taskId ? p.taskId === t.id : sameName(p.title) === sameName(t.title))),
     notNow: (t: PlannedItem) => { setAside(t); void kept.change((s) => withSkip(s, t.key)); },
     undo: (t: PlannedItem) => { setAside(undefined); void kept.change((s) => withoutSkip(s, t.key)); },
     /** The finished block's question was answered, and the plan may have changed with it. */
@@ -128,7 +128,7 @@ export function PlannedCard(props: { lab: Planned; usual: number; disabled: bool
   const { lead, later } = shown, next = nextOf(props.events, now), minutes = lengthOf(lead, now, usual, next);
   return <div class="next-step planned" ref={box}>
     <section class="next-card" aria-label="Your plan">
-      <p class="next-say"><span class="planned-when">{leadWords(lead, now, timeOf)}: </span><strong class="next-title">{lead.title}</strong></p>
+      <p class="next-say"><span class="planned-when">{leadWords(lead, now, timeOf)}<span class="sr-only">: </span></span><strong class="next-title">{lead.title}</strong></p>
       <div class="next-acts">
         <button type="button" class="sec-btn" disabled={disabled} aria-label={`Start ${lead.title}, ${minutes} minutes`} onClick={() => start(lead)}>Start {minutes} min</button>
         <LinkButton tone="muted" disabled={disabled} label={`Not now: ${lead.title}`} onClick={() => { follow.current = true; lab.notNow(lead); }}>Not now</LinkButton>

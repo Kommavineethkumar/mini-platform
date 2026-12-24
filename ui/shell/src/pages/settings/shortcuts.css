@@ -16,7 +16,8 @@
 .sc-none { font-size: var(--fs-sm); }
 /* Holds the place of the More button on a row that has none, so every Record button sits in one column. */
 .sc-menu-gap { width: var(--icon-hit); flex: none; }
-.sc-mark { margin-left: var(--sp-15); font-size: var(--fs-micro); color: var(--muted); font-weight: var(--fw-normal, 400); }
+/* The dot a changed setting has (settingsUi.css), beside an action whose key was changed. */
+.sc-changed { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: middle; }
 .sc-warn { color: var(--warn-ink, var(--danger-ink)); }
 .sc-msg { color: var(--accent-text); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, sentPreview, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -214,5 +214,14 @@ describe("an intent in words", () => {
     expect(onlyView([h("com.acme.x/view:main")])).toBe(false);
     expect(onlyView([h("dev.mini.agent/view:panel"), h("dev.mini.notes/view:capture")])).toBe(false);
     expect(onlyView([])).toBe(false);
+  });
+});
+
+describe("a picture on its way (share.file)", () => {
+  it("is shown as itself, with its name and the site it is from, and only when it is one", () => {
+    const data = { name: "Harbour.jpg", mime: "image/jpeg", base64: "/9j/AAAA", title: "Harbour at dawn" };
+    expect(sentPreview("share.file", data)).toEqual({ title: "Harbour at dawn", picture: "data:image/jpeg;base64,/9j/AAAA" });
+    expect(sentPreview("share.file", { ...data, url: "https://port.example/guide" }).also).toBe("From port.example");
+    for (const bad of [{ mime: "image/svg+xml" }, { mime: "text/vcard" }, { base64: '"onerror="x' }]) expect(sentPreview("share.file", { ...data, ...bad })).toEqual({ title: "Harbour.jpg" });
   });
 });

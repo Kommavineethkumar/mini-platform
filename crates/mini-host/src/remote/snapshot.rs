@@ -319,27 +319,32 @@ fn build_agent_runs(state: &HostState, ctx: &Context) -> Vec<Value> {
         .collect()
 }
 
+/// One schedule as a row of the app's routines, from what `schedule/list` answers.
+fn schedule_row(app_id: &str, s: &Value) -> Option<Value> {
+    let id = s["id"].as_str()?;
+    // On hold (the version here does not have it, or it is not allowed): off, with the reason after its times.
+    let hold = s["onHold"]["text"].as_str();
+    let times = s["describe"].as_str().unwrap_or_default();
+    Some(json!({
+        "id": id,
+        "appId": app_id,
+        "kind": "schedule",
+        "label": s["label"].as_str().unwrap_or(id),
+        "describe": hold.map_or_else(|| times.to_string(), |why| format!("{times} · {why}")),
+        "enabled": hold.is_none() && s["enabled"].as_bool().unwrap_or(true),
+        "status": if hold.is_some() || !s["pausedReason"].is_null() { "paused" } else { "enabled" },
+        "lastAt": s.get("lastAt"),
+        "lastStatus": s.get("lastStatus"),
+        "nextAt": s.get("nextAt"),
+    }))
+}
+
 fn build_routines(state: &HostState, ctx: &Context, visible: &[InstalledApp]) -> Vec<Value> {
     let mut out = Vec::new();
     for app in visible.iter().filter(|a| a.enabled) {
         if let Ok(sched_json) = schedule::handle(state, &app.id, ctx, "list", &json!({})) {
             if let Some(list) = sched_json.get("schedules").and_then(Value::as_array) {
-                for s in list {
-                    if let Some(id) = s.get("id").and_then(Value::as_str) {
-                        out.push(json!({
-                            "id": id,
-                            "appId": app.id,
-                            "kind": "schedule",
-                            "label": s.get("label").and_then(Value::as_str).unwrap_or(id),
-                            "describe": s.get("describe"),
-                            "enabled": s.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-                            "status": if s.get("pausedReason").is_some_and(|v| !v.is_null()) { "paused" } else { "enabled" },
-                            "lastAt": s.get("lastAt"),
-                            "lastStatus": s.get("lastStatus"),
-                            "nextAt": s.get("nextAt"),
-                        }));
-                    }
-                }
+                out.extend(list.iter().filter_map(|s| schedule_row(&app.id, s)));
             }
         }
     }
@@ -693,5 +698,23 @@ mod phone_card_tests {
         let mut odd = card();
         odd["agentId"] = json!("not an object");
         assert!(phone_card(&odd).get("agentId").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_schedule_on_hold_reads_as_off_and_says_why() {
+        let on = json!({ "id": "remind", "label": "Morning reminder", "describe": "Daily at 08:00", "enabled": true, "nextAt": 5 });
+        let row = schedule_row("dev.mini.habits", &on).unwrap();
+        assert_eq!((&row["enabled"], &row["status"], &row["describe"], &row["nextAt"]), (&json!(true), &json!("enabled"), &json!("Daily at 08:00"), &json!(5)));
+        let mut held = on;
+        held["nextAt"] = Value::Null;
+        held["onHold"] = json!({ "reason": "not_in_this_version", "text": "This version of Habits does not have it." });
+        let row = schedule_row("dev.mini.habits", &held).unwrap();
+        assert_eq!((&row["enabled"], &row["status"], &row["nextAt"]), (&json!(false), &json!("paused"), &Value::Null));
+        assert_eq!(row["describe"], "Daily at 08:00 · This version of Habits does not have it.");
     }
 }
