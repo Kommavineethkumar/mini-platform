@@ -84,8 +84,8 @@ const plainFetch = (url: string, init: RequestInit = {}) => new Promise<Response
   if (init.body) req.write(init.body as string | Uint8Array);
   req.end();
 });
-const json = async (method: string, url: string, token: string | null, body?: unknown): Promise<Json> => {
-  const r = await plainFetch(url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const json = async (method: string, url: string, token: string | null, body?: unknown, headers: Record<string, string> = {}): Promise<Json> => {
+  const r = await plainFetch(url, { method, headers: { ...headers, ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`${method} ${new URL(url).pathname}: ${r.status} ${text.slice(0, 400)}`);
   return text ? JSON.parse(text) : null;
@@ -200,6 +200,14 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         offline: way.cut, online: way.mend,
         /** Runs an action of an installed app as this person, the way another app or the Agent would. */
         action: async (action: string, input: unknown = {}): Promise<Json> => { const r = await call("POST", "/actions/invoke", { action, input }); return r.output ?? r.result ?? r; },
+        /**
+         * The same, asked for by an agent working for this person, as `mini call --as-agent` does it: the whole answer, so
+         * `{ status: "pending", request }` when the person has to decide first (`call("POST", `/requests/${id}/decide`, …)`).
+         */
+        asAgent: async (agent: string, action: string, input: unknown = {}): Promise<Json> => {
+          const { cliToken } = JSON.parse(readFileSync(join(home, "profile/runtime.json"), "utf8"));
+          return json("POST", `${url}/api/v1/actions/invoke`, cliToken, { action, input, context }, { "x-mini-as-agent": agent });
+        },
         /** `mini` for a new view of `app`, connected to this person's host. `settings`: what the app's settings say. */
         mini: async (app: string, settings: Record<string, unknown> = {}): Promise<Mini> => {
           const instance = `view-${++views}`;

@@ -191,9 +191,9 @@ export async function setup({ packageDir } = {}) {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary, packageDir) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
-  // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
+  // The borrowed shell page (real host, or `settings`) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
-  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
   let browser;
   try {
     browser = await launch();
