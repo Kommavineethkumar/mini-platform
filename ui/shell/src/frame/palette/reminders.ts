@@ -69,6 +69,15 @@ export const nextEventOf = (it: PaletteItem | undefined): CrossHit | null => (it
 
 // ---------------------------------------------------------------- what can be done
 
+/** Set the same: the same words and time. One that repeats comes at a new moment each time by itself, so only how it repeats counts. */
+export function setAlike(a: Reminder, b: Reminder): boolean {
+  const how = (r: Reminder): string => {
+    const d = new Date(r.at ?? 0), clock = r.repeats ? [r.repeats, r.day, d.getHours(), d.getMinutes(), r.repeats === "year" && d.getMonth()] : null;
+    return JSON.stringify([r.text, r.repeat ? [r.every, r.daily, r.days, clock] : r.at]);
+  };
+  return how(a) === how(b);
+}
+
 /** `was`: what it was, for Undo. No `reminder`: one that has come, which the app has already taken off its list. */
 export type ReminderJob =
   | { do: "off"; reminder: Reminder }
