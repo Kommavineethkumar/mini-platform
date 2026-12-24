@@ -73,4 +73,18 @@ describe("the line its box adds", () => {
     await expect(worker["notes.line.add.v1"]({ id: made.id, text: "x" }, ctx)).rejects.toThrow(/Trash/);
     expect((await worker["notes.widget.notes.v1"]({}, ctx)).none).toMatch(/^Write a note/);
   });
+
+  it("lists the hundred edited last, says there are more, and finds any of them by typed words", async () => {
+    const { ctx } = fakeCtx();
+    const old = (await worker["notes.create.v1"]({ text: "Packing for Goa\n- [ ] Sun cream" }, ctx)).note;
+    const notes = () => worker["notes.widget.notes.v1"]({}, ctx);
+    expect((await notes()).more).toBeUndefined();
+    for (let i = 0; i < 104; i++) await worker["notes.create.v1"]({ text: `Reading ${i}\n\nA chapter.` }, ctx);
+    const all = await notes();
+    expect([all.choices.length, all.more]).toEqual([100, true]);
+    expect((await worker["notes.widget.notes.v1"]({ find: "goa" }, ctx)).choices).toEqual([{ value: old.id, label: "Packing for Goa" }]);
+    // For the to-dos widget only the notes that have an open one.
+    expect((await worker["notes.widget.todoNotes.v1"]({ find: "goa" }, ctx)).choices).toEqual([{ value: old.id, label: "Packing for Goa", hint: "1 open" }]);
+    expect((await worker["notes.widget.todoNotes.v1"]({ find: "reading" }, ctx)).choices).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.67.0",
+    "version": "1.68.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.62.0",
+    "version": "1.63.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -613,7 +613,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.8.0",
+    "version": "0.9.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
