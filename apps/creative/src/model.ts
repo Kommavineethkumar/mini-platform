@@ -7,6 +7,7 @@
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { lookInPlace, askLookProblem, ASK_LOOK_PREFIX, type AskLook } from "./lookItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
@@ -302,7 +303,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -378,6 +379,8 @@ export function itemProblem(x: unknown): string | null {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
     return x.label === undefined || (isText(x.label, LINK_LABEL_MAX) && !/[\n\r]/.test(x.label)) ? null : `Name the link in up to ${LINK_LABEL_MAX} characters on one line.`;
   }
+  // Someone asked to look at a card or the session (askLook.ts).
+  if (x.t === "asklook") return askLookProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session plan (Labs; hostPlan.ts): the steps, the one on now, and who set it.
@@ -596,6 +599,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A warm-up lives under its own id, and that id holds nothing else; an answer only under its warm-up's key and its person.
   if (((value as { t?: unknown }).t === "warmup") !== (id === WARMUP_ID)) return id === WARMUP_ID ? "This place holds the warm-up." : "The warm-up has its own place in a session.";
   if ((value as { t?: unknown }).t === "warm" && !answerAt(id, value as WarmAnswer)) return "An answer is kept under the person who gave it.";
+  // An ask to look lives at the one place it has for that card and person, and those places hold nothing else.
+  if (((value as { t?: unknown }).t === "asklook") !== id.startsWith(ASK_LOOK_PREFIX) || (id.startsWith(ASK_LOOK_PREFIX) && !lookInPlace(id, value as AskLook))) return "An ask to look has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -725,17 +730,18 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** What goes with each card when it is deleted: its votes, its reactions, its answers, its place in a stack, its stack's name and its drawings, by entry id. */
+/** What goes with each card when it is deleted: its votes, its reactions, its answers, the asks to look at it, its place in a stack, its stack's name and its drawings, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") {
-      let list = idx.get(e.value.card);
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker" || (e.value.t === "asklook" && e.value.card !== undefined)) {
+      const card = e.value.card as string;
+      let list = idx.get(card);
       if (!list) {
         list = [];
-        idx.set(e.value.card, list);
+        idx.set(card, list);
       }
       list.push(e.id);
     }
@@ -980,11 +986,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the asks to look at it, the link to its task, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task" || e.value.t === "ink" || e.value.t === "sticker" || e.value.t === "asklook") && e.value.card === card) ops.push({ op: "del", id: e.id });
   for (const e of entries) if (e.value.t === "link" && (e.value.from === card || e.value.to === card)) ops.push({ op: "del", id: e.id });
   return ops;
 }
