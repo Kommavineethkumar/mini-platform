@@ -307,6 +307,12 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
+  | "pdfreferences"
+  | "pdfreviewmarks"
+  | "teammarks"
+  | "jsonview"
+  | "logview"
+  | "database"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
@@ -3027,6 +3033,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Log files open at their newest lines, however large they are. A strip shows when errors and warnings came: drag across it to see only that stretch. Problems gathers like errors into one row each, with how often and since when. New lines come in as they are written. It only reads the file.",
     where: "Editor, a .log file: \"Lines\" and \"Problems\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsLogView" },
+  },
+  {
+    id: "database",
+    name: "Look inside a database file",
+    sentence: "SQLite files open as their tables. Find and sort rows, and press a value to open the row it points to. Press Start, use your program, press Stop, and every row it added, changed or removed is listed. It only reads the file, and agents can't use it.",
+    where: "Editor, a .db or .sqlite file: the tables, and \"What changed\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsDatabase" },
   },
   {
     id: "filelines",

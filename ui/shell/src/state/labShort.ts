@@ -408,6 +408,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
+  database: "See the tables of a SQLite file, and which rows a program just changed.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
   edittogether: "Type in one text file with your team, at the same time.",
