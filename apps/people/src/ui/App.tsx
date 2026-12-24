@@ -10,8 +10,9 @@ import { readContactsFile } from "../core/file";
 import { findPeople } from "../core/find";
 import { planImport, samePairs } from "../core/same";
 import { writeVcard } from "../core/vcard";
-import type { Change, Contact, Draft, FileRead, ImportPlan } from "../types";
+import type { Change, Contact, Draft, FileRead, ImportPlan, Mine } from "../types";
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
+import { CardCode } from "./CardCode";
 import { ComingUp, COMING_DAYS, soonSaid } from "./ComingUp";
 import { copyText, saveFile } from "./device";
 import { isoDay } from "./days";
@@ -46,6 +47,10 @@ const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types]
 export function App() {
   const [people, setPeople] = useState<Contact[] | null>(null);
   const [apart, setApart] = useState<string[]>([]);
+  /** The person's own card, whose code is open, and whether they were asked which card is theirs. */
+  const [me, setMe] = useState<Mine | null>(null);
+  const [showing, setShowing] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [place, setPlace] = useState<Place>({ at: "none" });
   const [query, setQuery] = useState("");
@@ -64,21 +69,26 @@ export function App() {
   const file = useRef<HTMLInputElement>(null);
   const list = useRef<ListHandle>(null);
   const left = useRef({ person: null as string | null, top: 0 });
-  const now = useRef({ people: people ?? [], place, today });
-  now.current = { people: people ?? [], place, today };
+  const now = useRef({ people: people ?? [], me, place, today });
+  now.current = { people: people ?? [], me, place, today };
 
   // ---- reading
   const load = useCallback(async () => {
     try {
-      const [all, no] = await Promise.all([call("people.list.v1", undefined), call("people.notsame.list.v1", undefined)]);
-      setPeople(all.people); setApart(no.pairs); setFailed(null);
+      const [all, no, own] = await Promise.all([call("people.list.v1", undefined), call("people.notsame.list.v1", undefined), call("people.me.v1", undefined)]);
+      now.current.me = own.me;
+      setPeople(all.people); setApart(no.pairs); setMe(own.me); setFailed(null);
       return all.people;
     } catch (e) { setFailed(explain(e)); return null; }
   }, []);
   const params = useRef<Record<string, unknown> | undefined>(undefined);
   const follow = (p: unknown) => {
-    const { person, add } = (p ?? {}) as { person?: unknown; add?: unknown };
+    const { person, add, card } = (p ?? {}) as { person?: unknown; add?: unknown; card?: unknown };
     if (add === true) open({ at: "add" });
+    else if (card === true) {
+      const own = now.current.people.find((c) => c.id === now.current.me?.id);
+      if (own) setShowing(own.id); else { setAsking(true); setPlace({ at: "none" }); }
+    }
     else if (typeof person === "string" && person) {
       if (now.current.people.some((c) => c.id === person)) openPerson(person);
       else say("That person is not in People any more.", { kind: "warn" });
@@ -126,12 +136,16 @@ export function App() {
   const found = useMemo(() => { const some = tagNow ? all.filter((c) => c.tags.includes(tagNow)) : all; return wanted ? findPeople(some, wanted) : some; }, [people, tagNow, wanted]);
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : groupPeople(found)), [found, wanted]);
   const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
-  const soon = useMemo(() => coming(all, today, COMING_DAYS), [people, today]);
+  const mine = me ? all.find((c) => c.id === me.id) : undefined;
+  // Nobody has to be reminded to talk with themselves.
+  const soon = useMemo(() => coming(all, today, COMING_DAYS).filter((c) => c.kind !== "talk" || c.id !== me?.id), [people, today, me?.id]);
   const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
   const openId = place.at === "person" ? place.id : null;
   const contact = openId ? all.find((c) => c.id === openId) : undefined;
   const order = useMemo(() => groups.flatMap((g) => g.people.map((c) => c.id)), [groups]);
   const picks = usePicks(all, order, openId);
+
+  const shown = showing ? all.find((c) => c.id === showing) : undefined;
 
   // ---- moving about
   const cameFrom = useRef<HTMLElement | null>(null);
@@ -265,6 +279,24 @@ export function App() {
     } catch (e) { say(explain(e), { kind: "danger" }); }
   };
 
+  // ---- the person's own card
+  const markMe = async (next: Mine | null, said: string) => {
+    const was = mine ? me : null;
+    try {
+      setMe((await call("people.me.set.v1", { me: next })).me);
+      setAsking(false);
+      say(said, { actions: [{ label: "Undo", run: () => void markMe(was, was ? "Marked as you" : "No longer marked as you") }] });
+      return true;
+    } catch (e) { say(explain(e), { kind: "danger" }); return false; }
+  };
+  /** What was ticked is kept one after the other, so the last one stays. Not in the way: a choice not kept is only made again. */
+  const keeping = useRef<Promise<unknown>>(Promise.resolve());
+  const keepShown = (id: string, show: string[]) => {
+    if (id !== me?.id) return;
+    setMe({ id, show });
+    keeping.current = keeping.current.then(() => call("people.me.set.v1", { me: { id, show } })).catch(() => {});
+  };
+
   // ---- files
   const readFiles = async (files: File[]) => {
     if (!files.length) return;
@@ -292,6 +324,7 @@ export function App() {
     if (!saveFile(name, writeVcard(some), "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
   };
   const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
+  const saveOne = (c: Contact) => saveAs([c], fileOf(c));
   const choose = () => file.current?.click();
 
   // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
@@ -348,7 +381,9 @@ export function App() {
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
     onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)} onTalked={() => talked(contact)}
     onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
-    onSaveFile={() => saveAs([contact], fileOf(contact))} />;
+    onSaveFile={() => saveOne(contact)} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
+    onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
+    onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
   else page = <ComingUp list={soon} onOpen={openPerson} back={back} />;
 
   const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={wanted ? (tagNow ? "your search and the tag you chose" : "your search") : "the tag you chose"} tags={tags.map((t) => t.tag)} bar={narrow}
@@ -359,8 +394,8 @@ export function App() {
       <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
-          <EmptyPanel level={1} icon="users" title="Keep the people you know in one place" body="Type what you know about someone, or bring the contacts you already have. They stay on this device."
-            action={{ label: "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }} />
+          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device."}
+            action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }} />
         </div>
       )}
       {showList && (
@@ -378,6 +413,7 @@ export function App() {
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
+          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={13} label="Not now" onClick={() => setAsking(false)} /></div></div>}
           {!wanted && tags.length > 0 && (
             <div class="pp-filter"><ChipGroup label="Show one tag">
               {shownTags.map((t) => <Chip key={t.tag} size="sm" pressed={tagNow === t.tag} onClick={() => setTag(tagNow === t.tag ? null : t.tag)}><bdi>{t.tag}</bdi></Chip>)}
@@ -403,6 +439,7 @@ export function App() {
       <span class="sr-only" role="status">{picks.said}</span>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
+          {mine && <><MenuItem icon="qr" onClick={() => { setMenu(null); setShowing(mine.id); }}>Show my card…</MenuItem><MenuSep /></>}
           <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
@@ -410,6 +447,7 @@ export function App() {
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>
         </Popover>
       )}
+      {shown && <CardCode key={shown.id} contact={shown} mine={shown.id === mine?.id} show={shown.id === mine?.id ? me?.show : undefined} onShow={(show) => keepShown(shown.id, show)} onSaveFile={saveOne} onClose={() => setShowing(null)} />}
       {changesOpen && <RecentChanges onClose={() => setChangesOpen(false)} onUndo={async (c) => { const r = await call("people.undo.v1", { change: c.id }); setToasts((t) => t.filter((x) => x.change !== c.id)); await load(); if (r.kept) say(`${r.kept === 1 ? "1 card was" : `${r.kept} cards were`} edited since and ${r.kept === 1 ? "stays as it is" : "stay as they are"}`); }} />}
       {dropping && <div class="pp-drop" aria-hidden="true"><span><Icon name="users" size={18} />Drop a contacts file to look it over</span></div>}
       <ToastStack items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} pauseOnHover pauseWhenHidden undoWindowMs={8000} />

@@ -5,6 +5,7 @@
 //   p/<id>            one contact
 //   day/<id>          the days of a contact that has some (widget.ts `DayCard`), written and removed with it
 //   notsame           pair keys of cards the person said are two people
+//   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
 //   change/<id>       one change: its words, the `updatedAt` each contact got, and what was there before
 //   before/<id>/<n>   what was there before, when it is too much for one value
 //
@@ -20,7 +21,7 @@ import { findPeople } from "./core/find";
 import { fold } from "./core/keys";
 import { pairKey } from "./core/same";
 import { findScreen } from "./launcherScreen";
-import { LIMITS, type Change, type Contact, type Draft, type PeopleActions } from "./types";
+import { LIMITS, type Change, type Contact, type Draft, type Mine, type PeopleActions } from "./types";
 import { type DayCard, dayCardOf, isDay, localDay, nameOf, oneLine, soonWidget } from "./widget";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
@@ -30,6 +31,7 @@ const STORE = "storage.person";
 const PERSON = "p/";
 const DAY = "day/";
 const NOTSAME = "notsame";
+const ME = "me";
 const CHANGE = "change/";
 const BEFORE = "before/";
 
@@ -40,6 +42,8 @@ const IN_FLIGHT = 16;
 /** Characters of JSON in one stored value: at most three bytes each, so it stays under the host's 1 MB. */
 const VALUE_CHARS = 300_000;
 const PAIRS_MAX = 10_000;
+/** Details of one card that can be ticked: four lists, the company and the birthday, with room to spare. */
+const SHOWN_MAX = 4 * LIMITS.details + 10;
 const DAY_MS = 86_400_000;
 /** Parts of a change that never got its record (Mini stopped in between) are cleared after this long. */
 const ORPHAN_MS = 3_600_000;
@@ -129,6 +133,13 @@ const pairsOf = async (ctx: WorkerCtx): Promise<string[]> => {
   return Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : [];
 };
 
+/** The mark as it is kept. Its card may be gone for a moment: whoever shows it looks. */
+async function mineOf(ctx: WorkerCtx): Promise<Mine | null> {
+  const v = await read(ctx, ME);
+  if (!isRecord(v) || !isId(v.id)) return null;
+  return { id: v.id, ...(Array.isArray(v.show) ? { show: v.show.filter((k): k is string => typeof k === "string") } : {}) };
+}
+
 // ---------------------------------------------------------------- changes and undo
 
 /** One contact in a change: what it was and what it became; null is "not there". */
@@ -143,6 +154,8 @@ interface Kept {
   after: { id: string; updatedAt: number | null }[];
   /** "Two people" pairs that went with a removed contact. */
   notsame?: string[];
+  /** The mark on the person's own card, when that card went, and the card it moved to (a merge); null: it went too. */
+  me?: { was: Mine; to: string | null };
 }
 
 /** A change's id starts with its time, so the keys alone say which are the newest and which are too old. */
@@ -177,18 +190,21 @@ async function dropChanges(ctx: WorkerCtx, gone: (id: string) => boolean): Promi
 
 /**
  * Makes a change. Its record is written first, so whatever happens next (a full disk, Mini closing half way) can be taken
- * back. When a write fails, what was written is taken back here and the caller says that nothing was kept.
+ * back. When a write fails, what was written is taken back here and the caller says that nothing was kept. `into`: the card
+ * that a removed one was merged into, which takes over the mark of the person's own card.
  */
-async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], failure: string): Promise<Change> {
+async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], failure: string, into: string | null = null): Promise<Change> {
   const change: Change = { id: changeId(at), at, label, count: steps.length };
   const gone = steps.filter((s) => !s.next).map((s) => s.id);
   const pairs = gone.length ? await pairsOf(ctx) : [];
   const loose = pairs.filter((p) => gone.some((id) => p.includes(id)));
+  const mine = gone.length ? await mineOf(ctx) : null;
+  const me = mine && gone.includes(mine.id) ? { was: mine, to: into } : null;
   const before = steps.flatMap((s) => (s.before ? [{ id: s.id, value: s.before }] : []));
   const parts = inParts(before);
   const kept: Kept = {
     change, before: parts.length > 1 ? [] : before, ...(parts.length > 1 ? { parts: parts.length } : {}),
-    after: steps.map((s) => ({ id: s.id, updatedAt: s.next?.updatedAt ?? null })), ...(loose.length ? { notsame: loose } : {}),
+    after: steps.map((s) => ({ id: s.id, updatedAt: s.next?.updatedAt ?? null })), ...(loose.length ? { notsame: loose } : {}), ...(me ? { me } : {}),
   };
   const started: Step[] = [];
   try {
@@ -207,6 +223,7 @@ async function commit(ctx: WorkerCtx, at: number, label: string, steps: Step[], 
   }
   // From here on it is housekeeping: a failure leaves something small behind and never undoes what the person did.
   try {
+    if (me) await (me.to ? write(ctx, ME, { ...me.was, id: me.to }) : erase(ctx, ME));
     if (loose.length) await write(ctx, NOTSAME, pairs.filter((p) => !loose.includes(p)));
     const live = new Set(await liveChanges(ctx, at));
     const heads = new Set((await keysOf(ctx, CHANGE)).map((k) => k.slice(CHANGE.length)));
@@ -249,6 +266,10 @@ async function undo(ctx: WorkerCtx, id: unknown): Promise<{ undone: number; kept
   if (undone) {
     try {
       if (kept.notsame?.length) await write(ctx, NOTSAME, [...new Set([...await pairsOf(ctx), ...kept.notsame])]);
+      const mine = await mineOf(ctx);
+      // The mark goes back with its card, unless the person has marked another since. What they ticked last stays.
+      if (kept.me && (mine?.id ?? null) === kept.me.to) await write(ctx, ME, { ...kept.me.was, ...(mine?.show ? { show: mine.show } : {}) });
+      else if (mine && !(await contactsOf(ctx, [mine.id])).size) await erase(ctx, ME);
       await dropChanges(ctx, (c) => c === kept.change.id);
     } catch (e) { ctx.log("the undone change was not cleared", String((e as Error)?.message ?? e)); }
   }
@@ -396,7 +417,7 @@ const actions: WorkerActions<Actions> = {
     const at = timeAfter(keep, drop);
     const from = draft.from ?? keep.from;
     const contact: Contact = { ...draft, ...(from ? { from } : {}), id: keep.id, createdAt: keep.createdAt, updatedAt: at };
-    const change = await commit(ctx, at, `Merged two cards for ${nameOf(contact)}`, [{ id: keep.id, before: keep, next: contact }, { id: drop.id, before: drop, next: null }], "Mini could not merge these, so both cards are as they were.");
+    const change = await commit(ctx, at, `Merged two cards for ${nameOf(contact)}`, [{ id: keep.id, before: keep, next: contact }, { id: drop.id, before: drop, next: null }], "Mini could not merge these, so both cards are as they were.", keep.id);
     return { contact, change };
   },
 
@@ -433,9 +454,29 @@ const actions: WorkerActions<Actions> = {
     return { contact, change: await commit(ctx, at, `Talked with ${name}`, [{ id: old.id, before: old, next: contact }], NOT_SAVED) };
   },
 
+  async "people.me.v1"(_input, ctx) {
+    const me = await mineOf(ctx);
+    return { me: me && (await contactsOf(ctx, [me.id])).size ? me : null };
+  },
+
+  async "people.me.set.v1"(input, ctx) {
+    if (input?.me === null) { await erase(ctx, ME); return { me: null }; }
+    const { id } = await contactOf(ctx, input?.me?.id);
+    const { show } = input.me;
+    if (show !== undefined && !(Array.isArray(show) && show.length <= SHOWN_MAX && show.every((k) => typeof k === "string" && k.length <= LIMITS.detail + 20))) {
+      throw problem("invalid_input", "What to show of a card must be a list of its details.");
+    }
+    const me: Mine = { id, ...(show ? { show } : {}) };
+    try { await write(ctx, ME, me); } catch (e) { throw failed(NOT_SAVED, e, "nothing_kept"); }
+    return { me };
+  },
+
   async "people.widget.soon.v1"(input, ctx) {
     const keys = await keysOf(ctx, DAY);
-    const cards = [...(await readMany(ctx, keys)).values()].filter((c): c is DayCard => isRecord(c) && typeof c.id === "string" && Array.isArray(c.dates));
+    const me = keys.length ? await mineOf(ctx) : null;
+    const cards = [...(await readMany(ctx, keys)).values()].filter((c): c is DayCard => isRecord(c) && typeof c.id === "string" && Array.isArray(c.dates))
+      // Nobody has to be reminded to talk with themselves.
+      .map((c) => { if (c.id !== me?.id) return c; const { keepUp: _own, ...rest } = c; return rest; });
     const any = cards.length > 0 || (await keysOf(ctx, PERSON)).length > 0;
     return soonWidget(cards, isDay(input?.today) ? input.today : localDay(new Date()), Date.now(), any);
   },

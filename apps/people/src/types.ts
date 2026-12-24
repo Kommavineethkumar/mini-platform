@@ -102,6 +102,8 @@ export interface Coming {
 // ---------------------------------------------------------------- the worker's actions (worker.ts)
 /** One change that can be taken back: an import, a merge, a removal, an edit, a tag on several cards. */
 export interface Change { id: string; at: number; /** "Imported 36 people from contacts.vcf". */ label: string; count: number }
+/** The person's own card, marked by them, and what they last ticked to show of it (core/card.ts, `CardPart.key`). */
+export interface Mine { id: string; show?: string[] }
 export interface PeopleActions {
   "people.list.v1": { input: Record<string, never> | undefined; output: { people: Contact[] } };
   /** Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict. */
@@ -124,6 +126,10 @@ export interface PeopleActions {
   "people.changes.v1": { input: Record<string, never> | undefined; output: { changes: Change[] } };
   /** "We talked": today is the last time, and the next day follows from `everyDays` (without it, the reminder goes). */
   "people.talked.v1": { input: { id: string; on: string }; output: { contact: Contact; change: Change } };
+  /** The card the person marked as their own, or null. */
+  "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
+  /** Marks one card as the person's own in place of any other; null takes the mark off. */
+  "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
   /** The coming days for a widget of the person's own. */
   "people.widget.soon.v1": { input: { today?: string } | undefined; output: Record<string, unknown> };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };

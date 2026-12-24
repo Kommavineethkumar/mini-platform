@@ -20,9 +20,9 @@ function people(h = fakeHost(worker)) {
 }
 
 describe("People in the launcher", () => {
-  it("declares finding and adding a person", () => {
+  it("declares finding and adding a person, and showing your own card", () => {
     expect(launcherProblem(manifest)).toBeNull();
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action ?? c.view])).toEqual([["find", "screen", "people.launcher.find.v1"], ["add", "open", "main"]]);
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action ?? c.view])).toEqual([["find", "screen", "people.launcher.find.v1"], ["add", "open", "main"], ["card", "open", "main"]]);
   });
 
   it("opens the person first, then copies a number or an address", async () => {

@@ -2,11 +2,12 @@
 // them. A press on a detail copies it. Edit puts the fields in the same place; there is no second screen for it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, useSettle, SETTLE_SM } from "@mini/kit";
+import { Avatar, Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, useSettle, SETTLE_SM } from "@mini/kit";
 import { cleanDraft } from "../core/clean";
 import { coming, dayWords } from "../core/days";
 import { explain, isConflict } from "../client";
 import { LIMITS, type Contact, type Draft, type KeepUp } from "../types";
+import { IsThisYou } from "./CardCode";
 import { copyText, mailLink, safeLink } from "./device";
 import { daysBetween, dayOf, everyWords, howSoon, keepUpFrom, TALK_CHOICES } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
@@ -28,6 +29,12 @@ export interface PersonPageProps {
   onRemove: () => void;
   onTalked: () => Promise<void>;
   onSaveFile: () => void;
+  /** This is the person's own card. `onMine` puts the mark on or takes it off. */
+  mine: boolean;
+  onMine: () => void;
+  onShowCode: () => void;
+  /** The person was asked which card is theirs: the page asks if it is this one. */
+  onYes?: () => void;
   /** What was written about them could not be kept, and its box is gone. */
   onLost: (name: string, text: string) => void;
   back?: ComponentChildren;
@@ -74,19 +81,22 @@ export function PersonPage(p: PersonPageProps) {
       <div class="pp-who">
         <Avatar name={name} size={72} />
         <div class="pp-who-text">
-          <h1><bdi>{name}</bdi>{c.nickname && c.nickname !== name && <> <bdi class="pp-who-nick">{c.nickname}</bdi></>}</h1>
+          <h1><bdi>{name}</bdi>{c.nickname && c.nickname !== name && <> <bdi class="pp-who-nick">{c.nickname}</bdi></>}{p.mine && <> <span class="pp-you"><Pill>You</Pill></span></>}</h1>
           {work && <p><bdi>{work}</bdi></p>}
         </div>
       </div>
       {error && <ErrorNote error={error} />}
+      {p.onYes && <IsThisYou onYes={p.onYes} />}
       <TagRow tags={c.tags} all={p.tags} onTags={(tags, said) => change({ tags }, said)} />
-      <TalkAgain contact={c} today={today} onChange={(keepUp, said) => void change({ keepUp }, said)} onTalked={p.onTalked} />
+      {!p.mine && <TalkAgain contact={c} today={today} onChange={(keepUp, said) => void change({ keepUp }, said)} onTalked={p.onTalked} />}
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
       <TogetherSection contact={c} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
+          <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
+          <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={() => { setMenu(null); p.onRemove(); }}>Remove from People</MenuItem>
         </Popover>

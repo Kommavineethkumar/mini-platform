@@ -491,8 +491,12 @@ const TYPES = new Map([["work", "WORK"], ["home", "HOME"]]);
 const PHONE_TYPES = new Map([...TYPES, ["mobile", "CELL"], ["fax", "FAX"]]);
 const APPLE_WORDS = new Map([["other", "_$!<Other>!$_"], ["Anniversary", "_$!<Anniversary>!$_"]]);
 
-/** The people as one vCard 3.0 file. Reading it back gives the same cards, but for `keepUp` and `starred` (see the top). */
-export function writeVcard(people: Contact[]): string {
+/**
+ * The people as one vCard 3.0 file. Reading it back gives the same cards, but for `keepUp` and `starred` (see the top).
+ * `short` is for a code to scan, where every byte makes the squares smaller: no PRODID, no folded lines, and a label only
+ * when the format has a word for it.
+ */
+export function writeVcard(people: Contact[], short = false): string {
   const out: string[] = [];
   for (const c of people) {
     let items = 0;
@@ -502,15 +506,15 @@ export function writeVcard(people: Contact[]): string {
       for (const d of list) {
         const type = d.label === undefined ? "" : (types.get(d.label) ?? "");
         const line = `${name}${always}${type && `;TYPE=${type}`}:${value(d.value)}`;
-        if (d.label && !type) labelled(line, d.label); else out.push(line);
+        if (d.label && !type && !short) labelled(line, d.label); else out.push(line);
       }
     };
     const name = escapeText(oneLine(c.name));
-    out.push("BEGIN:VCARD", "VERSION:3.0", "PRODID:-//Mini//People//EN", `N:;${name};;;`, `FN:${name}`);
+    out.push("BEGIN:VCARD", "VERSION:3.0", ...(short ? [] : ["PRODID:-//Mini//People//EN"]), `N:;${name};;;`, `FN:${name}`);
     if (c.nickname) out.push(`NICKNAME:${escapeText(oneLine(c.nickname))}`);
     if (c.company) out.push(`ORG:${escapeText(oneLine(c.company))}`);
     if (c.role) out.push(`TITLE:${escapeText(oneLine(c.role))}`);
-    details(c.emails, "EMAIL", (s) => escapeText(oneLine(s)), TYPES, ";TYPE=INTERNET");
+    details(c.emails, "EMAIL", (s) => escapeText(oneLine(s)), TYPES, short ? "" : ";TYPE=INTERNET");
     details(c.phones, "TEL", (s) => escapeText(oneLine(s)), PHONE_TYPES);
     details(c.links, "URL", escapeLink);
     // The address is one line here, so it goes whole in the street part. Taking it apart would be a guess.
@@ -521,5 +525,5 @@ export function writeVcard(people: Contact[]): string {
     if (c.tags.length) out.push(`CATEGORIES:${c.tags.map((t) => escapeText(oneLine(t))).join(",")}`);
     out.push("END:VCARD");
   }
-  return out.map((l) => `${fold(l)}\r\n`).join("");
+  return out.map((l) => `${short ? l : fold(l)}\r\n`).join("");
 }

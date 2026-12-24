@@ -317,6 +317,48 @@
       "handler": "worker"
     },
     {
+      "id": "people.me.v1",
+      "title": "Your own card",
+      "description": "Which contact you marked as yourself, and what you last chose to show of it. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.me.set.v1",
+      "title": "Mark your own card",
+      "description": "Marks one contact as yourself, or takes the mark off, and remembers what you chose to show of it. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "me"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Marks the contact as your own card on this device"
+      },
+      "handler": "worker"
+    },
+    {
       "id": "people.widget.soon.v1",
       "title": "Coming days widget",
       "description": "Birthdays, dates and people to talk with again in the next days, for a widget of your own. For People itself and the person: an agent or another app is refused.",
@@ -381,6 +423,22 @@
         "view": "main",
         "input": {
           "add": true
+        }
+      },
+      {
+        "id": "card",
+        "title": "Show my card",
+        "subtitle": "Your details as a code another phone can scan",
+        "icon": "qr",
+        "keywords": [
+          "qr code",
+          "business card",
+          "my contact"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "card": true
         }
       }
     ]
