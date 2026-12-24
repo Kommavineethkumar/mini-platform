@@ -591,6 +591,9 @@ shared layout. It is in a dashboard the person exports, and the export says so.
 Most apps are searched through their own read-only actions (`ui/shell/src/state/crossSearch.ts`, `crossSources.ts`). Creative's
 sessions are found among the rows it shows in the sidebar (`liveSessions.ts`): the shell has those already, so Creative is not asked
 and offers no action for it, which the agent could then use too. Private rows are left out, and nothing is found while Mini is locked.
+
+The pages a workspace shares in the Browser come from its read-only `browser.team.pages.v1` (`teamPageHits.ts`), which answers from the
+copy of the team's list on this device. Teammates wrote those words, so only http(s) addresses become rows. They open like a bookmark.
 A phrase about when ("sessions from yesterday", `state/byTime.ts`) finds them among the same rows.
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app
@@ -599,7 +602,7 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
-| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark, a page the team shares or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
 | `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
@@ -645,6 +648,7 @@ address or reference, workspace) or holds the words, never what is in the thing;
 |---|---|---|---|---|
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
+| team page | `browser.team.pages.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a page taken off the team's list meanwhile is refused; who shared it and why stay | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
 | note | `notes.get.v1` | `share.text` `{ title?, text, back }`, as Notes; `back` is its id, so the app it went to can open it again | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
