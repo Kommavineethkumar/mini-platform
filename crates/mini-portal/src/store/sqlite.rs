@@ -12,6 +12,7 @@ mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
 mod webhook_inbox;
+pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
 use crate::events::{MembershipDelta, StreamScopes};
@@ -1561,6 +1562,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
     // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
+    Migration { name: "deleted_tasks", hooks: &[], sql: deleted_tasks::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -3039,7 +3042,7 @@ fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
 }
 fn webhook_event_name(action: &str) -> &str {
     match action {
-        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
+        "task.create" | "task.restore" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
         "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",

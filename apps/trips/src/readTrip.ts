@@ -9,20 +9,28 @@ const LONG = 200;
 const LOOK_AGAIN = "Look at the two days again: the last one comes before the first.";
 const word = (m: string): string => { const low = m.toLowerCase(); return low === "may" ? low : low === "september" ? "sep(?:t(?:ember)?)?" : `${low.slice(0, 3)}(?:${low.slice(3)})?`; };
 const month = (n: 1 | 2): string => `(?<m${n}>${MONTHS.map(word).join("|")})(?![\\p{L}\\d])\\.?`;
-const WEEKDAY = "(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\\.?,? )?";
+/** Good Friday and Easter Monday are names, not the day before a date. */
+const WEEKDAY = "(?:(?<!\\b(?:good|easter) )(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\\.?,? )?";
 /** A first number over 31 is part of the name, like Area 51. A last one is a slip to ask about. */
 const day = (n: 1 | 2): string => `(?<d${n}>${n === 1 ? "0?[1-9]|[12]\\d|3[01]" : "\\d{1,2}"})(?:st|nd|rd|th)?\\b`;
 const year = (n: 1 | 2): string => `(?:,? (?<y${n}>20\\d\\d))?`;
 const iso = (n: 1 | 2): string => `(?<y${n}>(?:19|20|21)\\d\\d)-(?<m${n}>0[1-9]|1[0-2])-(?<d${n}>\\d\\d)(?!\\d)`;
 const dayFirst = (n: 1 | 2): string => `${WEEKDAY}${day(n)} ${month(n)}${year(n)}`, monthFirst = (n: 1 | 2): string => `${WEEKDAY}${month(n)} ${day(n)}${year(n)}`;
 const TO = "\\s*(?:to|until|till|through|-|–|—)\\s*", LEAD = "(?:(?:,|\\b(?:from|on|between))\\s*){0,3}";
+/** The ways to write the first and the last day, with `to` between them. */
+const ranges = (to: string): string[] => [
+  `${iso(1)}${to}${iso(2)}`,
+  // "28 May to 3 June 2027", "May 28 to June 3", "3 May to May 7", "Dec 28 - 3 Jan"
+  ...[dayFirst, monthFirst].flatMap((first) => [dayFirst, monthFirst].map((last) => `${first(1)}${to}${last(2)}`)),
+  // "3 to 7 May", "May 3 to 7"
+  `${WEEKDAY}${day(1)}${to}${dayFirst(2)}`, `${WEEKDAY}${month(1)} ${day(1)}${to}${WEEKDAY}${day(2)}${year(2)}`,
+  // "3 May to 7", where nothing else is said of the 7: "3 May - 4 people" is one day.
+  `${dayFirst(1)}${to}${WEEKDAY}${day(2)}${year(2)}(?=\\s*(?:$|[,;.)]))`,
+];
 /** Ranges come before single days, so that no range is read as one of its days. */
 const DAYS = [
-  `${iso(1)}${TO}${iso(2)}`, iso(1),
-  // "28 May to 3 June 2027", "May 28 to June 3", "3 May to May 7", "Dec 28 - 3 Jan"
-  ...[dayFirst, monthFirst].flatMap((first) => [dayFirst, monthFirst].map((last) => `${first(1)}${TO}${last(2)}`)),
-  // "3 to 7 May", "May 3 to 7"
-  `${WEEKDAY}${day(1)}${TO}${dayFirst(2)}`, `${WEEKDAY}${month(1)} ${day(1)}${TO}${WEEKDAY}${day(2)}${year(2)}`,
+  ...ranges(TO), ...ranges("\\s*(?:and|&)\\s*").map((days) => `between ${days}`),
+  iso(1),
   dayFirst(1), monthFirst(1),
   "(?<weekend>this|next) weekend\\b", "(?<near>today|tomorrow)\\b",
 ].map((days) => new RegExp(`${LEAD}(?<![\\p{L}\\d-]|\\d[/.])${days}`, "iu"));
