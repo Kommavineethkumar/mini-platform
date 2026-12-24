@@ -87,19 +87,42 @@ describe("terminal manifest and worker", () => {
     expect(Object.keys(worker)).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
   });
   it("ui actions are the ones the view answers", () => {
-    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.output.v1", "terminal.start.v1", "terminal.view.v1"]);
+    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
-  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "shell.sidebar"]));
+  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "model", "shell.sidebar"]));
 
-  it("the sessions widget lists the running shells with their folders, and says so when there are none (AK8)", async () => {
-    const sessions = [{ id: "pty_1", pid: 9, cwd: "/w/mini", shell: "/bin/bash", status: "running", startedAt: 5 }, { id: "pty_2", status: "exited", exitCode: 1 }];
+  it("the sessions widget says what each session is doing and for how long, the ones that wait for you first (AK8)", async () => {
+    const now = Date.now();
+    const sessions = [
+      { id: "idle", cwd: "/w/mini", shell: "/bin/bash", status: "running", startedAt: now - 3 * 3_600_000 },
+      { id: "gone", status: "exited", exitCode: 1 },
+      { id: "busy", cwd: "/w/site", shell: "/bin/bash", status: "running", startedAt: now - 600_000, commandRunning: true, foreground: { name: "node" } },
+      { id: "bad", cwd: "/w/api", shell: "/bin/bash", status: "running", lastExitCode: 2 },
+      { id: "asks", cwd: "/w/app", shell: "/bin/bash", status: "running", agent: { id: "claude", status: "waiting", reason: "permission", tool: "Bash", since: now - 240_000 } },
+      { id: "did", cwd: "/w/app", shell: "/bin/bash", status: "running", agent: { id: "codex", status: "done", since: now - 60_000 } },
+    ];
     const ctx = (reply: unknown) => ({ cap: async () => reply }) as unknown as WorkerCtx;
     const w = await worker["terminal.widget.sessions.v1"]({}, ctx({ sessions }));
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.kind).toBe("list");
-    expect((w as { items: { id: string; subtitle?: string }[] }).items.map((i) => [i.id, i.subtitle])).toEqual([["pty_1", "/w/mini"]]);
-    const none = await worker["terminal.widget.sessions.v1"]({}, ctx([]));
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.badge])).toEqual([
+      ["asks", "Waiting for permission: Bash · 4 min · /w/app", "Needs you"],
+      ["bad", "Last command failed (exit code 2) · /w/api", "Failed"],
+      ["busy", "Running node · open 10 min · /w/site", "Running"],
+      ["did", "Finished · 1 min · /w/app", "Finished"],
+      ["idle", "Ready · open 3 h · /w/mini", undefined],
+      ["gone", "Ended with an error (exit code 1)", "Ended"],
+    ]);
+    expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.terminal", view: "main", params: { sessionId: "asks" } });
+    expect([w.value, w.subtitle, w.glance]).toEqual([1, "needs you", { text: "1 needs you", icon: "term", tint: "warn" }]);
+    expect((await worker["terminal.widget.sessions.v1"]({}, ctx(sessions.slice(0, 1)))).glance?.text).toBe("1 open");
+  });
+
+  it("the sessions widget starts a new session, also when none is open", async () => {
+    const none = await worker["terminal.widget.sessions.v1"]({}, { cap: async () => [] } as unknown as WorkerCtx);
+    expect(checkWidgetData(none)).toBeNull();
     expect(none.kind).toBe("empty");
+    expect(none.actions).toEqual([{ id: "terminal.start.v1", label: "New session", icon: "plus", input: {}, done: "Session started" }]);
+    expect(manifest.actions.find((a) => a.id === "terminal.start.v1")?.sideEffect).toBe("local");
     const wd = manifest.widgets[0] as { placements: string[]; preview: unknown };
     expect(wd.placements).toEqual(["sidebar", "dashboard"]);
     expect(checkWidgetData(wd.preview)).toBeNull();
@@ -117,6 +140,23 @@ describe("terminal manifest and worker", () => {
       ]);
     }
     expect(calls[0]).toEqual(["host.pty", "list", {}]);
+  });
+
+  it("terminal.sessions.v1 says which sessions are idle, only where the shell tells, and never what runs", async () => {
+    const sessions = [
+      { id: "idle", status: "running", shellIntegration: true, commandRunning: false, lastExitCode: 2, command: null },
+      { id: "busy", status: "running", shellIntegration: true, commandRunning: true, lastExitCode: null, command: "curl -H 'Authorization: Bearer x'" },
+      { id: "quiet", status: "running", shellIntegration: false, commandRunning: false, lastExitCode: null },
+      { id: "over", status: "exited", exitCode: 0, shellIntegration: true, commandRunning: false, lastExitCode: 0 },
+    ];
+    const out = await worker["terminal.sessions.v1"]({}, { cap: async () => sessions } as unknown as WorkerCtx);
+    const by = (id: string) => out.sessions.find((s) => s.id === id);
+    expect(by("idle")).toMatchObject({ busy: false, lastExitCode: 2 });
+    expect(by("busy")).toMatchObject({ busy: true, lastExitCode: null });
+    for (const id of ["quiet", "over"]) { expect(by(id)).not.toHaveProperty("busy"); expect(by(id)).not.toHaveProperty("lastExitCode"); }
+    expect(JSON.stringify(out)).not.toContain("curl");
+    const said = Object.keys(manifest.actions.find((a) => a.id === "terminal.sessions.v1")?.output.properties.sessions?.items.properties ?? {});
+    for (const key of out.sessions.flatMap((s) => Object.keys(s))) expect(said).toContain(key);
   });
 });
 

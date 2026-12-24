@@ -2867,6 +2867,16 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
 const HISTORY_VISIT = { id: "known-host-visit", url: "https://history.fixture.invalid/known", title: "Known Host-only visit", visitedAt: 1234, actor: { kind: "person" } };
 const readHistoryRoute = "/api/v1/history?limit=400";
 
+it("offers All, You and Agent only once History has something to filter", async () => {
+  S.history.value = [];
+  S.hostHistory.value = [];
+  const filter = () => q('[aria-label="Who opened it"]');
+  await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+  expect(filter()).toBeNull();
+  await act(() => { S.history.value = [{ url: "https://a.example/", title: "A page", visitedAt: Date.now(), by: "you" }]; });
+  expect(filter()).not.toBeNull();
+});
+
 it.each(["Retry button", "Search history"] as const)("keeps a useful History focus during Retry from %s", async (from) => {
   S.history.value = [];
   S.hostHistory.value = [];
@@ -3200,6 +3210,8 @@ it.each([
     await click("Clear history");
     await click(pick);
     expect(root.textContent).toContain(`Delete 1 page ${phrase}?`);
+    // Mini's own history had nothing in the range, so Undo may follow and the question does not say otherwise.
+    expect(root.textContent).not.toContain("can’t be undone");
     await click("Delete");
     const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent ?? "").join(" ");
     await vi.waitFor(() => expect(status()).toMatch(/(?:Deleted|Cleared) .+\./));
@@ -3213,6 +3225,25 @@ it.each([
     expect(confirmation).toContain(`Cleared history ${phrase}.`);
     expect(confirmation).not.toMatch(/\b\d+\b/);
   } finally { time.mockRestore(); forget.mockRestore(); request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
+});
+
+it.each([
+  { pick: "Today", kept: true }, { pick: "Today", kept: false }, { pick: "Everything", kept: false },
+])("the question before clearing $pick says when it can’t be undone (kept by Mini: $kept)", async ({ pick, kept }) => {
+  const row = { url: "https://history-final.fixture.invalid/", title: "A fixture visit", visitedAt: Date.now(), by: "you" as const };
+  store.set("browser.history", [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({
+    entries: kept ? [{ id: "hist_final", url: row.url, title: row.title, visitedAt: row.visitedAt, actor: { kind: "person" } }] : [],
+  }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(() => render(<P.HistoryPage onOpen={onOpen} />, root));
+    await vi.waitFor(() => expect(S.hostHistoryStatus.value).toBeUndefined());
+    await click("Clear history");
+    await click(pick);
+    expect(root.textContent?.includes("This can’t be undone.")).toBe(kept || pick === "Everything");
+  } finally { request.mockRestore(); S.history.value = []; S.hostHistory.value = []; }
 });
 
 it("cannot restore a deleted History visit from an Undo just dismissed by Clear history", async () => {
@@ -3606,6 +3637,24 @@ describe("Import bookmarks or tabs…: open tabs", () => {
     await act(async () => { must(preview(), "the window").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     await vi.waitFor(() => expect(preview()).toBeNull());
     expect(opener.disabled).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("a file with nothing to import gives the keyboard back to the Import button", async () => {
+    await mount();
+    const opener = must(btn("Import bookmarks or tabs…"), "the Import button");
+    opener.focus();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    let read!: (text: string) => void;
+    const file = new File([], "notes.txt");
+    vi.spyOn(file, "text").mockReturnValue(new Promise<string>((resolve) => { read = resolve; }));
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(opener.disabled).toBe(true);
+    // Chrome drops focus from a button the moment it becomes disabled.
+    if (document.activeElement === opener) opener.blur();
+    await act(async () => { read("just some words"); });
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("No bookmarks or tabs found in that file"));
     expect(document.activeElement).toBe(opener);
   });
 

@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
+import { SHORTCUTS } from "../src/ui/CommandPalette";
 import { chat, chatView, labelled, press, said, type } from "./chatView";
 
 let root: HTMLElement;
@@ -66,4 +67,8 @@ it("opens nothing for an Enter that more typing replaced, or when nothing matche
   await press(field(), "Enter");
   await vi.waitFor(() => expect(list().textContent).toContain("No chat matches"));
   expect(open).not.toHaveBeenCalled();
+});
+
+it("is told in the shortcuts sheet", () => {
+  expect(SHORTCUTS.filter((x) => x.group === "Search chats").map((x) => x.keys)).toEqual(["enter", "down"]);
 });

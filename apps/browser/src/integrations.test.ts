@@ -194,11 +194,23 @@ it("opens selected code as an Editor draft with its source", async () => {
   await sharePageAction("a", "editor", "const x = 1;");
   expect(openView).toHaveBeenCalledWith({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { title: "Source", text: "const x = 1;", sourceUrl: "https://source.example/" } } });
 });
-it("opens a recipe without waiting for a busy page to evaluate", async () => {
+it("opens Recipes on the page, by address and title only, without waiting for a busy page to evaluate", async () => {
   evalIn.mockReturnValue(new Promise(() => {}));
   await sharePageAction("a", "recipe");
   expect(evalIn).not.toHaveBeenCalled();
-  expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.recipes", params: { recipeId: "summarise-page", inputs: { url: "https://source.example/" } } }));
+  expect(openView).toHaveBeenCalledTimes(1);
+  expect(openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { forThing: { kind: "page", url: "https://source.example/", title: "Source" } } });
+  expect(quietToast).not.toHaveBeenCalled();
+});
+it("names a page without a title by its address, and cuts a long title", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: " " }] };
+  await sharePageAction("a", "recipe");
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: `Long\n${"x".repeat(400)}` }] };
+  await sharePageAction("a", "recipe");
+  const titles = openView.mock.calls.map((c) => c[0].params.forThing.title);
+  expect(titles[0]).toBe("https://source.example/");
+  expect(titles[1]).toHaveLength(200);
+  expect(titles[1]).toMatch(/^Long x/);
 });
 it("limits Voice requests and reports an unavailable Voice app quietly", async () => {
   await sharePageAction("a", "speak", "x".repeat(2001)); expect(call).not.toHaveBeenCalled();

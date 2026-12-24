@@ -1,0 +1,111 @@
+// "Copy with formatting": the note as a mail or a document takes it, with real headings, lists and links in place of the marks
+// it is written with. Where only plain text goes, the words arrive without the marks.
+import { TASK_LINE } from "../core";
+import { inlineHtml, markdownHtml } from "../portable";
+
+const FENCE = /^\s*(`{3,}|~{3,})/;
+const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+
+interface Item { level: number; number: number | null; html: string }
+
+function itemOf(line: string): Item | null {
+  const m = RULE.test(line) ? null : ITEM.exec(line);
+  if (!m) return null;
+  const task = TASK_LINE.exec(line);
+  // Mail and documents have no box to tick in a list, so a to-do says it with a character.
+  const html = task ? `${task[2] === " " ? "☐" : "☑"} ${inlineHtml((task[3] ?? "").slice(1).trim())}` : inlineHtml(m[3] ?? "");
+  const number = task || !/\d/.test(m[2] ?? "") ? null : Number.parseInt(m[2] ?? "1", 10);
+  return { level: Math.floor((m[1] ?? "").replace(/\t/g, "  ").length / 2), number, html };
+}
+
+/** Items as lists in lists, as every program that takes formatted text reads them. */
+function listHtml(items: readonly Item[]): string {
+  let out = "", i = 0;
+  while (i < items.length) {
+    const first = items[i];
+    if (!first) break;
+    const tag = first.number === null ? "ul" : "ol";
+    out += `<${tag}${first.number !== null && first.number !== 1 ? ` start="${first.number}"` : ""}>`;
+    while (i < items.length) {
+      const it = items[i];
+      if (!it || it.level < first.level || (it.level === first.level && (it.number === null) !== (first.number === null))) break;
+      let j = i + 1;
+      while (j < items.length && (items[j]?.level ?? 0) > first.level) j++;
+      out += `<li>${it.html}${listHtml(items.slice(i + 1, j))}</li>`;
+      i = j;
+    }
+    out += `</${tag}>`;
+  }
+  return out;
+}
+
+/** The note's text as HTML for the clipboard: only words, their marks and safe links; whatever the note says is escaped. */
+export function clipboardHtml(text: string): string {
+  const out: string[] = [];
+  let plain: string[] = [], items: Item[] = [], fence = "";
+  const endPlain = () => { if (plain.some((l) => l.trim())) out.push(markdownHtml(plain.join("\n"))); plain = []; };
+  const endItems = () => { if (items.length) out.push(listHtml(items)); items = []; };
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    const mark = FENCE.exec(line)?.[1] ?? "";
+    const item = fence || mark ? null : itemOf(line);
+    if (item) { endPlain(); items.push(item); continue; }
+    endItems();
+    plain.push(line);
+    if (!fence) fence = mark;
+    else if (mark.startsWith(fence) && !line.trim().slice(mark.length)) fence = "";
+  }
+  endPlain(); endItems();
+  return out.join("\n");
+}
+
+/** The same words without any marks, for a place that takes no formatting. */
+export function clipboardText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const words = (n: Node): string => {
+    if (n.nodeType !== 1) return n.textContent ?? "";
+    const el = n as Element;
+    if (el.tagName === "BR") return "\n";
+    const inner = [...el.childNodes].map(words).join("");
+    const url = el.tagName === "A" ? el.getAttribute("href") ?? "" : "";
+    return url && url !== inner ? `${inner} (${url.replace(/^mailto:/, "")})` : inner;
+  };
+  const list = (el: Element, indent: string): string[] => {
+    let n = Number(el.getAttribute("start") ?? 1);
+    return [...el.children].flatMap((li) => {
+      const own = [...li.childNodes].filter((c) => !/^[OU]L$/.test(c.nodeName)).map(words).join("");
+      const mark = el.tagName === "OL" ? `${n++}. ` : /^[☐☑]/.test(own) ? "" : "• ";
+      return [`${indent}${mark}${own}`, ...[...li.children].filter((c) => /^[OU]L$/.test(c.tagName)).flatMap((c) => list(c, `${indent}  `))];
+    });
+  };
+  const block = (el: Element): string => {
+    if (/^[OU]L$/.test(el.tagName)) return list(el, "").join("\n");
+    if (el.tagName === "TABLE") return [...el.querySelectorAll("tr")].map((r) => [...r.children].map(words).join("\t")).join("\n");
+    if (el.tagName === "BLOCKQUOTE") return [...el.children].map(block).join("\n\n");
+    if (el.tagName === "HR") return "";
+    return words(el);
+  };
+  return [...doc.body.children].map(block).filter(Boolean).join("\n\n");
+}
+
+/** Put the note on the clipboard with its formatting; false when the browser allows neither way. */
+export async function copyFormatted(note: string): Promise<boolean> {
+  const html = clipboardHtml(note), text = clipboardText(html);
+  if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+      return true;
+    } catch { /* not allowed in this frame: the older way may be */ }
+  }
+  let put = false;
+  const onCopy = (e: ClipboardEvent) => {
+    if (!e.clipboardData) return;
+    e.clipboardData.setData("text/html", html);
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    put = true;
+  };
+  document.addEventListener("copy", onCopy, true);
+  try { return document.execCommand("copy") && put; } catch { return false; } finally { document.removeEventListener("copy", onCopy, true); }
+}

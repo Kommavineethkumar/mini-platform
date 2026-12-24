@@ -5,18 +5,22 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
+import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
+import { excerptsOn } from "./keptExcerpts";
+import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
+import { studyKey } from "./study/model";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
-  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
+  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation; back?: { index: number; updatedAt: number } }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
-  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; subtitle?: string; updatedAt: number; private?: boolean; glance?: { text: string; icon: string }; items?: unknown[]; empty?: { text: string } } };
+  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: ContinueWidget };
   "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
@@ -130,6 +134,22 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
   return records.filter((r): r is DocRecord => !!r && typeof r.path === "string");
 }
 
+/** The Reader's storage as study/library.ts reads it, from the worker. */
+const studyStore = (ctx: WorkerCtx) => ({
+  get: async <T>(key: string): Promise<T | undefined> => (await kv.get<T>(ctx, key)) ?? undefined,
+  getPrefix: async <T>(prefix?: string, limit?: number): Promise<{ key: string; value: T }[]> => {
+    const r = await ctx.cap<{ entries?: { key: string; value: T }[] } | null>("storage.kv", "getPrefix", { prefix, limit });
+    return Array.isArray(r?.entries) ? r.entries : [];
+  },
+  list: async (prefix?: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] } | null>("storage.kv", "list", { prefix }))?.keys ?? [],
+});
+
+/** What the person excerpted from one PDF of the workspace. */
+async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | undefined> {
+  const { workspace } = ctx.context, key = studyKey(workspace, path), at = pathOfKey(key, workspace);
+  return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
+}
+
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
@@ -147,11 +167,15 @@ export default defineWorker<ReaderActions>({
     // record another save has since replaced must be planned again.
     return change(ctx, [key, RECENT_KEY], ([stored, recentRaw]) => {
       const previous = stored as DocRecord | null;
+      // Undo of a forget: the line goes back where it was. Opened again since, the newer place stays.
+      const back = Number.isSafeInteger(input.back?.index) && Number.isFinite(input.back?.updatedAt) ? input.back : undefined;
+      if (back && previous && pathsOf(recentRaw).includes(path)) return { entries: { [key]: previous }, deleteKeys: [], result: { saved: previous } };
       const title = (typeof input.title === "string" && input.title.trim() ? input.title.trim() : previous?.title || basename(path)).slice(0, 160);
       // A save that does not carry a rotation (every page turn) leaves the stored one as it is.
       const rotation = input.rotation === undefined ? previous?.rotation : cleanRotation(input.rotation);
-      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now(), ...(rotation === undefined ? {} : { rotation }) };
-      const next = [path, ...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Math.min(Date.now(), back?.updatedAt ?? Number.POSITIVE_INFINITY), ...(rotation === undefined ? {} : { rotation }) };
+      const next = [...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      next.splice(Math.max(0, back?.index ?? 0), 0, path);
       const dropped = next.slice(MAX_RECENT).map(docKey).filter((k) => k !== key);
       return { entries: { [key]: saved, [RECENT_KEY]: next.slice(0, MAX_RECENT) }, deleteKeys: dropped, result: { saved } };
     });
@@ -182,28 +206,21 @@ export default defineWorker<ReaderActions>({
     return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
-  /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */
+  /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
   async "reader.kept.list.v1"(input, ctx) {
     if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
-    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey);
+    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : undefined);
   },
 
-  /** `kept.items` v1 "about": a document is where the person stopped reading it; any other subject has nothing. */
+  /** `kept.items` v1 "about": a document is where the person stopped reading it; with Study on, what they excerpted from it; any other subject has nothing. */
   async "reader.kept.about.v1"(input, ctx) {
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
-    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey);
+    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
   },
 
   async "reader.widget.continue.v1"(input, ctx) {
-    const docs = await library(ctx, limit(input?.limit, 4, 12));
-    if (!docs.length) return { kind: "empty", title: "Continue reading", updatedAt: Date.now(), glance: { text: "Reader", icon: "reader" }, empty: { text: "Open a PDF in Reader and it will wait here." } };
-    // Privacy (app-kinds § 7.4): what you read is private. The file names and titles are marked, so a locked or shared screen shows bars
-    // there; the page count and percentage are not sensitive and stay as the widget's subtitle and its glance ("Reading · 42%").
-    const reading = `Reading · ${Math.round(docs[0]!.progress * 100)}%`;
-    return {
-      kind: "list", title: "Continue reading", subtitle: reading, updatedAt: Date.now(), private: false, glance: { text: reading, icon: "reader" },
-      items: docs.map((d) => ({ id: d.path, title: d.title, subtitle: `Page ${d.page} of ${d.pages} · ${Math.round(d.progress * 100)}%`, icon: "reader", time: d.updatedAt, private: true, open: { app: "dev.mini.reader", view: "main", params: { path: d.path, page: d.page } } })),
-    };
+    // All of the recents: what is finished must not push out something still being read.
+    return continueWidget(await library(ctx, MAX_RECENT), limit(input?.limit, 4, 12));
   },
 });

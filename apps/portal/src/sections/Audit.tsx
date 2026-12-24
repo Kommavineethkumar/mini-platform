@@ -6,7 +6,7 @@ import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditWords, byDay, dayWords, timeWords, type AuditNames } from "../adminWords";
+import { auditAbout, auditPackage, auditWords, byDay, dayWords, timeWords, type AuditNames } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
@@ -68,7 +68,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   };
   const current = !settling && !res.loading && !res.error && res.data !== undefined;
   const loaded = res.data ?? [];
-  const appName = usePackageNames(loaded.flatMap((r) => typeof r.detail?.packageId === "string" && r.targetKind === "listing" ? [r.detail.packageId] : []));
+  const appName = usePackageNames(loaded.map(auditPackage));
   // The portal records people, workspaces and projects by id alone; the session knows their names.
   const known: AuditNames = (kind, id) => {
     if (!id) return "";
@@ -130,7 +130,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={shownOnly ? "Saves the events shown" : `Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button></>} />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select ariaLabel="Who" width={150} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" />
+        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action" page />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Filter by name or email" />
         <Select ariaLabel="Time range" width={140} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
       </div>

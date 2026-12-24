@@ -4,7 +4,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
-import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
@@ -12,6 +12,7 @@ import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { boardReport, type BoardReport } from "./report";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
@@ -23,8 +24,9 @@ import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
   };
+  "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -173,6 +175,18 @@ function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
   return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
 }
 
+/**
+ * The board for an action that says it only reads: a personal board nobody opened yet is `null` (reading it the usual way makes
+ * the first one), and one that cannot be read is an error, never replaced.
+ */
+async function readOnly(ctx: WorkerCtx, project: unknown): Promise<BoardApi | null> {
+  if (!isPersonal(ctx) || project !== undefined) return needIn(ctx, project);
+  const store = workerStore(ctx);
+  if (!(await store.get(personalKey(ctx.context.workspace)))) return null;
+  const refuse = async () => { throw new Error("Your board can't be read right now. Open Board, then try again."); };
+  return personalApi({ get: store.get, set: refuse }, ctx.context as Ctx);
+}
+
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
 function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
   let cached: Promise<string> | null = null;
@@ -214,10 +228,10 @@ function dueOf(v: unknown): string | null | undefined {
 }
 
 /** Run a widget on the context's board; outside an organisation it says so instead of failing. */
-async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: Awaited<ReturnType<ReturnType<typeof boardApi>["board"]>>) => TaskWidget): Promise<TaskWidget> {
+async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: BoardData) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
   let api;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
-  try { return draw(await api.board(assignee ? { assignee } : {})); }
+  try { return await draw(await api.board(assignee ? { assignee } : {})); }
   catch (e) {
     if (e instanceof NoBoardError) return notInOrganisation(title);
     // a personal board that cannot be read (storage not granted) is not worth a broken widget
@@ -228,18 +242,25 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
 
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
-    return widget(ctx, "Due soon", undefined, (d) => dueSoonWidget(d, input));
+    return widget(ctx, "Due soon", undefined, async (d) => {
+      const now = Date.now();
+      // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
+      const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, input, now).items?.some((i) => !i.action);
+      const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
+      return dueSoonWidget(d, input, now, meId);
+    });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
-    return widget(ctx, "My open tasks", "me", (d) => myOpenWidget(d, input));
+    // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", (d) => myOpenWidget(d, input));
   },
 
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
@@ -265,7 +286,21 @@ export default defineWorker<Actions>({
       .map((t: Task) => slimTask(t, data.board.columns, 600, defs, data.people));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
-      ...(doneColumn ? { doneColumn } : {}) }, tasks };
+      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+  },
+
+  /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */
+  async "teamboard.report.v1"(input, ctx) {
+    const api = await readOnly(ctx, input?.project || undefined);
+    const who = typeof input?.assignee === "string" ? input.assignee.trim() : "";
+    const direct = serverAssignee(who);
+    let data = api ? await api.board({ assignee: direct }) : null;
+    if (api && data && who && direct === undefined) {
+      const found = assigneeUserId(resolveAssignee(who, data.people, ""));
+      if (found) data = await api.board({ assignee: `user:${found}` });
+    }
+    // One person's report does not repeat their name, and a personal board has only one person.
+    return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

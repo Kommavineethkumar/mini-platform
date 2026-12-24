@@ -327,7 +327,10 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (isOccluded && menuOver(side, at, layer));
           // A pane's frame is cut to the stage, which scrolls stacked panes on a narrow window; its corners are read
           // on the part that shows, so a cut edge on the sheet's rounded corner takes the sheet's radius.
-          if ((stack === "pane" || stack === "over") && !lift) {
+          // The side panel's column on the right (ToolsPanel.tsx) stands beside the stage, not in it: cutting its frame to
+          // the stage left nothing of it, so the column was blank and its app was told it is hidden.
+          const beside = !pane && !side && !!s.el.closest(".tools-panel");
+          if ((stack === "pane" || stack === "over") && !lift && !beside) {
             if (main === undefined) main = stageBox(layer, mainEl);
             const c = clipTo(at, main);
             const shown = c?.box ?? at;

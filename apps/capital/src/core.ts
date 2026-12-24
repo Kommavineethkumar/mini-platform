@@ -141,6 +141,16 @@ export function closeHourFromParams(params: unknown): string | undefined {
   return undefined;
 }
 
+/** One row Capital is opened at, and the section that lists it. */
+export interface ShownRow { list: "Backlog" | "Agent queue"; id: string }
+/** `{ backlogId }` or `{ taskId }` in the view params: Mini's launcher found that row and opens Capital at it. */
+export function rowFromParams(params: unknown): ShownRow | undefined {
+  if (!params || typeof params !== "object") return undefined;
+  const { backlogId, taskId } = params as { backlogId?: unknown; taskId?: unknown };
+  if (typeof backlogId === "string" && backlogId) return { list: "Backlog", id: backlogId };
+  return typeof taskId === "string" && taskId ? { list: "Agent queue", id: taskId } : undefined;
+}
+
 /** What a person reads when a call fails: the message itself, never an `Error: ` string. */
 export function explain(e: unknown): string {
   return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";

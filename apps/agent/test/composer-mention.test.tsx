@@ -359,12 +359,12 @@ describe("@tab: Controller.openTabs", () => {
 describe("@tab: Controller.attach with a tab", () => {
   const pick = { id: "t1", title: "Morning news" };
 
-  it("reads exactly that tab and makes an ordinary page chip with no address in it", async () => {
+  it("reads exactly that tab and makes an ordinary page chip whose address is only its source, without the token", async () => {
     const { c, inv } = start(async () => readOf());
     await c.attach(page, undefined, pick);
     expect(inv).toHaveBeenCalledTimes(1);
     expect(inv.mock.calls[0]).toEqual(["browser.read.v1", { tabId: "t1" }]);
-    expect(chips(c)).toEqual([{ kind: "page", label: "Morning news", text: "Body", refId: "t1" }]);
+    expect(chips(c)).toEqual([{ kind: "page", label: "Morning news", text: "Body", refId: "t1", from: { kind: "page", url: "https://news.example/a", title: "Morning news" } }]);
     expect(c.state.attaching).toBeUndefined();
     expect(c.state.error).toBeUndefined();
   });
@@ -554,7 +554,7 @@ describe("PDF chip: Controller.attach with a path", () => {
     const { c, inv } = start(async () => pdfOf(), pdfActions);
     await c.attach(fileSrc, " docs/report.pdf ");
     expect(inv.mock.calls).toEqual([["reader.text.v1", { path: "docs/report.pdf", maxChars: 36_000 }]]);
-    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true }]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true, from: { kind: "document", path: "docs/report.pdf" } }]);
     expect(c.state.error).toBeUndefined();
     expect(c.state.attaching).toBeUndefined();
     expect(String(userContent("hi", chips(c)))).toContain("the attached file 'report.pdf'");

@@ -198,6 +198,36 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 .rc-edit-row { display: grid; grid-template-columns: 1fr 1fr 110px auto; gap: var(--sp-15); align-items: end; }
 .rc-step-row { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-15); align-items: start; }
+/* The recipe editor's steps: what each is given, as fields (ui/StepCard.tsx, StepFields.tsx, TokenField.tsx). */
+.rc-steps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.rc-steps-head .cap { flex: 1; }
+.rc-steps-head > [data-add] { display: inline-flex; flex-wrap: wrap; gap: var(--sp-15); }
+.rc-step, .rc-fields { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.rc-step + .rc-step { border-top: 1px solid var(--hair2); padding-top: var(--sp-3); margin-top: var(--sp-1); }
+.rc-fields { border: 0; margin: 0; padding: 0; }
+.rc-fields:not(.rc-texts):disabled { opacity: var(--op-disabled); }
+.rc-step-acts { display: flex; padding-top: var(--sp-5); }
+.rc-step :is(button, select, textarea) { scroll-margin-block: var(--sp-10); } /* clear of the sheet's faded edges when focus goes there */
+.rc-step-refs { margin: 0; padding: var(--sp-2) var(--sp-25); list-style: none; border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
+.rc-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.rc-need { color: var(--muted); font-weight: var(--fw-regular, 400); }
+.rc-texts { gap: var(--sp-15); }
+.rc-texts > .lbl { padding: 0; }
+.rc-tok-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.rc-tok-head .lbl { margin-bottom: 0; }
+.rc-tok-row { display: flex; align-items: center; gap: var(--sp-1); }
+.rc-tok-head + .rc-tok-row { margin-top: var(--sp-1); }
+/* The text and the copy that tints its templates lie in one grid cell and wrap alike; the copy gives the cell its height. */
+.rc-tok.inp { flex: 1; min-width: 0; display: grid; height: auto; min-height: var(--field-h); padding: 0; }
+.rc-tok[data-long] { min-height: calc(var(--field-fs) * 6.5); }
+/* An outline, not the kit's ring of shadow: the box is a field to look at but never has the focus itself, so its hover would win. */
+.rc-tok[data-bad] { outline: var(--bw-strong) solid var(--danger); }
+.rc-tok:focus-within { outline: var(--bw-strong) solid var(--focus-ring); }
+.rc-tok > * { grid-area: 1 / 1; min-width: 0; box-sizing: border-box; margin: 0; padding: var(--sp-15) var(--sp-25); border: 0; font: inherit; font-size: var(--field-fs); line-height: var(--lh-body, 1.45); letter-spacing: var(--track-body); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4; text-align: start; }
+.rc-tok > textarea { width: 100%; height: 100%; background: none; color: var(--ink); resize: none; overflow: hidden; outline: none; border-radius: inherit; z-index: 0; }
+.rc-tok-back { color: transparent; pointer-events: none; user-select: none; }
+.rc-tok-back mark { color: transparent; background: var(--sel-strong); border-radius: var(--r-xs); }
+.rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
@@ -246,7 +276,19 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
-.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+.rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
+
+/* Recently deleted, from More: what can be put back, one row each. */
+.rd { margin: 0; padding: 0; list-style: none; }
+.rd > li { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); }
+.rd > li:first-child { border-top: 0; }
+.rd-ic { flex: none; display: inline-flex; color: var(--muted); }
+.rd-main ~ * { flex: none; }
+.rd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rd-t { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; }
+
+/* An earlier version is in the editor, not saved: said at the top, with the way back. */
+.rc-older { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
 
 /* Earlier runs in a recipe's sheet: one line a run, the open one's answer under it. */
 .er { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
@@ -326,6 +368,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* Windows contrast themes: the chosen days and the chosen event were only a fill. */
 @media (forced-colors: active) {
+  .rc-tok-back mark { background: none; outline: 1px solid CanvasText; }
+  .rc-tok:focus-within { outline-color: Highlight; }
   .rc-day[aria-pressed="true"], .rc-evt-opt[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 /* Labs: a readable value (ui/Readable.tsx), used by a practice and by a run's details. */
@@ -344,12 +388,50 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rv-quiet > svg { vertical-align: -1px; }
 .rv-later { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink2); }
 
-/* Labs: a practice in the recipe's sheet (ui/Practice.tsx). Its two groups of buttons wrap, as there is one more than fits. */
-.rc-foot { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); }
-.rc-foot > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.rc-foot > div:last-child { margin-left: auto; justify-content: flex-end; }
+/* A recipe's sheet: More on one side, what most people came for on the other; the buttons wrap where they do not fit. */
+.rc-foot { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.rc-foot > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.rc-does-h { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-does-h { margin-bottom: var(--sp-15); }
+.rc-does-h .lbl { flex: 1; margin: 0; }
+@media (max-width: 480px) { .rc-foot .btn > svg { display: none; } }
+.rc-does { gap: 0; }
+.rc-outcome, .pr { scroll-margin-top: var(--sp-4); }
+.rc-outcome { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; outline: none; }
+
+/* "Run a recipe on this" (ui/PickRecipe.tsx): one row a recipe. */
+.pk { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
+.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
+.pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair2)); }
+.pk-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pk-row > svg { flex: none; color: var(--muted); }
+.pk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.pk-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.pk-d { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* An input that holds a note or a folder (ui/ThingField.tsx): the field, and the list it opens. */
+.tf { display: flex; align-items: center; gap: var(--sp-1); }
+.tf > .inp { flex: 1; min-width: 0; }
+.tf-ic { flex: none; display: inline-flex; color: var(--muted); }
+.mini-listbox .tf-none { color: var(--muted); }
+.tf-pop { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-1); }
+.tf-list { display: flex; flex-direction: column; max-height: 240px; overflow: auto; }
+.tf-list:empty, .tf-pop > .rc-sub:empty { display: none; }
+.tf-pop > .rc-sub { padding: var(--sp-05) var(--sp-2) var(--sp-1); }
+.tf-here { flex: none; padding-bottom: var(--sp-1); border-bottom: var(--bw) solid var(--hair); }
+.tf-row { flex: none; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: default; }
+.tf-row > svg { flex: none; color: var(--muted); }
+.tf-row > .rc-sub { flex: none; }
+.tf-row:hover { background: var(--hover); }
+.tf-row[aria-pressed="true"] { background: var(--sel); font-weight: var(--fw-medium); }
+.tf-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tf-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) { .pk-row { border: 1px solid CanvasText; } .tf-row[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
+
+/* A preview in the recipe's sheet (ui/Practice.tsx); its rows are also a run's details and a file's steps. */
 .pr { font-size: var(--fs-sm); }
-.pr-title { margin: 0; }
+.pv-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.pv-paper { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--field); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .pr-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .pr-step { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); min-width: 0; }
 .pr-head { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
@@ -362,7 +444,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .pr-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .pr-cap { font-weight: var(--fw-medium); color: var(--ink2); }
 .pr-stale { color: var(--warn-ink); }
-.pr-line { padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.pr-line { flex: 1; min-width: 0; padding: var(--sp-1) 0; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .rv-later { outline: 1px solid CanvasText; } }
 
 /* Labs: the week of routines (ui/Week.tsx): a column per day where there is room, a stacked agenda where there is not. */
@@ -443,3 +525,45 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .ri-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ri-intro { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ri-intro ul { margin: 0; padding-left: var(--sp-4); }
+
+/* "Use last answers" above a recipe's inputs (ui/LastAnswers.tsx). */
+.rc-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.rc-last .grow { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* "Run for a list" (ui/RunList.tsx). */
+.rlist { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.rlist-line { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; border-radius: var(--r-xs); }
+.rlist-at { flex: 1; min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rlist-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rlist-bad { margin: 0; padding-left: var(--sp-4); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rlist-rows { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.rlist-rows > li + li { border-top: var(--bw) solid var(--hair); }
+.rlist-rows .rc-result { margin-bottom: var(--sp-2); }
+.rlist-row { box-sizing: border-box; display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--row); padding: var(--sp-15) var(--sp-1); margin: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.rlist-mark { display: inline-flex; flex: none; align-self: flex-start; margin-top: var(--sp-05); color: var(--muted); }
+button.rlist-row:hover { background: var(--hover); }
+button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rlist-why { color: var(--muted); }
+.rlist-word { flex: none; color: var(--ink2); }
+.rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
+.rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
+.rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }
+.rlist-rows > [data-state="failed"] :is(.rlist-mark, .rlist-word) { color: var(--danger-ink); }
+
+/* What a run did, with its undo (ui/RunDid.tsx). */
+.rdid { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); outline: none; }
+.rdid-list, .rdid-read { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rdid-read { padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.rdid-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.rdid-icon { flex: none; align-self: flex-start; display: inline-flex; margin-top: var(--sp-05); color: var(--ok-ink); }
+.rdid-icon.undone { color: var(--muted); }
+.rdid-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rdid-what b { font-weight: var(--fw-medium); }
+.rdid-left { display: block; }
+.rdid-undo { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.rdid-plan { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rdid-fold { min-width: 0; }
+.rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
+.rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }

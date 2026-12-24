@@ -5,7 +5,9 @@
 // The same thing is listed once:
 //   * a notice the portal sent twice (same id, same message, same comment, or the same kind of notice about one task)
 //     is one row, the newest unread one; the others are marked read with it (`also`);
+//   * a hand-over note and the "assigned you" that came with it are one row: the assignment, which shows the note's words;
 //   * a task that is due AND has a notice about it is one row: the notice (it carries the actions), with the due date on it.
+import { isHandoverNote } from "@mini/briefs/handover";
 import type { OrgNotification } from "@mini/types";
 import { FILTER_LABEL, INBOX_FILTERS, inboxKind, type InboxFilter, type InboxKind } from "./inboxFilter";
 import { dueText, isDueSoon, isMine, isOverdue } from "./projects";
@@ -72,6 +74,19 @@ function uniqueNotices(list: readonly OrgNotification[]): Notice[] {
   });
 }
 
+/** A hand-over tells its receiver twice, once for the assignment and once for the note. The note joins the assignment. */
+function joinHandovers(list: Notice[]): Notice[] {
+  const given = new Map(list.filter((n) => n.notice.kind === "task_assigned").map((n) => [taskOf(n.notice), n]));
+  return list.filter((n) => {
+    if (n.notice.kind !== "task" || !isHandoverNote(n.notice.body)) return true;
+    const row = given.get(taskOf(n.notice));
+    // An unread note never hides behind an assignment that was already read.
+    if (!row || (!n.notice.readAt && row.notice.readAt)) return true;
+    if (!n.notice.readAt) row.also.push(n.notice.id, ...n.also);
+    return false;
+  });
+}
+
 // Which notice a due task joins when several are about it: a review someone waits on, then the hand-off, a mention, bot work.
 const HOST: Record<InboxKind, number> = { review: 0, handoff: 1, mention: 2, work: 3 };
 
@@ -91,7 +106,7 @@ export const isWaiting = (i: NeedItem): boolean => rank(i) < 5;
  * notices (newest first), work due this week (earliest first), then what was already read.
  */
 export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: number } {
-  const notices = uniqueNotices(input.notifications);
+  const notices = joinHandovers(uniqueNotices(input.notifications));
   const items: NeedItem[] = [];
   if (input.approvals && input.approvals > 0) items.push({ type: "approvals", key: "approvals", count: input.approvals });
   const due = input.tasks

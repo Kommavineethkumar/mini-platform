@@ -1,0 +1,72 @@
+// @vitest-environment happy-dom
+// Mini's launcher opens Schedule at one event: `{ eventId, day }` brings that day into view and opens that occurrence.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { button, field, handOver, lab, press, root, row, setUp, tearDown } from "./labsHarness";
+
+vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
+vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
+import { App } from "../src/App";
+import { readEventAt } from "../src/openAt";
+
+// Wednesday 7 February 2024.
+const on = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
+const dialog = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+const notice = () => root.textContent ?? "";
+
+beforeEach(async () => {
+  setUp(on(7, 9, 5));
+  lab.shared.readOnly = true;
+  lab.shared.rows = [
+    row("standup", { title: "Standup", start: on(7, 10), end: on(7, 10, 15), repeat: "weekly" }),
+    row("review", { title: "Budget review", start: on(27, 14), end: on(27, 15) }),
+  ];
+  await act(async () => render(<App />, root));
+  await vi.waitFor(() => expect(button("Week")).toBeTruthy());
+});
+afterEach(tearDown);
+
+describe("opened at an event", () => {
+  it("brings a later day into view and opens that event", async () => {
+    await handOver({ eventId: "review", day: "2024-02-27" });
+    expect(dialog()).toContain("Budget review");
+    expect(root.querySelector('[data-event="review"]')).not.toBeNull();
+  });
+  it("opens the occurrence of a repeating event that was asked for, not the first", async () => {
+    await handOver({ eventId: "standup", day: "2024-02-21" });
+    expect(dialog()).toContain("Standup");
+    // The week of the 21st, not the one the series starts in.
+    expect(root.querySelector('[data-event="standup"]')).not.toBeNull();
+    expect(root.textContent).toMatch(/Feb 18\s*–\s*24/);
+  });
+  it("says so when the event is no longer on that day, and opens nothing", async () => {
+    await handOver({ eventId: "review", day: "2024-02-28" });
+    expect(dialog()).toBe("");
+    expect(notice()).toContain("That event is no longer on that day. It was moved or deleted.");
+  });
+  it("does nothing again for a reload, or for an old question of a restored view", async () => {
+    await handOver({ eventId: "review", day: "2024-02-27" }, { initial: true, resume: true });
+    await handOver({ eventId: "gone", day: "2024-02-06" }, { initial: true });
+    expect(dialog()).toBe("");
+    expect(notice()).not.toContain("no longer on that day");
+  });
+  it("leaves a form that is being filled in alone until it is closed", async () => {
+    lab.shared.readOnly = false;
+    await act(async () => lab.shared.tell());
+    await press("New event");
+    const form = dialog();
+    expect(form).not.toBe("");
+    await handOver({ eventId: "review", day: "2024-02-27" });
+    expect(dialog()).toBe(form);
+    await press("Cancel");
+    expect(field("Title").value).toBe("Budget review");
+  });
+});
+
+describe("readEventAt", () => {
+  it("takes an id with a real day, and nothing else", () => {
+    expect(readEventAt({ eventId: "a", day: "2024-02-27" })).toEqual({ eventId: "a", day: "2024-02-27" });
+    for (const bad of [null, "a", {}, { eventId: "a" }, { eventId: "", day: "2024-02-27" }, { eventId: "a", day: "2024-02-31" }, { eventId: 4, day: "2024-02-27" }, { plan: {} }]) expect(readEventAt(bad)).toBeNull();
+  });
+});

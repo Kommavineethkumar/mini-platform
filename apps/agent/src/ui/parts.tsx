@@ -8,11 +8,11 @@ import { createContext, type ComponentChildren, type JSX, type RefObject } from 
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
+import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
@@ -22,13 +22,15 @@ import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
-import { SourceIcon } from "./AnswerLink";
+import { Sources } from "./AnswerSources";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
+import { FailedPlaces, commandFailed } from "./FailedPlaces";
+import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
 import { justSent, useActedSettle } from "./motion";
 import { HaltedCard } from "./HaltedCard";
@@ -243,6 +245,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
+      {commandFailed(step.status, code) && <FailedPlaces command={written} output={terminalOut(step)} masked={masked} />}
     </div>
   );
 }
@@ -312,7 +315,7 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
 function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
@@ -1027,29 +1030,7 @@ export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "in
   );
 }
 
-export function Sources({ sources }: { sources: Source[] }) {
-  if (!sources.length) return null;
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
-    <div class="chips sources" role="group" aria-label="Sources">
-      <span class="sources-label muted">Sources ({sources.length})</span>
-      {sources.slice(0, 8).map((s) => {
-        let host = s.url;
-        try {
-          host = new URL(s.url).hostname.replace(/^www\./, "");
-        } catch {
-          // keep url
-        }
-        return (
-          <a class="chip" href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>
-            <SourceIcon url={s.url} />{s.title ? (s.title.length > 28 ? s.title.slice(0, 27) + "…" : s.title) : host}
-          </a>
-        );
-      })}
-      {sources.length > 8 && <span class="sources-more muted">+{sources.length - 8} more</span>}
-    </div>
-  );
-}
+export { Sources } from "./AnswerSources";
 
 /**
  * The model's reasoning, collapsed: a line to open, plain text inside (it is a summary, not an answer). `ms` is how long
@@ -1317,7 +1298,7 @@ function AnsweredLines({ lines }: { lines: readonly string[] }) {
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
   const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
   return (
-    <details ref={hold} class="ask-fold">
+    <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
       {lines.map((t, i) => line(t, i))}
     </details>
@@ -1407,7 +1388,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
-      {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
+      {!compact && !isResearchReport(run, reply) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}

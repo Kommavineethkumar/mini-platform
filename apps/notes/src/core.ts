@@ -87,17 +87,23 @@ export type NotesActions = {
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
   "notes.todos.ticked.v1": { input: { since: number }; output: { todos: TickedTodo[]; more: boolean } };
+  "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
+  "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
+  "notes.widget.todos.v1": { input: { limit?: number } | undefined; output: import("./todos/widget").TodosWidget };
+  "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.add.v1": { input: { text: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
+  "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 
@@ -139,6 +145,9 @@ export interface PinnedWidget {
   items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
+  /** How many there are in all, with the word for them as the subtitle. */
+  value?: number; subtitle?: string;
+  add?: { id: string; label: string; field: string; placeholder: string; done: string };
 }
 
 export const APP_ID = "dev.mini.notes";
@@ -155,7 +164,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
   const rest = Math.max(total ?? 0, pinned.length) - items.length;
-  return { kind: "list", title: "Pinned notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
+  return { kind: "list", title: "Pinned notes", updatedAt: now, value: items.length + rest, subtitle: "pinned", items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
 /**
@@ -164,29 +173,45 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
  */
 export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
-  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, empty: { text: "No notes yet. Write one and it shows up here." } };
+  const add = { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" };
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here." } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
-  const rest = Math.max(total ?? 0, recent.length) - items.length;
-  return { kind: "list", title: "Recent notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more` : "All notes", open: { app: APP_ID, view: "main" } } };
+  const all = Math.max(total ?? 0, recent.length);
+  // The count says how many there are, so no footer: its line would take a note's place on a medium card.
+  return { kind: "list", title: "Recent notes", updatedAt: now, value: all, subtitle: all === 1 ? "note" : "notes", items, add };
 }
 
 function isWs(c: number): boolean {
   return c === 32 || c === 9 || c === 13 || c === 11 || c === 12 || c === 160 || c === 0xfeff;
 }
 
-/** Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is none. */
+/** A picture of this workspace as a note names it: `![label](Pictures/name.png)`. A web address or a path from the disk's top is not one. */
+const PICTURE = /!\[([^\]\n]*)\]\((?![a-z][\w+.-]*:|\/)[^()\s]+\.(?:png|jpe?g|webp|gif)\)/gi;
+/** `line` without the pictures in it: the words that are left are what it says. */
+export const withoutPictures = (line: string): string => (line.includes("![") ? line.replace(PICTURE, " ").trim() : line);
+/** A line that holds pictures and nothing else. */
+export const isPictureLine = (line: string): boolean => line.includes("![") && !withoutPictures(line);
+
+/**
+ * Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is
+ * none. Pictures at the top are not the title: it is the first line with words, or the first picture's label when no line has any.
+ */
 export function titleSpan(text: string): { start: number; end: number } | null {
   const len = text.length;
   let start = 0;
+  let label: { start: number; end: number } | null = null;
   while (start <= len) {
     let end = text.indexOf("\n", start);
     if (end < 0) end = len;
     let i = start;
     while (i < end && isWs(text.charCodeAt(i))) i++;
-    if (i < end) {
+    if (text.charCodeAt(i) === 33 /* ! */ && isPictureLine(text.slice(i, end))) {
+      const close = text.indexOf("]", i);
+      if (!label && close > i + 2 && text.slice(i + 2, close).trim()) label = { start: i + 2, end: close };
+    } else if (i < end) {
       const c = text.charCodeAt(i);
       if (c === 35 /* # */) {
         let j = i;
@@ -217,7 +242,7 @@ export function titleSpan(text: string): { start: number; end: number } | null {
     if (end === len) break;
     start = end + 1;
   }
-  return null;
+  return label;
 }
 
 /** First non-empty line, minus markdown heading/list markers. */
@@ -290,22 +315,34 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
   return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
 }
 
-/** Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows. */
+/**
+ * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
+ * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
+ */
 export function previewOf(text: string, max = 110): string {
-  const start = text.search(/\S/);
+  const first = text.search(/\S/);
+  // Pictures above the title: the text after it starts under the title's own line.
+  const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
-  if (end < 0) return max < 0 ? "…" : "";
+  if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
   let preview = "", item = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) preview = joinPlain(preview, line, item && isItem);
     item = isItem;
     if (max > 0 && preview.length > max) break;
     at = stop + 1;
   }
+  if (!preview) return picturesSay(text, max);
   return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
+}
+
+/** "2 pictures", for a note that holds nothing but its title and pictures. Empty when it holds none. */
+function picturesSay(text: string, max: number): string {
+  const n = text.includes("![") ? (text.match(PICTURE)?.length ?? 0) : 0;
+  return n && max > 12 ? `${n} ${n === 1 ? "picture" : "pictures"}` : "";
 }
 
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */

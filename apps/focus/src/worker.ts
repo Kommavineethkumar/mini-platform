@@ -1,7 +1,9 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { digestText } from "./digestText";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
+import { focusWidget } from "./widget";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
@@ -209,7 +211,8 @@ async function digest(i: Input, c: WorkerCtx) {
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
  let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
- return {rangeDays:raw,days,totals:{completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0},categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
+ const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
+ return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
 async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefined, replacement: Session, conflictMessage: string) {
   const conflict = () => Object.assign(new Error(conflictMessage), { code: "conflict" });
@@ -271,10 +274,15 @@ export default defineWorker<Actions>({
    return { presets: i.presets };
  },
  async "focus.widget.active.v1"(_i,c) {
-   const s=await status(c,false), min=Math.ceil(s.remainingSeconds/60), base={title:"Focus",private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})};
-   // `markdown` beside `empty`: Recipes and the Dashboard's briefing read these words.
-   if (s.status === "idle") return {...base,kind:"empty",markdown:"Focus · Idle",empty:{text:"No focus block is running."},glance:{text:"Idle",icon:"clock"}};
-   return {...base,kind:"markdown",markdown:`Focus · ${min}m left`,glance:{text:s.status === "paused" ? `Paused, ${min} min left` : `${min} min left`,icon:"clock"}};
+   const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
+   return {
+     ...focusWidget({
+       status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, plannedMin:s.session?.durationMin ?? 0,
+       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
+       presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace,
+     }),
+     ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),
+   };
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },

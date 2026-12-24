@@ -37,8 +37,8 @@ export interface Setup { id: string; name: string; tabs: SetupTab[] }
 // ------------------------------------------------------------------ what may be kept
 
 /** Line separators and the marks that turn text round: a command could read differently from what would run. */
-const MISLEADS = /[\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
-const hasControl = (s: string): boolean => {
+export const MISLEADS = /[\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+export const hasControl = (s: string): boolean => {
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 32 || (c >= 127 && c < 160)) return true; }
   return false;
 };

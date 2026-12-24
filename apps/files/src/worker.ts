@@ -1,13 +1,16 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
+import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
-import { checkpointNameShown } from "./checkpointName";
+import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { MINE_PREFIX } from "./shelf/shelf";
+import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
-export type FilesActions = {
+export type FilesActions = TidyActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -21,12 +24,14 @@ export type FilesActions = {
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
+  "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
+  "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
   "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string; undo?: FilesUndo } };
-  "files.widget.recent.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
-  "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
+  "files.widget.recent.v1": { input: { limit?: number } | undefined; output: FilesWidget };
+  "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: FilesWidget };
   "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.list.v1": { input: undefined; output: { bookmarks: string[] } };
@@ -209,22 +214,32 @@ async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Da
 }
 
 // A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.
-const coded = (code: "not_found" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
+const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
 
 function limitNumber(value: unknown, fallback: number, max: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.floor(value))) : fallback;
 }
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
-async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolean> {
-  const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
+const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
+  retrackAll(ctx, (p) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
+
+/** The same for many at once: `moved` answers where a path is now. */
+async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
-    const [bookmarks, recent, rows] = await Promise.all([
+    const [bookmarks, recent, rows, shared] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
+      kv.keys(ctx, MINE_PREFIX),
     ]);
     const writes: Promise<unknown>[] = [];
+    // Which file is behind something the person shared (shelf/), noted on this device only.
+    for (const key of shared) {
+      const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
+      const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
+      if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));
+    }
     if (bookmarks?.some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
     }
@@ -244,6 +259,9 @@ async function retrack(ctx: WorkerCtx, from: string, to: string): Promise<boolea
 
 const leafOf = (path: string) => path.split("/").at(-1) ?? path;
 const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
+/** Two things moved to Trash in the same moment still have an order, so the last one is listed first. */
+let lastTrashed = 0;
+const trashTime = (): number => (lastTrashed = Math.max(Date.now(), lastTrashed + 1));
 const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back or empty it.";
 const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
 const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
@@ -330,7 +348,11 @@ async function trashRows(ctx: WorkerCtx): Promise<TrashItem[]> {
     .sort((a, b) => b.trashedAt - a.trashedAt || (a.id < b.id ? -1 : 1));
 }
 
+const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
+
 export default defineWorker<FilesActions>({
+  ...tidy,
+
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
@@ -551,7 +573,7 @@ export default defineWorker<FilesActions>({
     if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     const name = leafOf(from);
     const id = `t_${crypto.randomUUID()}`;
-    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: Date.now() };
+    const item: TrashItem = { id, name, from, kind: source.kind ?? "file", size: source.kind === "dir" ? 0 : source.size ?? 0, trashedAt: trashTime() };
     const slot = `${TRASH_DIR}/${id}`;
     // Tell git to leave Trash alone. A convenience: Trash works without it.
     try { if (!(await stat(ctx, `${TRASH_DIR}/.gitignore`)).exists) await ctx.cap("host.fs", "create", { path: hostPath(`${TRASH_DIR}/.gitignore`), content: "*\n", createDirs: true }); } catch { /* optional */ }
@@ -682,6 +704,54 @@ export default defineWorker<FilesActions>({
     return { path: to, from, ...(undo ? { undo } : {}) };
   },
 
+  async "files.picture.keep.v1"(input, ctx) {
+    if (typeof input?.name !== "string") throw coded("invalid_input", "Give the picture a name.");
+    const type: unknown = input.mediaType, data: unknown = input.data;
+    if (!isPictureType(type)) throw coded("invalid_input", "Files keeps PNG, JPEG, WebP and GIF pictures. This is another kind of file.");
+    const source = pictureSource(input.source);
+    if (!source) throw coded("invalid_input", "“source” must say where the picture came from as { url, title }.");
+    if (typeof data !== "string" || !data) throw coded("invalid_input", "There is no picture to keep.");
+    if (bytesOf(data) > MAX_PICTURE_BYTES) throw coded("invalid_input", `This picture is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can keep.`);
+    const damaged = () => coded("invalid_input", "This picture arrived damaged, so it was not kept.");
+    const head = data.length % 4 ? null : firstBytes(data, 16);
+    if (!head) throw damaged();
+    if (pictureTypeOf(head) !== type) throw coded("invalid_input", `This is not a ${kindWord(type)} picture, so it was not kept.`);
+    const folder = await stat(ctx, PICTURES_FOLDER);
+    if (folder.exists && folder.kind !== "dir") throw coded("conflict", `Pictures are kept in a folder named ${PICTURES_FOLDER}, but this workspace has a file with that name. Rename the file first.`);
+    if (!folder.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(PICTURES_FOLDER), recursive: true });
+    const name = pictureName(input.name, type, source.title);
+    for (let attempt = 0; ; attempt++) {
+      const free = nextFreeName(name, (await listWire(ctx, PICTURES_FOLDER)).map((e) => e.name));
+      const path = requireOutsideTrash(joinPath(PICTURES_FOLDER, free));
+      try {
+        // "create" never replaces, and the host decodes the whole picture before it makes the file.
+        await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+        return { path, name: free, bytes: bytesOf(data) };
+      } catch (error) {
+        const failure = error as { code?: unknown; message?: unknown } | null;
+        if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
+        // Something took the name first: nothing was written under it, so try the next one.
+        if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
+      }
+    }
+  },
+
+  async "files.picture.read.v1"(input, ctx) {
+    const path = requireOutsideTrash(input?.path);
+    if (!path) throw coded("invalid_input", "Name the picture to read.");
+    const meta = await stat(ctx, path);
+    if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
+    if (meta.kind !== "file") throw coded("invalid_input", `${path} is not a picture.`);
+    if ((meta.size ?? 0) > MAX_PICTURE_BYTES) throw coded("invalid_input", `${path} is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can show.`);
+    // The start first, so a file that is not a picture is never handed over, or read whole.
+    const start = await ctx.cap<{ data?: string; content?: string }>("host.fs", "read", { path: hostPath(path), offset: 0, length: 16, encoding: "base64" });
+    const mediaType = pictureTypeOf(firstBytes(start.data ?? start.content ?? "", 16));
+    if (!mediaType) throw coded("invalid_input", `${path} is not a PNG, JPEG, WebP or GIF picture.`);
+    const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
+    if (pictureTypeOf(firstBytes(content, 16)) !== mediaType) throw coded("conflict", `${path} changed while it was being read. Try again.`);
+    return { path, mediaType, data: content, bytes: bytesOf(content) };
+  },
+
   async "files.checkpoint.create.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path);
     return makeCheckpoint(ctx, path, input.label ?? "Checkpoint");
@@ -736,15 +806,18 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.widget.recent.v1"(input, ctx) {
-    const records = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-    const items = records.slice(0, limitNumber(input?.limit, 5, 20)).map((r) => ({ id: r.path, title: r.path.split("/").at(-1) || r.path, subtitle: r.path, icon: "file", time: r.mtime, open: { app: "dev.mini.files", view: "main", params: { path: r.path } } }));
-    return items.length ? { kind: "list", title: "Recent files", updatedAt: Date.now(), items } : { kind: "empty", title: "Recent files", updatedAt: Date.now(), empty: { text: "Open a workspace file and it will appear here." } };
+    return recentFilesWidget(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? [], limitNumber(input?.limit, 5, 20));
   },
 
   async "files.widget.checkpoints.v1"(input, ctx) {
-    const records = (await allCheckpoints(ctx)).slice(0, limitNumber(input?.limit, 5, 20));
-    const items = records.map((c) => ({ id: c.id, title: c.path.split("/").at(-1) || c.path, subtitle: checkpointNameShown(c.label), icon: "history", time: c.createdAt, open: { app: "dev.mini.files", view: "main", params: { checkpoints: true, path: c.path } } }));
-    return items.length ? { kind: "list", title: "Checkpoints", updatedAt: Date.now(), items } : { kind: "empty", title: "Checkpoints", updatedAt: Date.now(), empty: { text: "Create a checkpoint before editing a file." } };
+    const checkpoints = await allCheckpoints(ctx);
+    // The button is for the file worked on last. Each candidate is asked for its own time: Recent keeps the time it was opened at.
+    let next: string | null = null;
+    for (const r of checkpointable(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? []).slice(0, 3)) {
+      const now = await stat(ctx, r.path).catch(() => null);
+      if (now?.exists && now.kind === "file" && needsCheckpoint(r.path, now.mtime ?? r.mtime, checkpoints)) { next = r.path; break; }
+    }
+    return checkpointsWidget(checkpoints, next, limitNumber(input?.limit, 5, 20));
   },
 
   async "files.bookmark.add.v1"(input, ctx) {

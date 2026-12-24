@@ -33,9 +33,17 @@ it("uses a final path basename when a WebKit download has no suggested filename"
 
 it("names the tab a PDF was downloaded in when opening it in Reader (Kin), never a private tab", () => {
   const d: Download = { id: "d1", name: "paper.pdf", url: "https://example.org/paper.pdf", path: "/w/paper.pdf", state: "completed", startedAt: 1, tabId: "t7" };
-  expect(downloadOpenData(d)).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", kinFrom: "t7" });
-  expect(downloadOpenData({ ...d, private: true })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
-  expect(downloadOpenData({ ...d, tabId: undefined })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
+  expect(downloadOpenData(d)).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", kinFrom: "t7", source: { kind: "page", url: "https://example.org/paper.pdf" } });
+  expect(downloadOpenData({ ...d, private: true, pageUrl: "https://example.org/" })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
+  expect(downloadOpenData({ ...d, tabId: undefined })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", source: { kind: "page", url: "https://example.org/paper.pdf" } });
+});
+
+it("names where a PDF is from by its own address without session fields, else by the page it was on, else not at all", () => {
+  const from = (url: string, pageUrl?: string) => downloadOpenData({ id: "d", name: "a.pdf", url, path: "/w/a.pdf", state: "completed", startedAt: 1, ...(pageUrl ? { pageUrl } : {}) }).source;
+  expect(from("https://me:pw@files.example/a.pdf?v=2&X-Amz-Signature=s&token=t#page=3")).toEqual({ kind: "page", url: "https://files.example/a.pdf?v=2" });
+  expect(from("blob:https://app.example/1", "https://app.example/report?utm_source=x")).toEqual({ kind: "page", url: "https://app.example/report" });
+  expect(from(`https://files.example/${"a".repeat(1978)}`, "https://app.example/")).toEqual({ kind: "page", url: "https://app.example/" });
+  expect(from("data:application/pdf;base64,AA")).toBeUndefined();
 });
 
 it("does not associate a WebKit completion at a different known path with a pending copy of the same URL", () => {

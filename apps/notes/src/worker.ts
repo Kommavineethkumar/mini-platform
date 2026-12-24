@@ -1,7 +1,7 @@
 // Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
-import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
+import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -13,8 +13,12 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
-import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
+import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, tickIn, todoWords, todosWidget, undoTick, withTodo } from "./todos/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
+import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
+import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { backupAsk, backupPage } from "./backup";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -496,8 +500,53 @@ const DATED_MOST = 500;
 const TICKED_MOST = 100;
 /** The notes looked into for them, the latest changed first. */
 const TICKED_NOTES = 60;
+/** Times an append reads a note that keeps changing before it gives up. */
+const APPEND_ATTEMPTS = 3;
 
-export default defineWorker<NotesActions>({
+/** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
+async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
+  const page = await indexedDocumentList(ctx, "updated", WIDGET_NOTES);
+  // Without the index: a note's id begins with the time it was made, so the last keys are the newest notes.
+  const all = page ? page.rows.map((r) => r.key) : (await listKeys(ctx)).reverse();
+  const keys = all.slice(0, WIDGET_NOTES);
+  const read = manyReader(ctx);
+  const todos: Todo[] = [];
+  let text = WIDGET_TEXT, boxed = WIDGET_LINES_TEXT, seen = 0;
+  for (let i = 0; i < keys.length && text > 0 && boxed > 0; i += MANY_BATCH) {
+    const window = keys.slice(i, i + MANY_BATCH);
+    const got = await read(window);
+    for (const k of window) {
+      if (text <= 0 || boxed <= 0) break;
+      seen++;
+      const n = got.get(k) as Note | undefined;
+      if (!isNote(n) || isTrashed(n) || typeof n.text !== "string") continue;
+      text -= n.text.length;
+      if (!n.text.includes("[ ]")) continue;
+      boxed -= n.text.length;
+      todos.push(...todosIn([n], today));
+    }
+  }
+  return { todos, more: seen < keys.length || (page?.total ?? all.length) > keys.length };
+}
+
+/** The live notes among one window's rows. */
+const liveIn = (rows: Row[]): Note[] => rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && typeof n.text === "string");
+
+/** The plain note, changed last, whose whole first line is `title` (case and blank space aside). Trash and other kinds are not looked in. */
+async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefined> {
+  const want = foldName(title);
+  let found: Note | undefined;
+  const look = (rows: Row[]) => {
+    for (const n of liveIn(rows)) if (ofKind(n, "note") && foldedTitle(n.text) === want && (!found || n.updatedAt > found.updatedAt)) found = n;
+  };
+  const read = manyReader(ctx);
+  const keys = await indexedSearchKeys(ctx, "notes", words(title), undefined, facetOf("note"));
+  if (keys === undefined) await eachWindow(read, await opening(ctx), look);
+  else await eachWindow(read, { keys: keys.filter((key) => key.startsWith(KEY_PREFIX)), have: new Map(), whole: false }, look);
+  return found;
+}
+
+const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     // A capture (an intent with a source) keeps where it came from as a citation footer.
@@ -588,6 +637,39 @@ export default defineWorker<NotesActions>({
     }
     return { todos: all.slice(0, TICKED_MOST), more: all.length > TICKED_MOST };
   },
+  /** Every open to-do, or the ones in notes left alone for a while. Read as the dated ones are: the whole library, read only. */
+  async "notes.todos.open.v1"(input, ctx) {
+    const now = Date.now();
+    const ask = openAsk(input, now);
+    const all: OpenTodo[] = [];
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...openTodos(liveIn(rows), ask, dayOf(new Date(now)))); });
+    return openAnswer(all, ask.limit);
+  },
+  /**
+   * Text added to a running note (append.ts), by its id or its title. Saved by the update and create actions themselves, so
+   * an earlier version is kept, what they refuse is refused and the undo is theirs. The update names the note as it was read;
+   * when someone else saved in between, the note is read again and the text added to what it says now.
+   */
+  async "notes.append.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    const ask = appendAsk(input);
+    const guard = input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace };
+    const id = ask.title === undefined ? requireId(ask.id) : (await noteTitled(ctx, ask.title))?.id;
+    if (id === undefined) {
+      const made = await worker["notes.create.v1"]({ text: newRunningNote(ask), kind: "note", ...guard }, ctx);
+      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
+    }
+    for (let attempt = 1; ; attempt++) {
+      const cur = await kv.get(ctx, id, input.expectedWorkspace);
+      if (!cur) throw new Error(`No note with id ${id}`);
+      try {
+        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard }, ctx);
+        return { id, created: false, note: saved.note, ...(saved.undo ? { undo: saved.undo } : {}) };
+      } catch (e) {
+        if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
+      }
+    }
+  },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);
@@ -640,6 +722,39 @@ export default defineWorker<NotesActions>({
     const limit = clampLimit(input?.limit, 5, 20);
     const { notes, total } = (await indexedLive(ctx, "updated", limit, false)) ?? (await newestLive(ctx, limit, false));
     return recentWidget(notes, limit, undefined, total);
+  },
+
+  /** Open to-dos across the notes edited last: today's and overdue first, each with a box that ticks its line. */
+  async "notes.widget.todos.v1"(input, ctx) {
+    const today = dayOf(new Date());
+    const { todos, more } = await recentTodos(ctx, today);
+    return todosWidget(todos, today, { limit: clampLimit(input?.limit, 8, 20), more });
+  },
+
+  /** Tick (or untick) one line of a note, by its words: a note that no longer has them is left as it is. */
+  async "notes.todo.set.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const cur = await kv.get(ctx, id, input.expectedWorkspace);
+    if (!cur) throw new Error("That note is no longer here.");
+    if (isTrashed(cur)) throw new Error(IN_TRASH);
+    const text = tickIn(cur.text, input);
+    // The note's own update keeps the version before, says who wrote it and refuses a note that changed since this read.
+    const { note } = await worker["notes.update.v1"]({ id, text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+    return { note, undo: undoTick(input, text) };
+  },
+
+  /** One more to-do in the note kept for them; that note is made on the first one, and again if it was put in Trash. */
+  async "notes.todo.add.v1"(input, ctx) {
+    const words = todoWords(input?.text);
+    const kept = (await ctx.cap<{ value?: { id?: unknown } | null }>("storage.kv", "get", { key: TODO_NOTE_KEY }))?.value?.id;
+    const cur = typeof kept === "string" ? await kv.get(ctx, kept, input.expectedWorkspace) : null;
+    if (cur && !isTrashed(cur)) {
+      const { note, undo } = await worker["notes.update.v1"]({ id: cur.id, text: withTodo(cur.text, words), expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
+      return undo ? { note, undo } : { note };
+    }
+    const { note, undo } = await worker["notes.create.v1"]({ text: newTodoNote(words), expectedWorkspace: input.expectedWorkspace }, ctx);
+    await ctx.cap("storage.kv", "set", { key: TODO_NOTE_KEY, value: { id: note.id } });
+    return undo ? { note, undo } : { note };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {
@@ -764,6 +879,24 @@ export default defineWorker<NotesActions>({
     return exportNote(note, format);
   },
 
+  // Many notes as Markdown files, a bounded piece at a time (backup.ts), in the order of their ids, which never changes: a
+  // note edited between two calls is neither missed nor given twice. Read only; notes in Trash are left out.
+  async "notes.backup.v1"(input, ctx) {
+    const ask = backupAsk(input);
+    const from = ask.cursor === undefined ? "" : KEY_PREFIX + ask.cursor;
+    const keys = (await listKeys(ctx)).filter((key) => key > from).sort();
+    const read = manyReader(ctx);
+    const page = backupPage(ask);
+    for (let i = 0, room = true; room && i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW);
+      const got = await read(window);
+      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) {
+        if (n.updatedAt >= ask.since && !page.offer(n)) { room = false; break; }
+      }
+    }
+    return page.answer();
+  },
+
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".
   async "notes.import.v1"(input, ctx) {
@@ -842,3 +975,5 @@ export default defineWorker<NotesActions>({
     });
   },
 });
+
+export default worker;

@@ -6,9 +6,10 @@
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
 import { collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
-import { KIND_ICON, KIND_LABEL, addDays, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
+import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
 import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
+import { PLACEHOLDER, TYPE_ACTION } from "./typedLine";
 
 export const APP_ID = "dev.mini.schedule";
 /** Entries read per room: more than this and the rest are not looked at, so one refresh stays cheap. */
@@ -23,9 +24,14 @@ export interface ScheduleWidget {
   kind: "timeline" | "empty";
   title: string;
   updatedAt: number;
-  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string }; action?: { id: string; label: string; input: { id: string } } }[];
+  /** How long until the next one starts, or until the one that is on ends; `subtitle` has the unit ("min to go"). */
+  value?: number;
+  subtitle?: string;
+  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
+  actions?: { id: string; label: string; icon: string; input: { id: string } }[];
+  add: { id: string; label: string; field: string; placeholder: string };
   glance: { text: string; icon: string };
 }
 
@@ -64,6 +70,20 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
+/** The team room beside it that holds when people share that they are busy (busy.ts), when this device has a copy of it. */
+export function busyRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds which times people said suit them (whichTime.ts), when this device has a copy of it. */
+export function whichRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-which-time`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
 /** The events in a room's entries: tombstones, malformed values and anything this app could not draw are not events. */
 export function storedEvents(entries: { id: string; record: unknown }[], isPrivate: boolean): Stored[] {
   const out: Stored[] = [];
@@ -92,14 +112,57 @@ export function glanceOf(next: { start: number; end: number } | undefined, now: 
   return { text: `Next ${dayWord(next.start, now).toLowerCase()}`.slice(0, 24), icon: "cal" };
 }
 
-const JOIN_LABEL = "Join";
-
 /**
- * The first row that can be joined now, or -1. It is the decision the join action makes (`pickJoinable`), so a button is never
- * offered that the action would refuse. Only the event's id goes into the button: no title, link or notes.
+ * The widget's Join button, for the first row that can be joined now. It is the decision the join action makes (`pickJoinable`),
+ * so a button is never offered that the action would refuse. It is the widget's own button and not the row's, so the smallest
+ * card and the menu bar have it too. Only the event's id goes into it: no title, link or notes.
  */
-const joinRow = (rows: Occurrence[], now: number): number => rows.findIndex((o) => "occ" in pickJoinable([o], o.eventId, now));
-const joinAction = (o: Occurrence) => ({ id: JOIN_ACTION, label: JOIN_LABEL, input: { id: o.eventId } });
+function joinButton(rows: Occurrence[], now: number): Pick<ScheduleWidget, "actions"> {
+  const at = rows.findIndex((o) => "occ" in pickJoinable([o], o.eventId, now));
+  const o = rows[at];
+  return o ? { actions: [{ id: JOIN_ACTION, label: at === 0 ? "Join" : "Join next", icon: "present", input: { id: o.eventId } }] } : {};
+}
+
+/** One line becomes one of the person's own events (typedAsk.ts); what is missing is said, and the words stay in the box. */
+const ADD: ScheduleWidget["add"] = { id: TYPE_ACTION, label: "Add an event", field: "line", placeholder: PLACEHOLDER };
+
+/** "45 min", "2 h", "1 h 30 min". */
+function shortFor(minutes: number): string {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
+/** How long, in one number and its unit: minutes up to two hours, then hours, then days. */
+function longIn(from: number, to: number): { value: number; unit: string } {
+  const minutes = Math.max(1, Math.ceil((to - from) / MINUTE));
+  if (minutes < 120) return { value: minutes, unit: "min" };
+  if (minutes < 48 * 60) return { value: Math.round(minutes / 60), unit: "hours" };
+  return { value: daysBetween(startOfDay(from), startOfDay(to)), unit: "days" };
+}
+
+/** The part of an hour in which something that has started still counts as the thing in front. The kit marks the same row as now. */
+const JUST_STARTED = 15 * MINUTE;
+/**
+ * The figure over the list: how long until the next one starts ("25" "min to go"). What began a moment ago, or has nothing
+ * after it, says how long it still goes on ("20" "min left").
+ */
+function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle"> {
+  const front = rows.find((o) => o.value.start >= now - JUST_STARTED) ?? rows[rows.length - 1];
+  if (!front) return {};
+  const on = front.value.start <= now;
+  const { value, unit } = longIn(now, on ? front.value.end : front.value.start);
+  return { value, subtitle: `${unit} ${on ? "left" : "to go"}` };
+}
+
+/** What lies between a row and the ones above it on the same day: "45 min gap", "Right after", "Overlaps". */
+function gapBefore(rows: Occurrence[], i: number): string | null {
+  const row = rows[i];
+  if (!row || i === 0) return null;
+  const free = Math.max(...rows.slice(0, i).map((o) => o.value.end));
+  if (startOfDay(free) !== startOfDay(row.value.start)) return null;
+  const minutes = Math.floor((row.value.start - free) / MINUTE);
+  return minutes < 0 ? "Overlaps" : minutes < 5 ? "Right after" : `${shortFor(minutes)} gap`;
+}
 
 /**
  * The next few events from every room read, soonest first. An "Only me" event (or any event of a personal workspace) is
@@ -109,18 +172,16 @@ const joinAction = (o: Occurrence) => ({ id: JOIN_ACTION, label: JOIN_LABEL, inp
 export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
   const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
   const next = upNext(occurrences, now, MAX_ROWS);
-  if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up. Plan something in Schedule and it shows up here." }, glance: glanceOf(undefined, now) };
+  if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
   const open = { app: APP_ID, view: "main" };
-  const join = joinRow(next, now);
   return {
-    kind: "timeline", title: "Up next", updatedAt: now,
-    items: next.map((o, i) => ({
-      id: o.id, title: o.value.title,
-      subtitle: [statusOf(o.value, now) === "live" ? "Live now" : null, o.value.live ? "Live in Mini" : null, KIND_LABEL[o.value.kind], o.repeating ? "Repeats" : null].filter(Boolean).join(" · "),
-      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
-      ...(i === join ? { action: joinAction(o) } : {}),
-    })),
-    footer: { text: "Open Schedule", open },
+    kind: "timeline", title: "Up next", updatedAt: now, ...countdown(next, now),
+    items: next.map((o, i) => {
+      const gap = gapBefore(next, i);
+      const what = [statusOf(o.value, now) === "live" ? "Live now" : null, gap, o.value.live ? "Live in Mini" : null, ...(gap ? [] : [KIND_LABEL[o.value.kind], o.repeating ? "Repeats" : null])];
+      return { id: o.id, title: o.value.title, subtitle: what.filter(Boolean).join(" · "), time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open };
+    }),
+    ...joinButton(next, now), add: ADD,
     glance: glanceOf(next[0]!.value, now),
   };
 }
@@ -137,17 +198,16 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const title = "Next two islands";
   const open = { app: APP_ID, view: "main" };
   const first = ahead.islands[0];
-  if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, glance: glanceOf(undefined, now) };
-  const join = joinRow(ahead.islands, now);
+  if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, add: ADD, glance: glanceOf(undefined, now) };
   return {
-    kind: "timeline", title, updatedAt: now,
+    kind: "timeline", title, updatedAt: now, ...countdown(ahead.islands, now),
     items: ahead.islands.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: i === 0 ? words.now : words.gap ?? "",
       time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
-      ...(i === join ? { action: joinAction(o) } : {}),
     })),
-    footer: { text: ahead.islands.length === 1 ? words.gap ?? "Open Schedule" : "Open Schedule", open },
+    ...(ahead.islands.length === 1 && words.gap ? { footer: { text: words.gap, open } } : {}),
+    ...joinButton(ahead.islands, now), add: ADD,
     glance: glanceOf(first.value, now),
   };
 }

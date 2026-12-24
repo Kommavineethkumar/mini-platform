@@ -1,6 +1,6 @@
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
-import type { Rotation } from "./core";
+import type { DocRecord, Rotation } from "./core";
 import type { ReaderActions } from "./worker";
 
 const reader = mini.typed<ReaderActions>();
@@ -21,7 +21,10 @@ export const sameWorkspace = (a: Context | undefined, b: Context | undefined) =>
 export const api = {
   library: (limit = 20, context?: Context) => callIn(context, "reader.library.list.v1", { limit }),
   saveProgress: (path: string, page: number, pages: number, title?: string, rotation?: Rotation, context?: Context) => callIn(context, "reader.progress.save.v1", { path, page, pages, ...(title ? { title } : {}), ...(rotation === undefined ? {} : { rotation }) }),
-  forget: (path: string) => reader.call("reader.forget.v1", { path }),
+  forget: (path: string, context?: Context) => callIn(context, "reader.forget.v1", { path }),
+  /** Undo a forget: the line as it was, back at its place in the list. */
+  putBack: ({ path, title, page, pages, rotation, updatedAt }: DocRecord, index: number, context?: Context) =>
+    callIn(context, "reader.progress.save.v1", { path, title, page, pages, ...(rotation === undefined ? {} : { rotation }), back: { index, updatedAt } }),
   prefs: () => reader.call("reader.prefs.get.v1", undefined),
   savePrefs: (prefs: ReaderActions["reader.prefs.save.v1"]["input"]) => reader.call("reader.prefs.save.v1", prefs),
 };

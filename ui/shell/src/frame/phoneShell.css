@@ -49,6 +49,7 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
 .ph-home-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .ph-home-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ph-home-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); cursor: default; touch-action: manipulation; }
+.ph-home-btn:hover { box-shadow: var(--hover-shadow); }
 .ph-home-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ph-cards { list-style: none; margin: 0; padding: var(--sp-05); display: flex; flex-direction: column; gap: var(--sp-3); }
 .ph-card { width: 100%; min-height: 44px; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--wash, var(--fill)); color: var(--ink); display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15); text-align: left; cursor: default; touch-action: manipulation; }

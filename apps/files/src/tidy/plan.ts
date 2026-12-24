@@ -12,25 +12,30 @@ export interface Group { id: string; name: string; files: Entry[] }
 /** Two names a disk may treat as one: case and the way accents are stored do not count. */
 export const fold = (name: string) => name.normalize("NFC").toLowerCase();
 
-/** The files that may be moved: not a folder or a link, not hidden, not one Files keeps closed. */
-export const looseFiles = (entries: readonly Entry[]): Entry[] =>
-  entries.filter((e) => e.kind === "file" && !e.hidden && !e.blocked && !e.name.startsWith("."));
+/** A download that has not finished, the mark an app leaves beside a file it has open, or what Windows keeps for the folder itself. */
+export const inUse = (name: string) => /\.(?:crdownload|part|partial|download|tmp)$|^~\$|^(?:desktop\.ini|thumbs\.db)$/i.test(name);
 
-const OTHER = "Other";
+/** The files that may be moved: not a folder or a link, not hidden, not one Files keeps closed or another app is still using. */
+export const looseFiles = (entries: readonly Entry[]): Entry[] =>
+  entries.filter((e) => e.kind === "file" && !e.hidden && !e.blocked && !e.name.startsWith(".") && !inUse(e.name));
+
+/** A file of no kind below stays where it is. The sheet and the tidy actions (tidy.ts) make the same folders. */
 const KINDS: readonly [name: string, endings: string][] = [
   ["Pictures", "png jpg jpeg gif webp svg avif bmp ico tif tiff heic heif raw cr2 nef arw dng psd ai eps sketch fig xcf"],
   ["Documents", "md mdx markdown txt text rtf pdf doc docx docm odt pages tex epub org rst"],
-  ["Tables", "csv tsv xls xlsx xlsm xlsb ods numbers parquet"],
-  ["Slides", "ppt pptx pptm pps ppsx odp keynote"],
-  ["Sound and video", "mp3 wav m4a aac flac ogg oga opus aif aiff mid midi mp4 m4v mov mkv webm avi wmv mpg mpeg srt vtt"],
-  ["Code", "ts tsx js jsx mjs cjs rs py ipynb go rb java kt swift c h cpp hpp cc cs m php pl lua r dart scala sh bash zsh ps1 bat cmd css scss less html htm vue svelte sql graphql proto json jsonc yaml yml toml xml ini cfg conf lock diff patch"],
+  ["Spreadsheets", "csv tsv xls xlsx xlsm xlsb ods numbers parquet"],
+  ["Presentations", "ppt pptx pptm pps ppsx odp keynote"],
+  ["Videos", "mp4 m4v mov mkv webm avi wmv mpg mpeg srt vtt"],
+  ["Music", "mp3 wav m4a aac flac ogg oga opus aif aiff mid midi"],
   ["Archives", "zip tar gz tgz bz2 xz zst 7z rar iso dmg jar"],
+  ["Code", "ts tsx js jsx mjs cjs rs py ipynb go rb java kt swift c h cpp hpp cc cs m php pl lua r dart scala sh bash zsh ps1 bat cmd css scss less html htm vue svelte sql graphql proto json jsonc yaml yml toml xml ini cfg conf lock diff patch"],
 ];
 const kindByEnding = new Map(KINDS.flatMap(([name, endings]) => endings.split(" ").map((ending) => [ending, name] as const)));
 
-export const kindOf = (name: string): string => kindByEnding.get(splitEnding(name, "file")[1].slice(1).toLowerCase()) ?? OTHER;
+/** The folder this file's kind goes in, or nothing when its ending says too little. */
+export const kindOf = (name: string): string => kindByEnding.get(splitEnding(name, "file")[1].slice(1).toLowerCase()) ?? "";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** "2026-01 January", or nothing when the listing has no changed time. */
 export function monthOf(mtime: number | null | undefined): string {
@@ -100,7 +105,7 @@ export function groupFiles(files: readonly Entry[], way: TidyWay): Group[] {
   if (way === "name") return byName(files);
   const by = new Map<string, Entry[]>();
   for (const file of files) { const name = way === "kind" ? kindOf(file.name) : monthOf(file.mtime); if (name) by.set(name, [...(by.get(name) ?? []), file]); }
-  const order = way === "kind" ? [...KINDS.map(([name]) => name), OTHER] : [...by.keys()].sort().reverse();
+  const order = way === "kind" ? KINDS.map(([name]) => name) : [...by.keys()].sort().reverse();
   return order.flatMap((name) => { const files = by.get(name); return files ? [{ id: `${way}:${name}`, name, files }] : []; });
 }
 
@@ -126,7 +131,7 @@ export interface Choices {
 }
 
 /** The folder a group's name stands for: the one of that exact name, or one that differs only in case. */
-const standing = (entries: readonly Entry[], name: string) => entries.find((e) => e.name === name) ?? entries.find((e) => fold(e.name) === fold(name));
+export const standing = (entries: readonly Entry[], name: string) => entries.find((e) => e.name === name) ?? entries.find((e) => fold(e.name) === fold(name));
 
 const wrongName = (typed: string): string | undefined => {
   const name = typed.trim();
@@ -162,6 +167,15 @@ export function planTidy(groups: readonly Group[], folder: string, entries: read
     });
     return { id: group.id, name: typed, to, exists, ...(problem ? { problem } : {}), files, moving: problem ? 0 : files.filter((file) => !file.out && !file.clash).length };
   });
+}
+
+/** Files worth a word under the list: fewer than this are quicker to move by hand. */
+const WORTH = 8;
+/** How many files a tidy by kind would move, when that is worth offering: enough files, of more than one kind, and no project. */
+export function worthTidying(entries: readonly Entry[]): number {
+  if (looksLikeCode(entries)) return 0;
+  const groups = groupFiles(looseFiles(entries), "kind"), files = groups.reduce((n, group) => n + group.files.length, 0);
+  return groups.length > 1 && files >= WORTH ? files : 0;
 }
 
 /** Every move, in the order shown. */

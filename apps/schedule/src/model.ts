@@ -6,7 +6,7 @@
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
 export const SCHEDULE_ROOM = "schedule";
-/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
+/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
 export const PRIVATE_ROOM = "schedule-private";
 
 /** What people are meeting to do. A live session in Mini is any of these while it is running. */
@@ -80,6 +80,9 @@ const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "st
 
 export function isJoinLink(x: unknown): x is string {
   if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  // Mini's workers have no URL. Without this an event with a link counted as damaged there, and was missing from every list, widget
+  // and reminder.
+  if (typeof URL === "undefined") return /^https:\/\/(?:[^\s/?#\\@]*@)?[\p{L}\p{N}[][^\s/?#\\@]*(?:[/?#]\S*)?$/iu.test(x);
   try { return new URL(x).protocol === "https:"; } catch { return false; }
 }
 

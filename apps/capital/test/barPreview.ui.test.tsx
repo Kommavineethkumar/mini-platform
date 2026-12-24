@@ -67,10 +67,10 @@ it("draws a new hour as a ghost row in time order on today's timeline", async ()
   const drawn = await ask("capital.hour.plan.v1", { intention: "Review the launch", category: "Learning", workMode: "human", date: today, startTime: "15:30" });
   expect(drawn?.label).toBe("Would plan an hour at 15:30 today");
   const rows = [...root.querySelectorAll("article")];
-  expect(rows[0]?.classList.contains("dry-ghost")).toBe(true);
-  expect(rows[0]?.getAttribute("aria-hidden")).toBe("true");
-  expect(rows[0]?.textContent).toContain("15:30 · Review the launch");
-  expect(rows[1]?.textContent).toContain("Write the Q3 summary");
+  expect(rows[0]?.textContent).toContain("Write the Q3 summary");
+  expect(rows[1]?.classList.contains("dry-ghost")).toBe(true);
+  expect(rows[1]?.getAttribute("aria-hidden")).toBe("true");
+  expect(rows[1]?.textContent?.replace(/\u00a0/g, " ")).toContain("3:30 PM · Review the launch");
   await act(async () => { drawn?.end(); });
   expect(root.querySelector(".dry-ghost")).toBeNull();
 });

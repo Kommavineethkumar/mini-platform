@@ -114,7 +114,7 @@ import { createWorkerPlatform } from "./platform/worker";
 import { MAX_PLACES_ASKED, forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, placesInputOf, readCarriedFor, readPlacesIn, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain, type ValuePlaces } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
-import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
+import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type LiveRun } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
@@ -517,7 +517,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // and the chat's memory-off switch, and a note kept in one Room would read from another.
   const run = runId ? await store.getRun(runId) : undefined;
   const conv = run ? await store.getConversation(run.conversationId) : undefined;
-  const web = run ? webHostsSeen(run.sources.map((s) => hostOf(s.url))) : undefined;
+  const web = run ? webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : []))) : undefined;
   // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
   const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {
@@ -724,6 +724,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     signal: ac.signal,
     onRun: (run) => {
       watched = run.id;
+      // A widget that shows the runs has this one at once, with its Pause, rather than at its next look. Never the run's trouble.
+      if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
       control,
@@ -2973,9 +2975,7 @@ export default {
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(createWorkerPlatform(ctx).store)]);
-    return runsWidget(runs, input, Date.now(), faces);
+    return runsNow(input, ctx);
   },
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
@@ -2985,7 +2985,7 @@ export default {
     return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
   },
 
-  /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
+  /** The Bots widget: every bot, archived ones last, those that need a look first. */
   async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
   },
@@ -3175,6 +3175,17 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
+}
+
+/** The "Agent runs" widget from the store: the list, and for the few runs that are going what each is on and whether it was asked to pause. */
+async function runsNow(input: { limit?: number } | undefined, ctx: WorkerCtx) {
+  const kv = createWorkerPlatform(ctx).store, store = new AgentStore(kv);
+  const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(kv)]);
+  const live = await Promise.all(runs.filter((r) => r.status === "running").slice(0, LIVE_READS).map(async (r): Promise<[string, LiveRun]> => {
+    const [run, ctl] = await Promise.all([store.getRun(r.id, { readOnly: true }), kv.get<RemoteCommand>(K.ctl(r.id))]);
+    return [r.id, { run, asked: ctl?.cmd }];
+  }));
+  return runsWidget(runs, input, Date.now(), faces, new Map(live));
 }
 
 /** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */

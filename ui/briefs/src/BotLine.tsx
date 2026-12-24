@@ -44,7 +44,7 @@ export function BotForm({ at, words, job, m, who, names, bots, onDone, first }: 
   );
   const change = (part: Partial<BotAsk>) => setAsk({ ...ask, ...part });
   const bot = list.find((b) => b.address === ask.bot) ?? list[0]!;
-  const task = { title: titleFor(ask), notes: notesFor(ask, m, who, names) };
+  const task = { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) };
   const send = () => { bots.give(at, { ...ask, bot: bot.address }, task); onDone(); };
   const more = m.body.trim() !== ask.words.trim();
   return (
@@ -78,7 +78,7 @@ export function GiveChip({ at, words, job, could, m, who, names, bots, quiet }: 
   const { usual } = bots;
   const press = (e: MouseEvent) => {
     const ask = usual && !bots.typed.has(at) ? askFor(at, words, job, bots) : null;
-    if (ask) { bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, who, names) }); return; }
+    if (ask) { bots.give(at, ask, { title: titleFor(ask), notes: notesFor(ask, m, at, who, names) }); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setForm(form ? null : { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 });
   };
@@ -182,10 +182,10 @@ export function CouldTake({ rows, also, bots, names, onNo, onOpen }: { rows: rea
   const name = shown[0] && bots.lines(shown[0].conversation).usual?.name;
   return shown.length ? (
     <section class="brief-first brief-with">
-      <h3>{name ?? "A bot"} could {also ? "also " : ""}take {rows.length === 1 ? "this" : "these"}</h3>
+      <h3 data-flip-key="head:could">{name ?? "A bot"} could {also ? "also " : ""}take {rows.length === 1 ? "this" : "these"}</h3>
       <ul>
         {shown.map((r) => (
-          <li key={r.key} class="brief-could">
+          <li key={r.key} data-flip-key={`could:${r.key}`} class="brief-could">
             <button type="button" class="brief-could-words" onClick={(e) => onOpen(r.conversation, { message: r.message.id, line: r.line }, e)}>
               <span class="brief-could-ask">{r.words}</span><span class="brief-first-sub ell">{r.where}</span>
             </button>
@@ -204,10 +204,10 @@ export function WithBots({ rows, onOpen }: { rows: readonly GivenLine[]; onOpen:
   if (!shown.length) return null;
   return (
     <section class="brief-first brief-with">
-      <h3>With your bots</h3>
+      <h3 data-flip-key="head:bots">With your bots</h3>
       <ul>
         {shown.map((x) => { const s = standingOfWork(x.look); return (
-          <li key={`${x.conversation}/${x.key}`}><button type="button" class="brief-soon" onClick={(e) => onOpen(x.conversation, placeOfKey(x.key), e)}>
+          <li key={`${x.conversation}/${x.key}`} data-flip-key={`bot:${x.key}`}><button type="button" class="brief-soon" onClick={(e) => onOpen(x.conversation, placeOfKey(x.key), e)}>
             <BotFace bot={x.given.bot} state={FACE[s]} size={24} /><span class="ell">{x.given.words}</span><span class="brief-first-sub" data-standing={s}>{s === "done" ? (x.given.job === "reply" ? "Reply drafted" : "Done") : workWords(x.look, true)}</span>
           </button></li>
         ); })}

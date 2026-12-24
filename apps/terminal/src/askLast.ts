@@ -1,0 +1,80 @@
+// Ask the Agent about the last command, with nothing selected: the command, where and how it ran, the errors it named and the end of
+// what it printed, as one `ask.agent` attachment. The prompt is prefilled there, never sent. Pure; loaded on the first press.
+//
+// The person did not pick this text line by line, so what looks like a secret (secretCover.ts) is always covered here, whether or
+// not Cover secrets on screen is on.
+import { failed, type CmdEntry } from "./cmdLog";
+import { outputText, took } from "./cmdStatus";
+import { findProblems, flat, shownPath } from "./problems";
+import { coverLines, masked, maskedText, startsInKey } from "./secretCover";
+
+/** The same limit as a selection (sessions.ts `explainIntent`). */
+export const ASK_TEXT_LIMIT = 40_000;
+const ERRORS_MAX = 20;
+
+export interface AskLast {
+  entry: CmdEntry;
+  /** What it printed, line by line; null when that is no longer in the terminal. `cut`: only its end is. */
+  output: { lines: readonly string[]; cut: boolean } | null;
+  /** The session's title, for a command that was not kept. */
+  title: string;
+}
+
+const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+
+/** The end of these lines, at most about `max` characters. A line that alone is longer keeps its own end. */
+function tail(lines: readonly string[], max: number): { lines: string[]; cut: boolean } {
+  const out: string[] = [];
+  let room = max;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
+    if (line.length + 1 > room) {
+      if (!out.length) out.push(line.slice(-max));
+      return { lines: out.reverse(), cut: true };
+    }
+    out.push(line);
+    room -= line.length + 1;
+  }
+  return { lines: out.reverse(), cut: false };
+}
+
+export function askLastIntent({ entry: e, output, title }: AskLast) {
+  // 130 and 143: stopped on purpose, so there is nothing to fix.
+  const broke = failed(e) && e.exit !== 130 && e.exit !== 143;
+  // Twice the limit is looked at, so the edge where a line was cut (perhaps inside a secret) is never part of what is sent.
+  const near = output ? tail(output.lines, ASK_TEXT_LIMIT * 2) : null;
+  const covers = near ? coverLines(near.lines, startsInKey(near.lines)) : [];
+  const shown = near ? outputText(near.lines.map((l, i) => masked(l, covers[i] ?? []))) : "";
+  const command = e.command === null ? null : maskedText(e.command);
+
+  const head = [
+    `Command: ${command ?? "not kept, so it is not shown here"}`,
+    ...(e.cwd ? [`Folder: ${clean(e.cwd, 200)}`] : []),
+    ...(e.exit !== null ? [`Exit code: ${e.exit}`] : ["It was stopped, or the shell did not say how it ended."]),
+    ...(e.startedAt !== null && e.endedAt !== null ? [`Took: ${took(e.endedAt - e.startedAt)}`] : []),
+    ...(covers.some((c) => c.length > 0) || command !== e.command ? ["Values that look like secrets are covered."] : []),
+  ].join("\n");
+
+  let errors = "";
+  if (broke && output) {
+    const all = flat(findProblems(output.lines, { command: e.command, cwd: e.cwd }));
+    const rows = all.slice(0, ERRORS_MAX).map(({ file, problem: p }) => maskedText(`${shownPath(file.path, e.cwd)}:${p.line}${p.col ? `:${p.col}` : ""} ${p.message}`) + (p.kind === "warning" ? " (warning)" : ""));
+    if (all.length > rows.length) rows.push(`and ${all.length - rows.length} more`);
+    if (rows.length) errors = `\n\nErrors it named:\n${rows.join("\n")}`;
+  }
+
+  const lead = "\n\nOutput (the end of it, the start is left out):\n";
+  const before = `${head.slice(0, ASK_TEXT_LIMIT / 4)}${errors.slice(0, ASK_TEXT_LIMIT / 4)}`;
+  const end = tail(shown.split("\n"), ASK_TEXT_LIMIT - before.length - lead.length);
+  const after = !output ? "\n\nIts output is no longer in the terminal."
+    : !shown ? "\n\nIt printed nothing."
+    : `${end.cut || near?.cut || output.cut ? lead : "\n\nOutput:\n"}${end.lines.join("\n")}`;
+
+  return {
+    intent: "ask.agent" as const,
+    data: {
+      prompt: broke ? "Find out why this failed and fix it." : "Explain this output.",
+      attachments: [{ kind: "terminal", title: clean(command ?? title, 80) || "Terminal", text: before + after }],
+    },
+  };
+}

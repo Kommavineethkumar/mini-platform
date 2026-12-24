@@ -1,0 +1,372 @@
+// Cookbook's actions. The one place that writes: the view, the launcher and the Agent all come through here, so they follow the
+// same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
+import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
+import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
+import { type GroupId, GROUPS, groupName, isGroup } from "./food";
+import { readWhole } from "./paste";
+import { type DayOut, DAY_MAX, inOrder, lastDay, MEAL_NAME_MAX, type Meal, type MealOut, mealOut, weekOut } from "./plan";
+import { counted, listed, neededText, typedText } from "./sentences";
+import {
+  BASICS_MAX, capital, changeLine, findLines, type GroupOut, groupsOf, isLeft, type ItemOut, itemOut, type Line, lineText, linesOf, listText, needsOf, type Put, put, takeOut, THING_MAX, typedNeeds,
+} from "./shopping";
+import { change, read, refuse, type State, takeBack } from "./store";
+
+/** One of this app's own actions that takes a change back, for the view's toast and the launcher's Undo. */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+interface Said { message: string; undo?: Undo }
+
+export interface DishInput { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
+interface Which { id?: string; name?: string }
+export type NeedState = "new" | "there" | "changed" | "nothing";
+export interface NeededMeal { id: string; date: string; when: string; name: string; servings: number | null; state: NeedState; shoppedFor: number | null }
+export interface ShopInput { text?: string; dish?: string; servings?: number; from?: string; days?: number; meals?: string[]; again?: boolean }
+export interface WeekOut { from: string; to: string; today: string; days: DayOut[] }
+export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string }
+
+export type Actions = {
+  "cookbook.dishes.search.v1": { input: { query?: string; tag?: string; limit?: number }; output: { dishes: DishRow[]; count: number; more: number; total: number; tags: { name: string; count: number }[] } };
+  "cookbook.dish.get.v1": { input: Which & { servings?: number }; output: { dish: DishOut } };
+  "cookbook.dish.add.v1": { input: DishInput & { text?: string }; output: Said & { dish: DishOut } };
+  "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
+  "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
+  "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
+  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number }; output: Said & { meal: MealOut } };
+  "cookbook.week.change.v1": { input: { meal: string; date: string; to?: string; servings?: number }; output: Said & { meal: MealOut } };
+  "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
+  "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
+  "cookbook.shopping.list.v1": { input: Record<string, never>; output: ListOut };
+  "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; left: number } };
+  "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: Said & { item: ItemOut; left: number } };
+  "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string }; output: Said & { item: ItemOut } };
+  "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
+  "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
+  "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
+  "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
+  "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
+  "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
+};
+
+const SEARCH_LIMIT = 50;
+const DAYS_MAX = 31;
+const TYPED_MAX = 4000;
+const WHOLE_MAX = 60_000;
+const DAY_HELP = "must be a real day written like 2026-12-24.";
+
+const today = (): string => dayOf(new Date());
+const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
+const undoOf = (id: string | null, title: string): { undo?: Undo } => (id ? { undo: { action: "cookbook.undo.v1", input: { id }, title: title.slice(0, 80) } } : {});
+const left = (s: State): number => linesOf(s.shopping).filter(isLeft).length;
+
+// ------------------------------------------------------------------ checking what came in
+
+function textOf(v: unknown, field: string, max: number): string {
+  if (typeof v !== "string") throw refuse(`${field} must be text.`);
+  if (v.length > max) throw refuse(`${field} can be up to ${max} characters.`);
+  return v;
+}
+function dayFrom(v: unknown, field: string): string {
+  if (v === undefined) return today();
+  if (!isDay(v)) throw refuse(`${field} ${DAY_HELP}`);
+  return v;
+}
+function servingsOf(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > LIMITS.serves) throw refuse(`servings must be a whole number from 1 to ${LIMITS.serves}.`);
+  return v;
+}
+function daysOf(v: unknown): number {
+  if (v === undefined) return WEEK;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > DAYS_MAX) throw refuse(`days must be a whole number from 1 to ${DAYS_MAX}.`);
+  return v;
+}
+
+/** A dish by its id, or by a name that means only one. */
+function dishIn(s: State, which: string | undefined, hint = ""): DishRow {
+  const asked = typeof which === "string" ? which.trim() : "";
+  if (!asked) throw refuse("Say which dish: its id or its name.");
+  const found = s.rows.get(asked) ?? pickDish([...s.rows.values()], asked);
+  if ("problem" in found) throw refuse(found.problem + (found.several ? "" : hint), found.several ? "conflict" : "not_found");
+  return found;
+}
+
+function fieldsOf(input: DishInput): DishFields {
+  const f: DishFields = {};
+  const lines = (v: unknown, field: string): string[] => { if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw refuse(`${field} must be a list of lines of text.`); return v; };
+  if (input.name !== undefined) f.name = textOf(input.name, "name", 1000);
+  if (input.serves !== undefined) f.serves = input.serves;
+  if (input.minutes !== undefined) f.minutes = input.minutes;
+  if (input.ingredients !== undefined) f.ingredients = lines(input.ingredients, "ingredients");
+  if (input.steps !== undefined) f.steps = lines(input.steps, "steps");
+  if (input.notes !== undefined) f.notes = input.notes === null ? null : textOf(input.notes, "notes", WHOLE_MAX);
+  if (input.source !== undefined) f.source = input.source === null ? null : textOf(input.source, "source", WHOLE_MAX);
+  if (input.tags !== undefined) f.tags = lines(input.tags, "tags");
+  const tidy = tidyFields(f), problem = dishProblem(tidy);
+  if (problem) throw refuse(problem.text);
+  return tidy;
+}
+function freeName(s: State, name: string, but?: string): void {
+  if ([...s.rows.values()].some((r) => r.id !== but && flat(r.name) === flat(name))) throw refuse(`You already have a dish called “${name}”. Use another name.`, "conflict");
+}
+
+async function dishOnly(ctx: WorkerCtx, input: Which | undefined): Promise<Dish> {
+  const row = dishIn(await read(ctx), input?.id ?? input?.name), dish = (await read(ctx, { dishes: [row.id] })).dishes[row.id];
+  if (!dish) throw refuse(`${row.name} could not be read.`, "not_found");
+  return dish;
+}
+
+function mealIn(s: State, id: unknown, date: string): Meal {
+  const m = typeof id === "string" ? s.meals[id] : undefined;
+  if (!m || m.date !== date) throw refuse("That is not on this day any more.", "not_found");
+  return m;
+}
+const mealsBetween = (s: State, from: string, days: number): Meal[] => { const end = addDays(from, days - 1); return inOrder(Object.values(s.meals).filter((m) => m.date >= from && m.date <= end)); };
+/** The dishes that the planned meals of some days need. Read first, so that the change can ask for them. */
+async function dishesPlanned(ctx: WorkerCtx, days: readonly string[]): Promise<string[]> {
+  const s = await read(ctx, { days }), wanted = new Set(days);
+  return [...new Set(Object.values(s.meals).flatMap((m) => (m.dish && wanted.has(m.date) && s.rows.has(m.dish) ? [m.dish] : [])))];
+}
+
+// ------------------------------------------------------------------ dinners onto the list
+
+const stateOfMeal = (s: State, m: Meal): NeedState => {
+  const was = s.shopping.meals[m.id];
+  if (!m.dish || !s.dishes[m.dish]?.ingredients.length) return "nothing";
+  return !was ? "new" : was.serves === m.serves ? "there" : "changed";
+};
+const lineId = (): string => newId("i");
+
+/** Puts what these meals need on the list. One that is there already is left alone, or with `again` replaced by what it needs now. */
+function shopFor(s: State, meals: readonly Meal[], again: boolean): { put: Put; done: string[]; there: string[]; leftOut: string[] } {
+  const day = today(), done: string[] = [], there: string[] = [], leftOut: string[] = [], needs = meals.flatMap((m) => {
+    const dish = m.dish ? s.dishes[m.dish] : undefined, state = stateOfMeal(s, m);
+    if (!dish || state === "nothing") return [];
+    if (state !== "new" && !again) { there.push(`${dish.name} (${dayInWords(m.date, day)})`); return []; }
+    takeOut(s.shopping, `meal:${m.id}`);
+    const serves = m.serves ?? dish.serves, n = needsOf(dish, serves, { src: `meal:${m.id}`, day: m.date }, s.shopping.groups, s.basics);
+    s.shopping.meals[m.id] = { date: m.date, serves };
+    done.push(dish.name);
+    leftOut.push(...n.leftOut);
+    return n.needs;
+  });
+  return { put: put(s.shopping, needs, lineId, Date.now()), done, there, leftOut: [...new Set(leftOut)] };
+}
+
+function shopAnswer(s: State, p: Put, already: string[], leftOut: string[], message: string): Omit<Actions["cookbook.shopping.add.v1"]["output"], "undo"> {
+  return { added: p.lines.map((l) => itemOut(l, today())), already, leftOut, left: left(s), message };
+}
+
+export default defineWorker<Actions>({
+  // ---------------------------------------------------------------- dishes
+
+  async "cookbook.dishes.search.v1"(input, ctx) {
+    const { rows } = await read(ctx), all = [...rows.values()];
+    const query = input?.query === undefined ? "" : textOf(input.query, "query", 200), tag = input?.tag === undefined ? undefined : textOf(input.tag, "tag", 200);
+    const limit = typeof input?.limit === "number" && input.limit >= 1 ? Math.min(LIMITS.dishes, Math.floor(input.limit)) : SEARCH_LIMIT;
+    const found = findDishes(all, query, tag);
+    return { dishes: found.slice(0, limit), count: found.length, more: Math.max(0, found.length - limit), total: all.length, tags: tagsOf(all) };
+  },
+
+  async "cookbook.dish.get.v1"(input, ctx) {
+    const servings = servingsOf(input?.servings);
+    return { dish: dishOut(await dishOnly(ctx, input), servings) };
+  },
+
+  async "cookbook.dish.add.v1"(input, ctx) {
+    const { text, ...given } = input ?? {};
+    const pasted = text === undefined ? {} : readWhole(textOf(text, "text", WHOLE_MAX));
+    const f = fieldsOf({ ...pasted, ...given });
+    if (!f.name) throw refuse("Give the dish a name.");
+    const dish = withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
+    const { undo } = await change(ctx, { dishes: [dish.id] }, (s) => { freeName(s, dish.name); s.dishes[dish.id] = dish; });
+    const about = listed([dish.ingredients.length ? counted(dish.ingredients.length, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
+    return { dish: dishOut(dish), message: `Added ${dish.name}${about ? ` with ${about}` : ""}.`, ...undoOf(undo, `Take back ${dish.name}`) };
+  },
+
+  async "cookbook.dish.update.v1"(input, ctx) {
+    const { id, ...given } = input ?? {}, f = fieldsOf(given);
+    const { out, undo } = await change(ctx, { dishes: [textOf(id, "id", 100)] }, (s) => {
+      const was = s.dishes[id];
+      if (!was) throw refuse("That dish is not here any more.", "not_found");
+      if (f.name) freeName(s, f.name, id);
+      const next = withFields(was, f);
+      s.dishes[id] = next;
+      return next;
+    });
+    return { dish: dishOut(out), message: undo ? `Saved ${out.name}.` : `${out.name} is as it was.`, ...undoOf(undo, `Put ${out.name} back as it was`) };
+  },
+
+  async "cookbook.dish.delete.v1"(input, ctx) {
+    const { id, name } = await dishOnly(ctx, input);
+    const { undo } = await change(ctx, { dishes: [id] }, (s) => { delete s.dishes[id]; });
+    return { id, message: `Deleted ${name}.`, ...undoOf(undo, `Bring back ${name}`) };
+  },
+
+  // ---------------------------------------------------------------- the week
+
+  async "cookbook.week.get.v1"(input, ctx) {
+    const from = dayFrom(input?.from, "from"), s = await read(ctx, { days: daysFrom(from), shopping: true });
+    return { from, to: lastDay(from), today: today(), days: weekOut(from, Object.values(s.meals), s.rows, s.shopping.meals, today()) };
+  },
+
+  async "cookbook.week.plan.v1"(input, ctx) {
+    const date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), line = input?.text === undefined ? "" : oneLine(textOf(input.text, "text", MEAL_NAME_MAX));
+    if (!input?.dish && !line) throw refuse("Say what to plan: a dish, or text like “Leftovers”.");
+    const { out, undo } = await change(ctx, { days: [date] }, (s) => {
+      const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : null;
+      if (Object.values(s.meals).filter((m) => m.date === date).length >= DAY_MAX) throw refuse(`A day holds up to ${DAY_MAX} entries.`, "conflict");
+      const m: Meal = { id: newId("m"), date, at: Date.now(), name: row?.name ?? line, ...(row ? { dish: row.id, serves: servings ?? row.serves } : {}) };
+      s.meals[m.id] = m;
+      return mealOut(m, s.rows, {});
+    });
+    return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.`, ...undoOf(undo, `Take ${out.name} off the plan`) };
+  },
+
+  async "cookbook.week.change.v1"(input, ctx) {
+    const date = dayFrom(input?.date, "date"), to = input?.to === undefined ? date : dayFrom(input.to, "to"), servings = servingsOf(input?.servings);
+    const { out, undo } = await change(ctx, { days: [date, to], shopping: true }, (s) => {
+      const m = mealIn(s, input?.meal, date);
+      if (servings && !m.dish) throw refuse("Only a dish has servings.");
+      // A moved meal goes to the end of its new day.
+      const next: Meal = { ...m, date: to, ...(to === date ? {} : { at: Date.now() }), ...(servings ? { serves: servings } : {}) };
+      s.meals[m.id] = next;
+      return mealOut(next, s.rows, s.shopping.meals);
+    });
+    const now = out.servings && servings ? servings : null;
+    const message = to !== date ? `Moved ${out.name} to ${dayInWords(to, today())}${now ? `, for ${now}` : ""}.` : now ? `${out.name} is now for ${now}.` : `${out.name} stays as it is.`;
+    return { meal: out, message, ...undoOf(undo, `Put ${out.name} back as it was`) };
+  },
+
+  async "cookbook.week.remove.v1"(input, ctx) {
+    const date = dayFrom(input?.date, "date");
+    const { out, undo } = await change(ctx, { days: [date], shopping: true }, (s) => {
+      const m = mealIn(s, input?.meal, date);
+      delete s.meals[m.id];
+      return mealOut(m, s.rows, s.shopping.meals);
+    });
+    return { meal: out, message: `Took ${out.name} off ${dayInWords(date, today())}.`, ...undoOf(undo, `Put ${out.name} back on the plan`) };
+  },
+
+  async "cookbook.week.needs.v1"(input, ctx) {
+    const from = dayFrom(input?.from, "from"), days = daysFrom(from, daysOf(input?.days));
+    const s = await read(ctx, { days, dishes: await dishesPlanned(ctx, days), shopping: true });
+    const meals = mealsBetween(s, from, days.length).filter((m) => m.dish).map((m): NeededMeal => {
+      const out = mealOut(m, s.rows, s.shopping.meals);
+      return { id: m.id, date: m.date, when: dayInWords(m.date, today()), name: out.name, servings: out.servings, state: stateOfMeal(s, m), shoppedFor: out.shoppedFor };
+    });
+    return { meals, leftOut: shopFor(s, mealsBetween(s, from, days.length), false).leftOut };
+  },
+
+  // ---------------------------------------------------------------- shopping
+
+  async "cookbook.shopping.list.v1"(_input, ctx) {
+    const s = await read(ctx, { shopping: true }), groups = groupsOf(s.shopping, today()), open = left(s);
+    return { groups, left: open, ticked: linesOf(s.shopping).length - open, text: listText(groups) };
+  },
+
+  async "cookbook.shopping.add.v1"(input, ctx) {
+    const servings = servingsOf(input?.servings), again = input?.again === true;
+    if (input?.text !== undefined) {
+      const text = textOf(input.text, "text", TYPED_MAX);
+      const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+        const needs = typedNeeds(text, s.shopping.groups);
+        if (!needs.length) throw refuse("Say what to buy, like “2 onions” or “milk”.");
+        const p = put(s.shopping, needs, lineId, Date.now());
+        return shopAnswer(s, p, p.already.map((l) => l.name), [], typedText(p));
+      });
+      return { ...out, ...undoOf(undo, `Take ${listed(out.added.map((i) => i.name))} off the shopping list`) };
+    }
+    if (input?.dish !== undefined) {
+      const { id } = dishIn(await read(ctx), input.dish);
+      const { out, undo } = await change(ctx, { dishes: [id], shopping: true }, (s) => {
+        const dish = s.dishes[id], src = `dish:${id}`;
+        if (!dish) throw refuse("That dish is not here any more.", "not_found");
+        const there = linesOf(s.shopping).some((l) => isLeft(l) && l.parts.some((p) => p.src === src));
+        if (there && !again) return shopAnswer(s, { lines: [], fresh: 0, already: [] }, [dish.name], [], `${dish.name} is already on your list.`);
+        const n = needsOf(dish, servings ?? dish.serves, { src }, s.shopping.groups, s.basics), p = put(s.shopping, n.needs, lineId, Date.now());
+        return shopAnswer(s, p, [], [...new Set(n.leftOut)], neededText(p, [dish.name], [], n.leftOut));
+      });
+      return { ...out, ...undoOf(undo, "Take it off the shopping list") };
+    }
+    const from = dayFrom(input?.from, "from"), count = daysOf(input?.days), days = daysFrom(from, count), only = Array.isArray(input?.meals) ? new Set(input.meals) : null;
+    const { out, undo } = await change(ctx, { days, dishes: await dishesPlanned(ctx, days), shopping: true }, (s) => {
+      const meals = mealsBetween(s, from, count).filter((m) => !only || only.has(m.id));
+      if (!meals.some((m) => m.dish)) throw refuse(`No dish is planned from ${dayInWords(from, today())} on. Plan one first, or say what to buy.`, "not_found");
+      const r = shopFor(s, meals, again);
+      return shopAnswer(s, r.put, r.there, r.leftOut, neededText(r.put, r.done, r.there, r.leftOut) || "There is nothing to buy for these days.");
+    });
+    return { ...out, ...undoOf(undo, "Take it off the shopping list") };
+  },
+
+  async "cookbook.shopping.tick.v1"(input, ctx) {
+    const ticked = input?.ticked !== false;
+    const { out } = await change(ctx, { shopping: true }, (s) => {
+      let l: Line | undefined = input?.id === undefined ? undefined : s.shopping.lines[input.id];
+      if (!l && input?.id === undefined) {
+        const name = textOf(input?.name, "name", 200), all = findLines(s.shopping, name), waiting = all.filter((x) => isLeft(x) === ticked), hits = waiting.length ? waiting : all;
+        if (hits.length > 1) throw refuse(`Several things fit “${oneLine(name)}”: ${listed(hits.slice(0, 6).map((x) => x.name))}. Say which one.`, "conflict");
+        l = hits[0];
+        if (!l) throw refuse(`“${oneLine(name)}” is not on the shopping list.`, "not_found");
+      }
+      if (!l) throw refuse("That is not on the shopping list any more.", "not_found");
+      const { ticked: was, ...rest } = l, next: Line = ticked ? { ...rest, ticked: was ?? Date.now() } : rest;
+      s.shopping.lines[l.id] = next;
+      return { item: itemOut(next, today()), left: left(s) };
+    }, false);
+    return { ...out, message: ticked ? `Ticked ${out.item.name}. ${out.left ? `${counted(out.left, "thing")} left.` : "That was the last one."}` : `${out.item.name} is back on the list.`,
+      undo: { action: "cookbook.shopping.tick.v1", input: { id: out.item.id, ticked: !ticked }, title: `${ticked ? "Untick" : "Tick"} ${out.item.name}` } };
+  },
+
+  async "cookbook.shopping.change.v1"(input, ctx) {
+    const name = input?.name === undefined ? undefined : capital(oneLine(textOf(input.name, "name", THING_MAX))), amount = input?.amount === undefined ? undefined : oneLine(textOf(input.amount, "amount", 60));
+    if (name === "") throw refuse("Give it a name.");
+    const wanted = input?.group, group: GroupId | undefined = wanted === undefined ? undefined : isGroup(wanted) ? wanted : GROUPS.find((g) => g.name.toLowerCase() === String(wanted).toLowerCase())?.id;
+    if (wanted !== undefined && !group) throw refuse(`There is no group “${String(wanted)}”. Use one of these: ${GROUPS.map((g) => g.name).join(", ")}.`);
+    const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+      const l = s.shopping.lines[String(input?.id)];
+      if (!l) throw refuse("That is not on the shopping list any more.", "not_found");
+      const next = changeLine(s.shopping, l, { name, amount, group });
+      return { line: next, moved: next.group !== l.group };
+    });
+    return { item: itemOut(out.line, today()), message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, ...undoOf(undo, `Put ${out.line.name} back as it was`) };
+  },
+
+  async "cookbook.shopping.remove.v1"(input, ctx) {
+    const ids = Array.isArray(input?.ids) ? new Set(input.ids) : null;
+    if (!ids && !input?.ticked && !input?.everything) throw refuse("Say what to take off: ids, ticked or everything.");
+    const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+      const gone = linesOf(s.shopping).filter((l) => input.everything || ids?.has(l.id) || (input.ticked && !isLeft(l)));
+      if (!gone.length) throw refuse(ids ? "That is not on the shopping list any more." : input.ticked ? "Nothing is ticked." : "The shopping list is empty.", "not_found");
+      for (const l of gone) delete s.shopping.lines[l.id];
+      // An emptied list starts again: the dinners can be added as if for the first time.
+      if (input.everything) s.shopping.meals = {};
+      return { gone: gone.map((l) => l.name), left: left(s) };
+    });
+    const [first] = out.gone, message = input.everything ? "Emptied the shopping list." : out.gone.length === 1 ? `Took ${first} off the list.` : `Took ${out.gone.length} ${input.ticked ? "ticked " : ""}things off the list.`;
+    return { removed: out.gone.length, left: out.left, message, ...undoOf(undo, `Put ${out.gone.length === 1 ? first : `${out.gone.length} things`} back on the list`) };
+  },
+
+  async "cookbook.basics.get.v1"(_input, ctx) { return { items: (await read(ctx)).basics }; },
+
+  async "cookbook.basics.set.v1"(input, ctx) {
+    if (!Array.isArray(input?.items) || !input.items.every((x) => typeof x === "string")) throw refuse("items must be a list of names, like Salt.");
+    const seen = new Set<string>(), items = input.items.map((x) => capital(oneLine(x))).filter((x) => { const k = flat(x); if (!x || seen.has(k)) return false; seen.add(k); return true; });
+    if (items.length > BASICS_MAX) throw refuse(`The list can have up to ${BASICS_MAX} things.`);
+    if (items.some((x) => x.length > THING_MAX)) throw refuse(`A name can be up to ${THING_MAX} characters.`);
+    const { undo } = await change(ctx, {}, (s) => { s.basics = items; });
+    return { items, message: items.length ? `Always at home: ${listed(items.slice(0, 12))}.` : "Nothing is left out of shopping now.", ...undoOf(undo, "Put the list of basics back") };
+  },
+
+  async "cookbook.undo.v1"(input, ctx) { await takeBack(ctx, textOf(input?.id, "id", 100)); return { message: "Undone." }; },
+
+  // ---------------------------------------------------------------- the rest of Mini
+
+  async "cookbook.launcher.dishes.v1"(input, ctx) { return dishesScreen([...(await read(ctx)).rows.values()], typeof input?.query === "string" ? input.query.slice(0, 200) : "", today()); },
+
+  async "cookbook.widget.tonight.v1"(_input, ctx) {
+    const day = today(), s = await read(ctx, { days: [day], shopping: true });
+    return tonightWidget(inOrder(Object.values(s.meals).filter((m) => m.date === day)).map((m) => mealOut(m, s.rows, s.shopping.meals)), left(s));
+  },
+});

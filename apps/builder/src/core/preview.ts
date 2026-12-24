@@ -19,6 +19,7 @@ import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
 import { bootLook } from "./look";
+import { bootShots, bootViews, MAX_SCREEN_NAME, MAX_SCREENS, screenTabs } from "./screens";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
 import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
@@ -177,12 +178,20 @@ export interface AppPreviewOptions {
   pointAt?: boolean;
   /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
   fit?: { phone: boolean };
+  /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
+  views?: boolean;
+  /** A copy out of sight that sends back a picture of each screen (screens.ts, ui/ScreenPictures.tsx). */
+  shots?: boolean;
   /**
    * Builder answers the app's `mini.ask` over the preview channel with its own model (app/reach.ts `previewAsker`). Absent,
    * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
    */
   answers?: boolean;
 }
+
+/** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
+const SHOT_SETTLE_MS = 350;
+const SHOT_WAIT_MS = 120;
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
 export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
@@ -221,7 +230,10 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
+  const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
+  const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
+  const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS })}, ${inScript(screenTabs.toString())});` : "";
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}${views}${shots}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 

@@ -227,6 +227,10 @@ describe("the Inspector's files", () => {
       await act(async () => { release(); await held; });
       expect(root.textContent).toContain("new-step.txt: Incomplete: snapshots unavailable.");
       expect(root.querySelector('.diff[aria-label="Changes to retained.txt: 1 added, 1 removed"] table')).not.toBeNull();
+      // The run's net edits open in the Editor too, at their line.
+      const opened = vi.spyOn(c.mini.ui, "openView");
+      await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Open retained.txt in Editor at line 1"]'), "Open in Editor").click());
+      expect(opened.mock.calls[0]?.[0]).toMatchObject({ params: { path: "retained.txt", line: 1 } });
       expect(root.querySelector('.diff[aria-label="Changes to new-step.txt: 0 added, 0 removed"]')).toBeNull();
       expect(root.querySelector('details .diff[aria-label^="Changes to new-step.txt"]')).not.toBeNull();
       await act(() => nextRun([{ ...skipped, id: "replacement-step", diff: { ...DIFF, path: "later-step.txt" } }]));
