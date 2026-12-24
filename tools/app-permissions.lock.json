@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -208,7 +208,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.10.0",
+    "version": "1.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -221,6 +221,12 @@
           "${workspace}"
         ]
       },
+      "host.git": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
       "shell.sidebar": {
         "create": "Open another folder",
         "privacy": "private"
@@ -229,7 +235,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "permissions": {
       "storage.kv": {}
     }
@@ -253,7 +259,7 @@
     }
   },
   "dev.mini.island": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "permissions": {}
   },
   "dev.mini.keepintouch": {
@@ -286,7 +292,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.23.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -310,6 +316,7 @@
           "files.picture.read.v1"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "create": "New note",
         "privacy": "private"
@@ -320,7 +327,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.4.0",
+    "version": "1.5.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -473,8 +480,14 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
+      "host.fs": {
+        "mode": "r",
+        "roots": [
+          "${workspace}"
+        ]
+      },
       "host.pty": {},
       "model": {},
       "shell.sidebar": {
