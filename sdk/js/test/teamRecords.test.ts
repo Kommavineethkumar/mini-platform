@@ -756,6 +756,13 @@ describe("what people say about a record", () => {
     expect(await rowsOf(kim)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
+  it("keeps the name of whoever wrote it, for when they have left, and believes the Portal over it", async () => {
+    const { o, sam, kim } = await both();
+    await kim.comment("deals", "a", "I do."); await settle();
+    expect(JSON.stringify(o.room("comments")?.entries)).toContain('"by":"Kim"');
+    expect(lines(sam)).toEqual(["Kim: I do."]);
+  });
+
   it("goes out of sight with its record, and comes back with it", async () => {
     const { sam, kim } = await both();
     await kim.comment("deals", "a", "Keep this one"); await settle();
