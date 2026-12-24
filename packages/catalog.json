@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.49.0",
-    "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
-    "size": 2117710,
+    "version": "1.50.0",
+    "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
+    "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19409,14 +19409,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.11.0",
-    "sha256": "f91a4a7d7770b166e9e4018166dfc8eb06a0a651b4afaf1fb5628c01d20b5c5d",
-    "size": 1155676,
+    "version": "1.12.0",
+    "sha256": "557437067b4537c9b3e2e62ad56f89f509f59b863bbcf668f25fa9c65036f4db",
+    "size": 1156754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31191,14 +31191,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.16.0",
-    "sha256": "2039444c39688831f3762c210e6b3e358a420a6e548cfb0fecabd62d08e2ed34",
-    "size": 1119199,
+    "version": "1.17.0",
+    "sha256": "2d22db2ee9c6c222f72c78212cd897c494f9cfafbec9799aaf7457e03765ea1e",
+    "size": 1120557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55668,14 +55668,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.14.0",
-    "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
-    "size": 1068276,
+    "version": "1.15.0",
+    "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
+    "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59424,14 +59424,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.40.0",
-    "sha256": "cf14993caeec23ca06dbb34b33628730a88ecd63b6a6a745ef95c180243bf6ec",
-    "size": 449854,
+    "version": "0.42.0",
+    "sha256": "5001419cf034466c1171ead21c021396241d1357f458389076ce0a0469785610",
+    "size": 454940,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.40.0",
+      "version": "0.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60101,6 +60101,21 @@
               "version": {
                 "type": "number"
               },
+              "undo": {
+                "type": "object",
+                "description": "For the person who asked: how to take this event back, one of Schedule's own actions and its input.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
               "message": {
                 "type": "string"
               }
@@ -60153,6 +60168,9 @@
               "reminders": {
                 "type": "string"
               },
+              "version": {
+                "type": "number"
+              },
               "message": {
                 "type": "string"
               }
@@ -60166,8 +60184,8 @@
         },
         {
           "id": "schedule.event.undo.v1",
-          "title": "Take back an event an app just added",
-          "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+          "title": "Take back an event that was just added",
+          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
           "input": {
             "type": "object",
             "properties": {
@@ -69931,14 +69949,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.22.0",
-    "sha256": "570402dc4563316ecc86fb7fbb6b132383e5a96f44fd118c3914992d8418c897",
-    "size": 663916,
+    "version": "1.24.0",
+    "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
+    "size": 672448,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.22.0",
+      "version": "1.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70593,6 +70611,21 @@
               "linked": {
                 "type": "boolean",
                 "description": "Only when work was given: whether the task keeps the link. The task is made either way."
+              },
+              "undo": {
+                "type": "object",
+                "description": "On a personal board: how to take the task away again, one of Board's own actions and its input.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -70820,6 +70853,11 @@
               "id": {
                 "type": "string",
                 "description": "Task id from the list action"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the task alone if it changed after this time (an undo's guard)"
               }
             },
             "required": [
@@ -72026,7 +72064,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
         },
         {
           "id": "portal.api",
