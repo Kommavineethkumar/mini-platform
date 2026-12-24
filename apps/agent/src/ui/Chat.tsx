@@ -4,6 +4,9 @@ import { AgentBarDryRun } from "./BarDryRun";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { runWasPrivate } from "../core/run-card";
+import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -17,7 +20,7 @@ import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell } from "./common";
+import { inShell, openView } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
@@ -91,6 +94,14 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
       <button type="button" aria-label="Next version" title={why ?? v.members[v.index + 1]?.label ?? "Next version"} disabled={busy || v.index >= v.members.length - 1} onClick={() => go(1)}><Icon name="right" size={11} /></button>
     </span>
   );
+}
+
+/** What a sent message carried. One that says where it came from opens that place again. */
+function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
+  const from = a.from;
+  return from
+    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from))}>{a.label}</Chip>
+    : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
@@ -179,7 +190,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
+          <div class="att">{others.map((a) => <SentChip c={c} a={a} />)}</div>
         )}
         <LongText text={it.text} />
       </div>
@@ -1145,7 +1156,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
-                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
