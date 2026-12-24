@@ -715,7 +715,7 @@ export function storableConversation(c: Conversation): Conversation {
  */
 function withStoredListFields(c: Conversation, cur: Conversation | undefined): Conversation {
   if (!cur) return c;
-  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff, canvas: cur.canvas ?? c.canvas };
+  const out: Conversation = { ...c, pinned: cur.pinned, archived: cur.archived, project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace, memoryOff: cur.memoryOff, canvas: cur.canvas ?? c.canvas, planFirst: cur.planFirst ?? c.planFirst };
   if (cur.goalRevision !== c.goalRevision) {
     out.goal = cur.goal;
     out.goalRevision = cur.goalRevision;
@@ -724,6 +724,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   if (out.projectWorkspace === undefined) delete out.projectWorkspace;
   if (out.memoryOff === undefined) delete out.memoryOff;
   if (out.canvas === undefined) delete out.canvas;
+  if (out.planFirst === undefined) delete out.planFirst;
   if (cur.seenAt !== undefined && cur.seenAt > (c.seenAt ?? 0)) out.seenAt = cur.seenAt;
   if (cur.titleSet) {
     out.title = cur.title;
@@ -733,7 +734,7 @@ function withStoredListFields(c: Conversation, cur: Conversation | undefined): C
   return out;
 }
 
-const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
+const LIST_FIELDS = ["pinned", "archived", "project", "projectId", "projectWorkspace", "memoryOff", "canvas", "planFirst", "seenAt", "title", "titleSet", "botScheduleHint", "goal", "goalRevision"] as const satisfies readonly (keyof Conversation)[];
 
 /** Keep a copy someone holds for long (a run's) in step with the list fields its save took from storage. */
 export function adoptListFields(held: Conversation, saved: Conversation): void {
@@ -798,6 +799,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(isUnread(c) ? { unread: true } : {}),
     ...(c.interactionMode && c.interactionMode !== "act" ? { interactionMode: c.interactionMode } : {}),
     ...(c.permission ? { permission: c.permission } : {}),
+    ...(c.planFirst !== undefined ? { planFirst: c.planFirst } : {}),
     ...(c.forkOf ? { forkOf: { conversationId: c.forkOf.conversationId, title: c.forkOf.title } } : {}),
     ...(c.branches?.length ? { branchCount: c.branches.length } : {}),
     ...(c.worktree ? { worktree: { ...c.worktree } } : {}),
@@ -2659,7 +2661,7 @@ export class AgentStore {
   }
 
   /** Keep a chat's list fields (pin, archive, name, project, seen) in step with its stored object. */
-  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "canvas" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
+  async updateConversation(id: string, patch: Partial<Pick<Conversation, "pinned" | "archived" | "title" | "titleSet" | "project" | "projectId" | "projectWorkspace" | "memoryOff" | "canvas" | "planFirst" | "seenAt" | "worktree" | "quietChecks" | BotField>>): Promise<Conversation | undefined> {
     return this.serial(K.conv(id), () => this.casConversation(id, (c) => {
       const next: Conversation = { ...c, ...patch };
       if (patch.pinned === false) delete next.pinned;

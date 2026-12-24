@@ -26,6 +26,7 @@ import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
 import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { planActions } from "./planActions";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { MessageMenu } from "./MessageMenu";
@@ -1388,8 +1389,7 @@ export function Chat({ c }: { c: Controller }) {
                     {actor && (!mounted.has(i - 1) || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
-                      onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
-                      onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
+                      plan: planActions(c, conv.id),
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}

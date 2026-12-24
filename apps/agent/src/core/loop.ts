@@ -62,7 +62,7 @@ import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, 
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
-import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
+import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
@@ -90,7 +90,9 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
-import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
+import { PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
+import { changesMade, openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
@@ -131,6 +133,8 @@ import {
   TODO_TOOL,
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
+  CHECK_PLAN,
+  START_PLAN,
   PLAN_STEP_UPDATE,
   answerText,
   applyTodoOps,
@@ -167,6 +171,7 @@ import type {
   KvStore,
   ModelMessage,
   Mode,
+  PlanArtifact,
   RoleSpec,
   Run,
   RunCheckpoint,
@@ -308,7 +313,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE,
 ]);
@@ -1066,14 +1071,29 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
   // The person's Chat, Work or Vibe choice stays with the chat it was sent in; null: back to their default.
+  if (!isSub && opts.keepPlanFirst !== undefined) conv.planFirst = opts.keepPlanFirst;
   if (!isSub && opts.keepPermission) conv.permission = opts.keepPermission;
   else if (!isSub && opts.keepPermission === null) delete conv.permission;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
   // A skill used as a runbook brings its own steps (core/skillSteps.ts). A plan the person approved is not pushed aside for them.
   const skillSteps = interaction === "act" && !isSub && !conv.bot && !input.resume && !input.contextReview && (!rawPlan || rawPlan.skill) ? skillPlan(input.attachments, startedAt, newId) : undefined;
   const chosenPlan = skillSteps ?? rawPlan;
-  const executingPlan = chosenPlan?.status === "approved" ? { ...chosenPlan, status: "executing" as const } : chosenPlan;
+  let executingPlan = chosenPlan?.status === "approved" ? { ...chosenPlan, status: "executing" as const } : chosenPlan;
   if (!isSub && executingPlan) conv.activePlan = executingPlan;
+  // A plan before a big job (core/plan-first.ts): only where the person asked for it and is there to start one.
+  const planFirst = opts.planFirst === true && interaction === "act" && opts.mode !== "read" && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !opts.playbook && !opts.roleSpec
+    && conv.goal?.status !== "active" && !(executingPlan && !input.resume?.planning) && !opts.provider?.startsWith("acp_");
+  // A plan the person sent back is asked for again before anything else; said once, so a later message is not held for it.
+  const sentBack = planFirst && conv.activePlan?.status === "revised";
+  if (sentBack) conv.activePlan = { ...conv.activePlan!, status: "dropped" };
+  const planGate = planFirst ? new PlanGate(input.resume?.planning?.why ?? (sentBack ? "asked" : undefined), conv.activePlan?.status === "draft") : undefined;
+  if (planGate?.planning) guard.lookOnly();
+  /** The plan the person was shown and has not started, when they have just written: their words may start it. */
+  const waitingPlan = planFirst && opts.typed && conv.activePlan?.status === "draft" && mayStart(input.text) ? conv.activePlan : undefined;
+  /** This run is the one the person's yes started, so it is about the plan whether or not it marked a step. */
+  const startedNow = chosenPlan?.status === "approved";
+  /** A plan the person started is held against the result before the run ends (core/plan-check.ts). */
+  const checksPlan = (plan = executingPlan) => !!plan?.approvedAt && !plan.skill && !isSub && !conv!.bot && !opts.playbook && !opts.provider?.startsWith("acp_");
   const run: Run = input.resume ?? {
     id: runId,
     conversationId: conv.id,
@@ -1083,7 +1103,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     startedAt,
     model: opts.model,
     provider: opts.provider,
-    mode: guard.mode,
+    mode: planGate?.planning ? opts.mode : guard.mode,
     research: opts.research,
     maxSteps,
     thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
@@ -1101,6 +1121,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ...(opts.firstSite ? { firstSite: opts.firstSite } : {}),
     ...(opts.interactionMode || interaction !== "act" ? { interactionMode: interaction } : {}),
     ...(executingPlan ? { plan: executingPlan } : {}),
+    ...(sentBack ? { planning: { why: "asked" as const, at: startedAt } } : {}),
     ...(opts.playbook && !isSub ? { playbook: { ...opts.playbook } } : {}),
     ...(dryRun ? { dryRun: true } : {}),
     ...(opts.fallbackModel ? { fallbackModel: opts.fallbackModel } : {}),
@@ -1323,7 +1344,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let textSeg: { type: "text"; text: string } | undefined;
   let thinkSeg: { type: "thinking"; text: string } | undefined;
   const offGuard = guard.onChange(() => {
-    run.mode = guard.mode;
+    if (!run.planning && !planGate?.shown) run.mode = guard.mode; // held for its plan it only looks, but it is still the kind of run the person started
     if (guard.flagged && !run.guard) {
       run.guard = { flagged: true, source: guard.flaggedSource, reasons: [...guard.reasons], downgradedFrom: guard.downgradedFrom, at: now() };
       const from = guard.downgradedFrom ? ` Mini switched this run from ${guard.downgradedFrom[0].toUpperCase()}${guard.downgradedFrom.slice(1)} to Ask, so changes now need your OK.` : " The agent was told to ignore it.";
@@ -1619,7 +1640,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1650,7 +1671,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let noteSpend: () => void = () => {};
   await board?.readKit();
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", checkPlan: checksPlan(), escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -1669,7 +1690,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Set once goal_complete has been refused over changes that did not go through: the second call is the model's to make. */
   let goalCompletionChecked = false;
   /** The run's changes that were denied, failed or left unknown and never went through afterwards. */
-  const openChanges = (): string[] => unresolvedLabels(unresolvedSteps(run.steps, (id) => offered.find((a) => a.id === id)?.sideEffect === "none"));
+  const openChangeSteps = (): Step[] => unresolvedSteps(run.steps, (id) => offered.find((a) => a.id === id)?.sideEffect === "none");
+  const openChanges = (): string[] => unresolvedLabels(openChangeSteps());
   /** What a met criterion may point at: the latest step of the tool the model named that went through in this run. */
   const goalProof = (name: string): GoalProof | string => {
     const id = allTools.byName.get(name)?.id ?? offered.find((a) => a.id === name)?.id;
@@ -1774,7 +1796,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     tools: virtualBase,
     sub: isSub,
     role: roleBlock(opts.roleSpec),
-    interaction: isSub ? "" : interactionPrompt(interaction, executingPlan),
+    interaction: isSub ? "" : interactionPrompt(interaction, executingPlan, { planFirst, checks: checksPlan() }),
     persona: conv.bot ? personaPrompt(conv.botPersona) : "",
     pinned: pinnedText,
     dryRun,
@@ -1933,6 +1955,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (untouched(executingPlan)) delete run.plan;
       if (!keepSkillPlan(executingPlan, status === "done")) delete conv.activePlan;
     }
+    // A plan the person started ends with an account of every step. The agent's own (`check_plan`) stands; without one Mini
+    // writes it from its record. A run that ended before its time, or on a question, leaves the plan open to go on with.
+    const ranPlan = checksPlan() && conv?.activePlan?.id === executingPlan?.id ? conv!.activePlan : undefined;
+    if (ranPlan && !ranPlan.check && status === "done" && (ranPlan.status === "completed" || planNudged)) {
+      conv!.activePlan = run.plan = closeUnchecked(ranPlan, doubts(openChangeSteps()), now());
+    }
     if (board?.on) {
       // The board's last picture: the flow as it ended, drawn before the run is saved as finished.
       syncBoard();
@@ -1990,7 +2018,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
     // or a sandbox changed nothing, so it leaves memory as it was too.
     if (memoryActive && !dryRun && !ephemeral) {
-      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0) {
+      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !planGate?.shown) {
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
@@ -2004,7 +2032,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
     }
     const skillOffer = status === "done" ? await noteSkillHint() : undefined;
-    island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
+    island(planGate?.shown ? "needs" : "done", planGate?.shown ? `${run.title} · plan ready` : status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
     const stalledPoll = isSub && progress.correctiveNote ? progress.stall.repeatedRead : undefined;
     return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}), ...(stalledPoll ? { stalledPoll } : {}) };
   };
@@ -2458,7 +2486,40 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       run.plan = plan;
       await saveRun();
       await saveConv();
-      return res(`Plan step ${step.id} marked ${status}.`);
+      return res(`Plan step ${step.id} marked ${status}.${checksPlan() && plan.status === "completed" ? ` Now look at the result and call ${CHECK_PLAN}.` : ""}`);
+    }
+    if (tu.name === CHECK_PLAN) {
+      const plan = conv!.activePlan;
+      if (!executingPlan || !plan || plan.id !== executingPlan.id || !checksPlan()) return res("There is no plan to check.", true);
+      if (plan.check) return res("The plan is checked already. Give your final answer.", true);
+      const parsed = parsePlanCheck(tu.input, plan);
+      if ("error" in parsed) return res(parsed.error, true);
+      const against = doubts(openChangeSteps());
+      const doubted = planDoubted ? "" : doubtNote(plan, parsed.steps, against);
+      if (doubted) {
+        planDoubted = true;
+        return res(doubted, true);
+      }
+      conv!.activePlan = run.plan = closeChecked(plan, parsed.steps, against, now());
+      await saveRun();
+      await saveConv();
+      return res(`Saved: ${checkWords(run.plan)}. The person sees this list. Now give your final answer${parsed.steps.some((s) => s.outcome !== "done") ? ", and say plainly what was not done" : ""}.`);
+    }
+    if (tu.name === START_PLAN) {
+      const plan = conv!.activePlan;
+      if (!waitingPlan || !plan || plan.id !== waitingPlan.id || plan.status !== "draft" || planGate?.planning) return res("No plan is waiting to be started.", true);
+      const out = new Set(isPlain(tu.input) && Array.isArray(tu.input.leaveOut) ? tu.input.leaveOut : []);
+      const steps = plan.steps.filter((s) => !out.has(s.id));
+      if (!steps.length) return res("That leaves no step. Ask the person what they want.", true);
+      executingPlan = { ...plan, steps, status: "executing", approvedAt: now(), ...(steps.length < plan.steps.length ? { edited: true as const } : {}) };
+      conv!.activePlan = run.plan = executingPlan;
+      planGate?.start();
+      specs = makeSpecs();
+      overhead = estimateTokens([], system, specs);
+      syncBoard();
+      await saveRun();
+      await saveConv();
+      return res(executingPrompt(executingPlan));
     }
     if (tu.name === ASK_TOOL) {
       if (!p.ask) return res("This version of Mini cannot ask the person inside a task. Put the question in your reply and stop.", true);
@@ -2497,9 +2558,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return res(answer ? lookText(answer) : "Mini's window did not answer. Go on without the projects.", failed);
     }
     if (tu.name === SUBMIT_PLAN) {
-      if (!virtualBase.plan) return res("submit_plan is only available in plan mode.", true);
-      const parsed = parsePlan(tu.input, { now: now(), newId });
+      if (!virtualBase.plan && !(planGate && !executingPlan)) return res("submit_plan is only available in plan mode.", true);
+      const parsed = parsePlan(tu.input, { now: now(), newId, short: !!planGate });
       if ("error" in parsed) return res(parsed.error, true);
+      if (planGate) return showPlan(parsed.plan, tu);
       run.plan = parsed.plan;
       conv!.activePlan = parsed.plan;
       recordArtifactStep(tu, "plan", "agent.plan.submit.v1", `Plan · ${parsed.plan.title}`, planLine(parsed.plan), parsed.plan);
@@ -2552,6 +2614,31 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveRun();
     await saveConv();
     return { type: "tool_result", toolUseId: tu.id, content: `Checklist saved: ${todoLine(items)}.` };
+  };
+
+  /** Show the person a plan before a big job. The run ends with this turn (`planGate.shown`), so nothing can change after it. */
+  const showPlan = async (plan: PlanArtifact, tu: ToolUse): Promise<ContentBlock> => {
+    const before = changesMade(run.steps);
+    if (before.length) plan.before = before.slice(0, 10);
+    run.plan = plan;
+    conv!.activePlan = plan;
+    planGate!.show();
+    guard.lookOnly();
+    recordArtifactStep(tu, "plan", "agent.plan.submit.v1", `Plan · ${plan.title}`, planLine(plan), plan);
+    await saveRun();
+    await saveConv();
+    return { type: "tool_result", toolUseId: tu.id, content: `Shown to the person (${planLine(plan)}). They may change it. Nothing is started until they say so.` };
+  };
+  /** This change makes it a big job: from here on the run only looks, and what it owes the person is a plan. */
+  const holdForPlan = (): string => {
+    if (!run.planning) {
+      run.planning = { why: planGate!.planning!, at: now() };
+      guard.lookOnly();
+      run.segments.push({ type: "notice", kind: "info", text: "This is a big job, so you get a plan first. Nothing changes until you start it." });
+      textSeg = undefined;
+      thinkSeg = undefined;
+    }
+    return planHeldNote(run.planning.why, changesMade(run.steps).length);
   };
 
   /** A step for a plan or review the model submitted, so the thread shows it. */
@@ -3122,6 +3209,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let unverified: string[] = [];
   let verifyNudged = false;
   let todoNudged = false;
+  let planNudged = false, planOwed = false, planDoubted = false;
   let promiseNudged = false;
   let botNudge = "";
   const noteMutation = (what: string) => {
@@ -3186,6 +3274,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
+    const changes = planGate && !denial && !reattach ? changeKey(tu.name, action, input) : undefined;
+    const waits = planGate?.holds(changes, run.todo);
+    if (waits) {
+      const content = waits === "waiting" ? PLAN_WAITS : holdForPlan();
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content, isError: true };
+    }
     if (board && !denial && !dryRun) {
       const held = await boardHold(risk, action ? stepTitle(action, action.id, input) : toolNameWords(tu.name));
       if (held) return { type: "tool_result", toolUseId: tu.id, content: held, isError: true };
@@ -4469,7 +4564,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const lookupNote = opts.restrictedRecipient && guard.mode === "read" && previous?.kind === "tool" && !previous.virtual && previous.status === "ok"
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
-        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote].filter(Boolean).join("\n\n");
+        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, waitingPlan && conv.activePlan?.id === waitingPlan.id && conv.activePlan.status === "draft" && !planGate?.planning ? waitingPlanNote(conv.activePlan) : "", run.planning?.why === "asked" ? PLAN_SENT_BACK : ""].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
@@ -4728,6 +4823,39 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           else await saveRun();
           continue;
         }
+        // Held to a plan and ended without one: asked for once, and then its own checklist is the plan.
+        if (planGate?.planning && !planGate.shown && (turn.stopReason ?? "end_turn") === "end_turn") {
+          if (!planOwed) {
+            planOwed = true;
+            appendUser(conv.history, PLAN_OWED);
+            textSeg = undefined;
+            thinkSeg = undefined;
+            await saveConv();
+            if (execution) await execution.boundary();
+            else await saveRun();
+            continue;
+          }
+          const plan = planFromList({ title: run.title, todo: run.todo, id: newId("plan"), now: now() });
+          if (plan) {
+            await showPlan(plan, { id: newId("tu"), name: SUBMIT_PLAN, input: {} });
+            return await finish("done", "plan_ready");
+          }
+        }
+        // The plan the person started is still open: the result is checked against it before the last word. Asked once. A
+        // reply that ends on a question waits for the person, and one to another message never touched the plan.
+        const open = checksPlan() ? conv.activePlan : undefined;
+        const worked = open && run.steps.some((s) => s.kind === "tool" && s.action === virtualActionId(PLAN_STEP_UPDATE) || s.cause?.kind === "plan_step");
+        if (open && open.id === executingPlan?.id && !open.check && !planNudged && (worked || startedNow) && !/[?？؟]\s*$/u.test(turn.text) && (turn.stopReason ?? "end_turn") === "end_turn") {
+          planNudged = true;
+          appendUser(conv.history, planOpenNote(open));
+          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to check its result against the plan." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
         if (continueReason) { appendUser(conv.history, continueReason); continue; }
@@ -4767,7 +4895,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const waves = partitionToolWaves(uses, tools, guard.mode);
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
       turnHeld = "";
+      planGate?.batch(uses.map((u) => changeKey(u.name, resolveTool(tools, u.name), u.input)));
       const execute = async (use: ToolUse): Promise<ContentBlock> => {
+        if (planGate?.shown) return notRun(use, "Not run: the plan is shown, and the person has not started it.");
         if (turnHeld || spendOver) return notRun(use, turnHeld || "Not run: the person's spending limit is reached.");
         const pending = recoveringTurn ? run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id) : undefined;
         let retriedUnknown = false;
@@ -4794,6 +4924,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
           result = { ...result, content: typeof result.content === "string" ? note + result.content : [{ type: "text", text: note }, ...result.content] };
         }
+        if (planGate && result.type === "tool_result" && !result.isError) planGate.note(changeKey(use.name, resolveTool(tools, use.name), use.input));
         await saveConv();
         await execution?.result(result);
         return result;
@@ -4903,6 +5034,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // The parent has now taken in its sub-agents' reports.
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");
+      if (planGate?.shown) {
+        if (!turn.text.trim()) appendText("Here is the plan. Nothing changes until you start it.");
+        return await finish("done", "plan_ready");
+      }
       if (endedAt) {
         appendText(`\n\nEnded at your stop point before "${endedAt.title}". Ask me to go on when you want me to.`);
         return await finish("stopped", "stop_point");

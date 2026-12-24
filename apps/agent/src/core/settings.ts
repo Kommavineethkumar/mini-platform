@@ -58,6 +58,8 @@ export interface AgentSettings {
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
   interactionMode: InteractionMode;
+  /** Show a plan before a big job, in chats where the person did not choose (core/plan-first.ts). On by default. */
+  planFirst: boolean;
   /** The model a run switches to when its own keeps failing; empty: none. */
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
@@ -137,6 +139,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
+    planFirst: s.planFirst !== false,
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,

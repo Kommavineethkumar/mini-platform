@@ -658,6 +658,8 @@ export interface UiState {
   suggestionDismissed?: string[];
   // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
   /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
+  /** "Plan before big jobs" as chosen for the new chat, before it has a chat to keep it. Another new chat starts without. */
+  newChatPlan?: boolean;
   interactionMode: InteractionMode;
   /** The open chat's task graph (Prompt 23, `Conversation.activeGraphId`), and whether this window is running it. */
   taskGraph?: TaskGraph;

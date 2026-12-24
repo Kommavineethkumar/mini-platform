@@ -1,6 +1,7 @@
 // System prompt and result shaping.
 import { worktreePrompt } from "./worktree";
 import { goalPrompt } from "./goal";
+import { PLAN_FIRST_PROMPT } from "./plan-first";
 import { SURFACE_PROMPT_LINE } from "./surface";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions } from "./types";
 import { recipePrompt } from "./recipeOffer";
@@ -206,12 +207,23 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
 
 const clipLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
+/** What a run that carries out the plan `activePlan` is told: its steps, and how to keep and check them. Also the answer to `start_plan`. */
+export function executingPrompt(plan: PlanArtifact, checks = true): string {
+  const steps = plan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
+  return [
+    `You are executing the approved plan "${clipLine(plan.title, 120)}". Work through its steps in order and verify each one.`,
+    "Use plan_step_update with the step id to record in_progress, done, or blocked as work progresses; mark done only after verification. If a step turns out wrong, say so and explain the change instead of silently deviating.",
+    ...steps,
+    ...(checks ? ["Do what the steps say and nothing beyond them. When you have finished, look at the result and call check_plan with one honest entry for each step, then give your final answer and say plainly what was not done. If the person's message asks for something else, do that and leave the plan alone."] : []),
+  ].join("\n");
+}
+
 /** What a plan, review or plan-executing run must do differently. Empty for a plain act run. */
-export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtifact): string {
+export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtifact, o: { planFirst?: boolean; checks?: boolean } = {}): string {
   if (mode === "plan") {
     return [
       "Plan mode: investigate before anything changes. You can only read; do not try to change anything.",
-      "Read what you need to understand the current state, then call submit_plan once with a title, a short summary, ordered steps (each with the files or items it touches and how to verify it) and the main risks.",
+      "Read what you need to understand the current state, then call submit_plan once with a short title, a summary of one or two sentences, a few ordered steps (each one plain sentence, with the files or items it touches and how to verify it) and the main risks. Write it for someone who is not technical.",
       "When the work splits into independent parts (several things to read, then one change), call submit_task_graph instead: read nodes for the parallel looking, a review node for the person's decision, and apply nodes after it.",
       "After submitting, stop and briefly tell the person the plan is ready for their approval.",
     ].join("\n");
@@ -234,14 +246,9 @@ export function interactionPrompt(mode?: InteractionMode, activePlan?: PlanArtif
         ...steps,
       ].join("\n");
     }
-    const steps = activePlan.steps.slice(0, 30).map((st, i) => `${i + 1}. (${st.id}) [${st.status}] ${clipLine(st.text, 200)}${st.verification ? ` (verify: ${clipLine(st.verification, 120)})` : ""}`);
-    return [
-      `You are executing the approved plan "${clipLine(activePlan.title, 120)}". Work through its steps in order and verify each one.`,
-      "Use plan_step_update with the step id to record in_progress, done, or blocked as work progresses; mark done only after verification. If a step turns out wrong, say so and explain the change instead of silently deviating.",
-      ...steps,
-    ].join("\n");
+    return executingPrompt(activePlan, o.checks !== false);
   }
-  return "";
+  return o.planFirst ? PLAN_FIRST_PROMPT : "";
 }
 
 const PERSONA_TEXT: Record<Exclude<BotPersonaPreset, "custom">, string> = {

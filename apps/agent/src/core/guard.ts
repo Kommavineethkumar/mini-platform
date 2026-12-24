@@ -361,6 +361,13 @@ export class RunGuard {
     return { first: first || !!up?.first, downgraded: downgraded || !!up?.downgraded };
   }
 
+  /** Only look for the rest of the task, its running sub-agents included: a big job waits for its plan (./plan-first.ts). */
+  lookOnly(): void {
+    if (this.s.mode === "read") return;
+    this.s.mode = "read";
+    this.changed();
+  }
+
   /** Remember where this run's tab is and what its latest snapshot showed. */
   observe(actionId: string, output: unknown): void {
     if (!/^browser\./.test(actionId) || !isRecord(output)) return;

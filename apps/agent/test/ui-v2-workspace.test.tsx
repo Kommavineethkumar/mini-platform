@@ -361,13 +361,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(c.session.resume).toHaveBeenCalled();
   });
 
-  it("Approve & Execute approves the plan of the chat's last run", async () => {
+  it("Start approves the plan of the chat's last run", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
   });
 
@@ -377,32 +377,33 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
     await show(c);
     await act(() => c.setInteractionMode("plan"));
-    await click(btn("Approve (Full auto)", root));
+    await click(byLabel("More for this plan", root));
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("don’t ask at each step")));
     await settle(30);
     expect(c.state.conv?.activePlan?.status).toBe("approved");
     expect(c.state.interactionMode).toBe("act");
     expect(c.state.mode).toBe("full");
-    expect(send).toHaveBeenCalledWith("Execute the approved plan step by step.", { literal: true });
+    expect(send).toHaveBeenCalledWith("Start the plan.", { literal: true });
   });
 
-  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and keeps unfinished steps open", async () => {
+  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and says which steps were not done", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     expect(c.state.interactionMode).toBe("plan");
     await act(async () => { await c.approvePlan("conv_1", plan); });
     expect(c.state.interactionMode).toBe("act");
-    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("executing"); }, { timeout: 2000 });
+    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("completed"); }, { timeout: 2000 });
     await settle();
     const stored = (await c.store.getConversation("conv_1"))!;
     expect(stored.interactionMode).toBe("act");
-    expect(stored.activePlan?.status).toBe("executing");
+    expect(stored.activePlan?.check?.by).toBe("mini");
     expect(stored.lastRunId).not.toBe("r1");
     const turn = (await c.store.getRun(stored.lastRunId!))!;
-    expect(turn.prompt).toBe("Execute the approved plan step by step.");
+    expect(turn.prompt).toBe("Start the plan.");
     expect(turn.interactionMode).toBe("act");
     expect(turn.status).toBe("done");
-    expect(turn.plan?.status).toBe("executing");
-    expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
+    expect(turn.plan?.status).toBe("completed");
+    expect(turn.plan?.steps.map((x) => x.outcome)).toEqual(["not_done", "not_done"]);
   });
 
   it("does not approve a different draft that replaced the one shown in the chat", async () => {
@@ -413,7 +414,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
@@ -428,21 +429,22 @@ describe("4 · Queue tray, and plan and review cards", () => {
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    await click(btn("Revise…", root));
+    await click(byLabel("More for this plan", root));
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Ask for a different plan")));
     const field = byLabel<HTMLInputElement>("What should change in the plan", root);
     assert(field);
     await type(field, "Keep only the first pass");
     const replacement = { ...plan, steps: plan.steps.slice(0, 1).map(step => ({ ...step, text: "Check titles instead" })) };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Send feedback", root));
+    await click(btn("Send", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
       expect(c.state.error).toMatch(/plan changed.*review/i);
       expect(field.isConnected).toBe(true);
       expect(field.value).toBe("Keep only the first pass");
-      expect(root.textContent).not.toContain("Sent back for changes.");
+      expect(root.textContent).not.toContain("A new plan is on its way");
     });
   });
 
@@ -463,7 +465,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
       return when === "before" ? modify(...args) : saved;
     });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     await started;
     try {
       await act(async () => { await c.open("conv_2"); });
@@ -812,7 +814,7 @@ describe("6 · Inspector", () => {
     expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
-    await click(btn("Approve & Execute", pane()));
+    await click(btn("Start", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
     expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");

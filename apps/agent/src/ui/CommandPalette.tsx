@@ -149,6 +149,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const m of ["ask", "full", "read"] as Mode[]) {
     out.push({ id: `mode.${m}`, label: `Permissions: ${MODE_LABEL[m]}`, group: "Mode", icon: "shield", sub: s.mode === m ? "Current" : undefined, words: "permission mode", run: () => c.setMode(m) });
   }
+  const planFirst = c.planFirst?.();
+  if (planFirst !== undefined) out.push({ id: "plan.first", label: planFirst ? "Stop showing a plan before big jobs in this chat" : "Show a plan before big jobs in this chat", group: "Mode", icon: "list", words: "plan before big jobs first approve steps on off", run: () => void c.setPlanFirst(!planFirst) });
   const pause = runPauseState(s);
   if (pause) {
     const say = runPauseWords[pause.kind];
