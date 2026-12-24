@@ -15,6 +15,7 @@
 .ed .frompage-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-2); padding: var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ed .frompage-row:hover { background: var(--hover); }
 .ed .frompage-row[aria-current] { background: var(--sel); }
+@media (forced-colors: active) { .ed .frompage-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .ed .frompage-what, .ed .frompage-line { color: var(--muted); white-space: nowrap; }
 .ed .frompage-file { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .ed .frompage-file b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }

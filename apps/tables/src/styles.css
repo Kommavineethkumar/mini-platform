@@ -152,3 +152,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .team-place svg { flex: none; }
 .share-what { margin: 0 0 var(--sp-35); line-height: var(--lh); overflow-wrap: anywhere; }
 @media (max-width: 560px) { .team-name { flex: 1 1 0; } .team-place { flex-shrink: 4; } }
+
+@media (forced-colors: active) { .tidy-said { border: 1px solid CanvasText; } }
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.tidy-said) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.tidy-said) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

@@ -13,3 +13,4 @@
 .cp-foot { border-top: var(--bw) solid var(--hair); }
 .cp-none { display: grid; justify-items: start; gap: var(--sp-2); padding: var(--sp-25); }
 .cp-none p { margin: 0; }
+@media (forced-colors: active) { .cp-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
