@@ -74,7 +74,7 @@ describe("where a bot's profile opens from", () => {
     const who = one<HTMLButtonElement>(".bot-presence button.bot-who");
     expect(who?.querySelector(".mini-bot")).not.toBeNull();
     expect(who?.querySelector(".bot-presence-name")?.textContent).toBe("Scout");
-    expect(who?.querySelector(".bot-presence-state")?.textContent).toBe("No runs yet");
+    expect(who?.querySelector(".bot-presence-state")?.textContent).toBe("New");
     expect(who?.getAttribute("aria-haspopup")).toBe("dialog");
     expect(who?.getAttribute("title")).toBe("Scout's profile");
     expect(sheet("Scout: profile")).toBeNull();

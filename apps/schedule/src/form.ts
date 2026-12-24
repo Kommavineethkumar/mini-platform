@@ -1,7 +1,8 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
-import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
 import { readOrigin, type Origin } from "./origin";
+import { isWholeDays, lastDayOf } from "./wholeDays";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
 export type Visibility = "everyone" | "me";
@@ -14,6 +15,8 @@ export interface Draft {
   /** `HH:MM`, 24-hour, as `<input type="time">` gives it. */
   start: string;
   end: string;
+  /** `YYYY-MM-DD`: whole days, from `date` through this one. Left out for an event with hours, which `start` and `end` then say. */
+  lastDay?: string | undefined;
   /** Names separated by commas. */
   people: string;
   link: string;
@@ -60,13 +63,31 @@ const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ")
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
  */
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
-  const from = readOrigin(e.from);
+  const from = readOrigin(e.from), whole = isWholeDays(e);
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
     people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
     repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
-    ...(from ? { from } : {}),
+    lastDay: whole ? dateInput(lastDayOf(e)) : undefined, ...(from ? { from } : {}),
   };
+}
+
+/** The draft as whole days, or with hours again: the usual working hour where it had none of its own. */
+export const asWhole = (d: Draft, whole: boolean): Draft => (whole ? { ...d, lastDay: d.date }
+  : { ...d, lastDay: undefined, ...(d.start === d.end ? { start: "09:00", end: "10:00" } : {}) });
+
+/** The draft on another date: its last day goes along. `from` is the date it had, when that is not what the draft says now. */
+export function onDate(d: Draft, date: string, from = d.date): Pick<Draft, "date" | "lastDay"> {
+  const [last, was, to] = [d.lastDay === undefined ? null : dayOfInput(d.lastDay), dayOfInput(from), dayOfInput(date)];
+  return { date, lastDay: last === null || was === null || to === null ? d.lastDay : dateInput(addDays(last, daysBetween(was, to))) };
+}
+
+/** Why the last of the whole days cannot be used, or undefined. */
+export function lastDayProblem(d: Pick<Draft, "date" | "lastDay">): string | undefined {
+  if (d.lastDay === undefined) return undefined;
+  const [first, last] = [dayOfInput(d.date), dayOfInput(d.lastDay)];
+  if (last === null) return "Choose the last day.";
+  return first !== null && last < first ? "The last day is before the first one." : undefined;
 }
 
 /** Why the day a series ends on cannot be used, or undefined. Only a series has one. */
@@ -134,9 +155,11 @@ export function parsePeople(text: string, known: Person[]): Person[] {
  */
 export function eventOf(d: Draft, host: Person, known: Person[], base?: ScheduleEvent): ScheduleEvent | null {
   const [day, from, to] = [dayOfInput(d.date), minuteOfInput(d.start), minuteOfInput(d.end)];
-  if (day === null || from === null || to === null) return null;
-  const start = atMinute(day, from);
-  const end = to > from ? atMinute(day, to) : atMinute(addDays(day, 1), to);
+  // A series happens on one day at a time, so its last day is its first.
+  const last = d.lastDay === undefined ? undefined : d.repeat === "none" ? dayOfInput(d.lastDay) : day;
+  if (day === null || last === null || (last === undefined ? from === null || to === null : last < day)) return null;
+  const start = atMinute(day, last === undefined ? from ?? 0 : 0);
+  const end = last !== undefined ? addDays(last, 1) : (to ?? 0) > (from ?? 0) ? atMinute(day, to ?? 0) : atMinute(addDays(day, 1), to ?? 0);
   const [link, notes] = [d.link.trim(), d.notes.trim()];
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
@@ -171,5 +194,5 @@ export function newDraft(now: number, span?: { start: number; end: number }, vis
   const next = day === startOfDay(now) ? Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30) : DAY_OPENS;
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
-  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
+  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), lastDay: undefined, people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
 }

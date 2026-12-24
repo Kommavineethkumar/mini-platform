@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.48.0",
+    "version": "1.49.0",
     "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
     "size": 2117710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19932,14 +19932,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.18.1",
+    "version": "0.19.0",
     "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
     "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.18.1",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54630,14 +54630,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
     "size": 1068276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55633,6 +55633,34 @@
           "title": "Labs: Read a PDF aloud",
           "description": "More › Read aloud reads a PDF to you from the page you are on, or from the words you selected, and marks the sentence being read. The page follows until you scroll away. Pause, go back or forward one sentence, and choose the speed and the voice. It uses only a voice on this computer, never an online one, so the PDF's words stay here. A scanned page has no words to read. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsPhonePresent",
+          "type": "boolean",
+          "title": "Labs: Present from your phone",
+          "description": "While you present a PDF, your paired phone shows the page and chapter you are on, your own Study notes for that page or the next page's heading, and how long you have talked, with Back, Next, Black screen, First page and End. The notes show on your phone only, never on this computer's screen. B on the keyboard also turns the screen black, and any key brings the page back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPassOn",
+          "type": "boolean",
+          "title": "Labs: Turn words into a task, event or card",
+          "description": "Select words in a PDF of your workspace to add them to Board, Schedule or Flashcards, with the title filled in from the words, and the day where they name one for certain. The page then shows what came of them: a pen mark round the words, and a note in the margin that says where the task or event stands now. Nothing is sent until you press Add, and the file never is. The marks stay on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReadTo",
+          "type": "boolean",
+          "title": "Labs: Read to here",
+          "description": "Pull the ribbon at the right edge down to where you will stop today. The ruler shows the chapters ahead and about how many minutes they take. Then start, with a Focus block of that length if you use Focus, or set a time aside on your Schedule that only you see. While you read, the ribbon shows what is left, and a line on the page marks your stop. How fast you read is learned from the time you spend on a page and stays on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPaperTag",
+          "type": "boolean",
+          "title": "Labs: Put a PDF where it belongs",
+          "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "capabilities": [
@@ -55646,14 +55674,34 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, and the details and signature you ask it to keep, on this device"
+          "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
         },
         {
           "id": "actions.invoke",
+          "reason": "For four Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
           "actions": [
-            "files.pdf.keep.v1"
-          ],
-          "reason": "Save a filled copy of a form beside the original, through the Files app, when you press Save a filled copy (Labs)"
+            "files.pdf.keep.v1",
+            "teamboard.task.create.v1",
+            "teamboard.tasks.list.v1",
+            "schedule.event.create.v1",
+            "schedule.event.undo.v1",
+            "schedule.time.open.v1",
+            "schedule.about.list.v1",
+            "flashcards.cards.add.v1",
+            "focus.session.start.v1",
+            "bills.upcoming.v1",
+            "bills.add.v1",
+            "bills.restore.v1",
+            "spending.setup.v1",
+            "spending.add.v1",
+            "spending.delete.v1",
+            "belongings.search.v1",
+            "belongings.add.v1",
+            "trips.list.v1",
+            "trips.booking.add.v1",
+            "cookbook.dish.add.v1",
+            "cookbook.undo.v1"
+          ]
         },
         {
           "id": "portal.api",
@@ -55661,7 +55709,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, and the Browser when you choose Open the web page"
+          "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
         },
         {
           "id": "shell.sidebar",
@@ -58338,14 +58386,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.40.0",
+    "version": "0.42.0",
     "sha256": "cf14993caeec23ca06dbb34b33628730a88ecd63b6a6a745ef95c180243bf6ec",
     "size": 449854,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.40.0",
+      "version": "0.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59015,6 +59063,21 @@
               "version": {
                 "type": "number"
               },
+              "undo": {
+                "type": "object",
+                "description": "For the person who asked: how to take this event back, one of Schedule's own actions and its input.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
               "message": {
                 "type": "string"
               }
@@ -59067,6 +59130,9 @@
               "reminders": {
                 "type": "string"
               },
+              "version": {
+                "type": "number"
+              },
               "message": {
                 "type": "string"
               }
@@ -59080,8 +59146,8 @@
         },
         {
           "id": "schedule.event.undo.v1",
-          "title": "Take back an event an app just added",
-          "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
+          "title": "Take back an event that was just added",
+          "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
           "input": {
             "type": "object",
             "properties": {

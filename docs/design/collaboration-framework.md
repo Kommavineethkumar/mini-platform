@@ -54,7 +54,7 @@ interface Connector { kind: "connector"; parent;   // same parent rules as a box
   stroke; text?;                                   // a box field on a connector is refused by validate; no connector joins a shape to itself
   line?: "dashed" | "thick" }                      // absent = plain. Added in Canvas 0.3.0. From 0.3.0 a connector keeps keys it does not know (DECISIONS D75, D77)
 // Board history (apps/canvas/src/history.ts): a second room beside the board's. Name: "canvas-history" for the shared board,
-// "canvas.past.<suffix>" for a copy board. One entry per moment:
+// "canvas.past.<suffix>" for a copy board, "canvas-history.team.<id>" for a team board "canvas.team.<id>" (open-apps.md). One entry per moment:
 interface Moment { v: 1; at; by: string[]; base: MomentId | null; set: Record<ShapeId, Shape>; del: ShapeId[]; hidden?; note? }
 // A moment is a delta (shapes set, ids deleted) against its base, not a whole board; an oversized delta is written as hidden entries
 // ending in the visible one. Caps: 120 moments, 400 entries, 3 MiB, 48 KiB an entry (portal: 2000 entries, 4 MB, 64 KB).
@@ -248,7 +248,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
-- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion and a Canvas room's chat.
+- **Got it**, or **Thanks** when a teammate finished what the reader handed over, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion, a Canvas room's chat, and a message about a place in an item.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
 - **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
@@ -261,6 +261,12 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### A message about a place in an item
+
+An app that tells somebody about a place in its item (a comment in a note, a request to read it) posts a message with a true mention whose **last line is a link to that place and nothing else** (`itemLink`, and `apps/notes/src/notices/notice.ts` for one that does). The inbox then opens the place, not the message (`leadsTo` in `state/inboxLogic.ts`, "Open in Notes"), and leaves the link out of the words. The conversation is under More on the row, and is what opens when the reader is not in that workspace or does not have the app.
+
+A channel titled **"a request to …"**, like "a request to read the note “Launch plan”", with such a message reads "Ana asks you to read" with the rest as its title, and is under "Waiting on you" until it is opened or marked read. A mute still keeps it back.
 
 ### What the bell counts
 
