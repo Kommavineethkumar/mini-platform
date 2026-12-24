@@ -106,7 +106,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const said = (...parts: unknown[]): string => parts.flat().map((p) => (typeof p === "number" ? String(p) : str(p))).filter(Boolean).join(" · ");
 
 /** One thing an app has. `text` is what may be shown of it, `at` when it last changed or takes place. */
-export interface Row { title: string; text: string; at?: string; read?: Obj; source?: unknown }
+export interface Row {
+  title: string; text: string; at?: string; read?: Obj; source?: unknown;
+  /** The action that reads this one, where it is not the source's own. */
+  by?: string;
+  /** A long text whose words were looked for: those that are somewhere in it, near `text` or not. */
+  has?: string[];
+}
 interface AppSource {
   app: string;
   action: string;
@@ -114,10 +120,12 @@ interface AppSource {
   kind?: string;
   /** The app finds only what holds every word it is given, so it may need to be asked again for one word. The others give all they have, or take a question as it is. */
   every?: true;
-  calls: (query: string, now: number) => Obj[];
+  calls: (query: string, now: number, terms: readonly string[]) => Obj[];
   rows: (out: unknown) => Row[];
   /** The action that reads one row in full, called with the row's `read`. */
   read?: string;
+  /** What it could not look into, in words. */
+  missed?: (out: unknown) => string[];
   /** What is inside the things listed, where the list only names them. */
   inside?: { action: string; calls: (out: unknown) => Obj[]; rows: (out: unknown) => Row[] };
 }
@@ -150,6 +158,27 @@ const teamRows = (out: unknown): Row[] => {
   ];
 };
 
+/** PDF, Word and PowerPoint files, which `files.read.v1` does not read. */
+const isDocument = (path: string): boolean => /\.(?:pdf|docx|pptx)$/i.test(path);
+const DOCUMENTS = "files.folder.read.v1";
+const fileRow = (f: Obj): Omit<Row, "text"> => {
+  const path = str(f.path);
+  return { title: path.slice(path.lastIndexOf("/") + 1), ...at(f.mtime), ...(isDocument(path) ? { read: { files: [path] }, by: DOCUMENTS } : { read: { path } }), source: { kind: "file", path } };
+};
+/** "scan.pdf (This PDF has no text in it. It may be a scan)": a few names for each reason, and how many more there are. */
+const documentsMissed = (out: unknown): string[] => {
+  const all = list(out, "missed"), whys = [...new Set(all.map((m) => str(m.why)))].slice(0, 4);
+  const said = whys.map((why) => {
+    const names = all.filter((m) => str(m.why) === why).map((m) => str(m.path));
+    return `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} (${why.replace(/\.$/, "")})`;
+  });
+  const unsaid = all.filter((m) => !whys.includes(str(m.why))).length + (isObj(out) && typeof out.missedMore === "number" ? out.missedMore : 0);
+  return [
+    ...(said.length ? [`documents in Files: ${said.join(", ")}${unsaid ? `, and ${unsaid} more` : ""}`] : []),
+    ...(isObj(out) && out.stopped === true ? ["documents in some of the folders in Files"] : []),
+  ];
+};
+
 /**
  * Where each app is asked. Only searches and lists an app gives to an agent acting for the person, and that the host answers without
  * asking the person first: a look around must never put a question on their screen. So no browsing history (the host holds it).
@@ -158,7 +187,9 @@ export const APP_SOURCES: readonly AppSource[] = [
   { app: "dev.mini.notes", action: "notes.search.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "notes.get.v1",
     rows: (o) => list(o, "notes").map((n) => { const text = str(n.text) || str(n.snippet), title = str(n.title) || firstLine(text) || "Untitled note"; return { title, text, ...at(n.updatedAt), read: { id: str(n.id) }, source: { kind: "note", id: n.id, title } }; }) },
   { app: "dev.mini.files", action: "files.search.v1", every: true, calls: (query) => [{ query, path: "", maxDepth: 6, byteBudget: 2_000_000 }], read: "files.read.v1",
-    rows: (o) => list(o, "results").filter((f) => str(f.path) && f.kind !== "dir").map((f) => { const path = str(f.path); return { title: path.slice(path.lastIndexOf("/") + 1), text: said(path, str(f.snippet)), ...at(f.mtime), read: { path }, source: { kind: "file", path } }; }) },
+    rows: (o) => list(o, "results").filter((f) => str(f.path) && f.kind !== "dir").map((f) => ({ ...fileRow(f), text: said(str(f.path), str(f.snippet)) })) },
+  { app: "dev.mini.files", action: "files.search.inside.v1", kind: "Documents in Files", calls: (_q, _now, terms) => (terms.length ? [{ words: terms.slice(0, 12) }] : []), read: DOCUMENTS, missed: documentsMissed,
+    rows: (o) => list(o, "results").map((f) => ({ ...fileRow(f), text: str(f.snippet), has: Array.isArray(f.words) ? f.words.map(str) : [] })) },
   { app: AGENT_APP_ID, action: "agent.conversations.search.v1", kind: "Earlier chat", calls: (q) => [{ q, limit: ROWS / 2 }], read: "agent.conversations.read.v1",
     rows: (o) => list(o, "conversations").map((c) => ({ title: str(c.title) || "Untitled chat", text: str(c.preview) || str(c.summary), ...at(c.updatedAt), read: { id: str(c.id) }, source: { kind: "chat", id: c.id, title: c.title } })) },
   { app: "dev.mini.teamboard", action: "teamboard.tasks.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "teamboard.task.get.v1",
@@ -206,7 +237,7 @@ export const APP_SOURCES: readonly AppSource[] = [
 
 /** What an app holds that this search does not reach, and what does. Said only when the app is there. */
 const NOT_REACHED: Readonly<Record<string, string>> = {
-  "dev.mini.files": "the words inside PDFs and Office files (they are found by name)",
+  "dev.mini.files": "what is in Excel tables and pictures in Files (they are found by name)",
   "dev.mini.browser": "pages they visited (browser.history.search.v1 asks them first)",
   "dev.mini.people": "contacts in People (people.lookup.v1, when they ask about somebody)",
   "dev.mini.articles": "saved pages in Articles",
@@ -287,29 +318,36 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const sources = all.filter(isWanted);
   const heard = new Map<string, "ok" | "closed" | "failed">();
   const seen = new Map<string, Seen>();
+  const missed = new Set<string>();
+  const terms = [...asked.terms, ...asked.also].map((t) => t.term);
 
   const take = (s: AppSource, a: ActionInfo, rows: Row[], terms: readonly string[]) => {
     for (const r of rows.slice(0, FROM_ONE)) {
       if (!r.title) continue;
       const key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${r.at ?? ""}`;
       const had = seen.get(key);
-      if (had) { for (const t of terms) had.via.add(t); continue; }
-      const { read, ...rest } = r;
-      const readWith = read && s.read && byId.has(s.read) ? s.read : undefined;
+      if (had) {
+        for (const t of terms) had.via.add(t);
+        // Found by its name and by what it says: what it says tells more.
+        if (r.has) { had.text = r.text; had.has = r.has; }
+        continue;
+      }
+      const { read, by = s.read, ...rest } = r;
+      const readWith = read && by && byId.has(by) ? by : undefined;
       seen.set(key, { ...rest, ...(readWith ? { read, readWith } : {}), app: nameOf(s, a), action: a.id, via: new Set(terms) });
     }
   };
-  const run = async ({ s, a }: { s: AppSource; a: ActionInfo }, query: string, terms: readonly string[]) => {
+  const run = async ({ s, a }: { s: AppSource; a: ActionInfo }, query: string, found: readonly string[]) => {
     const name = nameOf(s, a);
     const hear = (is: "ok" | "closed" | "failed") => { if (is !== "ok" || !heard.has(name)) heard.set(name, is); };
     const answer = async (action: ActionInfo, input: Obj, rows: (out: unknown) => Row[]): Promise<unknown> => {
       const r = await d.ask(action, input);
       if (r.is === "absent") return undefined;
       if (r.is !== "ok") { hear(r.is); return undefined; }
-      try { take(s, a, rows(r.output), terms); hear("ok"); } catch { hear("failed"); }
+      try { take(s, a, rows(r.output), found); for (const m of s.missed?.(r.output) ?? []) missed.add(m); hear("ok"); } catch { hear("failed"); }
       return r.output;
     };
-    const outs = await Promise.all(s.calls(query, d.now).map((input) => answer(a, input, s.rows)));
+    const outs = await Promise.all(s.calls(query, d.now, terms).map((input) => answer(a, input, s.rows)));
     const inside = s.inside && byId.get(s.inside.action);
     if (s.inside && inside) await Promise.all(outs.flatMap((o) => (o === undefined ? [] : s.inside!.calls(o))).slice(0, INSIDE_MAX).map((input) => answer(inside, input, s.inside!.rows)));
   };
@@ -336,6 +374,7 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
     question: asked.question, things: shown, more: Math.max(0, ranked.length - shown.length),
     found: names("ok").filter((n) => found.has(n)), none: names("ok").filter((n) => !found.has(n)), failed: names("failed"), closed: [...new Set([...names("closed"), ...withheld])],
     notReached: [
+      ...missed,
       ...Object.entries(NOT_REACHED).filter(([id]) => installed.has(id) && named(installed.get(id)?.appName)).map(([, words]) => words),
       ...unnamed.map((a) => a.appName ?? a.appId),
       ...(services.length && !wanted.length ? [`connected services (${services.slice(0, 6).join(", ")})`] : []),
@@ -358,7 +397,7 @@ function holds(r: Row, t: { word: string; term: string }): number {
 function rank(rows: readonly Seen[], asked: Asked, now: number): FoundThing[] {
   const main = asked.terms.length ? asked.terms : asked.also;
   const others = asked.terms.length ? asked.also : [];
-  const got = rows.map((r) => ({ r, by: new Map([...main, ...others].map((t) => [t.word, holds(r, t) || (r.via.has(t.word) ? 0.8 : 0)] as const)) }));
+  const got = rows.map((r) => ({ r, by: new Map([...main, ...others].map((t) => [t.word, holds(r, t) || (r.via.has(t.word) ? 0.8 : r.has?.includes(t.term) ? 0.4 : 0)] as const)) }));
   const rare = new Map([...main, ...others].map((t) => { const n = got.filter((g) => g.by.get(t.word)).length; return [t.word, Math.log(1 + (rows.length + 1) / (n + 0.5))] as const; }));
   const phrase = main.map((t) => t.term).join(" ");
   return got.flatMap(({ r, by }) => {
@@ -371,7 +410,7 @@ function rank(rows: readonly Seen[], asked: Asked, now: number): FoundThing[] {
     if (base <= 0) return [];
     const age = r.at ? Math.abs(now - Date.parse(r.at)) / 86_400_000 : 3650;
     const score = base * (1 + 0.1 * Math.exp(-age / 120)) * (main.length > 1 && `${r.title}\n${r.text}`.toLowerCase().includes(phrase) ? 1.25 : 1);
-    const { via: _via, ...row } = r;
+    const { via: _via, has: _has, ...row } = r;
     return [{ ...row, text: around(r.text.startsWith(r.title) ? r.text.slice(r.title.length) : r.text, [...main, ...others]), score: Math.round(score * 1000) / 1000 }];
   }).sort((a, b) => b.score - a.score || (b.at ?? "").localeCompare(a.at ?? "") || a.title.localeCompare(b.title))
     // Something that holds one common word of four is not an answer beside something that holds them all.
