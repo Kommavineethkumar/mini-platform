@@ -633,7 +633,7 @@ export function Messages() {
     const sent = message && !message.pending ? message : undefined;
     // Unsent words come before what was last said, unless somebody has written something new.
     const mine = c.id !== openId && !unread ? unsentHere.get(c.id) : undefined;
-    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
+    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(asRead(lastWords(sent)), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message && asRead(message), names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
     // The app goes before the last words, so the item's own name has the line above to itself.

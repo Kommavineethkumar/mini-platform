@@ -1,7 +1,7 @@
 // The Actions menu of the launcher (⌘K while it is open, or the button in its foot): everything that can be done with the
 // selected row, with a field to find one. The first is what Return does on the row itself.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd, formatShortcut } from "@mini/kit";
+import { Icon, Kbd, formatShortcut, useLeaving } from "@mini/kit";
 import { findActions } from "./findIn";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 
@@ -12,6 +12,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(() => Math.max(0, actions.findIndex((a) => a.on)));
   const list = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving<HTMLDivElement>();
   useLayer(onClose);
   const found = useMemo(() => (q.trim() ? findActions(actions, q) : [...actions]), [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];
@@ -31,7 +32,7 @@ export function ActionsMenu({ title, find, top, actions, onClose }: { title: str
   return (
     <>
       <div class="lp-actions-away" aria-hidden="true" onClick={onClose} />
-      <div class={`lp-actions${top ? " top" : ""}`} role="dialog" aria-label={find ? title : `Actions for ${title}`}>
+      <div ref={leaving} class={`lp-actions${top ? " top" : ""}`} role="dialog" aria-label={find ? title : `Actions for ${title}`}>
         <div class="lp-actions-head">
           <Icon name="search" size={13} color="var(--muted)" />
           <input ref={(el) => { if (el && !el.dataset.seen) { el.dataset.seen = "1"; el.focus(); } }} value={q} placeholder={find ?? "Find an action"} aria-label={find ?? `Find an action for ${title}`} autocomplete="off" spellcheck={false}
