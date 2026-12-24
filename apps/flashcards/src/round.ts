@@ -2,6 +2,7 @@
 //
 // The room `round-<deck>` holds one round: `round`, how far it is; `q:<n>`, its cards with the answers to choose from; and
 // `a:<n>:<person>`, what somebody chose. The room `decks` says that one is on (`r:<deck>`), so that people can find it.
+// Before that it may hold a time that somebody set for one (`t:<deck>`). Nothing starts by itself: a person still starts it.
 //
 // A round is for fun and is no review: no card comes back sooner or later for it. Everyone sees how many had a card, never who.
 // Below THREE answers even that would tell, so nothing is said.
@@ -14,6 +15,8 @@ export const CHOICES = 4;
 export const THREE = 3;
 /** A round that was left lying is not offered any more after this. */
 export const ROUND_MS = 2 * 60 * 60_000;
+/** So long before its time a round can be started, and so long after it nobody is told of it any more. */
+export const EARLY_MS = 10 * 60_000, LATE_MS = 60 * 60_000;
 const FRONT_MAX = 600, BACK_MAX = 160;
 
 /** What Mini calls a round while somebody has it open, so they can ask a teammate in: that teammate's Flashcards gets it back. */

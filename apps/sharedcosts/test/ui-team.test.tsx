@@ -153,7 +153,7 @@ describe("a teammate", () => {
     await says("You are Ben in Flat.");
     await says("You owe ₹300");
     expect(document.querySelector(".who")).toBeNull();
-    expect(text()).toContain("Added by Asha");
+    expect(text()).toContain("Asha paid");
 
     await press("Add a cost");
     // In a form the person is "Me", whatever the others read.
