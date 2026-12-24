@@ -44,8 +44,8 @@
 .set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }
 .lab-group[open] > summary { position: sticky; top: 0; z-index: 2; /* style-ok: over its own rows as they scroll under it, below a row's open tip */ }
 /* The name takes the card's own colour, whatever the look made it, so the rows under it do not show through. Liquid glass
-   cards are see-through: there it takes the solid menu colour. */
-.set-disc:has(> .lab-group), .lab-group, .lab-group[open] > summary { background: inherit; }
+   cards are see-through, and a colour laid on twice would show as a band: there only the open name is filled, solid. */
+:root:not([data-material="liquid"]) :is(.set-disc:has(> .lab-group), .lab-group, .lab-group[open] > summary) { background: inherit; }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -58,9 +58,9 @@
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
    radius on every row would bend its top hairline up at both ends. */
 .set-row.set-flash { border-radius: var(--r-sm); }
-.set-row.set-flash, .set-group.set-flash { animation: set-flash 1.8s var(--ease) 1; }
+.set-row.set-flash, .set-group.set-flash, .lab-group.set-flash > summary { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
-:root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+:root[data-motion="reduced"] :is(.set-row.set-flash, .lab-group.set-flash > summary) { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
 /* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
    but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
