@@ -1,8 +1,9 @@
-import { Button, Empty, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { Button, Empty, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import type { Library } from "./App";
 import { capital, counted, grouped } from "./days";
 import type { DeckRow } from "./decks";
+import { useChanged } from "./motion";
 import { More, Words } from "./parts";
 
 const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
@@ -16,6 +17,8 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
   const list = useRef<HTMLUListElement>(null);
   useKeepFocus(root);
   const shown = library !== null;
+  // A deck deleted, or put back by Undo. The screen itself settles in App.tsx.
+  useListMotion(root, library?.decks.map((d) => d.id) ?? [], { ready: shown, still: useChanged(!library?.decks.length) });
   // Back from another screen: on to the deck the person was in, else to the top.
   useEffect(() => {
     if (!shown || focusDeck === null) return;
@@ -57,7 +60,7 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
       </section>
       <ul class="rows decks" ref={list} aria-label="Decks">
         {library.decks.map((d) => (
-          <li key={d.id}>
+          <li key={d.id} data-flip-key={d.id}>
             <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button> : undefined} />

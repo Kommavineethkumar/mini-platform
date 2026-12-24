@@ -23220,19 +23220,19 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.13.0",
+    "version": "1.15.0",
     "sha256": "12024caae0fcee082a5ad9250cfc62fe9d4c1e4bc840a8c3040b9c0c8b3bae6d",
     "size": 316869,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.13.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together and put up a notice for everyone.",
+      "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what everyone is on today, keep a list of links together, count down to shared dates and put up a notice for everyone.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -24633,14 +24633,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "43d2fda409a6bf3fe382eff7487f730c76a453ed0d48053bebee8b60a7ba8d0c",
     "size": 356837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25744,7 +25744,7 @@
         {
           "id": "recent-files",
           "title": "Recent files",
-          "description": "Files opened in this workspace",
+          "description": "The files you opened last, with the folder each is in",
           "action": "files.widget.recent.v1",
           "sizes": [
             "s",
@@ -25760,13 +25760,61 @@
             "kind": "list",
             "title": "Recent files",
             "updatedAt": 1794400000000,
+            "value": 12,
+            "subtitle": "files",
+            "glance": {
+              "text": "12 recent files",
+              "icon": "file"
+            },
             "items": [
               {
-                "id": "readme",
-                "title": "README.md",
-                "subtitle": "Workspace file",
-                "icon": "file",
+                "id": "notes/plan.md",
+                "title": "plan.md",
+                "subtitle": "notes · 3.1 KB",
+                "icon": "doc",
                 "time": 1794400000000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "path": "notes/plan.md"
+                  }
+                }
+              },
+              {
+                "id": "src/core/grid.ts",
+                "title": "grid.ts",
+                "subtitle": "src/core · 11.2 KB",
+                "icon": "code",
+                "time": 1794397600000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "path": "src/core/grid.ts"
+                  }
+                }
+              },
+              {
+                "id": "images/cover.png",
+                "title": "cover.png",
+                "subtitle": "images · 240.5 KB",
+                "icon": "image",
+                "time": 1794389200000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "path": "images/cover.png"
+                  }
+                }
+              },
+              {
+                "id": "README.md",
+                "title": "README.md",
+                "subtitle": "2.4 KB",
+                "icon": "doc",
+                "time": 1794310000000,
                 "open": {
                   "app": "dev.mini.files",
                   "view": "main",
@@ -25781,7 +25829,7 @@
         {
           "id": "checkpoints",
           "title": "Checkpoints",
-          "description": "Recent file snapshots you can inspect and restore",
+          "description": "Kept versions of your files, and a button to keep the one you worked on last",
           "action": "files.widget.checkpoints.v1",
           "sizes": [
             "s",
@@ -25797,20 +25845,69 @@
             "kind": "list",
             "title": "Checkpoints",
             "updatedAt": 1794400000000,
+            "value": 6,
+            "subtitle": "checkpoints",
+            "glance": {
+              "text": "6 checkpoints",
+              "icon": "history"
+            },
             "items": [
               {
-                "id": "sample",
-                "title": "README.md",
-                "subtitle": "Before agent edit",
+                "id": "a",
+                "title": "grid.ts",
+                "subtitle": "Before agent edit · src/core",
                 "icon": "history",
-                "time": 1794400000000,
+                "time": 1794399280000,
                 "open": {
                   "app": "dev.mini.files",
                   "view": "main",
                   "params": {
-                    "checkpoints": true
+                    "checkpoints": true,
+                    "path": "src/core/grid.ts"
                   }
                 }
+              },
+              {
+                "id": "b",
+                "title": "README.md",
+                "subtitle": "Manual checkpoint",
+                "icon": "history",
+                "time": 1794388000000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "checkpoints": true,
+                    "path": "README.md"
+                  }
+                }
+              },
+              {
+                "id": "c",
+                "title": "plan.md",
+                "subtitle": "Before write · notes",
+                "icon": "history",
+                "time": 1794304000000,
+                "open": {
+                  "app": "dev.mini.files",
+                  "view": "main",
+                  "params": {
+                    "checkpoints": true,
+                    "path": "notes/plan.md"
+                  }
+                }
+              }
+            ],
+            "actions": [
+              {
+                "id": "files.checkpoint.create.v1",
+                "label": "Keep plan.md",
+                "icon": "history",
+                "input": {
+                  "path": "notes/plan.md",
+                  "label": "Manual checkpoint"
+                },
+                "done": "Checkpoint kept"
               }
             ]
           }
@@ -27708,14 +27805,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "sha256": "55bc147cc9a266cc4b9522d50d31db0fee1399b351b74ef6602939af082f394f",
     "size": 205504,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28006,6 +28103,36 @@
           "handler": "worker"
         },
         {
+          "id": "focus.session.rename.v1",
+          "title": "Say what a focus block is about",
+          "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What the block is about, on one line."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "focus.session.alarm.v1",
           "title": "Session Alarm",
           "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
@@ -28281,7 +28408,7 @@
         {
           "id": "active",
           "title": "Focus",
-          "description": "Private focus timer",
+          "description": "The time left in your focus block, with pause, 5 more minutes and finish. When none is on: start one, and see how long you focused today.",
           "action": "focus.widget.active.v1",
           "sizes": [
             "s",
@@ -28299,8 +28426,29 @@
             "dashboard"
           ],
           "preview": {
-            "kind": "markdown",
+            "kind": "progress",
             "title": "Focus",
+            "subtitle": "12 min left",
+            "progress": {
+              "value": 13,
+              "max": 25,
+              "label": "12 min left"
+            },
+            "actions": [
+              {
+                "id": "focus.session.pause.v1",
+                "label": "Pause",
+                "icon": "pause"
+              },
+              {
+                "id": "focus.session.extend.v1",
+                "label": "Add 5 min"
+              },
+              {
+                "id": "focus.session.complete.v1",
+                "label": "Finish"
+              }
+            ],
             "glance": {
               "text": "12 min left",
               "icon": "clock"
@@ -34727,14 +34875,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "sha256": "0e68b1922013861fdffef1ed6617ca82f64b5777aadfb474c291c12becf99d2e",
     "size": 458152,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41543,19 +41691,19 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.14.1",
+    "version": "0.16.0",
     "sha256": "b8714a576910aa1318f878fac3d4174e2363029c8ff8a183608e4f217983fb23",
     "size": 283167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.14.1",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -41577,7 +41725,7 @@
       "capabilities": [
         {
           "id": "storage.kv",
-          "reason": "Keep the schedule, who is coming and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
+          "reason": "Keep the schedule, who is coming, what to talk about and the busy times people share, your Only me events, which other apps' dates you show, and the changes you make offline, on this device"
         },
         {
           "id": "actions.invoke",
@@ -41969,6 +42117,57 @@
           "handler": "ui"
         },
         {
+          "id": "schedule.event.type.v1",
+          "title": "Add an event from one line",
+          "description": "Adds one event to the person's Schedule from one line they typed, such as \"Lunch with Sam tomorrow 1pm\" or \"Standup every weekday 9:30 15 min\". The line has to say what and at what time; English words are read. It is an Only me event: nobody else sees it, a name after with stays in the title, nobody is invited, and a team schedule is never touched. To add an event from fields, use schedule.event.create.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string",
+                "description": "What and when, like \"Lunch with Sam tomorrow 1pm\"."
+              }
+            },
+            "required": [
+              "line"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "created": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "start": {
+                "type": "string"
+              },
+              "end": {
+                "type": "string"
+              },
+              "where": {
+                "type": "string"
+              },
+              "reminders": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "created"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "schedule.event.undo.v1",
           "title": "Take back an event an app just added",
           "description": "Takes back the one Only me event the asking app added for one of its own tasks, only while it is exactly as it was added. An event that was moved or edited since is left alone. No other event can be named.",
@@ -42190,7 +42389,7 @@
           {
             "id": "add",
             "title": "Add an event",
-            "subtitle": "Only you see it",
+            "subtitle": "Type what and when. Only you see it",
             "icon": "plus",
             "keywords": [
               "new event",
@@ -42199,21 +42398,11 @@
               "block time"
             ],
             "mode": "run",
-            "action": "schedule.event.create.v1",
+            "action": "schedule.event.type.v1",
             "arguments": [
               {
-                "name": "title",
-                "title": "Event",
-                "required": true
-              },
-              {
-                "name": "date",
-                "title": "Day, like 2026-12-31",
-                "required": true
-              },
-              {
-                "name": "time",
-                "title": "Time, like 14:30",
+                "name": "line",
+                "title": "Event, like lunch tomorrow 1pm",
                 "required": true
               }
             ]
@@ -42224,7 +42413,7 @@
         {
           "id": "next",
           "title": "Up next",
-          "description": "What is running and what comes next on your schedule; with the River lab on, the next two islands of today and the free time between them. Titles of Only me events (and of a local workspace's events) stay hidden when Mini is locked.",
+          "description": "What is on and what comes next, how long until then and the free time in between. Join a call as it starts, or type an event to add it. With the River lab on it shows the next two islands of today. Titles only you can see stay hidden while Mini is locked.",
           "action": "schedule.widget.next.v1",
           "sizes": [
             "s",
@@ -42244,8 +42433,10 @@
           "preview": {
             "kind": "timeline",
             "title": "Up next",
+            "value": 8,
+            "subtitle": "min to go",
             "glance": {
-              "text": "Next in 25 min",
+              "text": "Next in 8 min",
               "icon": "cal"
             },
             "items": [
@@ -42264,7 +42455,7 @@
               {
                 "id": "1-1",
                 "title": "Private appointment",
-                "subtitle": "Meeting",
+                "subtitle": "45 min gap",
                 "time": 1700003600000,
                 "icon": "users",
                 "private": true,
@@ -42274,12 +42465,21 @@
                 }
               }
             ],
-            "footer": {
-              "text": "Open Schedule",
-              "open": {
-                "app": "dev.mini.schedule",
-                "view": "main"
+            "actions": [
+              {
+                "id": "schedule.event.join.v1",
+                "label": "Join",
+                "icon": "present",
+                "input": {
+                  "id": "design-review"
+                }
               }
+            ],
+            "add": {
+              "id": "schedule.event.type.v1",
+              "label": "Add an event",
+              "field": "line",
+              "placeholder": "Add: lunch tomorrow 1pm"
             }
           }
         }
@@ -52751,14 +52951,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "20508116c9b61790c59b7f894016386810483a4f5a1e4230798f5e5d089a5e20",
     "size": 184559,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

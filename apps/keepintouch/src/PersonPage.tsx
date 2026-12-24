@@ -1,11 +1,12 @@
 // One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
 // the list where there is room (App.tsx), else in a sheet over it.
-import { Button, ErrorNote, Field, Icon, IconButton, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { birthdayText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Talk } from "./core";
 import { dateText, fullDate } from "./days";
 import { Asked } from "./FormDialog";
+import { useOpensRest, useReadIn } from "./motion";
 import { Facts } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
 import { explain, keep } from "./usePeople";
@@ -36,7 +37,7 @@ function CopyRow({ label, value, onCopied }: { label: string; value: string; onC
   return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span><IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
 }
 
-const Part = ({ title, children }: { title: string; children: ComponentChildren }) => <section><h3 class="kt-group">{title}</h3>{children}</section>;
+const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group">{title}</h3>{children}</section>;
 
 interface PersonPageProps {
   row: PersonRow; version: number; today: string;
@@ -60,6 +61,10 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   }, [row.id, version]);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
+  const slow = useDelayed(!person && !error), talks = useRef<HTMLUListElement>(null);
+  useListMotion(page, person ? [...person.notes, ...person.gifts, ...person.talks].map((e) => e.id) : [], { layout: String(gifting), ready: !!person });
+  useReadIn(page, !!person);
+  useOpensRest(talks, all, TALKS_SHOWN);
 
   const facts = talkFacts(row), known = [row.circles?.join(", "), row.how].filter(Boolean).join(" · ");
   const contact = person?.contact, given = (g: Gift) => () => void onChange(`Given: ${g.idea}`, () => keep.call("keepintouch.gift.update.v1", { id: row.id, gift: g.id, given: "today" })).catch((e) => onSay(explain(e), false));
@@ -73,9 +78,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         <span class="kt-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
-      {error ? <ErrorNote error={error} /> : !person ? <Skeleton height={120} /> : <>
+      {error ? <ErrorNote error={error} /> : !person ? slow && <Skeleton height={120} /> : <>
         <Part title="Worth remembering">
-          {person.notes.length > 0 && <ul class="kt-lines">{person.notes.map((n) => <li key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
+          {person.notes.length > 0 && <ul class="kt-lines">{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
           <AddLine label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
         </Part>
         {(row.birthday || person.dates.length > 0) && <Part title="Dates">
@@ -84,9 +89,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
             {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd>{otherDateText(d, today)}</dd></div>)}
           </dl>
         </Part>}
-        {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas">
+        {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas" fresh={gifting}>
           {person.gifts.length > 0 && <ul class="kt-lines">{person.gifts.map((g) => (
-            <li key={g.id}><ListRow wrap title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
+            <li key={g.id} data-flip-key={g.id}><ListRow wrap title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
               actions={g.given ? undefined : <Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button>} /></li>
           ))}</ul>}
           <Asked on={gifting}><AddLine label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} /></Asked>
@@ -99,7 +104,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
           </dl>
         </Part>}
         {person.talks.length > 0 && <Part title="Talks">
-          <ul class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
+          <ul ref={talks} class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id} data-flip-key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
           {person.talks.length > TALKS_SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${person.talks.length}`}</Button>}
         </Part>}
       </>}

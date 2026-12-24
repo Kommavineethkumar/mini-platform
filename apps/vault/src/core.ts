@@ -34,6 +34,13 @@ export function siteUrl(site: string | undefined): string | null {
     return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && /\.|^localhost$/.test(url.hostname) ? url.href : null;
   } catch { return null; }
 }
+/** A site as a person types it, "github.com" or a whole address, as the address that is saved. Null when it is no address at all. */
+export function typedSite(text: string): string | null {
+  const site = text.trim();
+  // Another app's own address ("android://…") is kept as it is, as before.
+  if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(site)) return site;
+  return !/\s/.test(site) && siteUrl(site) ? `https://${site}` : null;
+}
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also

@@ -1,5 +1,5 @@
 // The three settings behind "More": the monthly limits, the categories, and the currency.
-import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Field, Select } from "@mini/kit";
+import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { NAME_MAX } from "./book";
 import { CURRENCIES } from "./currencies";
@@ -71,7 +71,8 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
   const [names, setNames] = useState<Record<string, string>>({});
   const [fresh, setFresh] = useState("");
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
-  const adding = useRef<HTMLDivElement>(null);
+  const adding = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
+  useListMotion(list, categories.map((c) => c.id));
 
   async function save(id: string, input: { category?: string; name?: string; hidden?: boolean }): Promise<boolean> {
     setError(null);
@@ -103,9 +104,9 @@ export function CategoriesDialog({ desk, onClose }: { desk: Desk; onClose: () =>
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add category</Button>
         {error?.id === "new" && <p id="cat-problem" class="cat-problem" role="alert">{error.message}</p>}
       </div>
-      <ul class="cats">
+      <ul ref={list} class="cats">
         {categories.map((c) => (
-          <li key={c.id} data-hidden={c.hidden || undefined} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(c.id, c.name); }}>
+          <li key={c.id} data-flip-key={c.id} data-hidden={c.hidden || undefined} onFocusOut={(e) => { if ((e.target as HTMLElement).tagName === "INPUT") void rename(c.id, c.name); }}>
             <Field ariaLabel={`Name of ${c.name}`} value={names[c.id] ?? c.name} onInput={(v) => setNames({ ...names, [c.id]: v.slice(0, NAME_MAX) })} onEnter={() => void rename(c.id, c.name)} error={error?.id === c.id ? error.message : undefined} />
             {c.id !== "other" && <Button size="sm" kind="ghost" label={`${c.hidden ? "Show" : "Hide"} ${c.name}`} onClick={() => void save(c.id, { category: c.name, hidden: !c.hidden })}>{c.hidden ? "Show" : "Hide"}</Button>}
           </li>
