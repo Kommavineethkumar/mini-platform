@@ -29,13 +29,13 @@ describe("which card waits for the person", () => {
 
 describe("the sentence", () => {
   it("names the asking site by its registrable domain and says what it asks, in the card's words", () => {
-    expect(askingLine(perm() as any, false)).toBe("news.example is asking to use your camera");
-    expect(askingLine(perm({ permission: "camera", includes: ["camera", "microphone"] }) as any, false)).toBe("news.example is asking to use your camera and microphone");
-    expect(askingLine(perm({ permission: "notifications" }) as any, false)).toBe("news.example is asking to show notifications");
+    expect(askingLine(perm() as never, false)).toBe("news.example is asking to use your camera");
+    expect(askingLine(perm({ permission: "camera", includes: ["camera", "microphone"] }) as never, false)).toBe("news.example is asking to use your camera and microphone");
+    expect(askingLine(perm({ permission: "notifications" }) as never, false)).toBe("news.example is asking to show notifications");
   });
 
   it("a private tab's site never leaves the Browser", () => {
-    expect(askingLine(perm() as any, true)).toBe("Asking to use your camera");
+    expect(askingLine(perm() as never, true)).toBe("Asking to use your camera");
     expect(askingByTab([perm()], [{ id: "t1", private: true }])).toEqual({ t1: "Asking to use your camera" });
   });
 

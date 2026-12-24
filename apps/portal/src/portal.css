@@ -210,6 +210,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 
 /* Workspaces to open or ask for: what a row lets you do is in sight, at one width, so how each row stands lines up; on a phone it goes under the words. */
 .pt-asks .mini-lr-actions { opacity: 1; gap: var(--sp-3); box-sizing: border-box; min-width: 8em; justify-content: flex-end; padding-left: var(--sp-2); }
+.decide-row .mini-lr-actions { gap: var(--sp-15); }
 .pt-asks[aria-label="Workspaces you are in"] .mini-lr-actions { min-width: 0; }
 @container (max-width: 520px) {
   .pt-asks .mini-lr[data-actions] { flex-wrap: wrap; }
@@ -229,7 +230,6 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
 .portal-list .decide-row .mini-lr-actions { opacity: 1; }
-.decide-row .mini-lr-actions { gap: var(--sp-15); }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {

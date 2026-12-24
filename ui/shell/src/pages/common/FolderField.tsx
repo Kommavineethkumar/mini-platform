@@ -5,8 +5,10 @@ import { Button, Field, tidyPath } from "@mini/kit";
 import { canPickFolder, pickFolder } from "../../state/pickFolder";
 import { pathExample, typedPath } from "../../state/typedPath";
 
-export function FolderField({ label, value, onInput, error, hint, onEnter, autoFocus, disabled }: {
+export function FolderField({ label, value, onInput, error, hint, onEnter, autoFocus, disabled, example = "~/projects/mini" }: {
   label: string; value: string; onInput: (path: string) => void; error?: string; hint?: string; onEnter?: () => void; autoFocus?: boolean; disabled?: boolean;
+  /** A path like the one to type, as a grey example. */
+  example?: string;
 }) {
   const [open, setOpen] = useState(false);
   // The dialog may outlive the form: what is picked for a form that has closed goes nowhere.
@@ -21,7 +23,7 @@ export function FolderField({ label, value, onInput, error, hint, onEnter, autoF
     if (path) onInput(tidyPath(path));
   };
   return (
-    <Field label={label} value={value} onInput={(v) => onInput(typedPath(v))} mono error={error} placeholder={pathExample("~/projects/mini")} hint={hint} onEnter={onEnter} autoFocus={autoFocus} disabled={disabled}
+    <Field label={label} value={value} onInput={(v) => onInput(typedPath(v))} mono error={error} placeholder={pathExample(example)} hint={hint} onEnter={onEnter} autoFocus={autoFocus} disabled={disabled}
       trailing={canPickFolder() ? <Button size="sm" label={`Browse for a folder: ${label.replace(/ \(optional\)$/, "")}`} disabled={open || disabled} onClick={() => void browse()}>Browse…</Button> : undefined} />
   );
 }

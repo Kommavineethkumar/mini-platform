@@ -8,6 +8,8 @@ import type { Recipe, Routine } from "../src/core";
 import { PAGE_EVENT } from "../src/events";
 import { type RoutineRow, api } from "../src/ui/api";
 import { ChooseRecipe } from "../src/ui/ChooseRecipe";
+import { PagePicks } from "../src/ui/PagePicks";
+import { PAGE_PICKS, pageStart } from "../src/ready/pages";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
 
 const recipe = {
@@ -149,4 +151,56 @@ it("uses what the page says only once it is ticked, says what that means, and tr
   expect(again.call).toHaveBeenCalledWith("browser.watch.choices.v1", { words: true });
   expect(said()).toContain("₹3,900, down from ₹4,300");
   expect(said()).toContain("What is new is what the page said when it last changed.");
+});
+
+const ALL = [["notes.append.v1", "notes"], ["notes.todo.add.v1", "notes"], ["teamboard.task.create.v1", "teamboard"], ["schedule.event.create.v1", "schedule"]].map(([id, app]) => ({ id: id as string, appId: `dev.mini.${app}` }));
+async function picks(o: { last?: object; actions?: object[]; catalogue?: string; routines?: object[]; pages?: object[] | Error } = {}) {
+  const pages = o.pages ?? [{ ...PAGES[0], ...(o.last ? { last: o.last } : {}) }], onPick = vi.fn(), onOpen = vi.fn(), openView = vi.fn();
+  const call = vi.spyOn(mini, "call").mockImplementation((async () => { if (pages instanceof Error) throw pages; return { watches: pages }; }) as never);
+  Object.defineProperty(mini, "ui", { configurable: true, value: { openView, toast: vi.fn(), setTitle() {} } });
+  root = document.createElement("div"); document.body.append(root);
+  await act(() => render(<PagePicks watch={{ id: "w_1", title: "Flights to Goa" }} actions={(o.actions ?? ALL) as never} catalogue={(o.catalogue ?? "checked") as never} installed={new Set(["dev.mini.notes"])} recipes={[]} routines={(o.routines ?? []) as never} onPick={onPick} onOpen={onOpen} />, root));
+  await settle();
+  return { call, onPick, onOpen, openView };
+}
+
+it("offers ready-made ones for the page, each with what it would write of the last change", async () => {
+  const t = await picks({ last: { news: "₹3,900 from 12 March 2027", date: "2027-03-12" } });
+  expect(t.call).toHaveBeenCalledWith("browser.watch.choices.v1", { words: true });
+  expect(all(".pk-t").map((x) => x.textContent)).toEqual(["Write it in a note", "Add a to-do", "Make a task on Board", "Put its day in Schedule"]);
+  expect(all(".pk-d").map((x) => x.textContent)).toEqual([expect.stringMatching(/, Flights to Goa: ₹3,900 from 12 March 2027$/), "Look at Flights to Goa: ₹3,900 from 12 March 2027", "Look at Flights to Goa: ₹3,900 from 12 March 2027", "12 March 2027: Flights to Goa"]);
+  expect(said()).toContain("what it would have done with the page’s last change");
+  await act(async () => all("button.pk-row")[1]?.click());
+  expect(t.onPick.mock.calls[0]?.[0]).toMatchObject({ id: "page-change-todo" });
+});
+
+it("says when a line is only an example, and when the Browser does not answer", async () => {
+  await picks(); expect(said()).toContain("has not changed yet, so under each is an example");
+  await act(() => render(null, root)); root.remove();
+  await picks({ pages: new Error("off") }); expect(said()).toContain("Look at Flights to Goa: ₹3,900 from 12 March");
+});
+
+it("says which app is missing and shows the way to it, but not before the apps are known", async () => {
+  const t = await picks({ actions: ALL.slice(0, 2) });
+  expect(said()).toContain("Needs Board, which is not installed or is off here.");
+  expect(all("button.pk-row")).toHaveLength(2);
+  await press("Get Schedule");
+  expect(t.openView).toHaveBeenCalledWith(expect.objectContaining({ view: "library", params: expect.objectContaining({ appId: "dev.mini.schedule" }) }));
+  await act(() => render(null, root)); root.remove();
+  await picks({ actions: [], catalogue: "pending" }); expect(said()).not.toContain("Needs Board");
+});
+
+it("opens the one that does it for this page already", async () => {
+  const r = { id: "rt_1", recipeId: "page-change-note", watch: { id: "w_1", title: "x" }, enabled: true }, t = await picks({ routines: [r, { ...r, id: "rt_2", recipeId: "page-change-todo", watch: { id: "w_2", title: "y" } }] });
+  expect(all(".pk-d")[0]?.textContent).toBe("It does this already. Open it to change it.");
+  await act(async () => all("button.pk-row")[0]?.click());
+  expect(t.onOpen).toHaveBeenCalledWith(r); expect(t.onPick).not.toHaveBeenCalled();
+});
+
+it("opens a ready-made one filled in, with the page's words said to be the page's, and saves it for that page", async () => {
+  const p = PAGE_PICKS[0]!, t = await sheet({ r: p.recipe, start: pageStart(p, { id: "w_1", title: "Flights to Goa" }) });
+  await settle();
+  expect(said()).toContain("the page’s own words");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ recipeId: "page-change-note", label: "Write it in a note: Flights to Goa", watch: { id: "w_1" }, eventInputs: { name: "title", url: "url", news: "news" } });
 });

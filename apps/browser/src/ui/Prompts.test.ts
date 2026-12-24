@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
 const wv = {
-  answerPermission: vi.fn(async (..._a: any[]) => ({})), answerAuth: vi.fn(async (..._a: any[]) => ({})),
-  answerDialog: vi.fn(async (..._a: any[]) => ({})), answerFileChooser: vi.fn(async (..._a: any[]) => ({})),
+  answerPermission: vi.fn(async (..._a: unknown[]) => ({})), answerAuth: vi.fn(async (..._a: unknown[]) => ({})),
+  answerDialog: vi.fn(async (..._a: unknown[]) => ({})), answerFileChooser: vi.fn(async (..._a: unknown[]) => ({})),
 };
-const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
-const vaultList = vi.fn(async (..._a: any[]): Promise<any[]> => []);
+const cap = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({}));
+const vaultList = vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []);
 const vaultStatus = vi.fn(async (): Promise<{ locked: boolean; count: number } | undefined> => undefined);
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
 const toast = vi.fn();

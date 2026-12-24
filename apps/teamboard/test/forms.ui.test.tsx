@@ -92,6 +92,7 @@ it("makes a form with a few questions, for everyone on the board", async () => {
   await choose(labelled("Kind of answer for question 2"), "choice");
   await press(button("Save form"));
   expect(dialog()?.textContent).toContain("Give at least two choices");
+  expect(document.activeElement).toBe(field("Choices"));
   await type("Choices", "Small\nLarge");
   await press(field("Needs an answer")); await press(field("Show the answer on the card"));
   await press(button("Where requests go") ?? [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where requests go")));

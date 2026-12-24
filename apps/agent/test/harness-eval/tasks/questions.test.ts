@@ -42,6 +42,7 @@ const ASKS: Readonly<Record<string, number>> = {
   "bills and a reminder": 1,
   "changes in three apps, one yes": 1,
   "dinners around the week": 1,
+  "files into a folder that gets another name": 2,
   "find a free time": 1,
   "finish a board task": 1,
   "flashcards from a note, and a time to review": 2,

@@ -471,7 +471,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web && i.hideParts, MENU_HIDE_PARTS), ...when(i.typedRow, { id: TYPED_LIST_ROW, label: i.typedRow, icon: "edit" }),
       ...when(i.detailsRow, { id: DETAILS_ROW, label: i.detailsRow, icon: "user" }),
       ...when(i.web && i.siteSearch, { id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" }),
-      ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
+      ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...when(!i.standalone && i.teamPage, MENU_TEAM_PASSAGE), ...MENU_SELECTION),
@@ -502,6 +502,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_SEP_4);
   // A blank tab or a built-in page has no address to copy.
   if (i.web && i.watchPage) m.push({ id: WATCH_PAGE_ITEM, label: i.watchPage, icon: "eye" });
+  if (i.web && i.followSite) m.push(MENU_FOLLOW_SITE);
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });

@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
+  ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
   // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
   '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
   '.wg[data-wsize="s"] .wv-state-s{display: inline;}',

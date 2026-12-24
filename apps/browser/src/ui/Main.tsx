@@ -55,7 +55,7 @@ import { WATCHED_LABEL, canWatch, openWatched, startWatched, tableAsk, watchAsk,
 import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
-import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
+import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
 import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
@@ -259,7 +259,7 @@ import { editSite, siteEditCount } from "../siteLayoutLive";
 import { openKeptAbout } from "../keptAbout";
 import { canTakeFiles, filesTab } from "../pageFiles";
 import { takeNotesBeside } from "../readingNote";
-import { articleMenuOpened, canFollow, followSite } from "../articles";
+import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
 import { PdfNote } from "./PdfNote";
@@ -898,9 +898,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     const live = liveTabs(async () => {
       await refreshTabs();
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
-      const back = await wakeSnoozed();
+      const now = Date.now(), back = await wakeSnoozed(now), mine = backByThisView(back, now);
       noteReturned(back); // the new tab page names them until they are looked at
-      if (back.length) mini.ui.toast(backWords(back.map(titleOf)));
+      if (mine.length) mini.ui.toast(backWords(mine.map(titleOf)));
       saySetsReady(takeOpenedSets());
       loadAhead(back);
       loadSoonBack();
@@ -2285,6 +2285,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             <MenuSep />
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
+            {tab && canFollow(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void followSite(tab.id); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
             <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
               setMenu(null);

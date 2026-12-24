@@ -23,6 +23,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
 import { lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
@@ -114,6 +115,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 864e5 });
     try { await lookForLate(); await lookForLate(); } finally { vi.useRealTimers(); }
     expect((await readRules(scope)).runs.filter((r) => r.day === "soon").map((r) => [r.item.title, r.who.id, r.steps[0]?.ok])).toEqual([["Book the room", ben.id, true]]);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Every week on the day after tomorrow, whoever has Mini open then adds a task for Asha, once.
+    const then = new Date(Date.now() + 2 * 864e5);
+    await keepRule(scope, { when: { on: "time", each: "week", day: then.getDay() }, does: [{ do: "task", title: "Plan the week", to: who("Asha") }] }, null);
+    await lookForDays();
+    vi.useFakeTimers({ toFake: ["Date"], now: then.getTime() });
+    try { await lookForDays(); localStorage.removeItem("mini.rules.day"); await lookForDays(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "time").map((r) => [r.who.id, r.steps[0]?.ok])).toEqual([[ben.id, true]]);
+    expect((await board(asha)).tasks.filter((x) => x.title.startsWith("Plan the week"))).toHaveLength(1);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
