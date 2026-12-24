@@ -41,6 +41,22 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); document.body.innerHTML = ""; palettePins.value = []; localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+describe("Tab on its way to the next control", () => {
+  it("is not called back by what the control it leaves draws as it loses focus (a help tip that goes away)", async () => {
+    const Tip = () => {
+      const [on, set] = useState(false);
+      return h("div", null, h("button", { "aria-label": "About", onFocus: () => set(true), onBlur: () => set(false) }, "?"), on && h("span", { role: "tooltip" }, "What it does."), h("button", null, "Next"));
+    };
+    await mount(h(Tip, {}));
+    btn("About").focus(); await settle();
+    expect(root.querySelector("[role=tooltip]")).toBeTruthy();
+    // Between the two controls the browser has focus nowhere, and the tip is taken out in that moment.
+    btn("About").blur(); await settle();
+    expect(root.querySelector("[role=tooltip]")).toBeNull();
+    expect(at()).toBe("the page");
+  });
+});
+
 describe("a row that goes", () => {
   it("Unpin leaves the keyboard on the next pin's Unpin, then on the one before when it was the last", async () => {
     localStorage.setItem(PINS_KEY, JSON.stringify(["app:a.a", "app:b.b", "app:c.c", "app:d.d"]));

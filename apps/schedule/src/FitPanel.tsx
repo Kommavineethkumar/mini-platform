@@ -7,8 +7,10 @@ import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
 import { BOARD_APP, boardTaskOf } from "./about";
 import { MINUTE, type ScheduleEvent, type Span } from "./model";
-import { dueSaid, focusMinutes, noTimeSaid, shortSaid, slippedSaid, timesSaid, whenSaid, type BoardTask, type TaskBlock } from "./taskBlocks";
-import { isLate, isThisWeek, type Fit, type Proposal } from "./useFitTasks";
+import { StartFocus } from "./StartFocus";
+import { dueSaid, noTimeSaid, shortSaid, slippedSaid, timesSaid, whenSaid, type PlanTask, type TaskBlock } from "./taskBlocks";
+import type { BoardState } from "./useBoardTasks";
+import { isFor, isLate, isThisWeek, type Fit, type Proposal } from "./useFitTasks";
 
 /** Narrower than this the panel would leave the days no room, so it is a sheet over them. */
 export const PANEL_NARROW = 760;
@@ -22,15 +24,15 @@ interface Common { fit: Fit; now: number; hour12: boolean }
 const openBoard = () => mini.ui.openView({ app: BOARD_APP, view: "main" });
 
 /** One proposed time: when, what is wrong with it if anything, and the two things to do about it. */
-function ProposalLine({ fit, p, task, now, hour12 }: Common & { p: Proposal; task: BoardTask }) {
+function ProposalLine({ fit, p, now, hour12 }: Common & { p: Proposal }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const over = fit.clash(p.key);
   const when = whenSaid(p, now, hour12);
   const times = at ? fit.otherTimes(p.key) : [];
   return (
     <div class="fit-time" data-proposal={p.key}>
-      <span class="fit-when">{when}{p.parts > 1 && <span class="fit-part"> Part {p.part} of 2</span>}</span>
-      <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} label={`Other times for ${task.title}, now ${when}`} onClick={(e) => {
+      <span class="fit-when">{when}{p.parts > 1 && <span class="fit-part"> Part {p.part} of 2</span>}{p.of.length > 1 && <span class="fit-part"> · {p.title}</span>}</span>
+      <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} label={`Other times for ${p.title}, now ${when}`} onClick={(e) => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setAt(at ? null : { x: Math.max(0, r.right - TIMES_WIDTH), y: r.bottom + 4 });
       }}>Other times</Button>
@@ -39,7 +41,7 @@ function ProposalLine({ fit, p, task, now, hour12 }: Common & { p: Proposal; tas
         <Popover x={at.x} y={at.y} width={TIMES_WIDTH} label="Other times" onClose={() => setAt(null)}>
           {times.length === 0 && <p class="fit-none">No other open time was found.</p>}
           {times.map((s) => (
-            <MenuItem key={s.start} sub={isLate(s, task) ? "after its date" : undefined} onClick={() => { setAt(null); fit.move(p.key, s.start); }}>{whenSaid(s, now, hour12)}</MenuItem>
+            <MenuItem key={s.start} sub={isLate(s, p.of, now) ? (p.of.length > 1 ? "after the first date" : "after its date") : undefined} onClick={() => { setAt(null); fit.move(p.key, s.start); }}>{whenSaid(s, now, hour12)}</MenuItem>
           ))}
         </Popover>
       )}
@@ -47,8 +49,9 @@ function ProposalLine({ fit, p, task, now, hour12 }: Common & { p: Proposal; tas
   );
 }
 
-function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
-  const mine = fit.proposals.filter((p) => p.taskId === task.id);
+/** `last`: the last row of those that share a block, where its one time stands. */
+function TaskRow({ fit, task, now, hour12, last }: Common & { task: PlanTask; last: (p: Proposal) => boolean }) {
+  const all = fit.proposals.filter((p) => isFor(p, task.id)), mine = all.filter((p) => p.of.length === 1 || last(p)), shared = all.find((p) => p.of.length > 1);
   const short = fit.shorts.get(task.id);
   const aside = fit.aside(task.id);
   const minutes = fit.length(task.id);
@@ -59,12 +62,12 @@ function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
       <div class="fit-row">
         <Checkbox checked={fit.ticked(task.id)} disabled={fit.writing} onChange={(v) => fit.tick(task.id, v)}
           label={<span class="fit-title" title={task.title}>{task.title}</span>}
-          sub={<span class="fit-sub">{due && <span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
+          sub={<span class="fit-sub">{due && <span class="fit-due"><span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>{task.note?.title ? <span title={task.note.title}> · {task.note.title}</span> : null}</span>}{shared && <span class="fit-aside"><Icon name="clock" size={11} />One of {shared.title}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
         <Select ariaLabel={`Length of ${task.title}`} width={104} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
       </div>
       {mine.length > 0 && <div class="fit-times">
         {mine[0]?.parts === 2 && <p class="fit-split">No open time is long enough, so it is split in two.</p>}
-        {mine.map((p) => <ProposalLine key={p.key} fit={fit} p={p} task={task} now={now} hour12={hour12} />)}
+        {mine.map((p) => <ProposalLine key={p.key} fit={fit} p={p} now={now} hour12={hour12} />)}
       </div>}
       {short && <div class="fit-times fit-short">
         <p><Icon name="info" size={12} />{shortSaid({ due: task.due, only: fit.only, near: short.near, now, hour12 })}</p>
@@ -74,21 +77,24 @@ function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
   );
 }
 
-/** Blocks whose time passed with the task still open. */
+/** Blocks whose time passed with the task still open. One that a few to-dos shared names those that are. */
 function Slipped({ fit, now, hour12 }: Common) {
   const heading = useId();
   if (fit.slipped.length === 0) return null;
-  const titleOf = (b: TaskBlock) => fit.tasks.find((t) => t.id === b.taskId)?.title ?? b.value.title;
+  const titleOf = (b: TaskBlock) => (b.of.length > 1 ? b.value.title : fit.tasks.find((t) => t.id === b.of[0]?.key)?.title ?? b.value.title);
+  const stays = (b: TaskBlock) => `Takes the block off the schedule. ${fit.left(b).some((t) => t.note) ? (b.of.length > 1 ? "The to-dos stay in their notes." : "The to-do stays in its note.") : "The task stays on the Board."}`;
+  const whole = fit.slipped.length === 1 ? fit.slipped[0] : undefined, several = whole && fit.left(whole).length > 1;
   return (
     <section class="fit-slipped" aria-labelledby={heading}>
       <h3 id={heading}>Did not happen</h3>
-      <p class="fit-by">{fit.slipped.length === 1 ? "Its time has passed and the task is still open." : "Their times have passed and the tasks are still open."}</p>
+      <p class="fit-by">{several ? "Its time has passed and these are still open." : whole ? "Its time has passed and the task is still open." : "Their times have passed and the tasks are still open."}</p>
       <ul>
         {fit.slipped.map((b) => (
           <li key={b.id} class="fit-slip">
-            <span class="fit-slip-text"><span class="fit-title" title={titleOf(b)}>{titleOf(b)}</span><span class="fit-sub">{whenSaid(b.value, now, hour12)}</span></span>
+            <span class="fit-slip-text"><span class="fit-title" title={titleOf(b)}>{titleOf(b)}</span><span class="fit-sub"><span>{whenSaid(b.value, now, hour12)}</span></span>
+              {b.of.length > 1 && <ul class="fit-open" aria-label="Still open">{fit.left(b).map((t) => <li key={t.id} title={t.title}>{t.title}</li>)}</ul>}</span>
             <Button size="sm" disabled={fit.writing} label={`Move ${titleOf(b)} to the next open time`} title="To the next open time" onClick={() => fit.moveOn([b])}>Move</Button>
-            <Button size="sm" kind="ghost" disabled={fit.writing} label={`Drop the block for ${titleOf(b)}`} title="Takes the block off the schedule. The task stays on the Board." onClick={() => fit.drop([b])}>Drop</Button>
+            <Button size="sm" kind="ghost" disabled={fit.writing} label={`Drop the block for ${titleOf(b)}`} title={stays(b)} onClick={() => fit.drop([b])}>Drop</Button>
           </li>
         ))}
       </ul>
@@ -103,31 +109,36 @@ function Slipped({ fit, now, hour12 }: Common) {
 function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string; thisWeek: boolean }) {
   const [most, setMost] = useState(OTHERS_SHOWN);
   const heading = useId();
-  const row = (t: BoardTask) => <TaskRow key={t.id} fit={fit} task={t} now={now} hour12={hour12} />;
-  if (!fit.asked && fit.board === "loading") return <p class="fit-by" role="status"><Spinner /> Looking for your Board tasks…</p>;
-  if (!fit.asked && fit.board !== "ok") return (
-    <p class="fit-by" role="status">
-      {fit.board === "missing" ? "Board is not installed here, so there are no tasks to fit."
-        : fit.board === "denied" ? "Schedule isn’t allowed to read Board tasks."
-        : "The Board did not answer, so its tasks cannot be listed right now."}
-      {fit.board !== "missing" && <> <LinkButton size="inline" onClick={fit.retry}>Try again</LinkButton></>}
-    </p>
-  );
-  const chosen = fit.others.filter((t) => fit.ticked(t.id)).length;
+  const row = (t: PlanTask, i: number, list: PlanTask[]) => <TaskRow key={t.id} fit={fit} task={t} now={now} hour12={hour12} last={(p) => !list.slice(i + 1).some((x) => isFor(p, x.id))} />;
+  // What another app asks to place is all there; else each app answers for itself, and what one of them has never waits for the other.
+  const [board, notes]: BoardState[] = fit.asked ? ["ok", "ok"] : [fit.board, fit.notes];
   const nothing = fit.first.length + fit.others.length === 0;
+  const missing = <Unread board={board} notes={notes} retry={fit.retry} />;
+  if (nothing && fit.slipped.length === 0 && fit.freeable.length === 0) {
+    if (board === "loading") return <p class="fit-by" role="status"><Spinner /> Looking for your Board tasks…</p>;
+    if (board !== "ok" && notes === "loading") return <p class="fit-by" role="status"><Spinner /> Looking for to-dos in Notes…</p>;
+    if (board !== "ok") return missing;
+  }
+  const chosen = fit.others.filter((t) => fit.ticked(t.id)).length;
+  // The Board's tasks, then the to-dos: those that share a block then stand together, over its one time.
+  const [tasks, todos] = [fit.first.filter((t) => !t.note), fit.first.filter((t) => t.note)];
   return (
     <>
       <Slipped fit={fit} now={now} hour12={hour12} />
       {fit.freeable.length > 0 && <section class="fit-free" aria-label="Done already">
-        <span class="fit-words">Done already: {[...new Set(fit.freeable.map((b) => b.value.title))].slice(0, 2).join(", ")}{new Set(fit.freeable.map((b) => b.taskId)).size > 2 ? " and more" : ""}</span>
+        <span class="fit-words">Done already: {[...new Set(fit.freeable.map((b) => b.value.title))].slice(0, 2).join(", ")}{new Set(fit.freeable.map((b) => b.value.title)).size > 2 ? " and more" : ""}</span>
         <Button size="sm" disabled={fit.writing} onClick={fit.free}>Free up {fit.freeable.length} {fit.freeable.length === 1 ? "block" : "blocks"}</Button>
       </section>}
       {nothing ? <p class="fit-by" role="status">{fit.asked ? "These tasks are finished on the Board, so there is nothing to place."
-        : fit.slipped.length > 0 ? "You have no other open tasks on the Board." : "You have no open tasks on the Board."}{!fit.asked && fit.slipped.length === 0 && <> <LinkButton size="inline" onClick={() => openBoard()}>Open Board</LinkButton></>}</p>
+        : `${fit.slipped.length > 0 ? "You have no other open tasks on the Board" : "You have no open tasks on the Board"}${notes === "ok" ? `, and no ${fit.slipped.length > 0 ? "other " : ""}to-do in Notes is due ${thisWeek ? "this week" : "by then"}` : ""}.`}{!fit.asked && fit.slipped.length === 0 && <> <LinkButton size="inline" onClick={() => openBoard()}>Open Board</LinkButton></>}</p>
         : <section aria-labelledby={heading}>
             <h3 id={heading}>{fit.asked ? fit.only !== null ? `To place on ${new Date(fit.only).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}` : "To place"
               : thisWeek ? "Due this week or earlier" : "Due by the end of the week shown"}</h3>
-            {fit.first.length > 0 ? <ul class="fit-list">{fit.first.map(row)}</ul> : <p class="fit-by">Nothing else is due{thisWeek ? " this week" : " by then"}.</p>}
+            {tasks.length > 0 ? <ul class="fit-list">{tasks.map(row)}</ul> : todos.length === 0 && <p class="fit-by">Nothing else is due{thisWeek ? " this week" : " by then"}.</p>}
+            {todos.length > 0 && <>
+              <h4 id={`${heading}-notes`} class={tasks.length > 0 ? "after" : undefined}><Icon name="note" size={12} />From Notes</h4>
+              <ul class="fit-list" aria-labelledby={`${heading}-notes`}>{todos.map(row)}</ul>
+            </>}
           </section>}
       {fit.asked && <LinkButton tone="muted" onClick={fit.showAll}>Show all my tasks</LinkButton>}
       {fit.others.length > 0 && (
@@ -136,9 +147,25 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
           {fit.others.length > most && <LinkButton tone="muted" onClick={() => setMost(most + OTHERS_SHOWN)}>Show more</LinkButton>}
         </Disclosure>
       )}
+      {missing}
       <p class="fit-by">{goesBy}</p>
     </>
   );
+}
+
+/** One quiet line for an app that did not say what it has. What the other one has is listed all the same. */
+function Unread({ board = "ok", notes = "ok", retry }: { board?: BoardState | undefined; notes?: BoardState | undefined; retry: () => void }) {
+  const said = [
+    board === "missing" ? "Board is not installed here, so there are no tasks to fit."
+      : board === "denied" ? "Schedule isn’t allowed to read Board tasks."
+      : board === "failed" ? "The Board did not answer, so its tasks cannot be listed right now." : "",
+    // One permission covers both apps, and one missing beside the other needs no second sentence.
+    notes === "missing" && board === "ok" ? "Notes is not installed here, so only Board tasks are listed."
+      : notes === "denied" && board !== "denied" ? "Schedule isn’t allowed to read to-dos in Notes."
+      : notes === "failed" ? "Notes did not answer, so its to-dos are not listed." : "",
+  ].filter(Boolean);
+  if (said.length === 0) return null;
+  return <p class="fit-by" role="status">{said.join(" ")}{[board, notes].some((s) => s === "denied" || s === "failed") && <> <LinkButton size="inline" onClick={retry}>Try again</LinkButton></>}</p>;
 }
 
 function Foot({ fit }: { fit: Fit }) {
@@ -199,7 +226,6 @@ export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | nu
   const thisWeek = isThisWeek(week, now);
   const n = fit.proposals.length;
   if (n > 0) return { said: fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, press: "Review", clear: true };
-  if (fit.board !== "ok") return null;
   if (fit.noTime > 0) return { said: noTimeSaid(fit.noTime, thisWeek), press: "Fit my tasks" };
   if (fit.slipped.length > 0 && thisWeek) return { said: slippedSaid(fit.slipped.length), press: "Fit my tasks" };
   if (fit.freeable.length > 0 && thisWeek) return { said: `${fit.freeable.length} ${fit.freeable.length === 1 ? "block is for a task that is" : "blocks are for tasks that are"} done.`, press: "Review" };
@@ -221,35 +247,14 @@ export function FitLine({ fit, says }: { fit: Fit; says: FitLineSays }) {
  * In the event dialog, after the line that names the task and opens it: how the task stands, and a focus block for it. Only what
  * the Board said: a task that is not in its answer has nothing said about it.
  */
-export function TaskBlockMore({ value, tasks, focusHere, now }: { value: ScheduleEvent; tasks: BoardTask[]; focusHere: boolean; now: number }) {
-  const [said, setSaid] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+export function TaskBlockMore({ value, tasks, focusHere, now }: { value: ScheduleEvent; tasks: PlanTask[]; focusHere: boolean; now: number }) {
   const id = boardTaskOf(value);
   const task = tasks.find((t) => t.id === id);
   if (id === null || !task) return null;
-  const start = async () => {
-    const workspace = mini.context?.workspace;
-    if (starting || !workspace) return;
-    setStarting(true); setSaid(null);
-    let words = "Mini did not confirm a focus block. Look in Focus before you try again.";
-    try {
-      const r = await mini.intents.send({ intent: "focus.start", data: { title: value.title, minutes: focusMinutes(value, Date.now()), linkedTaskId: id, expectedWorkspace: workspace } });
-      if (r.ok) words = "Focus started.";
-      else if (r.status === "pending") words = "Focus is waiting for your answer in Requests.";
-      else if (r.status === "cancelled") words = "Focus was not started.";
-      else if (r.status === "none") words = "Focus is not installed here.";
-      else if (r.error?.code === "conflict") words = "A focus block is already running. End it first.";
-    } catch { /* the words above */ }
-    if (!alive.current) return;
-    setStarting(false); setSaid(words);
-  };
   return (
     <div class="task-row">
       <span class="task-row-said">{task.done && <Icon name="check" size={13} />}{task.done ? "The task is done." : value.end <= now ? "The task is still open." : `${dueSaid(task, now)}.`}</span>
-      {focusHere && !task.done && <Button size="sm" icon="play" disabled={starting} onClick={() => void start()}>{starting ? "Starting…" : "Start focus"}</Button>}
-      <span class="task-row-note" role="status">{said}</span>
+      {focusHere && !task.done && <StartFocus value={value} taskId={id} />}
     </div>
   );
 }

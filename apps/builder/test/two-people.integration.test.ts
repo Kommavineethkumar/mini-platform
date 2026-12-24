@@ -80,6 +80,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.unask(wish.id);
     await until("the ask to be gone at Asha's", () => asha.asks().length === 0);
 
+    // Asha hands it over, Ben takes it on, and what was open goes along to his. Vic reads it and can't take it.
+    await asha.offerHand(first.key, "Chen waits for it");
+    await until("the offer at Vic's", () => vic.hand(first.key));
+    await expect(vic.takeHand(first.key, "v-1")).rejects.toThrow();
+    await until("the offer at Ben's", () => ben.hand(first.key));
+    await ben.takeHand(first.key, "b-2");
+    expect(await until("Ben's name at Asha's", () => asha.hand(first.key)?.next)).toMatchObject({ by: "Ben", mine: false, key: ben.keyOf("b-2") });
+    await ben.show({ projectId: "b-2", name: "Habits", about: "", number: 1, page: { header, html: html(2) } });
+    const his = await until("Ben's in its place, at Vic's", () => vic.hand(first.key)?.next?.app);
+    expect(vic.handedFrom(his.key)).toMatchObject({ key: first.key, by: "Asha" });
+    await ben.takeBack(his.key);
+    await ben.leaveHand(first.key);
+    await until("it to wait again, at Asha's", () => asha.hand(first.key) && !asha.hand(first.key)?.next);
+    await asha.keepHand(first.key);
+    await until("the offer to be gone at Ben's", () => !ben.hand(first.key));
+
     // Asha and Ben try it together: each sees what the other adds and changes, Vic only looks, and it all goes with the app.
     const [at, bt, vt] = [await asha.together(first.key), await ben.together(first.key), await vic.together(first.key)];
     await at.put("tasks", { id: "t1", title: "Water the plants" });
