@@ -31,7 +31,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | Who else sees it? | Nobody, but for the single things the person shares with a team. See Sharing below. |
 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
-`ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
+`ProjectPanels.tsx` (drawing), `ProjectMake.tsx` (making something new), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
 
 ## What is in no project
 
@@ -56,6 +56,20 @@ The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
 copy of a download from one of the project's pages can go in its `downloads` folder.
+
+**An app made in Builder for a project** goes in it:
+
+* **What Builder is told.** Only on the press: the project's name and colour, the id to answer with, and what the project is for. While
+  presenting, locked or watched the press opens Builder and tells it nothing. None of it is kept with Builder's pane, because panes are
+  saved with the layout and projects are not.
+* **What the person sees.** "For Trip" by the box, with what Trip is for folded under it. That text goes to the model with the first
+  version, marked as background and not as a request, and is not shown in the chat as the person's words. "Leave it out" sends the words alone; the
+  cross makes the app for no project.
+* **In a project that has apps already**, Builder says "For Trip" by itself, with nothing of what the project is for.
+* **How it gets in.** Builder says which of its own rows is the app (`project.keep`, `@mini/kit` `keepInProject`) as soon as the app is kept, so
+  it is in the project while it is still being built, and going to another project meanwhile changes nothing. The shell
+  (`frame/projectKeepFrames.ts`) takes it only from the sender's own app, in the workspace in front, with nobody else looking.
+* **Added to Mini for the first time**, the app itself joins the apps of every project that holds it in Builder, so one press on the project's band opens it.
 
 ### One project's tasks on the board
 
@@ -253,6 +267,12 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
   it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
   project puts the note in it.
+* **Making something new.** Above what is open, the plus has a row under "Make new" with a small button for each app that can make
+  something: "New note", "New app", "New board". The apps the project has come first, then the usual ones, six at most before "More…", and
+  words in the search find these too. A project with nothing in it shows four of them. A press does what the app's own plus does, and what
+  is made goes in the project; "New note" beside Notes inside a project is the same press.
+* **An app for the project.** "New app", or "New app for Trip" in the palette, opens Builder on Start with "For Trip" by the box. See
+  "In the apps".
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
