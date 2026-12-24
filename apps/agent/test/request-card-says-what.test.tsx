@@ -70,8 +70,8 @@ describe("what a request carries", () => {
     expect(fields.map((f) => f.textContent)).toEqual(["To: a@x.example", `Text:\n${body}`]);
   });
   it("says a list of things in lines, the name of each first and its ids last, and leaves other data as it is", () => {
-    expect(inputPreview({ date: "2026-03-12", blocks: [{ id: "b1", start: "09:15", minutes: 60, title: "Write the\nreport", task: "board:t1" }, { start: "10:30", minutes: 30, title: "Call the bank", whole: true, was: "" }] })).toBe(
-      "Date: 2026-03-12\nBlocks:\n• Write the report, start 09:15, minutes 60, task board:t1, id b1\n• Call the bank, start 10:30, minutes 30, whole");
+    expect(inputPreview({ date: "2026-03-12", blocks: [{ id: "b1", start: "09:15", minutes: 60, title: "Write the\nreport", task: "board:t1" }, { start: "10:30", minutes: 30, title: "Call the bank", whole: true, was: "" }], remove: [] })).toBe(
+      "Date: 2026-03-12\nBlocks:\n• Write the report, at 09:15, 60 min, task board:t1, id b1\n• Call the bank, at 10:30, 30 min, whole\nRemove: none");
     expect(inputPreview({ rows: [{ a: { b: 1 } }] })).toBe('Rows: [{"a":{"b":1}}]');
     expect(inputPreview({ cards: [{ name: "Visa", number: "4242 4242 4242 4242" }] })).not.toContain("4242 4242");
   });

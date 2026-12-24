@@ -125,13 +125,16 @@ function recordWords(o: Record<string, unknown>): string | null {
   const fields = Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== false);
   if (!fields.length || fields.some(([, v]) => typeof v === "object")) return null;
   const rank = (k: string) => (/^(?:title|name|text)$/.test(k) ? 0 : /^id$|Id$/.test(k) ? 2 : 1);
-  return fields.sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => (rank(k) === 0 ? oneLine(v) : v === true ? fieldWord(k).toLowerCase() : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`)).join(", ");
+  return fields.sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => (rank(k) === 0 ? oneLine(v) : v === true ? fieldWord(k).toLowerCase() : said(k, v))).join(", ");
 }
+/** One small field of a thing in a list: "at 09:30", "60 min", any other by its name. */
+const said = (k: string, v: unknown): string => (k === "start" ? `at ${oneLine(v)}` : k === "minutes" ? `${oneLine(v)} min` : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`);
 const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
 /** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
 function valueWords(v: unknown): string {
   if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
   if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v) && !v.length) return "none";
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) {
     const lines = v.map((x) => recordWords(x as Record<string, unknown>));

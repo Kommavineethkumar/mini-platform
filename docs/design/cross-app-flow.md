@@ -1156,6 +1156,32 @@ without Notes there is no request and nothing is said.
 there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
 `schedule.event.create.v1` lets an app speak only for its own tasks; "Fit my tasks" in Schedule gives them a time.
 
+## Schedule, Board, Capital, Focus and the Agent: a day plan
+
+"Plan my day" in Chat. The Agent asks Schedule for a plan, shows it, and saves it once the person agrees. Schedule owns the plan because
+it already knows the free time and has the fitting of "Fit my tasks" (`fitTasks.ts`); the plan is made by the code and not by the
+model, so breathing room, a break and "never over a meeting" hold whatever the model says. Capital's hours are taken time, and its
+backlog is offered beside the Board's tasks. Nothing is written to the Board or to Capital.
+
+- **The plan** (`schedule.day.plan.v1`, `dayPlan.ts` `planDay`) changes nothing. Tasks picked for the day or due by then are in it, the
+  other open ones are in `more`. Ten minutes stay free around everything, there is a break around noon, and at most four hours of tasks
+  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time.
+- **Saving it** (`schedule.day.save.v1`, `daySave.ts` `saveDay`) writes Only me events with `about` naming the task and `plan` on them,
+  as one change with one Undo. All or nothing: when something is at one of the times by now, nothing is saved.
+- **Planning again** is the same call. A block that still works stays. One that a meeting landed on, or that passed unfinished, or that
+  the person asked to change gets another time, and one whose task is done comes off.
+- **What it never moves**: only a block with `plan`, without people, that does not repeat can be moved or taken off (`isPlanBlock`).
+  Meetings, other events and time the person set aside in Schedule or Board themselves are refused by the save too, not only left out
+  of the plan. `plan` is dropped when the event gets copied, shared or people.
+- **Focus**: the plan names what `focus.session.start.v1` takes for the block that is on. The reminder of a plan's block has "Start
+  focus" (`focusCard.ts`), and "Start what you planned" in Focus sees these blocks as any other.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/daySources.ts` `readPlanSources` | each `schedule.day.plan.v1` | `teamboard.today.list.v1`, `teamboard.tasks.list.v1` (`{ limit }`, in a team also `assignee: "me"`), `capital.backlog.list.v1`, `capital.hour.list.v1` for the day | Schedule's worker, in memory | an app that does not answer is named in `trouble` and the plan is made without it | `apps/schedule/test/day-plan.test.ts` |
+| the same action, its answer | the person's Agent, or another app the person let call actions | the day's blocks, the tasks' titles, lengths and due dates, and what is there already by its title and times | the asker | the title of an Only me event is "A private event" unless the asker may read those; notes, links and people never. Titles are marked as other people's words | the same |
+| `schedule.day.save.v1` | the Agent, after the person's yes; Mini's own approval card stands before it | `{ date, blocks: [{ id?, task?, title, date?, start, minutes }], remove: [id] }` | Schedule, the Only me events only | which event is in the way is not said, only that something is. Refused for any id that is not a plan's block | `apps/schedule/test/day-save.test.ts` |
+
 ## The person's day on Mini's own screens
 
 In a personal workspace every event is an Only me event, so `schedule.events.list.v1`, which any app and Chat may call, says only "A

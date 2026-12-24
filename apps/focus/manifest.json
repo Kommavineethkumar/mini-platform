@@ -54,7 +54,7 @@
   "actions": [
     {
       "id": "focus.session.start.v1",
-      "title": "Session start",
+      "title": "Start a focus session",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -100,6 +100,7 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "card": { "undo": { "state": "undoable", "note": "You can stop it in Focus" } },
       "preview": {
         "kind": "text",
         "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
@@ -127,7 +128,7 @@
     },
     {
       "id": "focus.session.pause.v1",
-      "title": "Session pause",
+      "title": "Pause the focus session",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -154,7 +155,7 @@
     },
     {
       "id": "focus.session.resume.v1",
-      "title": "Session resume",
+      "title": "Go on with the focus session",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -181,7 +182,7 @@
     },
     {
       "id": "focus.session.complete.v1",
-      "title": "Session complete",
+      "title": "Finish the focus session",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -208,7 +209,7 @@
     },
     {
       "id": "focus.session.cancel.v1",
-      "title": "Session cancel",
+      "title": "Cancel the focus session",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
