@@ -18,7 +18,7 @@ import { dayAfter, dayStart, statusEntryId } from "../state/teamStatusLogic";
 import { must } from "../testSupport";
 import { AwayDialog } from "./AwayDialog";
 import { runCommand } from "./commands";
-import { PresenceStack } from "./PeopleHere";
+import { PresenceStack } from "./PresenceStack";
 import { StatusHint } from "./StatusHint";
 import { TeamActivity } from "./TeamActivity";
 
@@ -94,6 +94,8 @@ const open = async () => {
   await act(async () => { wirePeopleHere(); wireStatus(); wireDiscussions(); wireActivity(); render(h("div", {}, h(PresenceStack, {}), h(TeamActivity, {}), h(AwayDialog, {})), root); });
   await flush();
   await act(async () => { runCommand("openPeopleHere"); });
+  // The list is loaded when it is first opened.
+  await vi.waitFor(() => expect(document.querySelector(".people")).not.toBeNull());
   await flush();
 };
 const goAway = async (ready = "Out today, until tomorrow") => { await open(); await click("Say how you are"); await click(ready); for (let i = 0; i < 100 && beforeGo.value?.up === false; i++) await flush(); };
@@ -184,7 +186,7 @@ describe("before being away", () => {
 
 describe("after Going away", () => {
   const dialogAway = async (cover: string, save: string) => {
-    await open(); await click("Going away…");
+    await open(); await click("More for your team"); await click("Going away…");
     const who = must([...document.querySelectorAll<HTMLSelectElement>(".going-away select")].at(-1));
     await act(async () => { who.value = cover; who.dispatchEvent(new Event("change", { bubbles: true })); });
     await click(save);
