@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -240,6 +240,36 @@
       "handler": "worker"
     },
     {
+      "id": "reader.launcher.find.v1",
+      "title": "Find words in your PDFs in the launcher",
+      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's launcher, for the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "reader.widget.continue.v1",
       "title": "Continue reading widget",
       "input": {
@@ -258,6 +288,7 @@
     },
     {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "reader.cite.details.v1", "title": "Citation details of PDFs for Notes", "description": "The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. Answers only the Notes app acting for you; any other caller gets nothing. Never a document's text.", "input": {"type": "object", "properties": {"paths": {"type": "array", "items": {"type": "string"}, "maxItems": 100}}, "required": ["paths"]}, "output": {"type": "object", "properties": {"documents": {"type": "array"}}, "required": ["documents"]}, "sideEffect": "none", "handler": "worker"},
     {
       "id": "reader.open.v1",
       "title": "Open a PDF in the Reader",
@@ -284,6 +315,29 @@
         "template": "Opens {path} in the Reader at page {page}, or where you left off; the PDF open now is put away with its place kept"
       },
       "handler": "ui"
+    },
+    {
+      "id": "reader.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of reader.kept.list.v1 again, and with Labs: Study on, an excerpt's whole words, its PDF and page, and your note on it. Answers only the Notes app acting for you; any other caller gets item null. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "reader.info.v1",
@@ -519,6 +573,21 @@
         ],
         "mode": "screen",
         "action": "reader.launcher.continue.v1"
+      },
+      {
+        "id": "find",
+        "title": "Find words in your PDFs",
+        "subtitle": "Passages from the PDFs Reader has looked in",
+        "icon": "search",
+        "keywords": [
+          "search pdf",
+          "inside pdf",
+          "all pdfs",
+          "passage",
+          "quote"
+        ],
+        "mode": "screen",
+        "action": "reader.launcher.find.v1"
       }
     ]
   },
@@ -664,7 +733,7 @@
       "view": "main"
     }
   ],
-  "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }],
   "settings": [
     {
       "key": "copyParagraphs",
@@ -811,7 +880,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, and what you made from a PDF in another app, on this device"
     },
     {
       "id": "actions.invoke",
@@ -846,13 +915,17 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
     },
     {
       "id": "shell.sidebar",
       "create": "Open a PDF",
       "reason": "Show the PDFs you have open and the ones you pin in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "web.pdf",
+      "reason": "Save a PDF into the PDFs folder of your workspace when you choose Open in Reader in the Browser or Get this PDF here. Nothing else on the web or in your folders is reached, and no sign-in is sent"
     }
   ]
 }

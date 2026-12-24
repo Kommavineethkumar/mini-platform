@@ -11,6 +11,7 @@ import { hostRead } from "../ranged";
 import type { DocState, ReaderSession } from "../session";
 import { offerAction } from "../toastActions";
 import { moveBookmarks } from "../bookmarks";
+import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
 import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
@@ -129,6 +130,8 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const place = records.find((r) => r.path === from), here = records.find((r) => r.path === to);
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });
     const marks = await moveBookmarks({ kv: kv as PlaceKv, workspace: ws, account: mini.context?.account }, await pathId(from), await pathId(to)).catch(() => null);
+    // Some of what is kept stayed: the old path is still where its own details are.
+    const cited = carried.left ? null : await moveCite(kv, ws, from, to).catch(() => null);
     const before = await loadHome(kv, ws);
     // Some of it stayed: the old path is still where that is.
     if (!carried.left) await change(ws, (h) => relinked(h, from, to, Date.now()));
@@ -148,6 +151,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
       undo: async () => {
         await carried.undo();
         await marks?.undo();
+        await cited?.undo();
         await change(ws, (h) => unlinked(h, before, from, to));
         if (place) await api.saveProgress(from, place.page, place.pages, place.title, place.rotation).catch(() => undefined);
         if (page > 1 && session.state.path === to && session.state.page === page) session.goto(1);

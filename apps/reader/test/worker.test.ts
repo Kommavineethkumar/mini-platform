@@ -82,11 +82,11 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows and named actions of other apps", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "actions.invoke", "portal.api", "shell.views", "shell.sidebar"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows, named actions of other apps and saving one PDF from the web", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "actions.invoke", "portal.api", "shell.views", "shell.sidebar", "web.pdf"]);
     expect(manifest.capabilities[3]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
-    // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.
+    // Save PDF to Notes and Where you used this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[4]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[5]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
@@ -97,6 +97,8 @@ describe("manifest and code agree", () => {
     const apps = new URL("../../", import.meta.url), manifests = readdirSync(apps).map((app) => new URL(`${app}/manifest.json`, apps)).filter((file) => existsSync(file));
     const does = new Map(manifests.flatMap((file) => (JSON.parse(readFileSync(file, "utf8")) as { actions?: { id: string; sideEffect?: string }[] }).actions ?? []).map((a) => [a.id, a.sideEffect]));
     for (const id of actions) expect([id, does.get(id)]).toEqual([id, expect.stringMatching(/^(none|local|external)$/)]);
+    // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way to write files.
+    expect(manifest.capabilities[6]?.reason).toMatch(/when you choose/);
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
