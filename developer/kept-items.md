@@ -2,7 +2,7 @@
 
 Notes is the one place where a person sees and finds what every app keeps: their notes and clips, and also the Agent's memory and skills, the Browser's bookmarks, and whatever your app keeps. Your app keeps **owning and storing** its things. Notes only asks, shows rows, and opens a row in **your** app's own view. It never stores, indexes or copies them, and never hands them on.
 
-Apps that provide today: the Agent (Memory, private; Skills), the Browser (Bookmarks; Highlights), Portal (org, team and project documents, as the person may see them), the Reader (Recent PDFs, private; with Labs' Study on, Excerpts, private), Recipes (Recipes), Moldable (Notebook pages), Cookbook (Dishes), Flashcards (Flashcard decks), Belongings (Belongings, private) and Trips (Trips, private). The Vault never provides.
+Apps that provide today: the Agent (Memory, private; Skills), the Browser (Bookmarks; Highlights), Portal (org, team and project documents, as the person may see them), the Reader (Recent PDFs, private; with Labs' Study on, Excerpts, private), Recipes (Recipes), Moldable (Notebook pages), Cookbook (Dishes), Flashcards (Flashcard decks), Belongings (Belongings, private), Trips (Trips, private) and Canvas (Boards). The Vault never provides.
 
 `kept.items` v1 is an interface between apps (the rules in [Integrating with Mini](integrating.md) and the repository's `docs/INTEGRATION.md` apply). Unlike a frame link such as `voice.session`, it is **action-based**: you answer two read-only worker actions, and Notes calls them through Mini's dispatcher. Your app does not need to be open: the worker answers headlessly.
 
@@ -35,9 +35,9 @@ Input: `{ source?: string, query?: string, limit?: integer 1..100 (default 50), 
 
 **`<ns>.kept.about.v1`**
 
-Input: `{ subject: { kind: "page" | "chat" | "document"; url?: string; chatId?: string; path?: string; title?: string }, limit?: integer 1..50 }`
+Input: `{ subject: { kind: "page" | "chat" | "document"; url?: string; chatId?: string; path?: string; title?: string }, limit?: integer 1..50, source?: string }`
 
-Output: `{ sections: { id: string; label: string; total: number; items: KeptItem[] }[] }`, only the sections that hold something. A subject you know nothing about answers `{ sections: [] }`, never an error. Read the subject with `parseKeptSubject(input.subject)`: it returns null for anything unusable, and then you answer `{ sections: [] }`.
+Output: `{ sections: { id: string; label: string; total: number; items: KeptItem[]; uses?: true }[], partial?: true }`, only the sections that hold something. A subject you know nothing about answers `{ sections: [] }`, never an error. Read the subject with `parseKeptSubject(input.subject)`: it returns null for anything unusable, and then you answer `{ sections: [] }`.
 
 ### Shapes
 
@@ -81,6 +81,20 @@ Input: `{ source: string, id: string }` (one of your rows; read it with `parseKe
 
 Apply exactly the rule your list applies: a caller that would not see the row in your list gets `{ item: null }`, the same answer as an id that never existed, so nothing can be learned by asking. Declare `"features": ["list", "about", "item"]` and `"version": "1.1.0"`. Notes checks the answer with `parseKeptDetail` (an `item` whose source or id is not the one asked for counts as `null`). Without this action, Notes shows the row's own fields.
 
+### 4. Optionally, what was made from a page or a PDF (1.2)
+
+When the subject is a web page or a PDF, Notes also sends `source`: the place as a `sourceKey` (`page:example.com/a?id=2`, `document:papers/a.pdf`). If your app keeps where things came from (a `SourceRef`, `docs/design/sources.md`), answer with the things made from that place as one more section, marked `uses: true`. Notes puts those first and counts them with its own notes: "Used in 6 places".
+
+```ts
+const place = parseKeptPlace(input.source);                       // null: it names no page or PDF, so leave the section out
+const mine = things.filter((t) => atKeptPlace(t.source, place));  // no `URL` needed, so a worker can ask
+```
+
+* One row for each thing a person would open (a board, a chat), with a short excerpt as its `snippet`, and an `open` that leads to the exact place in it.
+* Answer from what is stored, in under two seconds (Notes waits 2.5). If you stop before you have looked through everything, say `partial: true`; Notes tells the person that older things may be missing.
+* Everything in "Rules for providers" holds. Canvas and the Agent answer this to Notes' own call for the person alone (`isNotesActor`), and only for the workspace the call is made in.
+* Nothing is asked about a private tab: the Browser never opens the panel for one.
+
 ## What Notes does with your answer
 
 Notes checks every answer at the boundary with `parseKeptList` and `parseKeptAbout`. They never throw, and they are strict so that a provider bug cannot break Notes or mislead the person:
@@ -96,6 +110,7 @@ Notes checks every answer at the boundary with `parseKeptList` and `parseKeptAbo
 | source `private` | anything but absent or `false` reads as private (a lock shown by mistake costs nothing) |
 | source `id`, `label` | the source is **dropped** |
 | section `id`, `label`, or no usable item | the section is **dropped** |
+| section `uses`, answer `partial` | **left out** unless exactly `true` |
 | counts | at most 16 sources, 100 list items (or what was asked), 16 sections, 50 items per section (or what was asked); a repeated id is dropped; `total` is never fewer than the rows kept |
 
 Text is cleaned of control characters and of invisible direction marks (bidi overrides and isolates, zero-width characters), and white space is folded to single spaces. Markup is kept as text and drawn as text.

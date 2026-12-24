@@ -159,7 +159,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Notes about this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
 
 ## Several PDFs at once
 
@@ -186,7 +186,7 @@ The toolbar keeps the everyday controls; the rest moved, and stays reachable by 
 * **View menu → Appearance.** Scroll, Side by side (was `Spreads`), Rotate, and under More options the Hand tool and Show as.
 * **HDR → Appearance › More options › Extra contrast** (was `HDR contrast`; `H` still turns it on and off).
 * **Zoom percents → Zoom › Other sizes…** The zoom menu opens on Fit width, Fit page and Actual size.
-* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Notes about this PDF (was
+* **Rare More rows → More › More…** Print, Present, saved places, Save PDF to Notes, Where you used this PDF (was
   `Kept about this PDF`), Properties and Keyboard shortcuts.
 * **Find options** show once the field has text. **Results** shows once there is a query.
 * **Start screen:** the workspace path field and Keyboard shortcuts are under More options.

@@ -157,7 +157,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
-  { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
+  { id: KEPT_ABOUT_ITEM, label: "Where you used this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
