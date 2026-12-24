@@ -413,6 +413,8 @@ button, input, textarea, select {
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity: var(--op-disabled)}
 .chip{--chip-fill:var(--c-chip-c, var(--fill2));--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
+/* A chip that is a button drops the browser's own bevelled border (an app that draws one of its own still wins). */
+:where(button.chip){border:0}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
@@ -652,6 +654,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
    outlined in Highlight under forced colours (below). */
 :where(.mini-subnav-items) > .row { margin: 0 var(--sp-15); width: calc(100% - var(--sp-3)); border: 0; text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-regular); background: transparent; }
 .mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
+/* A count at the end of a row: as tall as it is wide for one digit, so "3" sits in a circle and "12" in a pill (it was a flat bar 11 px high). */
+.mini-subnav-n { flex: none; box-sizing: border-box; min-width: calc(16px * var(--text-scale)); padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: calc(16px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
 .mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
 .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }

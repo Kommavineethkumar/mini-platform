@@ -628,7 +628,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               tabIndex={roving ? (it.value === stop ? 0 : -1) : undefined}>
               <span class="mini-subnav-ic"><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num mini-subnav-n">{it.right}</span>}
             </button>
           ),
         )}

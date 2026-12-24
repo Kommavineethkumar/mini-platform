@@ -160,3 +160,22 @@ describe("Segmented when its items resize", () => {
     expect(thumb().style.transform).toBe("translateX(71px)");
   });
 });
+
+describe("Field with an error", () => {
+  it("leaves its ring to the stylesheet, so the focus ring can replace the red one while the person types", () => {
+    mount(<Field label="Email" value="nope" error="Enter a valid email" />);
+    expect(one<HTMLInputElement>("input").getAttribute("aria-invalid")).toBe("true");
+    expect(one<HTMLInputElement>("input").style.boxShadow).toBe("");
+    const controls = readFileSync("src/controls.css", "utf8");
+    // The focus rule comes last, after the 1x form of the red ring, at the same weight or more.
+    expect(controls.indexOf('.inp[aria-invalid="true"]:focus {')).toBeGreaterThan(controls.lastIndexOf('.inp[aria-invalid="true"], .mini-color'));
+  });
+});
+
+describe("SubNav count", () => {
+  it("is the shared count pill, drawn by its class", () => {
+    mount(<SubNav items={[{ value: "a", label: "Requests", icon: "inbox", right: 3 }]} value="a" onChange={() => {}} />);
+    expect(one<HTMLElement>(".mini-subnav-n").textContent).toBe("3");
+    expect(one<HTMLElement>(".mini-subnav-n").getAttribute("style")).toBeNull();
+  });
+});
