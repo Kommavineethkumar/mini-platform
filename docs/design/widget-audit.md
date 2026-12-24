@@ -11,7 +11,7 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | App | Before | Now | Widget ids | Sizes (default) | Placements | Privacy | Preview | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `agent` | 3 | 3 | `runs`, `needs-you`, `bots` | s m l (m); `bots` s m | sidebar, dashboard | private (default) | list x3 | Covered. No persisted spend or background-task count a worker can read, so no extra. |
-| `browser` | 0 | **2** | `tabs`, `recent` | s m l (m) | sidebar, dashboard | private | list x2 | Filled from kv `browser.tabs`, `browser.history`, `browser.bookmarks`. Private tabs (`browser.private`) are never read. |
+| `browser` | 0 | **3** | `tabs`, `recent`, `read-later` | s m l (m) | sidebar, dashboard | private | list x3 | Filled from kv `browser.tabs`, `browser.closed` (only whether one is kept), `browser.history`, `browser.bookmarks`. Private tabs (`browser.private`) and pages saved from them are never read or shown. `tabs` opens a tab, brings a snoozed one back early and reopens the last closed one; `read-later` (2026-12-24) lists the "Read later" bookmarks folder, takes a pasted link and ticks a page off with Undo. Its buttons are worker actions, so they work with the Browser closed. |
 | `browser-chromium` | 0 | 0 | none | | | | | **Infrastructure, none by design.** A Chromium engine pack for developers (one view, no data of its own); the Browser app owns tabs and history. A widget would only repeat the Browser's. |
 | `builder` | 0 | **1** | `drafts` | s m l (m) | sidebar, dashboard | private | list | Filled from `builder:projects:v2` and `project:<id>`. No "last build": the Builder keeps no record of an export. Readiness is not shown (it needs the blueprint templates, too heavy for a widget run). |
 | `canvas` | 0 | **1** | `boards` | s m (s) | sidebar, dashboard | private | list | Filled from the collab room's kv keys. Canvas has one canvas per scope (personal, team, project), not a board list, so the rows are those scopes with shape counts and last edit; shape text is never shown. |
@@ -43,8 +43,9 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 
 | Widget | `needs` | Real source | Redaction |
 | --- | --- | --- | --- |
-| `browser/tabs` | `storage.kv` | `browser.tabs` (never `browser.private`) | rows `private: true`; the count and glance survive |
+| `browser/tabs` | `storage.kv` | `browser.tabs` (never `browser.private`), `browser.closed` (is it empty) | rows `private: true`; the count and glance survive |
 | `browser/recent` | `storage.kv` | `browser.history`, `browser.bookmarks` | rows `private: true` |
+| `browser/read-later` | `storage.kv` | `browser.bookmarks`, the folder "Read later" | rows `private: true`; the glance is a count |
 | `builder/drafts` | `storage.kv` | `builder:projects:v2`, up to 5 `project:<id>` | names `private: true` |
 | `canvas/boards` | `storage.kv` | `collab/v1/p/canvas/e/*`, `collab/v1/t/<scope>/canvas/e/*` (at most 120 entries a board) | counts and times only |
 | `editor/project` | `host.fs` | `stat` and `list` of the workspace root (at most 60 folders, 3000 entries, depth 6; skips dot folders and build output) | paths `private: true` |
@@ -61,4 +62,4 @@ Every `needs` is a subset of the app's own capabilities; no capability was added
 ## Not done
 
 * `builder`: last build and readiness (the app keeps no build record; readiness is too heavy for a widget run).
-* Shape variety: nearly every preview is a `list`. `metric`, `progress`, `timeline` and `chart` draw very well in the glass preset; a later pass can give `browser/tabs` a metric headline, `builder/drafts` a progress ring, and so on. It does not change the data actions' contract.
+* Shape variety: nearly every preview is a `list`. `metric`, `progress`, `timeline` and `chart` draw very well in the glass preset; a later pass can give `builder/drafts` a progress ring, and so on. It does not change the data actions' contract.

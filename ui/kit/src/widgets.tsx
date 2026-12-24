@@ -281,6 +281,8 @@ function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: numbe
   const all = d.items ?? [];
   const items = all.slice(0, max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
+  // `value` is the whole count when an app sends only the first rows of a long list.
+  const more = Math.max(all.length, typeof d.value === "number" ? d.value : 0) - items.length;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
@@ -293,7 +295,7 @@ function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: numbe
           {it.action && !isTick(it.action) && <ActionBtn a={it.action} act={act} />}
         </li>
       ))}
-      {all.length > items.length && <li class="wv-li wv-more-li"><More n={all.length - items.length} /></li>}
+      {more > 0 && <li class="wv-li wv-more-li"><More n={more} /></li>}
     </Tag>
   );
 }

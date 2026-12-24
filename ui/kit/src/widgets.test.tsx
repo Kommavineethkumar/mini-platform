@@ -92,6 +92,8 @@ describe("rich slots and hidden rows", () => {
     render(<WidgetCard size="m" title="Rows" data={many} />, root);
     expect(root.querySelectorAll(".wg-solid .wv-title")).toHaveLength(3);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+6 more");
+    render(<WidgetCard size="m" title="Rows" data={{ ...many, value: 40 }} />, root);
+    expect(root.querySelector(".wv-more")?.textContent).toBe("+37 more");
     render(<WidgetBody data={{ kind: "table", columns: ["A"], rows: [[1], [2], [3], [4]] }} size="m" />, root);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+1 more");
   });
