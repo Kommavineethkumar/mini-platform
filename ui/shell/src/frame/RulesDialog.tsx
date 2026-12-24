@@ -6,6 +6,7 @@ import type { CollabScope } from "@mini/types";
 import { RULES_MAX, missingIn, ruleWords, startsWithTask, stepsFor, undoable, withNames, type Rule, type Run } from "@mini/types/teamRules";
 import { openItemOf } from "../state/itemDiscussions";
 import { choices, dayChoices, draftOf, eventDay, hourChoices, ideas, labelChoices, maySay, newDraft, newStep, ruleOf, sameDraft, typedLabel, typedText, typedTitle, withOn, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
+import { placesNear } from "../state/ruleElsewhere";
 import { placeName, placeWord } from "../state/starters";
 import { toast } from "../state/store";
 import { closeRules, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
@@ -13,6 +14,7 @@ import { dropRule, keepRule, readLabels, readRules, rulesForMe, turnRule, undoRu
 import { undoRun } from "../state/teamRulesRun";
 import { focusFrontView } from "./focusReturn";
 import { LookOnly } from "./LookOnly";
+import { RulesTake } from "./RulesTake";
 import "./rules.css";
 
 export function RulesDialog() {
@@ -26,7 +28,7 @@ const onFor = (on: On): string => `The rule is on, for ${on === "late" ? "what b
 function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
   const place = placeName(scope), word = placeWord(scope), may = scope.capabilities.canWrite;
   const [read, setRead] = useState<Rules | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0), [tab, setTab] = useState<"rules" | "did">(did ? "did" : "rules");
-  const [form, setForm] = useState<{ was: Rule | null; from: Draft; draft: Draft } | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
+  const [form, setForm] = useState<{ was: Rule | null; from: Draft; draft: Draft } | null>(null), [taking, setTaking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef("");
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const again = async () => { const r = await readRules(scope).catch(() => null); if (live.current && r) setRead(r); return r; };
@@ -58,6 +60,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
   const write = (was: Rule | null, draft: Draft) => { setError(undefined); go.current = ".rules-when select"; setForm({ was, from: draft, draft }); };
   const back = () => { setError(undefined); go.current = form?.was ? `[data-rule="${form.was.id}"] h3` : ""; setForm(null); };
 
+  if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
     const all = choices(read.place, form.was), made = ruleOf(form.draft, all), changed = !sameDraft(form.draft, form.from);
     return (
@@ -75,6 +78,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
     );
   }
   const full = (read?.rules.length ?? 0) >= RULES_MAX;
+  const from = may && !full && placesNear(scope).length > 0 && <Button class="rules-out rules-from" size="sm" kind="ghost" icon="copy" disabled={busy} onClick={() => { setError(undefined); setTaking(true); }}>Use rules from another place…</Button>;
   return (
     <Dialog class="rules" title={`Team rules in ${place}`} sub="When somebody does one thing, Mini does the next one for them." width={600} onClose={busy ? undefined : closeRules} footer={<>
       <Button onClick={closeRules} disabled={busy}>Close</Button>
@@ -97,6 +101,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
                 <ul class="rules-ideas">{ideas(read.place).map((i) => <li key={i.title}><ListRow size="lg" icon="zap" title={i.title} sub={i.sub} onClick={() => write(null, i.draft)} /></li>)}</ul>
               </div>
             ) : <Empty icon="zap" title="No rules here yet" sub="Nothing happens by itself in this place." />}
+            {from}
             {may ? read.rules.length > 0 && <Checkbox checked={!read.off} disabled={busy} label="Run these rules for what I do" sub="A rule runs in your Mini and as you, so it does only what you may do yourself." onChange={(on) => void act(async () => { await rulesForMe(scope, on); return undefined; }, "", ".rules-box > .mini-check input")} />
               : <LookOnly scope={scope}>{`People who can change this ${word} set its rules. Nothing runs for what you do.`}</LookOnly>}
           </>}

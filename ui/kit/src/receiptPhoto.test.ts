@@ -23,7 +23,7 @@ describe("Add from a receipt, with a PDF", () => {
   });
   it("is known by its name when the system gives no type", async () => {
     const { send } = await pick(new File(["%PDF"], "BILL.PDF"));
-    expect(send.mock.calls[0]![0].data.attachments[0].kind).toBe("file");
+    expect(send.mock.calls[0][0].data.attachments[0].kind).toBe("file");
   });
   it("says what to do with one that is too large", async () => {
     const { send, fail } = await pick(new File([new Uint8Array(1_600_000)], "big.pdf", { type: "application/pdf" }));

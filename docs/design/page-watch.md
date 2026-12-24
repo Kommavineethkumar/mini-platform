@@ -17,7 +17,7 @@ monthly, and notifies on a match ([Apple's guide](https://support.apple.com/guid
 | --- | --- |
 | Every sentence goes to Apple Intelligence: some languages, some regions, daily limits | "When it says “Sold out”" and "when anything changes" are checked on the computer, with no model, in any language. Only words that need a reader go to one, the person's own, and only after a yes |
 | The alert says that an update was found | The alert quotes the line that made it true and opens the page at it |
-| No history of what changed | The last 40 checks are kept, with the lines that were new and gone |
+| No history of what changed | A timeline of up to 100 versions, any two compared ([watch-history.md](watch-history.md)), and the last 40 checks |
 | Apple's guide does not say what happens when a page needs a sign-in or stops answering | Every failure has a reason in plain words and one thing to do; one notice, however many pages it hit; and every watch says when its page was last really read |
 | No published end for a forgotten watch | Every watch has a last day (90 days unless chosen), and says when it ends |
 | Once an hour at most | Every 15 minutes at most |
@@ -129,7 +129,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
-| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too, its history included |
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
@@ -325,6 +325,9 @@ is waited for and how often, and how it goes; the page's own words stand in quot
 about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
 A check never moves a row. A search comes with more than eight.
 
+**Changes over time**, in each row's menu, is how that page has changed: a timeline in words, any two versions compared, and what is kept
+of it ([watch-history.md](watch-history.md), `ui/WatchHistory.tsx`).
+
 **Pages you visit.** The last part of the page is one switch, **Show what changed since your last visit** (`ui/VisitedChanges.tsx`, the
 setting `labsLookAgain`; before that it was What changed on a page in Labs). A watched page is one Mini checks by itself; this is for
 the pages a person opens themselves: when they come back, the address bar says what is new, and the changes open under it, with
@@ -399,8 +402,23 @@ From a review of every way Mini opens or passes on a page by itself:
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
   page, which is private, and refuses a `create` with `stayOut`. A page of a watch
-  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Still open: a public name
-  that resolves to a private address, and what a page loads into itself.
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included.
+* **Connections of the hidden page** go through a way out of its own that lives as long as the page (`engines/guarded_way.rs`): it looks the
+  name up, leaves out private addresses and connects to the address it looked at. So a public name that leads to the person's own network
+  reaches nothing, and pictures, scripts and requests of the page are held to it too, and to the sites the organisation blocks. An agent's list
+  of sites and `https` only are asked of pages and frames, not of what they are made of: a shop's pictures come from elsewhere.
+
+  | Where | Addresses of pages and frames | Every connection |
+  | --- | --- | --- |
+  | Built-in engine, Linux | yes, tried | yes, tried |
+  | Built-in engine, macOS | yes, not tried | no: WKWebView takes a way out only from macOS 14, never tried here |
+  | Built-in engine, Windows | yes, not tried | no: WebView2 takes one for all pages together |
+  | Chromium pack, Linux | yes, tried | yes, tried |
+  | Chromium pack, macOS | yes, not tried | yes, not tried; not when the system names a proxy |
+  | Chromium pack, Windows | yes, not tried | no: whether the network has a proxy cannot be told |
+
+  Behind a proxy (the environment's, or the desktop's own settings) the page keeps the engine's own way out, on every system: the proxy looks
+  names up, so there the check is left to it. Peer-to-peer connections of a page (WebRTC) do not go this way.
 * The same review found nothing to change in these: a recipe that a page started may not put the page's words into a command, and a Bot gets
   them marked as somebody else's; a notice's words are kept nowhere; `web.pdf` asks the organisation's rules again at each redirect; saving
   a page's files and page checks ask them of every address they open.

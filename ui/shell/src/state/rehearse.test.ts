@@ -35,7 +35,7 @@ describe("a pack's welcome block", () => {
 });
 
 describe("a theme file with a welcome", () => {
-  const file = (welcome: unknown) => { const f = packFile(BUILTIN_PACKS[0]!) as { kind: string; theme: Record<string, unknown> }; return { ...f, theme: { ...f.theme, id: "acme", name: "Acme", welcome } }; };
+  const file = (welcome: unknown) => { const f = packFile(BUILTIN_PACKS[0]) as { kind: string; theme: Record<string, unknown> }; return { ...f, theme: { ...f.theme, id: "acme", name: "Acme", welcome } }; };
   it("is read, written back by packFile, and an unknown step refuses the whole file", () => {
     const r = parseThemePack(file({ title: "Welcome to Acme", steps: ["agent", "palette"] }));
     if (!r.ok) throw new Error(r.errors.join("; "));
@@ -79,7 +79,7 @@ describe("rehearsals on the screen", () => {
   it("the second pane lands in the right half of the pane in front, and the hand starts at the step", () => {
     const r = rehearsalFor("split", scene);
     expect(r.path[0]).toEqual(scene.from);
-    const g = r.ghosts[0]!;
+    const g = r.ghosts[0];
     expect(g.box.x).toBeGreaterThan(240 + 1160 / 2);
     expect(g.box.x + g.box.w).toBeLessThanOrEqual(240 + 1160);
   });
@@ -87,7 +87,7 @@ describe("rehearsals on the screen", () => {
     const r = rehearsalFor("palette", scene, "⌘K");
     expect(r.path).toEqual([]);
     expect(r.keys).toBe("⌘K");
-    expect(r.ghosts[0]!.box).toEqual(paletteBox(scene.window));
+    expect(r.ghosts[0].box).toEqual(paletteBox(scene.window));
   });
   it("the hand walks to the Agent's own button when the sidebar has one, and somewhere sensible when it does not", () => {
     expect(rehearsalFor("agent", scene).path[1]).toEqual({ x: 26, y: 874 });

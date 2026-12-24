@@ -269,7 +269,7 @@ async function digest(i: Input, c: WorkerCtx) {
   const cat=e.category || "Uncategorised"; const row=byCat.get(cat) ?? {category:cat,count:0,minutes:0}; row.minutes+=e.focusedMin; row.count++; byCat.set(cat,row);
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
- let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
+ let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n].completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
  const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
  return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }

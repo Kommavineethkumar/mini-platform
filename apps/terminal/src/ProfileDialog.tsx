@@ -31,6 +31,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   };
   const [edit, showEdit] = useState<Draft | null>(null);
   const draft = useRef<Draft | null>(null);
+  /** The form as it opened: what was not changed is not lost. */
+  const opened = useRef("");
   const composing = useRef(false);
   const setEdit = (next: Draft | null) => {
     if (next === null) composing.current = false;
@@ -40,7 +42,10 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   const beginEdit = (id?: string) => {
     if (closed.current || saving.current || draft.current) return;
     const profile = id === undefined ? { ...DEFAULT_PROFILE, id: "", name: "" } : currentList.current.find(p => p.id === id);
-    if (profile) setEdit(toDraft(profile));
+    if (!profile) return;
+    const next = toDraft(profile);
+    opened.current = JSON.stringify(next);
+    setEdit(next);
   };
   const remove = (id: string) => {
     if (draft.current) return;
@@ -91,9 +96,10 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     closed.current = true;
     props.onClose();
   };
+  const complete = (d: Draft) => !!d.name.trim() && (d.host === null || isSshHost(d.host.trim()));
   const commit = () => {
     const reviewed = draft.current;
-    if (!reviewed || composing.current) return;
+    if (!reviewed || composing.current || !complete(reviewed)) return;
     const { host } = reviewed;
     const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim(), props.os), cwd: "" };
     const p = readProfile({ ...reviewed, ...target, id: reviewed.id || `p${Date.now().toString(36)}`, env: parseEnv(reviewed.env) });
@@ -113,14 +119,16 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
 
   return (
     <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile; values stay on this computer, so don't put passwords in them." width={560}
-      onClose={() => finish(false)}
+      typed={[list, edit && JSON.stringify(edit) !== opened.current ? edit : null]} onClose={() => finish(false)}
       footer={edit
-        ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim() || (edit.host !== null && !isSshHost(edit.host.trim()))}>Keep</Button></>
+        ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!complete(edit)}>Keep</Button></>
         : <><Button disabled={busy} onClick={() => beginEdit()}>New profile</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={() => void finish(false)}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void finish(true)}>{busy ? "Saving…" : "Save"}</Button></>}
     >
       {saveFailed && <p role="alert">Couldn’t save Terminal profiles. Your edits are still here. Try saving again.</p>}
       {edit ? (
-        <div ref={body} class="pform" onCompositionStart={() => { composing.current = true; }}>
+        // biome-ignore lint/a11y/noStaticElementInteractions: it hears Enter on its way out of the one-line fields inside
+        <div ref={body} class="pform" onCompositionStart={() => { composing.current = true; }}
+          onKeyDown={(e) => { if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement) || e.isComposing || e.keyCode === 229) return; e.preventDefault(); if (!e.repeat) commit(); }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
           {!edit.id && (
             <label class="pfield"><span>Runs on</span>

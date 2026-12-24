@@ -40,17 +40,17 @@ function turnStarts(items: readonly ConvItem[], history: readonly ModelMessage[]
   const out = new Map<number, number | undefined>();
   let h = starts.length - 1;
   for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i]!;
+    const it = items[i];
     if (it.kind !== "user") continue;
     const want = it.text.trim();
-    while (h >= 0 && want && !messageText(history[starts[h]!]!).includes(want)) h--;
+    while (h >= 0 && want && !messageText(history[starts[h]]).includes(want)) h--;
     out.set(i, h >= 0 ? starts[h] : undefined);
     if (h >= 0) h--;
   }
   return out;
 }
 
-const SUMMARY_HEAD = summaryMessage("").split("\n")[0]!;
+const SUMMARY_HEAD = summaryMessage("").split("\n")[0];
 
 type Cut = { ok: true; items: ConvItem[]; history: ModelMessage[] } | { ok: false; reason: string };
 
@@ -67,7 +67,7 @@ function cutThread(conv: Conversation, end: number): Cut {
   if (at === undefined) return { ok: false, reason: "compacted" };
   const history = clone(conv.history.slice(0, at));
   if (at === 0) {
-    const summary = blocksOf(conv.history[0]!).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
+    const summary = blocksOf(conv.history[0]).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
     // The next message is merged into this one (appendUser), the way compaction merged the summary into its turn.
     if (summary) history.push({ role: "user", content: [{ type: "text", text: summary.text }] });
   }
@@ -84,7 +84,7 @@ const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it)
 
 /** Where a cut for `itemId` ends (exclusive): before a person's message unless `includeItem`, after a run or note. */
 function cutEnd(conv: Conversation, idx: number, includeItem: boolean | undefined): number {
-  const it = conv.items[idx]!;
+  const it = conv.items[idx];
   if (it.kind === "user") {
     if (!includeItem) return idx;
     // Its whole turn: the message and what followed it up to the next message.
@@ -151,9 +151,9 @@ function pruneBranches(conv: Conversation): void {
   while (list.length > MAX_BRANCHES) {
     let oldest = -1;
     for (let i = 0; i < list.length; i++) {
-      const b = list[i]!;
+      const b = list[i];
       if (b.id === conv.activeBranchId || b.id === MAIN_BRANCH_ID) continue;
-      if (oldest < 0 || b.updatedAt < list[oldest]!.updatedAt) oldest = i;
+      if (oldest < 0 || b.updatedAt < list[oldest].updatedAt) oldest = i;
     }
     if (oldest < 0) break;
     list.splice(oldest, 1);
@@ -170,7 +170,7 @@ function pruneBranches(conv: Conversation): void {
 export function ensureMainBranch(conv: Conversation, now = Date.now()): BranchInfo {
   if (conv.branches?.length) {
     const main = conv.branches.find((b) => b.id === MAIN_BRANCH_ID);
-    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]!).id;
+    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]).id;
     return main ?? conv.branches.find((b) => b.id === conv.activeBranchId)!;
   }
   const main: BranchInfo = { id: MAIN_BRANCH_ID, label: "Main", createdAt: conv.createdAt, updatedAt: now, items: [], history: [] };
@@ -192,7 +192,7 @@ export function branchFromItem(conv: Conversation, itemId: string, opts: { label
   const idx = conv.items.findIndex((it) => it.id === itemId);
   if (idx < 0) return { ok: false, reason: "not_found" };
   const now = opts.now ?? Date.now();
-  const item = conv.items[idx]!;
+  const item = conv.items[idx];
   const cut = cutThread(conv, cutEnd(conv, idx, opts.includeItem));
   if (!cut.ok) return cut;
   ensureMainBranch(conv, now);
@@ -373,7 +373,7 @@ export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
 /** The checkpoint taken when a run started (the newest, if there are several). */
 export function findCheckpointForItem(conv: Conversation, runId: string): RunCheckpoint | undefined {
   const list = conv.checkpoints ?? [];
-  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.runId === runId) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].runId === runId) return list[i];
   return undefined;
 }
 
