@@ -377,11 +377,13 @@ describe("installDismissWatch", () => {
 // The cue sheet's ⌘⇧G and the Commons' ⌘⇧H (labs.cuesheet, labs.commons): forwarded only the ones the shell says it keeps here.
 describe("labKeyOf", () => {
   const k = (code: string, over: Partial<KeyboardEvent> = {}) => ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, ...over });
-  it("names the two lab keys by their physical key, with the platform's modifier and Shift", () => {
+  it("names the lab keys by their physical key, with the platform's modifier and Shift", () => {
     expect(labKeyOf(k("KeyG", { metaKey: true }), true)).toBe("Mod+Shift+G");
     expect(labKeyOf(k("KeyH", { metaKey: true }), true)).toBe("Mod+Shift+H");
     expect(labKeyOf(k("KeyG", { ctrlKey: true }), false)).toBe("Mod+Shift+G");
     expect(labKeyOf(k("KeyH", { ctrlKey: true }), false)).toBe("Mod+Shift+H");
+    expect(labKeyOf(k("KeyD", { metaKey: true }), true)).toBe("Mod+Shift+D");
+    expect(labKeyOf(k("KeyD", { ctrlKey: true }), false)).toBe("Mod+Shift+D");
   });
   it("is nothing without Shift, with Alt, with the other platform's modifier or with both, or for another key", () => {
     expect(labKeyOf(k("KeyG", { metaKey: true, shiftKey: false }), true)).toBeNull();
@@ -390,6 +392,8 @@ describe("labKeyOf", () => {
     expect(labKeyOf(k("KeyG", { metaKey: true }), false)).toBeNull();
     expect(labKeyOf(k("KeyG", { metaKey: true, ctrlKey: true }), true)).toBeNull();
     expect(labKeyOf(k("KeyK", { metaKey: true }), true)).toBeNull();
+    // Plain ⌘D is a common key of apps' own (duplicate, bookmark): never the desk's.
+    expect(labKeyOf(k("KeyD", { metaKey: true, shiftKey: false }), true)).toBeNull();
   });
   it("accepts only its own names, none of them reserved shortcuts", () => {
     for (const key of LAB_KEYS) { expect(isLabKey(key)).toBe(true); expect(isShellKey(key)).toBe(false); }
@@ -422,6 +426,12 @@ describe("installLabKeys", () => {
     expect(press("KeyH")).toBe(true);
     expect(press("KeyG")).toBe(false); // not kept here (its lab is off, or the app uses it): the app's own
     expect(posts).toEqual([{ type: "shell.labkey", payload: { combo: "Mod+Shift+H" } }]);
+  });
+  it("forwards ⌘⇧D for the desk, and leaves an app's own ⌘D alone", () => {
+    const { posts, press } = setupLab(["Mod+Shift+D"]);
+    expect(press("KeyD", { shiftKey: false })).toBe(false);
+    expect(press("KeyD")).toBe(true);
+    expect(posts).toEqual([{ type: "shell.labkey", payload: { combo: "Mod+Shift+D" } }]);
   });
   it("leaves the app first claim: a key it took, a script's press, a composing press; one message for a held key", () => {
     const { posts, press, handlers } = setupLab(["Mod+Shift+G", "Mod+Shift+H"], false);

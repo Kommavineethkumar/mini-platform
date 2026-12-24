@@ -180,7 +180,8 @@ export function miseApps(l: SavedLayout, appName: (appId: string) => string): st
 function eventProposals(i: MiseInput): MiseProposal[] {
   const out: MiseProposal[] = [];
   for (const e of i.events) {
-    if (!e.title.trim() || e.start > i.now + LEAD_MS || e.start < i.now - LATE_MS) continue;
+    // A private event is not named on the start page, and its title would be searched for on screen: never offered.
+    if (e.private || !e.title.trim() || e.start > i.now + LEAD_MS || e.start < i.now - LATE_MS) continue;
     const room = i.rooms.find((r) => titleFitsRoom(e.title, r.name));
     const layout = room?.layout ?? eventLayout(e, i.available);
     if (!layout) continue;
@@ -244,6 +245,12 @@ export function snoozeMise(s: MiseState, p: Pick<MiseProposal, "key" | "until">,
   const base = pruneMise(s, now);
   return { ...base, snoozed: { ...base.snoozed, [p.key]: p.until } };
 }
+/** Take a "Not now" back, unless a newer one has replaced it. */
+export function unsnoozeMise(s: MiseState, p: Pick<MiseProposal, "key" | "until">): MiseState {
+  if (s.snoozed[p.key] !== p.until) return s;
+  const { [p.key]: _gone, ...snoozed } = s.snoozed;
+  return { ...s, snoozed };
+}
 /** "Never for this": not for this event title, or this room, again. */
 export const neverMise = (s: MiseState, rule: string): MiseState => ({ ...s, never: [...s.never.filter((r) => r !== rule), rule].slice(-MAX_NEVER) });
 /** Take a "Never for this" back. */
@@ -260,6 +267,20 @@ export function parseMise(raw: unknown): MiseState {
   const never = Array.isArray(o.never) ? o.never.filter((r): r is string => typeof r === "string" && r.length > 0 && r.length <= 300).slice(-MAX_NEVER) : [];
   return { snoozed, never };
 }
+
+/**
+ * Is this a personal workspace, by Schedule's own rule (apps/schedule/src/widgets.ts `isPersonalContext`)? Unknown (nothing
+ * loaded yet) is no.
+ */
+export const isPersonalWorkspace = (c: { account?: string; workspace: string } | null | undefined): boolean => !!c && (!c.account || !c.workspace || c.workspace.startsWith("local:"));
+
+/**
+ * The events as the start page may name them. Schedule marks every event of a personal workspace `private`, because only this
+ * person ever sees it, so there the mark sets nothing apart and is let go: the start page shows no event at all while Mini is
+ * locked, presenting or someone may be looking. Beside a team's schedule the mark is an "Only me" event, and stays.
+ */
+export const nameableEvents = (events: readonly MiseEvent[], personal: boolean): readonly MiseEvent[] =>
+  (personal ? events.map((e) => { if (!e.private) return e; const { private: _p, ...rest } = e; return rest; }) : events);
 
 /** Schedule's "Up next" widget data as events. Rows without a title or a time are skipped. */
 export function eventsFromWidget(data: unknown): MiseEvent[] {

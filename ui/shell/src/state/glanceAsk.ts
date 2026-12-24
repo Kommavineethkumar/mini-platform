@@ -3,7 +3,7 @@
 // more than the command bar can. An answer can take minutes: the press is taken at once and what happens next is published in the glance
 // model. Pure of signals and of the host: glanceBoot.ts hands both in.
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
-import { GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade, type GlanceTurn } from "./glanceChat";
+import { closeOpenMarks, GLANCE_TURNS_MAX, type GlanceAskTo, type GlanceBot, type GlanceChat, type GlanceMade, type GlanceTurn } from "./glanceChat";
 import { markOf, type GlanceFile } from "./glanceFiles";
 import { parseAgentCard } from "./runCard";
 
@@ -201,7 +201,7 @@ export function createAsker(d: AskDeps): Asker {
     before = now.text;
     const turns: GlanceTurn[] = [
       ...chat.turns.slice(0, i),
-      ...(before ? [{ id: `b_${d.newId()}`, who: "mini" as const, text: before, state: "done" as const }] : []),
+      ...(before ? [{ id: `b_${d.newId()}`, who: "mini" as const, text: closeOpenMarks(before), state: "done" as const }] : []),
       { id: `q_${d.newId()}`, who: "you", text },
       { ...now, text: "", line: ASK_WORDS.thinking },
     ];

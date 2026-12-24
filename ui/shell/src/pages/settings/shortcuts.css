@@ -14,7 +14,7 @@
 .sc-menu-gap { width: var(--icon-hit); flex: none; }
 .sc-mark { margin-left: var(--sp-15); font-size: var(--fs-micro); color: var(--muted); font-weight: var(--fw-normal, 400); }
 .sc-warn { color: var(--warn-ink, var(--danger-ink)); }
-.sc-msg { color: var(--accent-ink, inherit); }
+.sc-msg { color: var(--accent-text); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }
 .sc-rec-box { display: inline-flex; align-items: center; min-width: 170px; outline: 2px solid var(--sys-accent); outline-offset: 1px; cursor: text; color: var(--muted); }
 .sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }

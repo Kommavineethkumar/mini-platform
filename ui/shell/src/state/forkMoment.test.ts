@@ -41,6 +41,19 @@ describe("the fork's name", () => {
   });
 });
 
+describe("a name that is taken", () => {
+  it("is numbered, whatever the letter case, and a long one keeps its time and number", () => {
+    const again = (taken: string[], room = "Research") => forkName(room, at(14, 20), NOW, "en-US", taken);
+    expect(again([])).toBe("Fork of Research at 2:20 PM");
+    expect(again(["fork of research at 2:20 PM"])).toBe("Fork of Research at 2:20 PM (2)");
+    expect(again(["Fork of Research at 2:20 PM", "Fork of Research at 2:20 PM (2)"])).toBe("Fork of Research at 2:20 PM (3)");
+    const long = "A very long room name that goes on and on about the quarterly planning work";
+    const second = again([again([], long)], long);
+    expect(second).toMatch(/… at 2:20 PM \(2\)$/);
+    expect(second.length).toBeLessThanOrEqual(60);
+  });
+});
+
 describe("forkPlan", () => {
   it("records a pane a narrow window has no room for as empty, so the count and the note are true", () => {
     const m = moment({ dock: undefined, panes: [
