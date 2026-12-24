@@ -74,6 +74,12 @@ describe("What your team can do", () => {
     expect([dialog(), canDoSheet.value, up()]).toEqual([null, null, true]);
   });
 
+  it("lets what a job does wrap, so that larger text cuts none of it", () => {
+    act(openCanDo);
+    const rows = [...must(dialog()).querySelectorAll(".team-list .mini-lr")];
+    expect([rows.length, rows.every((r) => r.hasAttribute("data-wrap"))]).toEqual([9, true]);
+  });
+
   it("starts with what is in front, when the team can talk about it", async () => {
     const app = "dev.mini.notes";
     await act(async () => {

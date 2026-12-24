@@ -5,6 +5,7 @@ import { type Group, ME } from "./group";
 import { digitsOf } from "./money";
 import type { Made, TeamGroups } from "./teamRooms";
 import type { Spending } from "./useSpending";
+import type { SayIn } from "./viewMoney";
 import { budgetWords, otherWords, type Say } from "./words";
 import worker, { type Actions, type Undo } from "./worker";
 
@@ -73,7 +74,7 @@ export const sharedBy = (s: NonNullable<GroupRow["shared"]>): string => (s.mine 
 /** What a part of the view asks App for. */
 export interface Desk {
   today: string;
-  say: Say;
+  say: SayIn;
   /** Says what was done, with a way back. */
   tell: (message: string, undo?: Undo, sub?: string) => void;
   /** Says what went wrong. */
