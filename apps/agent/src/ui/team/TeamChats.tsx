@@ -12,7 +12,7 @@ import type { Controller } from "../controller";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { AskPane, AskRow } from "./Asks";
-import { type AskDesk, askTitle, useTeamAsks } from "./asks";
+import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import type { Door, DoorState } from "./door";
 import { ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";

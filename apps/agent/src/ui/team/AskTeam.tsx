@@ -10,7 +10,7 @@ import type { Asked } from "../../core/team/device";
 import { shareWords } from "../../core/team/jobs";
 import { cleanText } from "../../core/team/shared";
 import type { Controller } from "../controller";
-import { type AskDesk, askTitle, useTeamAsks } from "./asks";
+import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import type { AskPart } from "./askHere";
 import type { Door } from "./door";
 import "./team.css";

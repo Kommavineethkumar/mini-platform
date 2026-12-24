@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ANSWER_CHARS, replyWords, type TeamAsk } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
 import type { Controller } from "../controller";
-import { type AskDesk, answers, askTitle } from "./asks";
+import { type AskDesk, answers, askTitle } from "./askDesk";
 import type { Door } from "./door";
 
 const own = (desk: AskDesk, ask: TeamAsk) => ask.replies.find((r) => r.by.id === desk.me?.id);

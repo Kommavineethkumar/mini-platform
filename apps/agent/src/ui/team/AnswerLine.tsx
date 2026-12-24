@@ -6,7 +6,7 @@ import { type TeamAsk, replyWords } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
 import { cleanLine } from "../../core/team/shared";
 import type { Controller, UiState } from "../controller";
-import { useTeamAsks } from "./asks";
+import { useTeamAsks } from "./askDesk";
 import type { Door } from "./door";
 import "./team.css";
 
