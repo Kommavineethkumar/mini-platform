@@ -283,7 +283,7 @@ export interface ShelfRow {
   /** The app's name, when it is here. */
   app?: string;
   note?: string;
-  /** Who kept it: "you", or a teammate's name. */
+  /** Who kept it: "you", or a teammate's name, and the agent that did it for them: "Asha via Claude". */
   by: string;
   at: number;
   /** Why it cannot be opened here, as a sentence; absent when it can. */
@@ -299,7 +299,7 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: e.by.id === scope.self?.id ? "you" : e.by.name, at: e.at, ...(blocked ? { blocked } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view })) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });

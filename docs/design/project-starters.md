@@ -47,6 +47,27 @@ read well with any name in `{name}`.
 
 `starters.e2e.test.ts` starts a project as one person and reads it as another, on a Portal of its own.
 
+## A team's own sets
+
+"Save this as a set…" in the command bar, or at the end of the list of sets in a place that is in use, keeps the shape of a workspace
+or project for the next one (`frame/KeepShapeDialog.tsx`). Everyone in the workspace can start from it: it is in the same list, with
+who saved it, and goes through the same preview.
+
+* **What is kept.** A task's title and its day. A note's title, its headings and its checklist lines, unticked. An event's title, kind,
+  length, time and how it repeats. The names of frames on the canvas, as empty columns. Everything else stays: descriptions, comments,
+  who did what, the rest of what was written, who was invited, join links. A set goes to the whole workspace while a project may not be
+  open to all of it, so the dialog lists every line it keeps and each item can be left out.
+* **Days** are counted from the day the project led up to, which starts out as the last day anything was due. A weekly series keeps
+  its weekday.
+* **The name** gives way: wherever the project's name stands as a word of its own, the next one's will. The dialog marks each place.
+* **How much.** Forty tasks, six notes, twelve events and six frames in a set, and twelve sets in a workspace. The dialog says what
+  does not fit. Notes from the team shelf come first, since a set's tasks link to its first note.
+* **Where.** One entry `set-…` for each in the workspace's core room `starters`, beside the entry that says who started the workspace.
+  Whoever may add to the workspace may save one and take one out, with "Undo". It is read as someone else's word: what is not right
+  is left out.
+
+What is kept is decided in `state/shapeOf.ts` (pure), read and written in `state/savedSets.ts`.
+
 ## The welcome for someone new
 
 A person who has just been added to a workspace or project gets one card on Home there (`frame/NewHereCard.tsx`). It is not the

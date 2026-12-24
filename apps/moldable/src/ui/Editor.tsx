@@ -1,13 +1,15 @@
 // A plain textarea with a line-number gutter. Tab indents; Escape then Tab leaves it (so keyboard users are never trapped).
 import { useRef } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { macCtrl } from "./hooks";
+import { macCtrl, useFieldText } from "./hooks";
 
 export type RunMode = "run" | "inspect" | "print";
 
-interface Props { value: string; onChange(v: string): void; errorLine?: number; onRun(mode: RunMode): void }
+interface Props { value: string; /** `from`: what it read before. */ onChange(v: string, from: string): void; errorLine?: number; onRun(mode: RunMode): void; /** To read and run, not to change. */ readOnly?: boolean }
 
-export function Editor({ value, onChange, errorLine, onRun }: Props) {
+export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const field = useFieldText(area, value, onChange);
   const gutter = useRef<HTMLDivElement>(null);
   const escaped = useRef(false);
 
@@ -18,9 +20,9 @@ export function Editor({ value, onChange, errorLine, onRun }: Props) {
     escaped.current = e.key === "Escape";
     if (mod && e.key === "Enter") onRun(e.shiftKey ? "inspect" : "run");
     else if (mod && !macCtrl(e) && e.key.toLowerCase() === "p") onRun("print");
-    else if (e.key === "Tab" && !e.shiftKey && !wasEscaped && !mod && !e.altKey) {
+    else if (e.key === "Tab" && !readOnly && !e.shiftKey && !wasEscaped && !mod && !e.altKey) {
       t.setRangeText("  ", t.selectionStart, t.selectionEnd, "end");
-      onChange(t.value);
+      field.read();
     } else return;
     e.preventDefault();
   };
@@ -32,9 +34,9 @@ export function Editor({ value, onChange, errorLine, onRun }: Props) {
           <div class={i + 1 === errorLine ? "err" : undefined}>{i + 1 === errorLine ? <Icon name="warn" size={11} /> : null}{i + 1}</div>
         ))}
       </div>
-      <textarea class="mo-editor-input" aria-label="Script" aria-description="Tab inserts spaces. Press Escape, then Tab, to leave the editor."
-        value={value} wrap="off" spellcheck={false} autocapitalize="off" autocomplete="off"
-        onInput={(e) => onChange((e.currentTarget as HTMLTextAreaElement).value)} onKeyDown={onKeyDown}
+      <textarea ref={area} class="mo-editor-input" aria-label="Script" aria-description={readOnly ? undefined : "Tab inserts spaces. Press Escape, then Tab, to leave the editor."} readOnly={readOnly}
+        {...field.props} wrap="off" spellcheck={false} autocapitalize="off" autocomplete="off"
+        onKeyDown={onKeyDown}
         onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = (e.currentTarget as HTMLTextAreaElement).scrollTop; }} />
     </div>
   );
