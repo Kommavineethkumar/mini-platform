@@ -76,10 +76,10 @@ describe("named", () => {
 describe("installedCopy", () => {
   it("sends the version Mini has, never changes that were not published", async () => {
     const d = await app("published", "not published");
-    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[1]!.id }] };
+    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[1].id }] };
     const after = await named(sent, { name: "Kit Room" });
     const copy = installedCopy(sent, after, "1.0.1");
-    expect(copy?.turn).toBe(d.app!.turns[1]!.id);
+    expect(copy?.turn).toBe(d.app!.turns[1].id);
     expect(copy?.draft.id).toBe(d.id);
     expect(copy?.draft.app?.html).toContain("published<script>");
     expect(copy?.draft.app?.html).not.toContain("not published");
@@ -88,13 +88,13 @@ describe("installedCopy", () => {
   });
   it("sends the new step itself when Mini has the version on screen", async () => {
     const d = await app("published");
-    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[1]!.id }] };
+    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[1].id }] };
     const after = await named(sent, { name: "Kit Room" });
-    expect(installedCopy(sent, after, "1.0.1")).toEqual({ draft: after, turn: after.app!.turns[2]!.id });
+    expect(installedCopy(sent, after, "1.0.1")).toEqual({ draft: after, turn: after.app!.turns[2].id });
   });
   it("knows the heading of an app that was renamed before names went anywhere", async () => {
     const d = { ...(await app("later")), name: "Kit Room" };
-    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[0]!.id }] };
+    const sent = { ...d, sent: [{ version: "1.0.1", turn: d.app!.turns[0].id }] };
     const after = await named(sent, { name: "Stores" });
     expect(after.app?.html).toContain("<title>Stores</title>");
     expect(installedCopy(sent, after, "1.0.1")?.draft.app?.html).toContain('<h1 class="grow">Stores</h1>');
@@ -103,7 +103,7 @@ describe("installedCopy", () => {
     const d = await app("a", "b");
     const after = await named(d, { name: "Kit Room" });
     expect(installedCopy(d, after, "1.0.1")).toBeNull();
-    const first = d.app!.turns[1]!;
+    const first = d.app!.turns[1];
     const { [first.sha]: _gone, ...snapshots } = d.app!.snapshots;
     const pruned = { ...d, sent: [{ version: "1.0.1", turn: first.id }], app: { ...d.app!, snapshots } };
     expect(installedCopy(pruned, after, "1.0.1")).toBeNull();

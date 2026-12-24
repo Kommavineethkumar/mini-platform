@@ -14,7 +14,7 @@ import { runCommand } from "../frame/commands";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
-const split = (a: string, b: string, ids = ["p1", "p2"]): ShellLayout => ({ mode: 2, items: [v(ids[0]!, a), v(ids[1]!, b)] });
+const split = (a: string, b: string, ids = ["p1", "p2"]): ShellLayout => ({ mode: 2, items: [v(ids[0], a), v(ids[1], b)] });
 const stored = () => { const s = localStorage.getItem(RECALL_KEY); return s ? JSON.parse(s).entries as { panes: { appId: string }[] }[] : null; };
 const stand = (l: ShellLayout) => { layout.value = l; vi.advanceTimersByTime(RECALL_DWELL_MS + 10); };
 // Wednesday 9 December 2026, 15:00 local time.
@@ -96,10 +96,10 @@ describe("with the lab on", () => {
     const byApp = recallPaletteItems("browser");
     expect(byApp).toHaveLength(1);
     expect(byApp[0]).toMatchObject({ kind: "view", title: "Bring back this layout: Browser, Notes" });
-    expect(byApp[0]!.sub).toMatch(/^Layouts I had · Browser, Today /);
+    expect(byApp[0].sub).toMatch(/^Layouts I had · Browser, Today /);
     const byTime = recallPaletteItems("yesterday");
     expect(byTime.map((i) => i.title)).toEqual(["Bring back this layout: Terminal, Notes"]);
-    expect(byTime[0]!.keywords).toContain("yesterday");
+    expect(byTime[0].keywords).toContain("yesterday");
     expect(recallPaletteItems("notes morning").map((i) => i.title)).toEqual(["Bring back this layout: Terminal, Notes"]);
     expect(recallPaletteItems("")).toEqual([]);
   });
@@ -109,10 +109,10 @@ describe("with the lab on", () => {
     // Later the person closed both and has the Terminal alone.
     layout.value = { mode: 1, items: [v("t", "term")] };
     layoutHistory.value = emptyHistory;
-    const item = recallPaletteItems("browser")[0]!;
+    const item = recallPaletteItems("browser")[0];
     expect(runCommand((item.data as { command: string }).command)).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
-    expect(columns(layout.value)[0]!.params).toEqual({ url: "https://a.test" });
+    expect(columns(layout.value)[0].params).toEqual({ url: "https://a.test" });
     expect(layout.value.mode).toBe(2);
     expect(toasts.value.at(-1)?.text).toMatch(/^Brought back Browser, Notes from today/);
     // replaceLayout recorded an undo step first: Undo puts the Terminal back.
@@ -161,7 +161,7 @@ describe("with the lab on", () => {
     stand(split("browser", "notes"));
     const [row] = recallClueItems("browser");
     expect(row).toMatchObject({ id: `command:${RECALL_CLUE}`, title: "Layouts I had…" });
-    expect(row!.keywords).toContain("browser");
+    expect(row.keywords).toContain("browser");
     expect(isRecallRow(row)).toBe(true);
     expect(isRecallRow(recallPaletteItems("browser")[0])).toBe(true);
     expect(isRecallRow({ id: "command:openApps" })).toBe(false);

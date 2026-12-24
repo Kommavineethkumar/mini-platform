@@ -191,6 +191,14 @@ it("says who and when as a sentence, and Clear puts it back", async () => {
   expect(said()).toBe("Anyone, in the last 24 hours");
 });
 
+it("says how far back it looked when nothing happened", async () => {
+  world.params = { range: "1h" };
+  world.list.mockResolvedValue([]);
+  await act(async () => { render(<Audit />, root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("No events in the last hour"));
+  expect(root.textContent).not.toContain("No events in the last 24 hours");
+});
+
 it("finds what a person did by their name, together with words for the action", async () => {
   world.list.mockResolvedValue([...log, { ...event("a4", "auth.login", "user", "usr_sara"), actorKind: "user", actorUserId: "usr_sara" }]);
   await act(async () => { render(<Audit />, root); });

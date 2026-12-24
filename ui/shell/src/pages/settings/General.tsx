@@ -18,6 +18,7 @@ import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
+import { WhereYouAre } from "./WhereYouAre";
 import { TipsSoFar } from "./TipsSoFar";
 import { openBringIn } from "../../frame/bringIn/store";
 import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
@@ -95,6 +96,7 @@ export function General(props: PageProps) {
           <TipsSoFar />
         </SettingGroup>
       )}
+      {!loading && <WhereYouAre busy={act.busy} save={(k, v) => act.run(async () => { await cs.save(k, v); return true; })} />}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than

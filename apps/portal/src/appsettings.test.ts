@@ -222,7 +222,7 @@ describe("Portal app settings form", () => {
 
   it.each(["network_error", "not_found"])("keeps a separate staged setting only across temporary read failures after Reset: %s", async code => {
     await mount(true);
-    const initial = await ui.config.mock.results[0]!.value as AppConfig;
+    const initial = await ui.config.mock.results[0].value as AppConfig;
     const refreshed: AppConfig = { ...initial, values: { ...initial.values, message: "Inherited notice" },
       layers: { ...initial.layers, org: {} } };
     let recover!: (value: AppConfig) => void;

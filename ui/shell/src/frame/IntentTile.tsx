@@ -35,7 +35,7 @@ export function IntentTileField({ glyph: G, onDone }: { glyph: Glyph; onDone: ()
   const preview = text.trim() ? previewIntent(text) : null;
   const ok = preview?.result.ok ? preview.result : null;
   const alts = preview?.alts ?? [];
-  const plan: TilePlan | null = ok ? (alt !== null && alts[alt] ? alts[alt]!.plan : ok.plan) : null;
+  const plan: TilePlan | null = ok ? (alt !== null && alts[alt] ? alts[alt].plan : ok.plan) : null;
   const same = !!preview?.same && alt === null;
   const why = !text.trim() ? tileWhy.value : null;
   // Only examples that would do something with what is open now: none that ends in "nothing open" or changes nothing.

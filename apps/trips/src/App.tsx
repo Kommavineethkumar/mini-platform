@@ -4,6 +4,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
@@ -140,6 +141,9 @@ export function App() {
     const row = trip?.trip ?? (isAhead(list?.trips[0]) ? list?.trips[0] : undefined);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
   }, [list, trip]);
+  // The first trip with days, made since Trips was opened: Mini may offer to show them in Schedule.
+  const dated = (list?.trips ?? []).filter((t) => t.from && isAhead(t)), days = useRef(crossing()).current(mini.context?.workspace, !!list, dated.length > 0) ? dated[0] : undefined;
+  useEffect(() => tellFirstDone(days ? { what: "trip.dates", id: days.id, day: days.from } : null), [days?.id, days?.from]);
   const waiting = !list || (place && !trip);
   // A trip is read in a moment, so what was on screen stays that long; only a slower read shows that it is under way.
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);

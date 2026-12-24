@@ -16,7 +16,7 @@ export function readCities(kept: unknown): City[] {
 /** What was typed, as a city. "Time in Tokyo" and "Tokyo, Japan" are Tokyo too. */
 export function cityOf(typed: string): City {
   const line = typed.replace(/\s+/g, " ").trim().replace(/^(?:the )?time in /i, "");
-  const z = resolveZone(line) ?? resolveZone(line.split(",")[0]!);
+  const z = resolveZone(line) ?? resolveZone(line.split(",")[0]);
   const zone = z && canonicalZone(z.zone);
   if (!z || !zone) throw coded("invalid_input", `Mini does not know the time in “${[...line].slice(0, 40).join("")}”. Try a bigger city nearby, or a time zone such as Europe/Paris.`);
   return { zone, label: z.label };
