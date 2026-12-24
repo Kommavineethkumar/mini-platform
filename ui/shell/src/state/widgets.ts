@@ -10,7 +10,7 @@ import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
-import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
+import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,

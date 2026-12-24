@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { easeInOutCubic, easeOutCubic, SLIDE_EASE_MS } from "../src/motion";
 import { useNavigation, type NavigationHost } from "../src/navigation";
 import { COUNTER_IDLE_MS, PresentMode } from "../src/PresentMode";

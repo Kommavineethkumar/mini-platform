@@ -266,7 +266,6 @@ button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-md) var(--danger); }
 .inp.sm { height: var(--icon-hit); font-size: var(--fs-sm); padding: 0 var(--sp-6) 0 var(--sp-2); width: auto; max-width: 170px; border-radius: var(--c-field-r, var(--r-sm)); }
 /* A field's chevron is the kit's (controls.css). This select is not a kit field, so it draws the same fine one itself. */
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; padding-right: var(--sp-8);
   background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)), linear-gradient(135deg, transparent calc(50% - 1.1px), var(--muted) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
   background-size: 4px 4px; background-repeat: no-repeat; background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%; }

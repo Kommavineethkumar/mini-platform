@@ -46,7 +46,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
   const [editing, setEditing] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null), [done, setDone] = useState<ReadonlyMap<string, Done>>(new Map());
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(new Map()), [note, setNote] = useState<string | null>(null), [said, setSaid] = useState("");
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read once, for the list that was opened
+  // Read once, for the list that was opened
   useEffect(() => {
     void (async () => {
       const here = await client.here().catch((): ReadonlySet<string> => new Set());

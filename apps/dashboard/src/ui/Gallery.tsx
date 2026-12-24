@@ -4,7 +4,6 @@ import { NotYet } from "../core/firstAnswer";
 import { builtinSpec, builtinsFor } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
-import { normalizeWidgetData } from "../core/data";
 import type { Instance, JsonSchema, Size, WidgetDecl, WidgetRef } from "../core/types";
 import { asDashError } from "../client";
 import type { Store, WState } from "../store";

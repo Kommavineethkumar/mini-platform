@@ -48,7 +48,7 @@ describe("searching long notes", () => {
     const long: Note = { id: "n_1", text: `Diary\n${"The day went well and the garden is green.\n".repeat(4500)}`, pinned: false, createdAt: 1, updatedAt: 1 };
     const lower = String.prototype.toLowerCase;
     let chars = 0;
-    // biome-ignore lint/suspicious/noExtendNative: counts the work for this one search, and is put back below
+    // Counts the work for this one search, and is put back below
     String.prototype.toLowerCase = function (this: string) { chars += this.length; return lower.call(this); };
     try { expect(searchNotes([long], "the")).toHaveLength(1); } finally { String.prototype.toLowerCase = lower; }
     expect(long.text.length).toBeGreaterThan(190_000);

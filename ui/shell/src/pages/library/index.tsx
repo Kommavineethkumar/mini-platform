@@ -8,7 +8,7 @@ import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
 import { focusIsLost } from "../common/keepPlace";
 import { useAction, useLoad, useSettleSm } from "../common/hooks";
-import { installScopes, scopeLabel } from "../common/scopes";
+import { installScopes } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";

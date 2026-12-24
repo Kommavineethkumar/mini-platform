@@ -3,7 +3,6 @@ import { Fragment, type ComponentChildren } from "preact";
 import { MAKE_APP_LABEL, mergeText, mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { pickName } from "./boardPeople";
-import { buildTaskPrompt } from "./handoff";
 import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";

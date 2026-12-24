@@ -95,7 +95,6 @@ import "./native.css";
 import "./liquid.css";
 import { resolvePage } from "../state/pages";
 import { Overlays } from "./FrameOverlays";
-import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { isLabKey, isShellKey, shellKeyOf, type ShellKey } from "@mini/types/shellKeys";

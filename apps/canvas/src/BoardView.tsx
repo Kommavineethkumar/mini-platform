@@ -992,7 +992,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       const entry = TOOLS.find((t) => t.value === tool);
       if (entry) { tell(toolWords(entry.label)); return; }
     }
-    if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && !!active && !!app?.contains(active)) {
+    if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && active && app?.contains(active)) {
       seen.current.zoom = vp.zoom;
       tell(zoomWords(vp.zoom));
       return;

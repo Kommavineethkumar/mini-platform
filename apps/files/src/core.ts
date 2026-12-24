@@ -153,7 +153,7 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
         } else {
           const down = table[nextOff + j]!;
           const right = table[rowOff + j + 1]!;
-          table[rowOff + j] = down >= right ? down : right;
+          table[rowOff + j] = Math.max(down, right);
         }
       }
     }

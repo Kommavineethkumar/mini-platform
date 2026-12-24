@@ -23,7 +23,7 @@ export function WatchLog({ watch, first, ctx = live }: { watch: Watch; /** No li
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const load = useCallback(async () => { const v = await logOf(ctx, watch.id).catch(() => null); if (alive.current) setNow(v); }, [ctx, watch.id]);
   // The watcher writes rows while this is on screen: `lastAt` moves with every check.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new check is a reason to look again
+  // A new check is a reason to look again
   useEffect(() => { void load(); }, [load, watch.lastAt]);
 
   const open = (step: Step) => { const r = opener.current?.getBoundingClientRect(); if (r) setMenu({ x: r.left, y: r.bottom + 4, step }); };

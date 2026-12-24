@@ -11,7 +11,7 @@ import {
   bindingOf, canonical, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
 import { protection, showsLock } from "./lock";
-import { eventTaps, openView, pressLauncherRow, readSetting, failToast, toast } from "./store";
+import { eventTaps, openView, pressLauncherRow, readSetting, failToast } from "./store";
 
 export const shortcutOs: Os = osOf(platformKind());
 
