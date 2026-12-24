@@ -8,6 +8,7 @@ import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "./money";
 import { currencyOf } from "./currencies";
 import { addDays, dateText, dayOfMonth, daysBetween, fullDate, isDay, lastDayOf, monthOf, monthsBetween, monthsOn, type Unit } from "./days";
 import { guessKind, isKind, type Kind, KINDS } from "./kinds";
+import { answered, choose, chooseAgain, chooseNone, type Costs, fits, looked, type Look, pageAddress, type PricePage, readPage } from "./pricePage";
 
 export const BILLS_MAX = 300;
 const NAME_MAX = 60;
@@ -17,6 +18,10 @@ const CANCEL_DAYS_MAX = 365;
 /** Payments marked by hand that are kept for one bill: over fifteen years of a weekly one. */
 const LOG_MAX = 800;
 const EVERY_MAX: Record<Unit, number> = { day: 365, week: 104, month: 60, year: 10 };
+/** How far ahead a last day to cancel shows. */
+export const DECIDE_DAYS = 14;
+/** With this little time left, a new price is told after one look at its page instead of two. */
+const HURRY_DAYS = 2;
 /** The most payments looked at in one go: over ten years of a daily one. */
 const WALK_MAX = 5000;
 
@@ -58,7 +63,9 @@ export interface Bill {
   spend?: string;
   /** The payment the person decided to let come, so nothing asks about cancelling before it any more. */
   kept?: string;
-  /** Goes up with every change. */
+  /** The public page that says what it costs, and what was last seen there. It never changes the amount by itself. */
+  page?: PricePage;
+  /** Goes up with every change by the person. A look at the page is none. */
   rev: number;
 }
 
@@ -91,11 +98,11 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
     if (isDay(day) && isObj(e)) log[day] = { ...(isDay(e.paid) ? { paid: e.paid } : {}), ...(isAmount(e.amount) ? { amount: e.amount * grow } : {}) };
   }
   const day = (k: "ends" | "trial" | "manual" | "spend" | "kept") => (isDay(v[k]) ? { [k]: v[k] } : {});
-  const paidWith = text(v.paidWith), note = text(v.note);
+  const paidWith = text(v.paidWith), note = text(v.note), page = readPage(v.page);
   return {
     v: 1, id: v.id, name: v.name as string, kind: isKind(v.kind) ? v.kind : "Other", scale: cash.scale, terms, log, rev: isAmount(v.rev) ? v.rev : 0,
     ...(v.varies === true ? { varies: true } : {}), ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}),
-    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"),
+    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}),
   };
 }
 
@@ -200,6 +207,7 @@ export function prices(b: Bill): { from: string; amount: number }[] {
 export interface BillInput {
   name?: string; amount?: number | string; changesEachTime?: boolean; howOften?: string; next?: string; lastDayOfMonth?: boolean;
   kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
+  /** The address of its public price page. */ pricePage?: string | null;
 }
 export interface PriceInput { /** The first day of a new price. */ priceFrom?: string; /** The old amount was a mistake: no price change is kept. */ correction?: boolean }
 
@@ -295,6 +303,15 @@ function withWords(b: Bill, i: BillInput): Bill {
     const n = i.cancelDaysBefore;
     if (n !== null && (!Number.isInteger(n) || n < 0 || n > CANCEL_DAYS_MAX)) throw problem(`The last day to cancel is from 0 to ${CANCEL_DAYS_MAX} days before a payment.`);
     if (n === null) delete next.cancelDays; else next.cancelDays = n;
+  }
+  if (i.pricePage !== undefined) {
+    if (!i.pricePage) delete next.page;
+    else {
+      const at = pageAddress(String(i.pricePage));
+      if ("help" in at) throw problem(at.help);
+      // The same page again keeps the plan that was chosen on it.
+      if (at.url !== b.page?.url) next.page = { url: at.url };
+    }
   }
   if (i.ends !== undefined) { if (i.ends) next.ends = givenDay(i.ends, "The day it ends"); else delete next.ends; }
   return next;
@@ -405,6 +422,8 @@ export function changeBill(was: Bill, i: BillInput & PriceInput, cash: Cash, tod
   if (amount !== undefined) {
     const from = i.priceFrom === undefined ? standsAt(b, today)?.date ?? today : givenDay(i.priceFrom, "The first day of the new price");
     b = i.correction && !b.varies ? corrected(b, amount, today) : priced(b, amount, from);
+    // Whoever changes the price by hand has seen the new one on its page: it is not asked about again.
+    if (b.page?.now?.sure) b = { ...b, page: answered(b.page) };
   }
   if (i.payMyself !== undefined && flag(i.payMyself, "“payMyself”") !== (b.manual !== undefined)) {
     const { manual: _was, ...rest } = b;
@@ -434,6 +453,50 @@ export function keepBill(b: Bill, today: string): Bill {
   const at = cancelBy(b, today);
   if (!at) throw problem(`“${b.name}” has no last day to cancel.`, "conflict");
   return { ...b, kept: at.payment.date };
+}
+
+// ---------------------------------------------------------------- its price page
+
+/** Whether there is a price to compare: one amount that comes again, for a bill that still runs. */
+export const hasPrice = (b: Bill, today: string): boolean => !b.varies && !isCancelled(b) && !termNow(b, today).once && nextPayment(b, today) !== undefined;
+/** What the bill costs from its next payment on. */
+export function costsOf(b: Bill, cash: Cash, today: string): Costs {
+  const at = nextPayment(b, today), t = termNow(b, at?.date ?? today), less = 10 ** (cash.scale - currencyOf(cash.code).digits);
+  return { amount: (at?.amount ?? t.amount) / less, currency: cash.code, every: t.every, unit: t.unit };
+}
+const paged = (b: Bill): PricePage => { if (!b.page) throw problem(`“${b.name}” has no price page.`, "not_found"); return b.page; };
+
+/** How long before the last day to decide the page is read once more. */
+const LAST_LOOK_DAYS = 7;
+const decideBy = (b: Bill, today: string): string | undefined => cancelBy(b, today)?.by ?? nextPayment(b, today)?.date;
+/** Whether the page was read in the days before the bill has to be decided on, or that is still far away. */
+export function readInTime(b: Bill, today: string): boolean {
+  const by = decideBy(b, today), from = by && addDays(by, -LAST_LOOK_DAYS);
+  return !from || today < from || (b.page?.read ?? "") >= from;
+}
+
+/** After a look at its page. Only what is known of the page changes, never the bill. */
+export function seenPage(b: Bill, look: Look, cash: Cash, today: string): Bill {
+  const by = decideBy(b, today);
+  return { ...b, page: looked(paged(b), look, costsOf(b, cash, today), today, by !== undefined && daysBetween(today, by) <= HURRY_DAYS) };
+}
+/** Which price on the page is the person's: one of the choices, none of them, or ask again. */
+export function choosePrice(b: Bill, i: { key?: string; none?: boolean }): Bill {
+  const page = i.none ? chooseNone(paged(b)) : i.key === undefined ? chooseAgain(paged(b)) : choose(paged(b), i.key);
+  if (!page) throw problem("The page shows other prices now. Choose again.", "conflict");
+  return { ...b, page };
+}
+/** The answer to a new price. `amount` is the one the person saw, so an answer never goes to a price that came after it. */
+export function answerPrice(b: Bill, amount: unknown, use: boolean, cash: Cash, today: string): Bill {
+  const page = paged(b), { mine, now } = page, digits = mine && 10 ** currencyOf(mine.currency).digits;
+  if (!mine || !now?.sure || !digits) throw problem(`There is no new price to answer for “${b.name}”.`, "not_found");
+  if (typeof amount !== "number" || Math.round(amount * digits) !== now.amount) throw problem("The page shows another price now. Look at it again first.", "conflict");
+  const done = { ...b, page: answered(page) };
+  if (!use) return done;
+  if (!fits(mine, costsOf(b, cash, today))) throw problem(`“${b.name}” does not cost what the page said before, so its new price is not known. Change the amount yourself.`, "conflict");
+  const at = nextPayment(b, today), next = changeBill(done, { amount, ...(at ? { priceFrom: at.date } : {}) }, cash, today), stop = cancelBy(next, today);
+  // Taking the new price is deciding to keep it, so the same payment is not asked about a second time.
+  return stop && daysBetween(today, stop.by) <= DECIDE_DAYS ? { ...next, kept: stop.payment.date } : next;
 }
 
 /** The log without its oldest days once it is very long. The payments they stood for count as paid. */

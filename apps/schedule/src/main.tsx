@@ -1,4 +1,4 @@
-import { watchContactPick, watchMakeApp } from "@mini/kit";
+import { watchContactPick, watchMakeApp, watchProjectHere, watchProjectPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -26,6 +26,9 @@ watchMakeApp(mini);
 watchOthers();
 // "Choose from People" beside a box for names: whether Mini offers it, heard as early.
 watchContactPick(mini);
+// Events in projects (labs): whether "Add to project…" may be offered, and which events the project in the sidebar has.
+watchProjectPick(mini);
+watchProjectHere(mini);
 // "Join meeting" (joinAction.ts): registered here, not in App, so it is there when the first command arrives; it waits for the
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.

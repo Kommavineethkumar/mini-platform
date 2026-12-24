@@ -7,6 +7,7 @@ import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, isPersonalContext, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
 import { daysChoices, daysUntilWidget } from "./daysUntil";
+import { isOnlyMeKey } from "./projectEvents";
 import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
@@ -448,12 +449,15 @@ export default defineWorker<ScheduleActions>({
     return sendMorning(ctx);
   },
 
-  // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an
+  // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it, or Mini for one the person put in
+  // a project (eventWhen.ts). It tells that an
   // Only me event is there, so it is answered to the Dashboard alone (as the host names it) and to the person; its words stay here.
   async "schedule.event.when.v1"(input, ctx) {
     if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask when an event pinned there is. Use schedule.events.list.v1."), { code: "forbidden" });
-    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP });
-    return eventWhen(events, input, Date.now(), { includePrivate: ctx.actor?.kind === "user", incomplete: capped });
+    const { events, capped, keys, onlyMe } = await readEvents(ctx, { cap: ALL_CAP });
+    // A schedule this device has no copy of may well have it.
+    const asked = String((input as { id?: unknown } | undefined)?.id ?? ""), unread = !scheduleRooms(keys, ctx.context).some((r) => (r.prefix === ONLY_ME_ROOM) === isOnlyMeKey(asked));
+    return eventWhen(events, input, Date.now(), { includePrivate: ctx.actor?.kind === "user", incomplete: capped || unread, onlyMe });
   },
 
   // The events an app's own things led to (originEvents.ts), for Creative to say when a session's follow-up is. It tells that an Only
