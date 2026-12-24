@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.74.2",
+  "version": "1.76.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2769,7 +2769,7 @@
     {
       "id": "browser.snooze.wake.v1",
       "title": "Bring snoozed tabs back",
-      "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
+      "description": "Brings back tabs whose snooze time has come, and tabs whose page changed when they wait for that. Runs by itself every minute while a tab is snoozed.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2784,7 +2784,8 @@
       },
       "preview": { "kind": "text", "template": "Brings back the snoozed tabs whose time has come" },
       "sideEffect": "local",
-      "handler": "worker"
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "browser.watch.plan.v1",
@@ -2794,6 +2795,17 @@
       "output": {"type": "object", "properties": {"rule": {"type": "object"}, "means": {"type": "string"}, "needsModel": {"type": "boolean"}, "modelReady": {"description": "Whether a model is set up; null when none is needed"}, "quietUntil": {"description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."}}},
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "browser.watch.try.v1",
+      "title": "Try a page watch",
+      "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.",
+      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
+      "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
+      "preview": {"kind": "text", "template": "Looks at {url} once"},
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "browser.watch.create.v1",
@@ -2833,6 +2845,16 @@
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The watch's id, from the list of watched pages"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"removed": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Stops watching a page"},
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.restore.v1",
+      "title": "Put back a removed page watch",
+      "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
+      "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}, "prices": {"type": "array", "description": "How its price has moved, oldest first", "maxItems": 365, "items": {"type": "object"}}}, "required": ["watch"]},
+      "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Puts a page watch back"},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -3190,6 +3212,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Copies this page's link as Markdown" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.watch.v1",
+      "title": "Watch this page",
+      "description": "Opens the form where the person says what Mini should look for on the page in front and how often. Nothing is watched until they press Watch page. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watch this page"},
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.watched.open.v1",
+      "title": "Watched pages",
+      "description": "Opens the list of the pages Mini watches, to see how each goes, pause it, change it or remove it. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watched pages"},
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -4639,6 +4681,27 @@
       "default": false
     },
     {
+      "key": "labsEditWords",
+      "type": "boolean",
+      "title": "Labs: Change the words on your page",
+      "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageLook",
+      "type": "boolean",
+      "title": "Labs: Change how it looks",
+      "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPartCode",
+      "type": "boolean",
+      "title": "Labs: Open the code for this part",
+      "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPractice",
       "type": "boolean",
       "title": "Labs: Practice copy",
@@ -4794,6 +4857,14 @@
   ],
   "minHost": "0.1.0",
   "provides": [
+    {
+      "id": "coding.page",
+      "version": "1.1.0"
+    },
+    {
+      "id": "coding.look",
+      "version": "1.0.0"
+    },
     {
       "id": "kept.items",
       "version": "1.2.0",

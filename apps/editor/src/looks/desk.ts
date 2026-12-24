@@ -27,6 +27,8 @@ export interface Snap {
   unsent: number;
   said: string;
 }
+/** Words that were typed about a change and not sent. `at`: the line they are for, or null for "What needs changing". `of` and `n`: the lines and the version they are about. */
+export interface Draft { key: string; at: { side: m.Side; line: number } | null; of: string; n: number; text: string }
 export interface Ask { path: string; parts: m.Part[]; left: number; words: string; to: Named[]; from: m.Base }
 /** Null: it is shared. Otherwise what went wrong, in words. */
 export type Failed = string | null;
@@ -57,12 +59,14 @@ export class Looks {
   private failed = false;
   private openId: string | null = null;
   private linked: string | null = null;
+  /** Where the person was told that the linked change opens later. */
+  private told: string | null = null;
   private busy = false;
   private said = "";
   private stopped = false;
   private readonly stopScope: () => void = () => {};
-  /** What was typed and not sent, for this session: by change, then by what it is. */
-  private readonly drafts = new Map<string, string>();
+  /** What was typed and not sent, for this session: by place, change, lines and what it is. */
+  private readonly drafts = new Map<string, Draft>();
   snap: Snap;
 
   constructor(private readonly host: { workspace(): string }) {
@@ -89,6 +93,8 @@ export class Looks {
     this.scope = null;
     try { this.scope = c?.scope() ?? null; } catch { /* not ready: onScope says when */ }
     const scope = this.scope;
+    // A link that was to open later was for the place they have left.
+    if (scope && this.told !== null && this.told !== scope.key) { this.linked = null; this.told = null; }
     this.changed();
     if (scope?.kind === "personal" && this.linked) { this.linked = null; mini.ui.toast("That change is in a team workspace. Go there, then open the link again."); }
     if (!c || !scope || scope.kind === "personal") return;
@@ -119,7 +125,12 @@ export class Looks {
     this.list = list;
     if (settled) this.heard = true;
     if (this.openId && !list.some((c) => c.id === this.openId)) { this.openId = null; if (this.readable()) this.said = NOT_HERE; }
-    if (this.linked && settled) { const id = this.linked; this.linked = null; if (list.some((c) => c.id === id)) this.openId = id; else mini.ui.toast(NOT_HERE); }
+    if (this.linked && settled) {
+      const id = this.linked, found = list.some((c) => c.id === id);
+      // Offline this is only what was seen last, so it cannot say that a change is gone.
+      if (!found && room.status === "offline") { if (this.told === null) { this.told = room.scope.key; mini.ui.toast("You are offline. That change opens when you are back online."); } }
+      else { this.linked = null; this.told = null; if (found) this.openId = id; else mini.ui.toast(NOT_HERE); }
+    }
     this.changed();
   }
 
@@ -147,7 +158,7 @@ export class Looks {
   close(): void { if (this.openId) { this.openId = null; this.changed(); } }
   /** A teammate's link to a change, through Mini. It waits until the changes are here. */
   openShared(id: string): void {
-    this.linked = id;
+    this.linked = id; this.told = null;
     if (this.failed || (this.scope?.kind === "personal")) void this.enter();
     else if (this.room && this.room.status !== "loading") this.arrived();
   }
@@ -157,8 +168,13 @@ export class Looks {
   /** This person's open change of a file: asking about it again is its next version. */
   mineOf(path: string): m.Change | null { return this.list.find((c) => c.mine && !c.closed && pathKey(c.path) === pathKey(path)) ?? null; }
 
-  draft(key: string): string { return this.drafts.get(`${this.scope?.key ?? ""}\n${key}`) ?? ""; }
-  keepDraft(key: string, text: string): void { const k = `${this.scope?.key ?? ""}\n${key}`; if (text) this.drafts.set(k, text); else this.drafts.delete(k); }
+  /** A comment belongs to the lines it was written on, so it never turns up on the same number of the next version. An answer goes along. */
+  private draftKey(c: m.Change, at: Draft["at"]): string { return `${this.scope?.key ?? ""}\n${c.id}\n${at ? `${c.of}\n${at.side}${at.line}` : "answer"}`; }
+  draft(c: m.Change, at: Draft["at"]): string { return this.drafts.get(this.draftKey(c, at))?.text ?? ""; }
+  keepDraft(c: m.Change, at: Draft["at"], text: string): void { const key = this.draftKey(c, at); if (text) this.drafts.set(key, { key, at, of: c.of, n: c.n, text }); else this.letDraftGo(key); }
+  letDraftGo(key: string): void { if (this.drafts.delete(key)) this.changed(); }
+  /** What was written about lines that are not on show any more, by a newer version or because it was closed. */
+  leftOf(c: m.Change): Draft[] { const on = `${this.scope?.key ?? ""}\n${c.id}\n`; return [...this.drafts.values()].filter((d) => d.key.startsWith(on) && d.text.trim() !== "" && (d.at ? d.of !== c.of : c.closed !== null)); }
 
   // ---------------------------------------------------------------- what is sent
 

@@ -90,6 +90,13 @@ Tested in `apps/terminal/test/run-card.ui.test.tsx` (what crosses, a name that i
 
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
+**Browser to Editor** ("Open the code for a part", Labs, a page served from this computer only): `params.part`, how the page names one
+of its parts (`apps/browser/src/partcode/core.ts` `PagePart`): the page's address without its query, the tag, id, classes, own words
+(160 characters), a fixed list of attributes, four elements it stands in, the components and the file a development build names, and
+where it stands. Never a value, a field's text or an area the person writes in; never from a private or an agent's tab. The Editor
+(`apps/editor/src/frompage`) opens nothing outside the workspace folder: a file is only a name to look for among its files. The way
+back is `open.url` with `again: true` and the part's words as `quote`. Tests: `partcode/live.test.ts`, `apps/editor/test/from-page.*`.
+
 **Browser to Notes** ("Where you used this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
 
 **Reader to Notes** ("Take notes beside this", and "Add to “…”" for words selected on the pages): `{ path, page, title, web? }` as params of the view `beside`; the same as `reading` with `text`, the selected words, for `notes.beside.add.v1`. `web` is the address a PDF from the web came from. Nothing else of the PDF, and nothing for one picked from the computer. In a team's note the path is left out (`apps/reader/test/readingNote.ui.test.tsx`, `apps/notes/test/beside.test.ts`).

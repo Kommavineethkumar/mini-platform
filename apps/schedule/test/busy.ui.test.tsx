@@ -147,7 +147,7 @@ it("can be found again in More, where one press turns it on and one takes it bac
   await start();
   const off = need(await more(), "the row");
   expect(off.getAttribute("aria-current")).toBeNull();
-  expect(off.textContent).toContain(WHAT_OTHERS_SEE);
+  expect(off.textContent).toContain(WHAT_OTHERS_SEE.replace(/\.$/, ""));
   await click(off, "the row");
   expect(lab.busy.rows).toHaveLength(1);
   expect(root.textContent).toContain(WHAT_OTHERS_SEE);
