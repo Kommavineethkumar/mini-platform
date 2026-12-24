@@ -26,7 +26,7 @@ export const TEAM_WORDS: Untrusted = {
 };
 
 /** What a comment that was marked as decided says, in one line, and who marked it. */
-export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number }
+export interface TeamDecision { text: string; decidedBy: string; via?: string; at: string; seq: number; /** What was decided before, which this took the place of. */ before?: Omit<TeamDecision, "before"> }
 export interface TeamItem {
   app: string; key: string; title: string; link?: string;
   /** With `on_screen`: the one the person was in last, which "this" means. */
@@ -57,7 +57,7 @@ export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_
 const enc = encodeURIComponent;
 export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
-export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq });
+export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq, ...(d.was ? { before: decisionOf(d.was, me) } : {}) });
 /** Set only when there are some. */
 const decidedIn = (e: DiscussionEntry | null, me: string): { decided?: TeamDecision[] } => (e?.decided?.length ? { decided: e.decided.map((d) => decisionOf(d, me)) } : {});
 

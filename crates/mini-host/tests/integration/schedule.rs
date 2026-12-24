@@ -186,6 +186,8 @@ async fn set_list_fire_and_record_activity() {
     // Nothing scheduled: a tick is the cheap idle path.
     assert_eq!(t.host.run_schedules(mini_contract::now_ms() + 3_600_000).await, 0);
 
+    // Both ends of the call: a minute may begin between the answer and a look at the clock.
+    let before = mini_contract::now_ms();
     let (st, r) = t.sched(&tok, "set", json!({ "id": "r1", "every": 1, "action": TICK, "input": { "n": 7 }, "label": "Morning brief" })).await;
     assert_eq!(st, 200, "{r}");
     let s = &r["schedule"];
@@ -193,7 +195,7 @@ async fn set_list_fire_and_record_activity() {
     assert_eq!(s["appId"], A);
     let next = s["nextAt"].as_i64().unwrap();
     assert_eq!(next % 60_000, 0, "runs on minute boundaries");
-    assert!(next > mini_contract::now_ms() && next <= mini_contract::now_ms() + 60_000);
+    assert!(next > before && next <= mini_contract::now_ms() + 60_000);
 
     // `r2` must not be due at `next`. With a fixed zone (it was +05:30), in the minute before 08:30 there on a weekday both
     // were due at `next` and `run_schedules(next)` ran two (seen once, open-items: schedule.rs:207 `left: 2`). The zone is

@@ -117,7 +117,7 @@ export function DeletedTrips({ deleted, onRestore, onClose }: { deleted: TripLis
   return (
     <Dialog title="Deleted trips" sub="Kept for 30 days, then gone for good." width={420} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow">{d.name}<span class="muted tr-small"> {d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
+      <ul role="list" class="tr-sources">{deleted.map((d) => <li key={d.id}><div class="tr-grow tr-gone"><span>{d.name}</span><span class="sr-only"> </span><span class="muted tr-small">{d.when}</span></div><Button size="sm" label={`Bring back ${d.name}`} onClick={() => void onRestore(d.id)}>Bring back</Button></li>)}</ul>
     </Dialog>
   );
 }

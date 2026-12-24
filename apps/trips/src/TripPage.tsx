@@ -6,6 +6,7 @@ import { BookingsTab } from "./BookingsTab";
 import { CostsTab } from "./CostsTab";
 import { isAhead, plural } from "./core";
 import { useTripCosts } from "./costs";
+import { DeletedThings } from "./DeletedThings";
 import { useOnSchedule } from "./schedule";
 import { ExportTrip } from "./ImportTrip";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
@@ -19,7 +20,7 @@ import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
 
 const MENU = 280;
-type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" | "export";
+type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" | "export" | "deleted";
 
 export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
@@ -90,6 +91,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       {/* On the packing list the menu is about packing, and these two are about the plan and the bookings. */}
       {tab !== "packing" && !shared && <MenuItem icon="upload" onClick={pick(onImport)}>Import a calendar file…</MenuItem>}
       {tab !== "packing" && !shared?.unread && <MenuItem icon="download" onClick={pick(() => setOpen("export"))}>Export trip…</MenuItem>}
+      {shared && !shared.unread && sharing?.gone.past && <MenuItem icon="trash" onClick={pick(() => setOpen("deleted"))}>Recently deleted…</MenuItem>}
       {(!shared || sharing?.canStop) && <MenuSep />}
       {shared ? sharing?.canStop && <MenuItem icon="lock" onClick={pick(() => setOpen("stop"))}>Stop sharing…</MenuItem>
         : <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>}
@@ -116,6 +118,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       if (r) desk.tell(`Left to the others: ${plural(r.left, "thing")}`, () => goAfterAll(trip.id, r.key), `They see that nobody does ${r.left === 1 ? "it" : "them"} yet.`);
       if (failed) desk.fail(failed);
     }} />}
+    {open === "deleted" && sharing && <DeletedThings sharing={sharing} today={data.today} onClose={() => setOpen(null)} />}
     {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} toDo={!!data.todo} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
     {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
       const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
