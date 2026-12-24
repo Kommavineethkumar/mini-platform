@@ -147,14 +147,18 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
 export function HoverCard({ anchor, id, fits, children }: { anchor: HTMLElement; id: string; fits?: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const placed = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const a = anchor.getBoundingClientRect();
     const obstacles = (getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
     const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight });
-    if (!spot) intent.dismiss();
-    else setAt(spot);
+    if (spot) setAt(spot);
+    // A card in view that grew past every clear place stays where it is, moved up into the window: it never vanishes as it fills.
+    else if (placed.current === anchor) setAt((was) => was && { x: was.x, y: Math.max(EDGE, Math.min(was.y, window.innerHeight - el.offsetHeight - EDGE)) });
+    else intent.dismiss();
+    if (spot) placed.current = anchor;
   }, [anchor, fits]);
   return (
     <Portal>

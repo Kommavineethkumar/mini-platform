@@ -181,3 +181,30 @@ describe("what closes it", () => {
     for (const fn of added) expect(removed).toContain(fn);
   });
 });
+
+describe("a card that grows while it is open", () => {
+  function Growing({ fits }: { fits: string }) {
+    const hc = useHoverCard({ id: "g", disabled: false });
+    return <><button type="button" id="row-a" {...hc.props}>g</button>{hc.open && hc.anchor && hc.describedBy && <HoverCard anchor={hc.anchor} id={hc.describedBy} fits={fits}>{fits}</HoverCard>}</>;
+  }
+  const height = (h: number) => Object.defineProperty(HTMLElement.prototype, "offsetHeight", { value: h, configurable: true });
+  const show = (fits: string) => act(() => { render(<Growing fits={fits} />, root); });
+  afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight"); });
+
+  it("is placed again where it fits", () => {
+    Object.defineProperty(window, "innerHeight", { value: 220, configurable: true });
+    height(40); show("small"); enter("a"); wait(HOVER_OPEN_MS);
+    expect(card()?.style.top).toBe("136px");
+    height(80); show("large");
+    expect(card()?.style.top).toBe("12px"); // above the row: below it no longer has the room
+  });
+
+  it("stays, moved up into the window, when no clear place is left", () => {
+    Object.defineProperty(window, "innerHeight", { value: 220, configurable: true });
+    height(40); show("small"); enter("a"); wait(HOVER_OPEN_MS);
+    Object.defineProperty(window, "innerWidth", { value: 300, configurable: true });
+    height(150); show("huge");
+    expect(card()?.textContent).toBe("huge");
+    expect(card()?.style.top).toBe("62px");
+  });
+});
