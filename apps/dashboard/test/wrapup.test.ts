@@ -65,6 +65,16 @@ describe("what got done", () => {
 });
 
 describe("what is open, and tomorrow", () => {
+  it("says a task once when the first thing tomorrow is the time set aside for it", () => {
+    const day = (...events: object[]) => ({ installed: true, out: { events } }), ferry = { title: "Task a", start: "2026-01-15T08:00", private: true }, due = (id: string) => task(id, { due: "2026-01-15" });
+    const lines = (tasks: unknown[], ...events: object[]) => tomorrow(input({ board: board(tasks), schedule: day(...events) }))?.map((l) => l.replace(/^\S*8:00\S*(?: AM)?: /, ""));
+    expect(lines([due("a")], ferry)).toEqual(["Task a | Due tomorrow"]);
+    expect(lines([due("a"), due("b"), due("c")], ferry, { title: "Standup", start: "2026-01-15T09:00" })).toEqual(["Task a | Due tomorrow, 1 more after it", "2 more tasks due tomorrow"]);
+    // Somebody else's event of that name is not the person's time for it.
+    expect(lines([due("a")], { ...ferry, private: undefined })).toEqual(["Task a", "1 task due tomorrow"]);
+    expect(lines([due("b")], ferry)).toEqual(["Task a", "1 task due tomorrow"]);
+  });
+
   it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
     const notes = { installed: true, out: { todos: [], more: false } };
     const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });

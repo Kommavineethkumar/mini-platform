@@ -226,7 +226,7 @@ export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | nu
   const thisWeek = isThisWeek(week, now);
   const n = fit.proposals.length;
   if (n > 0) return { said: fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, press: "Review", clear: true };
-  if (fit.noTime > 0) return { said: noTimeSaid(fit.noTime, thisWeek), press: "Fit my tasks" };
+  if (fit.noTime.count > 0) return { said: noTimeSaid(fit.noTime.count, thisWeek, fit.noTime), press: "Fit my tasks" };
   if (fit.slipped.length > 0 && thisWeek) return { said: slippedSaid(fit.slipped.length), press: "Fit my tasks" };
   if (fit.freeable.length > 0 && thisWeek) return { said: `${fit.freeable.length} ${fit.freeable.length === 1 ? "block is for a task that is" : "blocks are for tasks that are"} done.`, press: "Review" };
   return null;
@@ -234,7 +234,7 @@ export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | nu
 
 export function FitLine({ fit, says }: { fit: Fit; says: FitLineSays }) {
   return (
-    <section class="hold-line fit-line" aria-label="Fit my tasks">
+    <section class="hold-line fit-line" data-fits={says.press === "Fit my tasks" ? "" : undefined} aria-label="Fit my tasks">
       <Icon name="kanban" size={14} />
       <span class="hold-said" role="status">{says.said}</span>
       <Button size="sm" disabled={fit.writing} haspopup="dialog" onClick={() => fit.setOpen(true)}>{says.press}</Button>
