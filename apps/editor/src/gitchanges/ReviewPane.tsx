@@ -66,7 +66,8 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
   const goRow = (to: number | undefined) => { if (path !== undefined && to !== undefined && rows[to] && rows[to]?.kind !== "gap") setCursor({ path, row: to }); };
   const stepRow = (dir: 1 | -1) => { let i = row + dir; while (rows[i]?.kind === "gap") i += dir; goRow(i); };
   const stepChange = (dir: 1 | -1) => goRow(dir > 0 ? starts.find((i) => i > row) : [...starts].reverse().find((i) => i < row));
-  const fine = () => { if (state === "looked" && path !== undefined) look.undo(path); else if (shown) look.fine(shown.mark); };
+  // The button can't be pressed until the next file is read, and a button that can't be pressed takes no keys: they go to the text.
+  const fine = () => { if (state === "looked" && path !== undefined) look.undo(path); else if (shown) look.fine(shown.mark); body.current?.focus({ preventScroll: true }); };
   const editable = !!file && opens(file) && !file.noLines;
   const add = () => {
     const words = writing?.trim();

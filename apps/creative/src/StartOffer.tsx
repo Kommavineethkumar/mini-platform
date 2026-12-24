@@ -3,9 +3,10 @@
 // any out. Nothing is added until they press Start session; Cancel leaves Creative as it was.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, sentAppIcon } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
-import { APP_NAME, type SessionArrival } from "./handoff";
+import { APP_NAME, type AppKey, type SessionArrival } from "./handoff";
+import { sentFrom, sourceLabel, type SentSource } from "./sentIn";
 import { aboutLane } from "./aboutPart";
 import type { SeedCard } from "./talkOver";
 
@@ -13,8 +14,13 @@ export const OFFER_TITLE = "Start a session about this";
 /** The icon each app is shown with wherever Canvas, Creative and Builder hand work to each other. */
 export const APP_ICON = { canvas: "note", creative: "users", builder: "puzzle" } as const;
 
+/** What another app asks to start a session about: a hand-off from Canvas or Builder (`from`), or anything sent from any app (`sent`, sentIn.ts). */
+export type Offered = Omit<SessionArrival, "from"> & { from?: AppKey; sent?: SentSource; left?: number };
+/** The sending app by name, as "From …" says it. */
+export const offeredBy = (o: Pick<Offered, "from" | "sent">): string => (o.sent ? sentFrom(o.sent) : o.from ? APP_NAME[o.from] : "another app");
+
 export interface StartOfferProps {
-  offer: SessionArrival;
+  offer: Offered;
   /** Why a session cannot be started here now (the list is view only, or not open yet), or null when it can. */
   blocked: string | null;
   /** A start that failed, in words. */
@@ -33,13 +39,21 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
+const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : `All ${all} cards will be added.`);
+
 /** One list of starting cards, each ticked so the person can leave any out. */
-function Picks({ legend, cards, picked, onPick }: { legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void }) {
+export function Picks({ legend, cards, picked, onPick, say = willBeAdded, left = 0 }: {
+  legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void;
+  /** The line over the list, from how many are ticked and how many there are. */
+  say?: (n: number, all: number) => string;
+  /** How many more came than the list takes. */
+  left?: number;
+}) {
   const n = picked.filter(Boolean).length;
   return (
     <fieldset class="offer-cards">
       <legend class="offer-label">{legend}</legend>
-      <p class="muted offer-count" aria-live="polite">{n === cards.length ? `All ${cards.length} cards will be added.` : `${n} of ${cards.length} cards will be added.`}</p>
+      <p class="muted offer-count" aria-live="polite">{say(n, cards.length)}{left > 0 ? ` ${left} more did not fit.` : ""}</p>
       <ul class="offer-list">
         {cards.map((c, i) => (
           <li key={`${i}-${c}`}>
@@ -61,7 +75,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
   const [seedPicked, setSeedPicked] = useState<readonly boolean[]>(() => seeds.map(() => true));
   const seedLane = LANES[kind].find((l) => l.id === aboutLane(kind))?.title ?? lane;
   const start = () => { if (named && !blocked && !busy) onStart({ title: named, kind, cards: chosen, ...(seeds.length ? { seeds: seeds.filter((_, i) => seedPicked[i]) } : {}) }); };
-  const from = APP_NAME[offer.from];
+  const from = offeredBy(offer), back = offer.sent ? sourceLabel(offer.sent) : `Open in ${from}`;
   return (
     <Dialog title={OFFER_TITLE} sub={blocked ? <span role="status">{blocked}</span> : undefined} class="creative-offer" width={520} onClose={onCancel}
       footer={<>
@@ -72,9 +86,9 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
       <div class="offer">
         {trail ? <div class="offer-from offer-trail">{trail}</div> : (
           <p class="offer-from">
-            <Icon name={APP_ICON[offer.from]} size={14} />
+            <Icon name={offer.sent ? sentAppIcon(offer.sent.app, offer.sent.url ? "page" : "text") : offer.from ? APP_ICON[offer.from] : "note"} size={14} />
             <span class="offer-from-text">From {from}: {offer.title}</span>
-            {onBack && <Button kind="ghost" size="sm" onClick={onBack}>{`Open in ${from}`}</Button>}
+            {onBack && back && <Button kind="ghost" size="sm" onClick={onBack}>{back}</Button>}
           </p>
         )}
         {returnProblem && <p class="offer-why" role="alert">{returnProblem}</p>}
@@ -88,7 +102,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
             onPick={(i, v) => setSeedPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
         )}
         {offer.cards.length > 0 ? (
-          <Picks legend={`Starting cards, in ${lane}`} cards={offer.cards} picked={picked} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
+          <Picks legend={`Starting cards, in ${lane}`} cards={offer.cards} picked={picked} left={offer.left} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
         ) : seeds.length > 0 ? null : <p class="muted offer-count">{sketched ? "The session starts with no cards. Creative tries to add the sketch from Canvas separately." : "The session starts with no cards. People add what they think once it is open."}</p>}
         {failed && <p class="offer-why" role="alert">{failed}</p>}
       </div>
