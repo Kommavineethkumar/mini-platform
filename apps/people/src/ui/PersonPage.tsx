@@ -11,6 +11,7 @@ import { IsThisYou } from "./CardCode";
 import { copyText, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
+import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { StarMark } from "./PeopleList";
 import { TogetherSection } from "./TogetherSection";
 import { firstWord, shownName } from "./words";
@@ -28,6 +29,8 @@ export interface PersonPageProps {
   onReload: () => Promise<void>;
   onRemove: () => void;
   onSaveFile: () => void;
+  /** A message with what can be done about it, for what is done in another app. */
+  onSay: KeepInTouchProps["onSay"];
   /** This is the person's own card. `onMine` puts the mark on or takes it off. */
   mine: boolean;
   onMine: () => void;
@@ -89,6 +92,7 @@ export function PersonPage(p: PersonPageProps) {
       <TagRow tags={c.tags} all={p.tags} onTags={(tags, said) => change({ tags }, said)} />
       <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
+      {!p.mine && <KeepInTouchSection contact={c} today={today} onSay={p.onSay} />}
       <TogetherSection contact={c} />
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>

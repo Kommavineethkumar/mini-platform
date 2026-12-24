@@ -117,7 +117,7 @@ describe("importing a file", () => {
     let writes = 0;
     const h = keeping([contact(id(1), "Asha Rao")], { onWrite: (op: string, key: string) => { if (op === "set" && key.startsWith("p/") && ++writes === 60) throw new Error("disk full"); } });
     const e = await thrown(h.run("people.import.v1", { fileName: "f.vcf", add: Array.from({ length: 100 }, (_, i) => draft(`P${i}`, { birthday: { month: 5, day: 4 } })), fill: [contact(id(1), "Asha Rao", { company: "Kite" })] }));
-    expect(e).toMatchObject({ code: "internal", message: "Mini could not import this file, so nothing from it was kept. Try again.", detail: { reason: "nothing_kept" } });
+    expect(e).toMatchObject({ code: "internal", message: "Mini could not import this, so nothing was kept. Try again.", detail: { reason: "nothing_kept" } });
     expect([...h.store]).toEqual([[`p/${id(1)}`, contact(id(1), "Asha Rao")]]);
   });
 

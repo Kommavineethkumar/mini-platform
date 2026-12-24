@@ -3,7 +3,8 @@ import manifest from "../manifest.json";
 import { asked, invoke, listeners, mini, move, reset, show, state } from "./togetherHost";
 import { ASHA, board, event, note, NOW, person, schedule, task } from "./togetherPeople";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./togetherHost")).mini }));
-import { forgetTogether, KEEP_MS, loadTogether } from "../src/together-client";
+import { KEEP_MS } from "../src/ask";
+import { forgetTogether, loadTogether } from "../src/together-client";
 
 const EVENTS = "schedule.events.list.v1", SEARCH = "notes.search.v1", TASKS = "teamboard.tasks.list.v1";
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); reset(); forgetTogether(); });

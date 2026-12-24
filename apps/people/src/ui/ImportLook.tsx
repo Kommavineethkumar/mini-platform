@@ -1,16 +1,18 @@
-// What a contacts file would do, before anything is written: one sentence, what is left out, and one button. Who is new and
-// what the others gain is a press away, and any of them can be left out there.
+// What a contacts file, or everyone in Keep in touch, would do before anything is written: one sentence, what is left out, and
+// one button. Who is new and what the others gain is a press away, and any of them can be left out there.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Checkbox, Disclosure, ErrorNote, useAutoChunk } from "@mini/kit";
 import type { Contact, Draft, FileRead, ImportPlan } from "../types";
 import { explain } from "../client";
-import { importButton, leftSaid, peopleSaid, planSaid, shownName, underName } from "./words";
+import { importButton, keptThere, leftSaid, peopleSaid, planSaid, shownName, underName } from "./words";
 
 const FACES = 7;
 
-export function ImportLook({ fileName, read, plan, onImport, onClose, onOther, back }: {
+export function ImportLook({ fileName, read, plan, there, onImport, onClose, onOther, back }: {
   fileName: string; read: FileRead; plan: ImportPlan;
+  /** They come from Keep in touch and not from a file: how many are there in all. */
+  there?: number;
   onImport: (add: Draft[], fill: Contact[]) => Promise<void>;
   onClose: () => void; onOther: () => void; back?: ComponentChildren;
 }) {
@@ -22,7 +24,8 @@ export function ImportLook({ fileName, read, plan, onImport, onClose, onOther, b
   const add = plan.add.length - skipAdd.size, fill = plan.fill.length - skipFill.size;
   const nothing = !plan.add.length && !plan.fill.length;
   useEffect(() => { root.current?.querySelector<HTMLElement>(".pp-import-acts button")?.focus(); }, []);
-  const left = useMemo(() => leftSaid(read, plan), [read, plan]);
+  const source = there === undefined ? undefined : fileName;
+  const left = useMemo(() => [...leftSaid(read, plan, source), ...(there === undefined ? [] : keptThere(there))], [read, plan, there]);
   const run = async () => {
     if (busy || !(add + fill)) return;
     setBusy(true); setError(null);
@@ -42,15 +45,15 @@ export function ImportLook({ fileName, read, plan, onImport, onClose, onOther, b
   );
   return (
     <div class="pp-page pp-import" ref={root}>
-      <header class="pp-page-head">{back}<h1>Import contacts</h1></header>
-      <p class="pp-quiet pp-import-file"><bdi>{fileName}</bdi></p>
+      <header class="pp-page-head">{back}<h1>{source ? `Bring in from ${source}` : "Import contacts"}</h1></header>
+      {!source && <p class="pp-quiet pp-import-file"><bdi>{fileName}</bdi></p>}
       {faces.length > 0 && (
         <div class="pp-faces" aria-hidden="true">
           {faces.slice(0, FACES).map((n, i) => <span key={i}><Avatar name={n} size={40} /></span>)}
           {faces.length > FACES && <span class="pp-faces-more num">+{faces.length - FACES}</span>}
         </div>
       )}
-      <p class="pp-import-said">{planSaid(plan)}</p>
+      <p class="pp-import-said">{planSaid(plan, source)}</p>
       {left.map((s) => <p class="pp-quiet" key={s}>{s}</p>)}
       {plan.add.length > 0 && (
         <Disclosure title={skipAdd.size ? `New: ${add} of ${plan.add.length}` : `New: ${peopleSaid(plan.add.length)}`}>

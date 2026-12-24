@@ -1,5 +1,6 @@
 // How a card is said on screen: its name, the line under it, the groups of the list, and the counts in plain words. Pure.
 import { dayWords } from "../core/days";
+import { SEARCH_MOST } from "../core/keepintouch";
 import { byName, compareNames, initialOf } from "../core/keys";
 import type { Contact, Draft, FileRead, ImportPlan, SamePair, TypedKind } from "../types";
 
@@ -62,10 +63,10 @@ export function sameSaid(pairs: SamePair[]): string {
 }
 
 // ---------------------------------------------------------------- import
-/** "36 people to add. 4 you already have get something new. 2 are here already." */
-export function planSaid(plan: ImportPlan): string {
+/** "36 people to add. 4 you already have get something new. 2 are here already." `source`: where they are, for a sentence. */
+export function planSaid(plan: ImportPlan, source = "this file"): string {
   const { add, fill, same } = plan;
-  if (!add.length && !fill.length) return same ? `${same === 1 ? "The person" : `All ${same} people`} in this file ${same === 1 ? "is" : "are"} here already. There is nothing to add.` : "This file has no one in it to add.";
+  if (!add.length && !fill.length) return same ? `${same === 1 ? "The person" : `All ${same} people`} in ${source} ${same === 1 ? "is" : "are"} here already. There is nothing to add.` : "This file has no one in it to add.";
   return [
     add.length ? `${peopleSaid(add.length)} to add.` : "No one new.",
     fill.length ? `${fill.length} you already have ${fill.length === 1 ? "gets" : "get"} something new.` : "",
@@ -77,15 +78,21 @@ const listed = (parts: string[]): string => parts.length < 2 ? parts.join("") : 
 const PLURAL = (word: string, n: number) => (n === 1 || word.endsWith("s") ? word : `${word}s`);
 
 /** What will not come along, in sentences; empty when everything does. */
-export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, plan: Pick<ImportPlan, "joined">): string[] {
+export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, plan: Pick<ImportPlan, "joined">, source = "the file"): string[] {
   const left = Object.entries(read.left).filter(([, n]) => n > 0);
   return [
     left.length ? `People does not keep ${listed(left.map(([w]) => PLURAL(w, 2)))}, so ${listed(left.map(([w, n]) => `${n} ${PLURAL(w, n)}`))} will be left out.` : "",
-    plan.joined ? `${many(plan.joined, "card", "cards")} for someone already in the file ${plan.joined === 1 ? "is" : "are"} joined into one.` : "",
+    plan.joined ? `${many(plan.joined, "card", "cards")} for someone already in ${source} ${plan.joined === 1 ? "is" : "are"} joined into one.` : "",
     read.empty ? `${many(read.empty, "empty card is", "empty cards are")} skipped.` : "",
     read.shortened ? `${many(read.shortened, "very long detail is", "very long details are")} shortened.` : "",
   ].filter(Boolean);
 }
+
+/** What is not brought in from Keep in touch: what stays there, and those past the most that one search gives. */
+export const keptThere = (total: number): string[] => [
+  "Notes, gift ideas, talks and how you know them stay in Keep in touch.",
+  total > SEARCH_MOST ? `These are the first ${SEARCH_MOST} of ${total} people there. For the rest, choose “Export as contacts” under More in Keep in touch, then import that file here.` : "",
+].filter(Boolean);
 
 /** The one button of an import: it says exactly what a press will do. */
 export function importButton(add: number, fill: number): string {

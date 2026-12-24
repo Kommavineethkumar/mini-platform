@@ -394,14 +394,14 @@ const actions: WorkerActions<Actions> = {
       const old = olds.get(ids[i] ?? "");
       // The plan was made from the card as it was then, and carries its time: anything else would write over a later edit.
       if (!old || (value as Contact).updatedAt !== old.updatedAt) {
-        throw changedSince("Your contacts changed since you looked this file over. Choose the file again to see what it would do now.");
+        throw changedSince("Your contacts changed since you looked this over. Start the import again to see what it would do now.");
       }
       const draft = cleaned(value, `${nameOf(old)}: `);
       const from = draft.from ?? old.from;
       steps.push({ id: old.id, before: old, next: { ...draft, ...(from ? { from } : {}), id: old.id, createdAt: old.createdAt, updatedAt: timeAfter(old) } });
     }
     const label = `${add.length ? "Imported" : "Updated"} ${people(steps.length)} from ${file}`;
-    return { added: add.length, filled: fill.length, change: await commit(ctx, at, label, steps, "Mini could not import this file, so nothing from it was kept.") };
+    return { added: add.length, filled: fill.length, change: await commit(ctx, at, label, steps, "Mini could not import this, so nothing was kept.") };
   },
 
   async "people.merge.v1"(input, ctx) {

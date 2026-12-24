@@ -3,10 +3,11 @@
 // page is on screen (together-client.ts), and nothing of it is kept.
 import { mini } from "@mini/sdk";
 import { Disclosure, Icon, LinkButton, Skeleton } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { canBeFound, hiddenWords, missingWords, namedAt, nothingWords, partsOf, whenWords, type Gathered, type MetRow } from "../core/together";
 import { forgetTogether, loadTogether } from "../together-client";
 import type { Contact } from "../types";
+import { useWhileShown } from "./useWhileShown";
 import "./together.css";
 
 const FIRST = 5, STEP = 10, OPEN_FIRST = 3;
@@ -67,29 +68,11 @@ function Loading() {
   </div>;
 }
 
-/** What was found, for this person as they are written now; the last answer stays while a newer one is on its way. */
+/** What was found, for this person as they are written now: an edit of anything that is not asked about asks nothing. */
 function useTogether(contact: Contact): { found: { data: Gathered; now: number } | undefined; again: () => void } {
-  const [found, setFound] = useState<{ data: Gathered; now: number }>(), load = useRef((_fresh: boolean): void => {});
-  const who = JSON.stringify([contact.name, contact.nickname, contact.emails.map((e) => e.value)]);
-  // `who` is the part of the contact that is asked about; an edit of anything else asks nothing.
-  useEffect(() => {
-    let run: AbortController | undefined, shown = false;
-    load.current = (fresh) => {
-      run?.abort();
-      const mine = new AbortController();
-      run = mine;
-      loadTogether(contact, { signal: mine.signal, fresh }).then((data) => { if (!mine.signal.aborted) setFound({ data, now: Date.now() }); }, () => { /* stopped: a newer one is on its way, or the page has gone */ });
-    };
-    const offActive = mini.onActive((active) => {
-      if (!active) { run?.abort(); return; }
-      load.current(shown);
-      shown = true;
-    });
-    // Another workspace holds other meetings: the ones of this one go at once.
-    const offContext = mini.on("context", () => { setFound(undefined); if (mini.visible) load.current(false); });
-    return () => { run?.abort(); offActive(); offContext(); };
-  }, [who]);
-  return { found, again: () => { forgetTogether(); load.current(true); } };
+  const { found, read } = useWhileShown(JSON.stringify([contact.name, contact.nickname, contact.emails.map((e) => e.value)]),
+    async (o) => ({ data: await loadTogether(contact, o), now: Date.now() }));
+  return { found, again: () => { forgetTogether(); read(true); } };
 }
 
 function Found({ contact, found: { data, now }, again }: { contact: Contact; found: { data: Gathered; now: number }; again: () => void }) {

@@ -175,7 +175,7 @@ private tabs out before it builds anything.
 
 ## Everyday apps
 
-Bills, Shared costs, Cookbook, Trips and Keep in touch hand something on only when the person presses for it, or has turned on the switch named here. Each
+Bills, Shared costs, Cookbook, Trips, Keep in touch and People hand something on only when the person presses for it, or has turned on the switch named here. Each
 offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
@@ -185,6 +185,7 @@ offer is there only while the other app is installed and on, and each app's `act
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
+| People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Keep in touch with <name>" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
 | Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
 
 ## Canvas, Creative and Builder

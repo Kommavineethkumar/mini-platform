@@ -3,8 +3,9 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, LinkButton, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
+import { anyoneThere, readEveryone } from "../keepintouch-client";
 import { coming } from "../core/days";
 import { readContactsFile } from "../core/file";
 import { findPeople } from "../core/find";
@@ -24,6 +25,7 @@ import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
+import { useWhileShown } from "./useWhileShown";
 import { type CopyKind, copiedSaid, formWithTag, oneEach, taggedSaid } from "./several";
 import { SeveralPeople } from "./SeveralPeople";
 import { useArrivals } from "./useArrivals";
@@ -38,7 +40,8 @@ const SOON = 14;
 type Place =
   | { at: "none" } | { at: "coming" } | { at: "add" } | { at: "same" }
   | { at: "person"; id: string }
-  | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan };
+  /** `there`: they come from Keep in touch, which holds this many. */
+  | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number };
 
 const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 /** A menu, dialog or sheet is open: the keys are its own. */
@@ -183,10 +186,11 @@ export function App() {
 
   // ---- toasts
   const seq = useRef(0);
-  const say = (text: string, o: { change?: Change; kind?: StackToast["kind"]; actions?: StackToast["actions"] } = {}) => {
+  const say = (text: string, o: { change?: Change; sub?: string; icon?: string; kind?: StackToast["kind"]; actions?: StackToast["actions"] } = {}) => {
     const id = ++seq.current, change = o.change?.id;
-    setToasts((t) => [...t.slice(-3), { id, text, kind: o.kind ?? "neutral", icon: o.kind === "warn" || o.kind === "danger" ? "warn" : "check", duration: 8000, ...(change ? { change } : {}),
+    setToasts((t) => [...t.slice(-3), { id, text, kind: o.kind ?? "neutral", icon: o.icon ?? (o.kind === "warn" || o.kind === "danger" ? "warn" : "check"), duration: 8000, ...(o.sub ? { sub: o.sub } : {}), ...(change ? { change } : {}),
       ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions } : {}) }]);
+    return id;
   };
   const sent = useArrivals({
     ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding,
@@ -322,6 +326,20 @@ export function App() {
     say([r.added ? `Added ${peopleSaid(r.added)}` : "", r.filled ? `${r.added ? "updated" : "Updated"} ${peopleSaid(r.filled)}` : ""].filter(Boolean).join(" and "), { change: r.change });
     requestAnimationFrame(() => list.current?.focus());
   };
+  /** Everyone in Keep in touch, looked over like a file. Read on this press, and nothing is kept before the button there. */
+  const { found: inTouch } = useWhileShown("", anyoneThere);
+  const bringing = useRef(false);
+  const bringIn = async () => {
+    if (bringing.current) return;
+    bringing.current = true;
+    const wait = say("Reading Keep in touch…", { icon: "clock" });
+    try {
+      const { read, total } = await readEveryone();
+      if (read.drafts.length) open({ at: "import", fileName: "Keep in touch", read, plan: planImport(read.drafts, now.current.people), there: total });
+      else say("There is nobody in Keep in touch yet.", { kind: "warn" });
+    } catch (e) { if ((e as { name?: unknown }).name !== "AbortError") say(explain(e), { kind: "danger" }); }
+    finally { bringing.current = false; setToasts((t) => t.filter((x) => x.id !== wait)); }
+  };
   const saveAs = (some: Contact[], name: string) => {
     if (!saveFile(name, writeVcard(some), "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
   };
@@ -375,7 +393,7 @@ export function App() {
 
   let page: ComponentChildren = null;
   if (place.at === "add") page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
-  else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
+  else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
     onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
@@ -383,7 +401,7 @@ export function App() {
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
     onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)}
     onLost={(name, text) => say(`What you wrote about ${name} was not saved`, { kind: "danger", actions: [{ label: "Copy it", run: () => copyText(text) }] })}
-    onSaveFile={() => saveOne(contact)} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
+    onSaveFile={() => saveOne(contact)} onSay={say} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
     onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
   else page = <ComingUp list={soon} onOpen={openPerson} back={back} />;
@@ -397,7 +415,8 @@ export function App() {
       {empty && (
         <div class="pp-center">
           <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device."}
-            action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }} />
+            action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }}
+            actions={inTouch && !asking ? <LinkButton onClick={() => void bringIn()}>Bring in from Keep in touch</LinkButton> : undefined} />
         </div>
       )}
       {showList && (
@@ -440,9 +459,10 @@ export function App() {
       {!narrow && several && <main class="pp-main">{several}</main>}
       <span class="sr-only" role="status">{picks.said}</span>
       {menu && (
-        <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
+        <Popover x={menu.x} y={menu.y} width={250} label="More" onClose={() => setMenu(null)}>
           {mine && <><MenuItem icon="qr" onClick={() => { setMenu(null); setShowing(mine.id); }}>Show my card…</MenuItem><MenuSep /></>}
           <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
+          {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Bring in from Keep in touch…</MenuItem>}
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />

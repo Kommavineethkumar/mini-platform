@@ -1,29 +1,34 @@
 # People: your own contacts
 
 People keeps the person's own contacts on their device: names, ways to reach them, what the person wants to remember, and the
-days that matter. It is not the member list of an organisation (Portal keeps that) and not the Agent's memory.
+days that matter. It is not the member list of an organisation (Portal keeps that) and not the Agent's memory, and it does not
+say when to talk again: Keep in touch does ("How it lives beside Keep in touch").
 
 ## Rules it is held to
 
 1. **On this device, in every workspace of the person's.** Contacts are kept in `storage.person`, one key per contact
-   (`p/<id>`). They are never sent to a portal, a site or a model. People declares no `net.fetch`, no `model` and no `portal.api`.
+   (`p/<id>`). They are never sent to a portal, a site or a model. People declares no `net.fetch`, no `model` and no
+   `portal.api`. While a person's page is open, other apps on the device are asked about them by name or email (Together, Keep in
+   touch); the only thing given to another app to keep is who the person adds to Keep in touch, on their press and after the page
+   has said what goes.
 2. **Nothing is guessed or gathered.** People never looks anyone up, never fills a card from mail, messages or the web, and never
    works out how close two people are. Every value was typed, pasted or imported by the person.
 3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
-   person, and Mini drawing People's own widget and launcher screen). Letting the Agent read contacts is the person's decision
-   and is not built. The widget with the coming days is read by Mini, People and the person's Dashboard only: an app marked
-   `audience: "person"` does not show its widgets to other apps (widgetrt.rs `person_gate`).
+   person, and Mini drawing People's launcher screen). Letting the Agent read contacts is the person's decision and is not
+   built.
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
 6. **Handing on a card is the person's own act, on the screen.** A code holds only what is ticked under it. Nothing is sent
-   and there is no link. What the person wrote under About, tags, nicknames, named days and days to talk again can never go
-   in, and are not offered; an address and a birthday are offered and start off.
+   and there is no link. What the person wrote under About, tags, nicknames and named days can never go in, and are not offered;
+   an address and a birthday are offered and start off.
 7. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
 
 ## The screens
 
 - **List and page.** People on the left by letter, the open person on the right. One column in a narrow pane.
+- **Coming up.** One quiet line above the list names the next birthday or other yearly day on the cards in the next two weeks;
+  it opens the days of the next month, which is also what stands beside the list while no one is open.
 - **Add someone** is the one main button. It opens one box: type or paste what you know ("Asha Rao, asha@example.com, 4 May"),
   or a whole email signature, and each piece is marked as what it was read as before it is saved.
 - **Add to People, from anywhere in Mini.** Text selected on a page, in a mail, a note or a PDF can be sent here (`share.text`),
@@ -49,9 +54,38 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
   Mini's launcher; with no card marked, that asks the person to pick or add theirs. The mark and the last ticked details are
   one key (`me`) in `storage.person`, not part of the card, so an edit or an export never touches them. A merge moves the mark
   to the kept card, a removal takes it along, and Undo puts it back unless another card was marked since. A detail that is new
-  or has changed since is off until it is ticked. The own card is never someone to talk with again.
+  or has changed since is off until it is ticked.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
+- **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## How it lives beside Keep in touch
+
+Two apps know people, and each thing has one home. **People** is who someone is and how to reach them: everyone, their details,
+the birthday as a detail of the card, imports, two cards for one person, tags, the code, Together. **Keep in touch** is when to
+talk again: how often, the talks, what to remember, gift ideas, the morning reminder. So People has no reminder, no "last
+talked" and no widget of days, and Keep in touch knows nothing of People. What joins them is in People, in
+`keepintouch-client.ts` and `core/keepintouch.ts`, and needs four actions of Keep in touch.
+
+- **On a person's page** People searches Keep in touch for their name, while the page is on screen, and stores nothing. It is the
+  same person when the whole name is the same, whatever the case and accents. With several of that name the birthday tells; when
+  it does not, or when the only one has another birthday, the strip says so and offers only Open.
+  - *There:* "Last talked 5 December. Say hello every month.", with "We talked today" and "Open".
+  - *Not there:* one button, "Keep in touch with Asha Rao", beside a line that says what goes: the name, the birthday and the
+    other days on the card, and that the Agent can read Keep in touch. A phone number, an email, an address, what is written
+    under About and tags never go. A card that has only an email or a number for a name is not offered.
+  - *Not readable:* it says so with "Try again", and never that the person is not there.
+- **Taking it back.** Keep in touch answers an add and a talk with an undo, but as actions of its own: `keepintouch.undo.v1`, and
+  for an add `keepintouch.person.delete.v1`, which can delete anyone there. People does not ask for those two, so its message has
+  "Open", where the talk or the person can be taken away, and no Undo.
+- **Bring in from Keep in touch**, under More above the list and on the empty page, only while someone is there. On that press
+  it reads everyone (200 at most, a few at a time) and opens the look of an import: people are matched with the cards that are
+  here, nothing is written before the button, and one Undo takes all of it back. Name, birthday, yearly days, phone number, email,
+  address and circles (as tags) come; notes, gift ideas, talks, how the person knows them and dates of one day only stay. Past 200
+  the look says how many came, and that the rest can come through Keep in touch's own export.
+- **The link is the name.** Nothing is kept about who is who, so someone renamed in one of the two apps is no longer found from
+  the other. That is accepted: a kept link would be one more thing to go stale, and Keep in touch would have to know of People.
+- Keep in touch keeps a list for each workspace and People one for all, so the strip shows the list of the workspace that is open.
 
 ## Turning it on
 
@@ -73,9 +107,14 @@ time come in as arguments).
 | `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people): ImportPlan` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
 | `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
-| `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string`; `whenWords(c: Coming): string` |
+| `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
 | `core/find.ts` | `findPeople(people, query): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
+| `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `cardsFrom(people): FileRead` |
+| `core/named.ts` | `nameOf(contact)`: what to call a card in a change, a message or a launcher row |
+| `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
-| `client.ts` | the view's typed calls to the worker, and `loadTogether(contact)` |
+| `client.ts` | the view's typed calls to the worker |
+| `together-client.ts` | `loadTogether(contact)` |
+| `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday` and `readEveryone`, each only on a press |
 | `worker.ts` | the actions in `types.ts` |

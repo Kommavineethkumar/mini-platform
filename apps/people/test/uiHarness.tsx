@@ -12,6 +12,8 @@ export const person = (name: string, more: Partial<Contact> = {}): Contact =>
 const state = {
   people: [] as Contact[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
   params: {} as Record<string, unknown>, slot: "full-page", fail: new Map<string, { code?: string; message: string }>(), clock: 1000,
+  /** Another app that is here: runs its actions. */
+  other: null as null | ((action: string, input: unknown) => Promise<unknown>),
 };
 export const store = state;
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -53,16 +55,22 @@ const actions: Record<string, (input: never) => unknown> = {
   "people.notsame.v1": ({ a, b }: { a: string; b: string }) => { state.apart = [...state.apart, [a, b].sort().join("|")]; return { ok: true }; },
   "people.undo.v1": ({ change }: { change: string }) => { const c = state.log.find((x) => x.id === change); if (c) { state.people = c.before; state.log = state.log.filter((x) => x !== c); } return { undone: 1, kept: 0 }; },
 };
+const other = (action: string, input: unknown): Promise<unknown> => state.other ? state.other(action, input) : Promise.reject(Object.assign(new Error(`No installed app provides ${action} here.`), { code: "not_found" }));
+export const openView = vi.fn();
 export const call = vi.fn(async (action: string, input: unknown): Promise<unknown> => {
   const no = state.fail.get(action);
   if (no) throw no;
+  if (!action.startsWith("people.")) return other(action, input);
   return copy(actions[action]?.(input as never));
 });
-export const mini = {
+export const mini: Record<string, unknown> & { on: (name: string, cb: (v: unknown) => void) => () => void } = {
   get view() { return { slot: state.slot, params: state.params }; },
   on: (name: string, cb: (v: unknown) => void) => { const all = state.listeners.get(name) ?? new Set(); state.listeners.set(name, all.add(cb)); /* As the SDK does: what the view was opened with comes to the first listener. */ if (name === "intent" && state.params.intent) queueMicrotask(() => cb(state.params)); return () => { all.delete(cb); }; },
   kv: { get: async (k: string) => state.kv.get(k), set: async (k: string, v: unknown) => { state.kv.set(k, v); } },
-  call,
+  call, visible: true, context: { workspace: "local:w" },
+  invoke: async (action: string, input: unknown) => ({ status: "ok", output: await other(action, input) }),
+  onActive: (cb: (on: boolean) => void) => { cb(true); return mini.on("visibility", (v) => cb(!!v)); },
+  ui: { openView, toastError: vi.fn() },
 };
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;
@@ -80,8 +88,8 @@ export async function mount(App: () => preact.JSX.Element, people: Contact[], o:
 export async function reset(): Promise<void> {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000 });
-  call.mockClear();
+  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null });
+  call.mockClear(); openView.mockClear();
 }
 export const tell = async (name: string, v: unknown) => { await act(async () => { for (const cb of [...(state.listeners.get(name) ?? [])]) cb(v); }); await flush(); };
 

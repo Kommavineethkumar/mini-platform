@@ -98,7 +98,7 @@ export function differs(keep: Draft, drop: Draft): Differing[] {
 }
 
 type Day = NonNullable<Draft["birthday"]>;
-const sameYearDay = (a: Day, b: Day): boolean => a.month === b.month && a.day === b.day && (a.year === undefined || b.year === undefined || a.year === b.year);
+export const sameYearDay = (a: Day, b: Day): boolean => a.month === b.month && a.day === b.day && (a.year === undefined || b.year === undefined || a.year === b.year);
 
 /** A link without the parts that do not change where it goes. The path keeps its case: on many sites it matters. */
 function linkKey(s: string): string {
