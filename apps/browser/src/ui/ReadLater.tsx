@@ -3,16 +3,21 @@
 // list and its rules are in core/readLater.ts, the store in ../readLater.ts. A row whose words were saved opens right here, from
 // that copy (LaterReading.tsx); any other opens its page. Opening does not mark it as read: a glance is not reading, and the copy
 // and the page itself both offer "Mark as read".
+// In a team's workspace the same page also has the team's list (TeamPages.tsx), which is another list with rules of its own:
+// nothing moves from one to the other by itself.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
-import { LATER_COPIES_MAX, isWaiting, laterOrderOf, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
+import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { mini } from "../mini";
 import { changeReadLater, laterPrefs, laterReading, loadReadLater, readLater, readLaterStatus, setLaterPrefs, setLaterReading, shownName } from "../readLater";
+import { askTeamPage, laterSide, newTeamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { TeamPages } from "./TeamPages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
-import { LaterReading, lowerFirst as lower, type LaterReader } from "./LaterReading";
+import { LaterReading, type LaterReader } from "./LaterReading";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import "./ReadLater.css";
@@ -25,12 +30,41 @@ const ORDERS: { value: LaterOrder; label: string }[] = [{ value: "newest", label
 /** The last change, and the way back. It belongs to the workspace it was made in. */
 interface Said { text: string; undo(s: LaterList): LaterList; workspace: string | undefined; undone(s: LaterList): boolean }
 
-export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenBackground, onOpenBeside }: {
+interface Opens {
   viewerId?: string; viewerPrivate?: boolean;
   /** Reader's look and marks, for a saved copy. Without it every row opens its page. */
-  reader?: LaterReader; onOpen(x: LaterItem): void; onOpenBackground?(x: LaterItem): void; onOpenBeside?(url: string): void;
-}) {
-  const all = readLater.value.items, status = readLaterStatus.value, { closeTab, order } = laterPrefs.value;
+  reader?: LaterReader;
+  onOpen(x: LaterItem): void; onOpenBackground?(x: LaterItem): void; onOpenBeside?(url: string): void;
+}
+
+/** The page: the person's own list, and beside it the team's where Mini is in a team's workspace or project. */
+export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: boolean): void }) {
+  const hasTeam = teamPagesStatus.value !== "none", side = hasTeam ? laterSide.value : "mine";
+  const heading = useRef<HTMLSpanElement>(null);
+  // The saved copy open in this tab, in place of the lists. Back from it, focus goes to its row.
+  const { viewerId, reader } = props, readingId = viewerId && reader ? laterReading.value[viewerId] : undefined;
+  const reading = readingId ? readLater.value.items.find((x) => x.id === readingId) : undefined;
+  const cameFrom = useRef<string>();
+  if (reading && viewerId && reader) {
+    cameFrom.current = reading.id;
+    return <LaterReading key={`${viewerId}\u0001${reading.id}`} item={reading} reader={reader} keepPlace={!props.viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => props.onOpen({ ...reading, url })}
+      onMark={(to) => changeReadLater((s) => setLaterRead(s, reading.id, to ? Date.now() : null)).then(() => true, () => { mini.ui.toastError("Couldn’t save that. Check Read later before trying again."); return false; })} />;
+  }
+  const waiting = side === "team" ? newTeamPages.value : readLaterStatus.value === "ready" ? readLater.value.items.filter(isWaiting).length : 0;
+  return (
+    <div class="int"><div class="int-in rl-page" data-testid="read-later">
+      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={waiting || undefined}
+        right={side === "mine" ? <Checkbox checked={laterPrefs.value.closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" /> : undefined} />
+      {hasTeam && <div><Segmented label="Whose list" value={side} onChange={(v) => { laterSide.value = v; }} items={[{ value: "mine", label: "Mine" }, { value: "team", label: "Team" }]} /></div>}
+      {side === "team"
+        ? <TeamPages heading={heading} viewerId={props.viewerId} onOpen={(url) => props.onOpenTeam(url)} onOpenBackground={(url) => props.onOpenTeam(url, true)} onOpenBeside={props.onOpenBeside} />
+        : <MyPages {...props} heading={heading} cameFrom={cameFrom} />}
+    </div></div>
+  );
+}
+
+function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, heading, cameFrom }: Opens & { heading: RefObject<HTMLSpanElement>; cameFrom: { current: string | undefined } }) {
+  const all = readLater.value.items, status = readLaterStatus.value, { order } = laterPrefs.value;
   const waiting = all.filter(isWaiting).length, copies = all.filter((x) => x.copyAt).length;
   // The choice is there only while it is one: something still waits and something has been read.
   const both = waiting > 0 && waiting < all.length;
@@ -57,7 +91,6 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
   // Shown in another tab, the list starts afresh.
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
-  const heading = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order].join("\u0001") });
 
@@ -74,20 +107,15 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
     // In a narrow pane the bin is only in the row's menu, so there is none to land on.
     if (!next || document.activeElement !== next) heading.current?.focus({ preventScroll: true });
   }, [all]);
-  // The saved copy open in this tab. Back from it, focus goes to its row.
-  const readingId = viewerId && reader ? laterReading.value[viewerId] : undefined;
-  const reading = readingId ? all.find((x) => x.id === readingId) : undefined;
-  const cameFrom = useRef<string>();
   const readCopy = (x: LaterItem) => { if (viewerId) { setSaid(null); setProblem(""); setMenu(null); setLaterReading(viewerId, x.id); } };
   const openRow = (x: LaterItem) => (x.copyAt && viewerId && reader ? readCopy(x) : onOpen(x));
   useLayoutEffect(() => {
-    if (reading) { cameFrom.current = reading.id; return; }
     const id = cameFrom.current;
     cameFrom.current = undefined;
     if (!id) return;
     const row = [...(list.current?.children ?? [])].find((el) => (el as HTMLElement).dataset.flipKey === id);
     (row?.querySelector<HTMLElement>(".lnk") ?? heading.current)?.focus();
-  }, [reading?.id]);
+  }, []);
   const busy = useRef(false);
   const act = async (x: LaterItem, button: "done" | "trash", fn: (s: LaterList) => LaterList, done: (list: LaterList) => Said | null, sorry: string) => {
     if (busy.current) return;
@@ -143,14 +171,8 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
   const now = Date.now();
   const slow = useDelayed(status === "loading");
   const isSearching = words.length > 0;
-  if (reading && viewerId && reader) {
-    return <LaterReading key={`${viewerId}\u0001${reading.id}`} item={reading} reader={reader} keepPlace={!viewerPrivate} onBack={() => setLaterReading(viewerId, null)} onOpen={(url) => onOpen({ ...reading, url })}
-      onMark={(to) => changeReadLater((s) => setLaterRead(s, reading.id, to ? Date.now() : null)).then(() => true, () => { mini.ui.toastError("Couldn’t save that. Check Read later before trying again."); return false; })} />;
-  }
   return (
-    <div class="int"><div class="int-in rl-page" data-testid="read-later">
-      <PageHead icon="book" title={<span ref={heading} tabIndex={-1}>Read later</span>} count={status === "ready" && waiting ? waiting : undefined}
-        right={<Checkbox checked={closeTab} onChange={(v) => setLaterPrefs({ closeTab: v })} label="Close the tab when I save a page" />} />
+    <>
       {slow && <p role="status">Loading your list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your Read later list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadReadLater(); }}>Try again</Button></div>}
       {(both || all.length > 1) && (
@@ -174,6 +196,7 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
           {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
           <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
         </Popup>
       )}
@@ -182,7 +205,7 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
           {shown.map((x) => {
             const name = shownName(x), ways = waysFor(x), read = !isWaiting(x);
             const left = read ? undefined : minutesLeftOf(x);
-            const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${lower(savedWords(x.readAt ?? now, now))}` : `Saved ${lower(savedWords(x.addedAt, now))}`, !read && copies > 0 && !x.copyAt && "Online only"].filter(Boolean).join(" · ");
+            const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`, !read && copies > 0 && !x.copyAt && "Online only"].filter(Boolean).join(" · ");
             return (
               <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
                 <SiteTile url={x.url} title={name} />
@@ -204,6 +227,6 @@ export function ReadLaterPage({ viewerId, viewerPrivate, reader, onOpen, onOpenB
         </ul>
       )}
       {rows.length > shown.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => setLimit((n) => n + ROWS_STEP)}>{`Show more (${rows.length - shown.length} remaining)`}</Button></div>}
-    </div></div>
+    </>
   );
 }

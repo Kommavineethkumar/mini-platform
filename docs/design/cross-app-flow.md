@@ -185,22 +185,38 @@ private tabs out before it builds anything.
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
 |---|---|---|---|---|
 | Notes `apps/notes/src/runs/recipeThis.ts` `useRecipeThis` ("Run a recipe on this…" in an open note's More menu) | `params.forThing`, exactly `{ kind: "note", id, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main`; offered only while Recipes is installed and on | the note's text, tags, kind and where it came from never travel: Recipes reads the note by its id when the person runs something, under their rules. Not offered on a recipe or notebook note (each has its own Run) or on a note in a team's space (its id is not one Recipes can read) | `apps/notes/test/recipeThis.ui.test.tsx` |
+## Send to…
+
+One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
+`ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
+
+- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
+- **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
+
 | Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
+### Send a contacts file
+
+| Exit (file) | What is sent | To whom | What is left out | Test |
+|---|---|---|---|---|
+| Files `apps/files/src/handoff/rows.ts` `contactsRow` ("Send to another app…" on a `.vcf` or `.csv` file, in its row's menu and its More menu) | the `share.file` intent, exactly `{ name, mime, base64 }`, at most 2 MB, read from the saved file on the press | the app the person picks in Mini's chooser; People declares it (view `main`) and shows the look before an import | where the file is, and edits not saved yet (Files says so). Not offered on any other kind of file or on one Files keeps closed | `apps/files/test/handoff.ui.test.tsx`, `apps/people/test/handed.ui.test.tsx` |
+
 ## Everyday apps
 
-Bills, Shared costs, Cookbook, Trips and Keep in touch hand something on only when the person presses for it, or has turned on the switch named here. Each
+Bills, Shared costs, Cookbook, Trips, Keep in touch and People hand something on only when the person presses for it, or has turned on the switch named here. Each
 offer is there only while the other app is installed and on, and each app's `actions.invoke` names exactly the actions in this table.
 
 | Exit (file) | Entry points | What is sent | To | Left out | Tests |
 |---|---|---|---|---|---|
 | Bills (`apps/bills/src`, `spending.add.v1`, `spending.linked.v1`, `spending.linked.update.v1`) | "Add to Spending" beside Undo after Paid; "In Spending" in a payment's dialog; the bill's switch "Write each payment into Spending" (off; never days before it was turned on) | the bill's name, amount, currency, day, category "bills", `key` `<bill id>:<date>` so it is written once | Spending | how it is paid, notes, other payments | `apps/bills/test` |
-| Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key` | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
+| Shared costs (`apps/sharedcosts/src`, the same three actions) | "Add my share to Spending" in a cost's menu; the group's switch "My shares in Spending" (off) | what it was for, the person's own share, currency, day, "My share, <group>", the cost's id as `key`. In a group shared with a team it is each person's own choice, kept on their computer: the others neither see it nor change it | Spending | who else is in the group and what they owe | `apps/sharedcosts/test` |
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
+| People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Add them" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
 | Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
 
 ## Canvas, Creative and Builder
@@ -467,6 +483,8 @@ installed and on, as for the hand-offs above, and so does Board before it opens 
 |---|---|---|---|---|
 | Notes, Canvas, Creative: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }` | Board, view `main` | body text, cards, votes, names and ids of people | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
 | Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`) | that `back`, as it came | the app it came from, view `main` | the task and the board | the same two |
+| Board answers "which tasks is this on": `teamboard.work.tasks.v1` (`apps/teamboard/src/workTasks.ts`), asked with exactly `{ from, back }` | `{ tasks[], total }`, each task `id`, `title`, `column` (its name), `done`, `assignee?` (a name); open tasks first, at most 20 | the app that has the thing open, or an agent | the board and the room are read as the person asking, in the scope they are in, so nothing they could not open on Board; no notes, dates, ids of people or other links; a deleted task and a link that was taken off are not in it | `apps/teamboard/test/work-tasks.test.ts` |
+| Notes and Creative ask it: `apps/notes/src/ui/OnTasks.tsx`, `apps/creative/src/OnTasks.tsx` | the open item's `{ from, back }`, when it opens and when the person comes back to the view, never on a timer; then `params.task`, a task's id, on the press | Board | nothing is asked for a note or a session that cannot be added to a task, or while Board does not offer the action; an answer for an item no longer open is dropped; no answer shows nothing | `apps/notes/test/onTasks.ui.test.tsx`, `apps/creative/test/on-tasks.test.tsx` |
 
 Board reads it strictly (`readAddWork`): an unknown version, app, `back` key or shape, a title that is not one line, and what was
 sent more than 10 minutes ago or offered before are refused in plain words that name the app to try again from. The last 20 ids

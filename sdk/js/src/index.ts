@@ -33,6 +33,7 @@ export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type Poi
 export { makeBar, type BarFillAnswer, type BarFillHandler, type BarFillRequest, type BarFillValue, type BarPreviewDrawn, type BarPreviewHandler, type BarPreviewRequest, type BarPreviewValue, type MiniBar } from "./barPreview";
 export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, TakenPage } from "./pages";
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type SharedInfo, type SharedItem } from "./shared";
+export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
 export { ACCESS_CHANGED, hearAccess, type AccessAnswer, type AccessChange } from "./accessChange";
@@ -43,7 +44,7 @@ export { makeSurface, type MiniSurface, type SurfacePlaceIn, type SurfaceState, 
 export { makeActionDid, type MiniActionDid } from "./actionDid";
 export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type LifecycleInfo } from "./lifecycle";
 export { ADD_ON_MENU_TIMEOUT_MS, ADD_ON_RUN_TIMEOUT_MS, type AddOnRunResult, type MiniAddOns } from "./addOns";
-export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { intentOf, parseIntentBack, INTENT_BACK_MAX_BYTES, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";

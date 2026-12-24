@@ -524,6 +524,7 @@ button.reader-at:hover { background: var(--hover); }
 .reader-where { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .readers .note-status { margin: 0; }
 /* One row for both, so that nothing below it moves when "Show 2 new" comes and goes. */
+.whole-doc { margin: 0; }
 .news-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-1) 0; }
 .news-bar[data-new] { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
 .note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -743,9 +744,25 @@ button.reader-at:hover { background: var(--hover); }
    have no line and a dot on the left, so neither is told by colour alone. */
 .studyMarks[data-peer-hue], .team-card { --study-ink: var(--peer); --study-wash: color-mix(in srgb, var(--peer) 16%, transparent); }
 .studyMarks[data-peer-hue] .studyMark { border-bottom: 1.5px dashed var(--study-ink); }
+/* On a turned page the line under the words is at the side that was their foot. */
+.studyMarks[data-turned] .studyMark { border: 0 dashed var(--study-ink); }
+.studyMarks[data-turned="90"] .studyMark { border-left-width: 1.5px; }
+.studyMarks[data-turned="180"] .studyMark { border-top-width: 1.5px; }
+.studyMarks[data-turned="270"] .studyMark { border-right-width: 1.5px; }
 .studyMarks[data-peer-hue] .studyDot { display: grid; place-items: center; width: 16px; height: 16px; margin: -8px 0 0 -8px; opacity: 1; color: var(--on-peer); font-size: var(--fs-micro); line-height: 1; /* style-ok: half its own size, to stand on its point */ }
 .studyMarks[data-peer-hue] .studyDot::after { inset: -4px -1px; }
 .studyMarks[data-peer-hue][data-focused] .studyDot { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--study-ink); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
+/* The same in the reading view, where the mark stands before the paragraph (.note-side, labs.css). */
+.reflow .team-words { background: color-mix(in srgb, var(--peer) 16%, transparent); box-decoration-break: clone; -webkit-box-decoration-break: clone; text-decoration: underline dashed var(--peer) 1.5px; text-underline-offset: .2em; }
+.reflow .team-words[data-focused] { text-decoration: underline solid var(--peer) 2.5px; }
+.reflow [data-teamed]:not(:has(.team-words)) { border-inline-start: 3px dashed var(--peer); padding-inline-start: var(--sp-2); }
+.team-spot { position: relative; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-round); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); line-height: 1; cursor: pointer; }
+.team-spot::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
+.team-spot:hover, .team-spot[data-focused] { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--peer); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
+.team-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Room for that ring: the text clips at its edge. */
+.reflow .note-side:has(.team-spot) { margin-inline-end: var(--sp-1); }
+.team-who .note-new { margin-left: auto; }
 .team-bar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .team-bar:empty { display: none; }
 .team-line, .team-who, .team-note, .team-text { margin: 0; overflow-wrap: anywhere; }
@@ -774,4 +791,8 @@ button.reader-at:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .studyMarks[data-peer-hue] .studyMark { border-bottom-color: Highlight; box-shadow: none; }
   .studyMarks[data-peer-hue] .studyDot { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .studyMarks[data-turned] .studyMark { border-color: Highlight; }
+  .reflow .team-words { background: transparent; text-decoration-color: Highlight; }
+  .team-spot { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
 }
+@media print { .reflow .team-words { background: transparent; text-decoration: none; } .reflow [data-teamed] { border: 0; padding: 0; } }

@@ -4,7 +4,7 @@
 import { render } from "preact";
 import "@mini/kit";
 import "../../src/styles.css";
-import { WidgetCard, type WgData, type WgPreset, type WgSize } from "@mini/kit";
+import { WidgetCard, sampleNow, type WgData, type WgPreset, type WgSize } from "@mini/kit";
 import { WIDGET_PRESETS } from "@mini/types";
 import { WidgetView } from "../../src/frame/WidgetView";
 
@@ -23,7 +23,7 @@ const Side = ({ dark }: { dark: boolean }) => (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "14px", alignItems: "flex-start" }}>
           {(w.sizes ?? ["m"]).map((s) => (
             <div key={s} style={{ width: `${W[s][0]}px`, height: `${W[s][1]}px`, display: "grid" }}>
-              <WidgetCard size={s} title={w.title} data={w.preview} preset={WIDGET_PRESETS[0] as WgPreset} act={act} />
+              <WidgetCard size={s} title={w.title} data={w.preview && sampleNow(w.preview)} preset={WIDGET_PRESETS[0] as WgPreset} act={act} />
             </div>
           ))}
           <div class="sw wg-themed" style={{ width: "228px" }}>{w.preview && <WidgetView data={w.preview as never} rows={4} interactive onOpen={act.open} onAction={act.run} />}</div>

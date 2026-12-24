@@ -18,7 +18,7 @@ const row = (id: string, extra: Partial<LaterItem> = {}): LaterItem => ({ id, ur
 const stored = async (id: string) => need((await mini.kv.get<LaterList>(KV.readLater))?.items.find((x) => x.id === id));
 const onOpen = vi.fn(), onPrefs = vi.fn();
 let root: HTMLElement;
-const show = (viewerPrivate = false) => act(async () => { render(h(ReadLaterPage, { viewerId: "v", viewerPrivate, reader: { prefs: DEFAULT_READER, onPrefs }, onOpen }), root); await wait(20); });
+const show = (viewerPrivate = false) => act(async () => { render(h(ReadLaterPage, { viewerId: "v", viewerPrivate, reader: { prefs: DEFAULT_READER, onPrefs }, onOpenTeam: vi.fn(), onOpen }), root); await wait(20); });
 const press = async (label: string) => { await act(async () => { const b = need([...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label), label); b.focus(); b.click(); await wait(); }); };
 const openRow = (id: string) => act(async () => { need([...root.querySelectorAll<HTMLElement>(".rl-row")].find((x) => x.dataset.flipKey === id)?.querySelector<HTMLElement>(".lnk")).click(); await wait(); }).then(() => act(async () => { await wait(); }));
 const reader = () => need(root.querySelector<HTMLElement>(".reader"), "the article");

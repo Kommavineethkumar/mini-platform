@@ -134,4 +134,4 @@ export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace =
 }
 
 /** "Yesterday" inside a sentence. A date ("Nov 20") keeps its capital. */
-export const lowerFirst = (s: string) => (/^(Today|Yesterday)$/.test(s) ? s.toLowerCase() : s);
+const lowerFirst = (s: string) => (/^(Today|Yesterday)$/.test(s) ? s.toLowerCase() : s);

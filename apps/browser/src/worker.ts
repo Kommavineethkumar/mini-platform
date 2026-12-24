@@ -20,6 +20,7 @@ import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
+import { listPageChecks } from "./pagecheck/workerList";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
@@ -187,6 +188,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 }
 
 export default {
+  "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
    * plain name. Personal and agent tabs have none, and nobody gets one when the profile list cannot be read.
