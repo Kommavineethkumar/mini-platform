@@ -22,6 +22,5 @@ if (typeof window !== "undefined") window.addEventListener("storage", (e) => { i
 /** What Home offers, for the apps that can be opened here. Empty: the row is not drawn. */
 export function homeIdeas(apps: readonly string[], entries: readonly Pick<SbEntry, "appId">[], off: boolean): AgentIdea[] {
   if (off || !apps.includes("dev.mini.agent") || entries.filter((e) => e.appId === "dev.mini.agent").length >= IDEAS_CHATS) return [];
-  // A web page to sum up is in front in the Browser, not here.
-  return firstIdeas(apps, IDEAS_SHOWN, { skip: ["summarize-page"] });
+  return firstIdeas(apps, IDEAS_SHOWN);
 }

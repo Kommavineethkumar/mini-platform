@@ -86,7 +86,7 @@ function receipt(out: unknown, now: number): Found[] {
   const file = said(String(newest?.path ?? "").split("/").at(-1), 40);
   if (!newest || !file) return [];
   const days = away(localDayOf(Number(newest.mtime)), now) ?? 0;
-  return [{ key: `receipt:${said(newest.path, 300)}:${newest.mtime}`, icon: "image", title: "Sort a receipt from your files", when: file, days: days > -2 ? 1 : 3, prompt: "Find the newest receipt in my files and sort it into the right apps. Show me the card to check before anything is saved." }];
+  return [{ key: `receipt:${said(newest.path, 300)}:${newest.mtime}`, icon: "image", title: "Sort your new receipt", when: file, days: days > -2 ? 1 : 3, prompt: "Find the newest receipt in my files and sort it into the right apps. Show me the card to check before anything is saved." }];
 }
 
 /** What fits today, the nearest first, without what the person put away. `apps` tells what a receipt can go to. */

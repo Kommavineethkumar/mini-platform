@@ -1,7 +1,7 @@
 // What fits today, over the ideas on an empty screen, and the sheet with everything worth asking (controllerIdeas.ts,
 // docs/design/agent-ideas.md). A row says what it is about and when; its × puts that suggestion away for good.
 import { Checkbox, Disclosure, Empty, Icon, IconButton, Sheet, useListMotion } from "@mini/kit";
-import { AGENT_IDEAS, AGENT_IDEA_GROUPS, firstIdeas, ideaNeeds, type AgentIdea } from "@mini/types";
+import { AGENT_IDEAS, AGENT_IDEA_GROUPS, firstIdeas, ideaNeeds, ideaTopics, mostWanted, type AgentIdea } from "@mini/types";
 import { useEffect, useRef } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
 import { NO_IDEAS } from "./controllerIdeas";
@@ -38,7 +38,7 @@ export function IdeasNow({ c, s }: { c: Controller; s: UiState }) {
             <span class="ag-now-title">{i.title}</span>
             <span class="ag-now-when">{i.when}</span>
           </button>
-          <IconButton icon="x" size={24} label={`Don't suggest this again: ${i.title}`} title="Don't suggest this again" onClick={() => c.ideas.hide(i.key)} />
+          <IconButton icon="x" size={12} label={`Don't suggest this again: ${i.title}`} title="Don't suggest this again" onClick={() => c.ideas.hide(i.key)} />
         </li>
       ))}
     </ul>
@@ -54,7 +54,7 @@ export function PanelIdeas({ c, s }: { c: Controller; s: UiState }) {
       <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>What should Mini do?</h2>} sub={ideas.length ? "Say it below, or start with one of these." : "Say it below. Its steps, and what it may touch, show here."} />
       {on && <IdeasNow c={c} s={s} />}
       {on && <div class="hero-chips">
-        {ideas.map((i) => <button type="button" key={i.id} class="hero-chip" data-slug={i.id} title={i.sub} onClick={() => c.ideas.start(i)}>{i.title}</button>)}
+        {ideas.map((i) => <button type="button" key={i.id} class="hero-chip" data-slug={i.id} title={i.sub} onClick={() => void c.ideas.start(i)}>{i.title}</button>)}
         <button type="button" class="hero-more" aria-haspopup="dialog" onClick={() => c.ideas.openSheet()}><Icon name="more" size={14} />More ideas</button>
       </div>}
     </div>
@@ -64,7 +64,7 @@ export function PanelIdeas({ c, s }: { c: Controller; s: UiState }) {
 function IdeaRow({ c, idea, adds }: { c: Controller; idea: AgentIdea; adds?: string }) {
   return (
     <li>
-      <button type="button" class="ag-idea" data-idea={idea.id} onClick={() => c.ideas.start(idea)}>
+      <button type="button" class="ag-idea" data-idea={idea.id} onClick={() => void c.ideas.start(idea)}>
         <Icon name={idea.icon} size={16} />
         <span class="ag-idea-text"><span>{idea.title}</span><span class="muted">{adds ? `Adds ${ideaAdds(adds)} first. ${idea.sub}` : idea.sub}</span></span>
       </button>
@@ -74,7 +74,7 @@ function IdeaRow({ c, idea, adds }: { c: Controller; idea: AgentIdea; adds?: str
 
 export function IdeasSheet({ c }: { c: Controller }) {
   const have = c.ideas.apps(), needs = (i: AgentIdea) => ideaNeeds(i, have);
-  const later = AGENT_IDEAS.filter(needs);
+  const later = mostWanted(AGENT_IDEAS.filter(needs));
   // One group's heading alone would say nothing, and with few apps most groups have a row or two: headings from ten rows up.
   const ready = AGENT_IDEAS.filter((i) => !needs(i)), headed = ready.length > 10;
   const list = (rows: readonly AgentIdea[], label?: string) => <ul class="ag-ideas" aria-label={label}>{rows.map((i) => { const adds = needs(i); return <IdeaRow key={i.id} c={c} idea={i} {...(adds ? { adds } : {})} />; })}</ul>;
@@ -84,7 +84,7 @@ export function IdeasSheet({ c }: { c: Controller }) {
       {headed
         ? AGENT_IDEA_GROUPS.map((g) => { const rows = ready.filter((i) => i.group === g.id); return rows.length > 0 && <section key={g.id} class="ag-idea-group"><h3>{g.title}</h3>{list(rows, g.title)}</section>; })
         : list(ready, IDEAS_TITLE)}
-      {later.length > 0 && <Disclosure title={`More, with another app (${later.length})`}>{list(later, "More, with another app")}</Disclosure>}
+      {later.length > 0 && <Disclosure title={ideaTopics(later) || "More ideas"}>{list(later, "Ideas that add an app first")}</Disclosure>}
     </Sheet>
   );
 }

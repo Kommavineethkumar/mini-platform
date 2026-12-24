@@ -2133,6 +2133,9 @@ button.todo-strip:hover { background: var(--hover); }
    Composer.tsx) is taken back from the lower spacer, so the stack is centred on its idle height and grows downwards
    only: typing a second line never moves the card up. */
 .composer-wrap.hero::before, .composer-wrap.hero::after { content: ""; flex: 1 0 0; }
+/* The space over the card is a share of the pane, not half of what is left: what fits today, bots and team news come in a moment
+   later under it, and the box the person is typing in stays where it is. */
+.composer-wrap.hero::before { flex: 0 1 24%; }
 .composer-wrap.hero::after { margin-top: calc(-1 * var(--hero-grow)); }
 .ag-attached-total { margin: 0 var(--sp-3); }
 .composer-wrap.hero .ag-attached-total { margin: var(--sp-2) var(--sp-6) 0; }

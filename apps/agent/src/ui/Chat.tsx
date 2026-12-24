@@ -1004,10 +1004,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 /**
  * The prompts offered under the hero card, for what the installed apps let the agent do: a few of the ideas every place in Mini
  * shares (@mini/types agentIdeas.ts), those the person has not used yet first. One ending in a space is for the person to finish.
- * Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this web page".
+ * Starters for the page being viewed (`page`) come first.
  */
 function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarter[] {
-  const ideas = firstIdeas(s.actions.map((a) => a.appId ?? ""), 8, { used: s.ideas?.kept.used, skip: page.length ? ["summarize-page"] : [] });
+  // "Sort your new receipt" says it already.
+  const skip = s.ideas?.now.some((i) => i.key.startsWith("receipt:")) ? ["sort-receipt"] : [];
+  const ideas = firstIdeas(s.actions.map((a) => a.appId ?? ""), 8, { used: s.ideas?.kept.used, skip });
   const out: HeroStarter[] = [...page, ...ideas.map((i) => ({ slug: i.id, label: i.title, prompt: i.prompt, idea: i }))];
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.

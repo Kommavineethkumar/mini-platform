@@ -16,7 +16,7 @@ export function HomeIdeas({ ask }: { ask: (text: string) => void }) {
     <div class="home-ideas" role="group" aria-label="Ideas for the Agent">
       {ideas.map((i) => <button key={i.id} type="button" class="home-idea" title={i.sub} onClick={() => press(i)}>{i.title}</button>)}
       <button type="button" class="home-idea home-idea-more" onClick={() => openIdeas()}>More ideas</button>
-      <IconButton icon="x" size={24} label="Don't show ideas here" onClick={() => {
+      <IconButton icon="x" size={12} label="Don't show ideas here" onClick={() => {
         putIdeasAway();
         document.querySelector<HTMLElement>(".home-ask-input")?.focus();
       }} />

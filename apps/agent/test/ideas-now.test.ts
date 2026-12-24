@@ -19,7 +19,7 @@ describe("what fits today", () => {
 
   it("names the two nearest, and says when", () => {
     const all = ideasNow({ trip: trip(6), birthday: birthday(4), meeting: meeting(15), receipt: { results: [file("Downloads/Receipt Harbor.pdf")] } }, { now });
-    expect(all.map((i) => i.title)).toEqual(["Get ready for Design review", "Sort a receipt from your files"]);
+    expect(all.map((i) => i.title)).toEqual(["Get ready for Design review", "Sort your new receipt"]);
     expect(all[0]?.when).toMatch(/^Today at 3:00/);
     expect(all[1]?.when).toBe("Receipt Harbor.pdf");
     expect(ideasNow({ trip: trip(6), birthday: birthday(4) }, { now }).map((i) => `${i.title}, ${i.when}`)).toEqual(["Be ready for Leela's birthday, In 4 days", "Get ready for Goa, In 6 days"]);

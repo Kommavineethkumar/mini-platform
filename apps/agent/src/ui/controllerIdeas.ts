@@ -85,7 +85,8 @@ export class IdeaActions {
   /** Counted so a known idea gives its place to the next one (`firstIdeas`). */
   count(id: string): void { void this.keep((v) => usedIdea(v, id)); }
 
-  openSheet(): void { this.patch({ open: true }); void this.loadKept(); }
+  /** The list of what the apps can do is read again: one may have been added since this window opened. */
+  openSheet(): void { this.patch({ open: true }); void this.loadKept(); void this.c.loadActions(); }
   closeSheet(): void { this.patch({ open: false }); }
   async turn(on: boolean): Promise<void> { await this.c.mini.updateSettings({ suggestIdeas: on }); this.c.set({}); this.draw(); }
 
@@ -103,8 +104,11 @@ export class IdeaActions {
    * there, for an idea that came from another place than this screen. In a chat with something in it, it gets a chat of its own.
    * One whose app is not here yet goes to Mini, which adds the app, as the row said, and brings the person back with the idea.
    */
-  start(idea: AgentIdea, { wait = false }: { wait?: boolean } = {}): void {
+  async start(idea: AgentIdea, { wait = false }: { wait?: boolean } = {}): Promise<void> {
     this.closeSheet();
+    // An app that was added a moment ago is not on this window's list yet.
+    if (ideaNeeds(idea, this.apps())) await this.c.loadActions();
+    if (this.gone) return;
     if (ideaNeeds(idea, this.apps())) {
       this.c.mini.ui.openView({ app: "core", view: "library", params: { idea: idea.id } });
       return;
@@ -123,7 +127,7 @@ export class IdeaActions {
     if (p.ideas === true || p.startWith === "ideas") { this.openSheet(); return true; }
     const idea = agentIdea(p.idea);
     if (!idea) return false;
-    this.start(idea, { wait: true });
+    void this.start(idea, { wait: true });
     return true;
   }
 }

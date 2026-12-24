@@ -18,6 +18,8 @@ export interface AgentIdea {
   /** The apps it works through; every one of them, or with `any` one of them. Empty: it needs none. */
   apps: readonly string[];
   any?: true;
+  /** In a word, for "Trips, receipts, dinners and more" over ideas that need an app first. */
+  topic?: string;
   /** The person adds a photo or a PDF to it, so it waits in the message box too. */
   file?: true;
 }
@@ -35,7 +37,7 @@ const app = (...names: string[]) => names.map((n) => `dev.mini.${n}`);
 
 /** The ideas, by group and, in each, what most people want first. */
 export const AGENT_IDEAS: readonly AgentIdea[] = [
-  { id: "plan-day", title: "Plan my day", sub: "What you want to do, set around your events.", icon: "sun", group: "day",
+  { id: "plan-day", title: "Plan my day", sub: "What you want to do, set around your events.", icon: "sun", topic: "calendar", group: "day",
     prompt: "Plan my day around what is on my calendar", apps: app("schedule") },
   { id: "coming-up", title: "See what is coming up", sub: "Events, bills, birthdays and tasks of the next seven days.", icon: "cal", group: "day",
     prompt: "What is coming up in the next seven days?", apps: app("schedule", "teamboard", "bills", "trips", "chores", "keepintouch"), any: true },
@@ -46,25 +48,25 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
   { id: "weekly-chore", title: "Put my week in one note every Friday", sub: "It runs by itself each week, until you stop it.", icon: "sync", group: "day",
     prompt: "Every Friday, put my week in one note", apps: app("recipes", "notes") },
 
-  { id: "set-up-trip", title: "Set up a trip", sub: "The days, a packing list and your calendar, from one sentence.", icon: "map", group: "home",
+  { id: "set-up-trip", title: "Set up a trip", sub: "The days, a packing list and your calendar, from one sentence.", icon: "map", topic: "trips", group: "home",
     prompt: "Set up a trip to ", apps: app("trips") },
-  { id: "plan-dinners", title: "Plan this week's dinners", sub: "Dinners for the evenings you are free, and one shopping list.", icon: "book", group: "home",
+  { id: "plan-dinners", title: "Plan this week's dinners", sub: "Dinners for the evenings you are free, and one shopping list.", icon: "book", topic: "dinners", group: "home",
     prompt: "Plan dinners from my cookbook for the evenings I am free this week, and put what they need on the shopping list", apps: app("cookbook") },
-  { id: "next-birthday", title: "Be ready for the next birthday", sub: "Whose it is, and an idea for a gift.", icon: "users", group: "home",
+  { id: "next-birthday", title: "Be ready for the next birthday", sub: "Whose it is, and an idea for a gift.", icon: "users", topic: "birthdays", group: "home",
     prompt: "Whose birthday is next? Suggest a gift from what I know about them", apps: app("keepintouch") },
 
-  { id: "sort-receipt", title: "Sort a receipt", sub: "Add a photo or a PDF. You check one card before anything is saved.", icon: "image", group: "money",
+  { id: "sort-receipt", title: "Sort a receipt", sub: "Add a photo or a PDF. You check one card before anything is saved.", icon: "image", topic: "receipts", group: "money",
     prompt: "Sort this receipt into the right apps.", apps: app("spending", "bills", "belongings"), any: true, file: true },
-  { id: "left-to-spend", title: "See what I can still spend", sub: "Your limit, less what you spent and the bills still to come.", icon: "chart", group: "money",
+  { id: "left-to-spend", title: "See what I can still spend", sub: "Your limit, less what you spent and the bills still to come.", icon: "chart", topic: "spending", group: "money",
     prompt: "How much can I still spend this month, with the bills still to come?", apps: app("spending") },
-  { id: "check-bills", title: "Check my subscriptions", sub: "What renews next, and what it all costs in a year.", icon: "bell", group: "money",
+  { id: "check-bills", title: "Check my subscriptions", sub: "What renews next, and what it all costs in a year.", icon: "bell", topic: "bills", group: "money",
     prompt: "Which bills and subscriptions come next, and what do they cost me in a year?", apps: app("bills") },
 
   { id: "summarize-notes", title: "Sum up my notes", sub: "The main points of what you wrote down.", icon: "note", group: "learn",
     prompt: "Summarize what's in my notes", apps: app("notes") },
   { id: "summarize-page", title: "Sum up this web page", sub: "The page open in the Browser, in a few lines.", icon: "globe", group: "learn",
     prompt: "Summarize the page I'm viewing in Browser", apps: app("browser") },
-  { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", group: "learn",
+  { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", topic: "flashcards", group: "learn",
     prompt: "Make flashcards from my note about ", apps: app("flashcards", "notes") },
 
   { id: "quick-note", title: "Make a note", sub: "Say it, and it is written down.", icon: "edit", group: "tidy",
@@ -79,8 +81,11 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "From now on, ", apps: [] },
 ];
 
-/** Offered first where there is room for a few: those that need nothing in Mini yet, or a day that every person has. */
-const FIRST: readonly string[] = ["plan-day", "sort-receipt", "set-up-trip", "plan-dinners", "left-to-spend", "summarize-page", "quick-note", "weekly-chore", "draft-plan", "triage-tasks", "summarize-notes", "make-cards", "coming-up"];
+/**
+ * Offered first where there is room for a few: those that need nothing in Mini yet, or a day that every person has. The web page is not
+ * among them: it is offered where one is open.
+ */
+const FIRST: readonly string[] = ["plan-day", "sort-receipt", "set-up-trip", "plan-dinners", "left-to-spend", "quick-note", "weekly-chore", "draft-plan", "triage-tasks", "summarize-notes", "make-cards", "coming-up"];
 
 export const agentIdea = (id: unknown): AgentIdea | undefined => AGENT_IDEAS.find((i) => i.id === id);
 
@@ -90,8 +95,23 @@ export function ideaNeeds(idea: AgentIdea, installed: Iterable<string>): string 
   return idea.any ? (missing.length === idea.apps.length ? missing[0] : undefined) : missing[0];
 }
 
+const WANTED: readonly string[] = ["set-up-trip", "sort-receipt", "plan-dinners"];
+/** The ideas in the order their folded list names them: the three most wanted, then as they are. */
+export const mostWanted = (ideas: readonly AgentIdea[]): AgentIdea[] => [...WANTED.flatMap((id) => ideas.filter((i) => i.id === id)), ...ideas.filter((i) => !WANTED.includes(i.id))];
+
+/** "Trips, receipts, dinners and more": what a folded list of ideas is about, its three most wanted first. */
+export function ideaTopics(ideas: readonly AgentIdea[]): string {
+  const topics = mostWanted(ideas).flatMap((i) => (i.topic ? [i.topic] : [])), shown = topics.slice(0, 3);
+  if (!shown.length) return "";
+  const words = topics.length > 3 ? `${shown.join(", ")} and more` : shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : `${shown[0]}`;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** It waits in the message box for the person: a word to finish it, or a photo to add. */
 export const ideaWaits = (idea: Pick<AgentIdea, "prompt" | "file">): boolean => !!idea.file || idea.prompt.endsWith(" ");
+
+/** The words of an idea to finish, with nothing added: not something the person wrote, so not worth keeping for them. */
+export const ideaUnfinished = (text: string): boolean => { const t = text.trim(); return AGENT_IDEAS.some((i) => ideaWaits(i) && i.prompt.trim() === t); };
 
 /** How often an idea is used before a place with room for a few shows another in its stead. */
 export const IDEA_KNOWN = 2;

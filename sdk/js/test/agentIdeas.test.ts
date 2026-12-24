@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_IDEAS, AGENT_IDEA_GROUPS, agentIdea, firstIdeas, ideaNeeds, ideaWaits } from "@mini/types";
+import { AGENT_IDEAS, AGENT_IDEA_GROUPS, agentIdea, firstIdeas, ideaNeeds, ideaTopics, ideaWaits } from "@mini/types";
 
 const ids = (l: { id: string }[]) => l.map((i) => i.id);
 
@@ -26,6 +26,13 @@ describe("what the Agent can do: the list", () => {
     expect(need("draft-plan", [])).toBeUndefined();
     expect(agentIdea("nope")).toBeUndefined();
   });
+  it("names what a folded list is about", () => {
+    const of = (...l: string[]) => ideaTopics(l.map((id) => agentIdea(id)!));
+    expect(of("plan-day", "plan-dinners", "sort-receipt", "set-up-trip")).toBe("Trips, receipts, dinners and more");
+    expect(of("make-cards", "check-bills")).toBe("Flashcards and bills");
+    expect(of("check-bills")).toBe("Bills");
+    expect(of("draft-plan")).toBe("");
+  });
   it("leaves in the message box what the person has to finish or add to", () => {
     expect(ideaWaits(agentIdea("set-up-trip")!)).toBe(true);
     expect(ideaWaits(agentIdea("sort-receipt")!)).toBe(true);
@@ -37,12 +44,12 @@ describe("a few ideas for a place with little room", () => {
   const starter = ["agent", "browser", "files", "notes", "recipes", "teamboard"].map((a) => `dev.mini.${a}`);
   it("offers only what works with the apps that are here", () => {
     expect(ids(firstIdeas([], 5))).toEqual(["draft-plan"]);
-    expect(ids(firstIdeas(starter, 4))).toEqual(["summarize-page", "quick-note", "weekly-chore", "draft-plan"]);
-    expect(ids(firstIdeas([...starter, "dev.mini.trips", "dev.mini.schedule"], 3))).toEqual(["plan-day", "set-up-trip", "summarize-page"]);
-    expect(ids(firstIdeas(starter, 2, { skip: ["summarize-page"] }))).toEqual(["quick-note", "weekly-chore"]);
+    expect(ids(firstIdeas(starter, 4))).toEqual(["quick-note", "weekly-chore", "draft-plan", "triage-tasks"]);
+    expect(ids(firstIdeas([...starter, "dev.mini.trips", "dev.mini.schedule"], 3))).toEqual(["plan-day", "set-up-trip", "quick-note"]);
+    expect(ids(firstIdeas(starter, 2, { skip: ["quick-note"] }))).toEqual(["weekly-chore", "draft-plan"]);
   });
   it("gives the place of one used twice to the next, and keeps it for when there is nothing else", () => {
-    expect(ids(firstIdeas(starter, 2, { used: { "summarize-page": 2, "quick-note": 1 } }))).toEqual(["quick-note", "weekly-chore"]);
+    expect(ids(firstIdeas(starter, 2, { used: { "quick-note": 2, "weekly-chore": 1 } }))).toEqual(["weekly-chore", "draft-plan"]);
     expect(ids(firstIdeas([], 5, { used: { "draft-plan": 9 } }))).toEqual(["draft-plan"]);
   });
 });
