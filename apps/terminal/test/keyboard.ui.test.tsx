@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", () => ({
     wsUrl: () => "ws://127.0.0.1:1", on: () => () => {}, handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: {
-      snapshot: async () => ({ text: "" }), rename: async () => {}, spawn: async () => ({ id: "new" }), list: async () => [...fixture.sessions],
+      snapshot: async () => ({ text: "" }), rename: async () => {}, spawn: async () => { fixture.sessions = [...fixture.sessions, { id: "new", customName: "Shell new", status: "running" }]; return { id: "new" }; }, list: async () => [...fixture.sessions],
       kill: async (id: string) => { fixture.sessions = fixture.sessions.filter((s) => s.id !== id); },
       keep: async () => ({ mode: "off", available: true, forcedByEnvironment: false }), setKeep: async (mode: string) => ({ mode }),
     },
@@ -164,6 +164,17 @@ it("a divider is reached with Tab and moves with the arrows, keeping the keyboar
   expect(fixture.took).not.toHaveBeenCalled();
   await press("Enter");
   expect(divider()?.getAttribute("aria-valuenow")).toBe("50");
+});
+
+it("a divider made by a split comes before the terminals in the Tab order, since Tab does not leave a terminal", async () => {
+  await startApp();
+  await act(async () => { fixture.panes.get("one")?.onShortcut?.("splitRight"); });
+  await settle();
+  const divider = root.querySelector<HTMLElement>('[role="separator"]');
+  expect(divider).toBeTruthy();
+  const after = [...root.querySelectorAll<HTMLElement>('textarea[id^="term-"]')].map((t) => !!divider && !!(divider.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING));
+  expect(after.length).toBeGreaterThan(1);
+  expect(after).not.toContain(false);
 });
 
 describe("the pickers over the terminal", () => {

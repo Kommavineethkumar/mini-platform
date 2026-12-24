@@ -265,7 +265,8 @@ body { overflow: hidden; }
 .term .divider.row { width: 5px; cursor: col-resize; }
 .term .divider.col { height: 5px; cursor: row-resize; }
 .term .divider:hover, .term .divider:active { background: var(--focus-ring); opacity: .5; }
-.term .divider:focus-visible { background: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* With the keyboard on it the divider is a line: the kit's `.row` padding, which widens where it can be grabbed, is left out. */
+.term .divider:focus-visible { padding: 0; background: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .xterm .cmd-fail { background: var(--bad, #e5484d); width: 3px !important; }
 
 /* ---- snippets and profiles */
