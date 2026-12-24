@@ -341,6 +341,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
@@ -383,6 +384,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",

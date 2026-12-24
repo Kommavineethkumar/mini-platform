@@ -187,6 +187,40 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says what the team did while i
   } finally { await t.end(); }
 }, 120_000);
 
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent finds where the team decided something, and says what it could not search", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const mini = shell(t, ben), hers = shell(t, asha);
+    await mini.keep("The plan for the Friday release");
+    await mini.say("Should the release wait for Monday?");
+    await hers.say(`No, @{user:${ben.id}}: we RELEASE on Friday`);
+    await ben.call("POST", `/portal/${ben.account}/projects/${t.project}/tasks`, { title: "Release notes", notes: "Out on Friday" });
+    // Ben marks what Asha said as decided, as the menu on a comment does (ui/shell/src/state/itemThread.ts).
+    const { entries } = await ben.call("GET", `/collab/project/${t.project}/items?account=${ben.account}&org=${t.org}&app_id=core`);
+    const chat = (await mini.portal("GET", "conversations?kind=channel")).conversations[0], m = (await mini.portal("GET", `conversations/${chat.id}/messages`)).messages.at(-1);
+    await ben.call("POST", `/collab/project/${t.project}/items/ops?account=${ben.account}&org=${t.org}&app_id=core`, { session: "s-Ben", ops: [{ op: "set", id: ID, value: { ...entries[ID].value, decided: [{ id: m.id, seq: m.seq, text: "No, @Ben: we RELEASE on Friday", by: ben.id, byName: "Ben", at: Date.now() }] } }] });
+
+    const find = async (p: Person, input: Record<string, unknown>) => { const r = await p.asAgent("Claude", "platform.team.search.v1", input); expect(r.status).toBe("ok"); return r.output; };
+    const unread = async () => (await mini.portal("GET", "conversations?kind=channel")).conversations.map((c: { unread: unknown }) => c.unread);
+    const before = await unread(), r = await find(ben, { query: "friday release" });
+    const item = { app: APP, key: KEY, title: "Launch board", link: expect.stringContaining("mini://open?") };
+    expect(r).toMatchObject({ place: { name: "Launch" }, gaps: [], untrusted: { source: "your team" } });
+    expect(r.decisions).toEqual([{ text: "No, @Ben: we RELEASE on Friday", decidedBy: "You", at: expect.any(String), seq: 2, item }]);
+    expect(r.messages).toEqual([{ text: "No, @Ben: we RELEASE on Friday", from: "Asha", at: expect.any(String), seq: 2, decided: true, item }]);
+    expect(r.items.map((i: { key: string }) => i.key), "by its shelf note").toEqual([KEY]);
+    expect(r.tasks).toEqual([expect.objectContaining({ title: "Release notes", notes: "Out on Friday" })]);
+    expect(await unread(), "searching marks nothing as read").toEqual(before);
+    // What one person said: the message, and not who else did what.
+    const said = await find(asha, { query: "release", person: "Ben" });
+    expect([said.messages.map((x: { from: string }) => x.from), said.items, said.tasks]).toEqual([["Ben"], [], []]);
+    expect((await find(asha, { query: "nobody wrote this" })).note).toMatch(/Try fewer/);
+    // Vic was never in the discussion: he is told that it was not searched, and none of its messages.
+    const v = await find(vic, { query: "release" });
+    expect([v.messages, v.gaps]).toEqual([[], [expect.stringMatching(/never opened by Vic.*“Launch board”/)]]);
+  } finally { await t.end(); }
+}, 120_000);
+
 it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what they show, and that someone left", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
   try {
