@@ -42,8 +42,13 @@ export class ServerWatch {
   /** It said an address while this command ran. */
   private served = false;
   private going: ReturnType<typeof setTimeout> | null = null;
+  /** The command wiped the whole terminal (ESC c, as `node --watch` does at each start): the marks there are of rows that are no more. */
+  private wiped = false;
+  private readonly reset: { dispose(): void };
 
-  constructor(private readonly pane: WatchedPane, private readonly agent: () => boolean, private readonly changed: () => void, private readonly live?: LiveWants) {}
+  constructor(private readonly pane: WatchedPane, private readonly agent: () => boolean, private readonly changed: () => void, private readonly live?: LiveWants) {
+    this.reset = pane.term.parser.registerEscHandler({ final: "c" }, () => { this.to?.dispose(); this.to = null; this.wiped = !!this.entry?.running; return false; });
+  }
 
   private get entry(): CmdEntry | null { return this.pane.last.entry; }
 
@@ -62,6 +67,7 @@ export class ServerWatch {
     const had = !!(this.serving || this.taken);
     this.serving = this.taken = null;
     this.to?.dispose(); this.to = null;
+    this.wiped = false;
     this.drop();
     return had;
   }
@@ -83,7 +89,7 @@ export class ServerWatch {
     if (!e?.running) { if (this.serving) { this.serving = null; this.changed(); } return; } // back at the prompt
     this.follow(e);
     if (b.type === "alternate" || this.agent() || !mayServe(e.command)) return;
-    const bottom = b.baseY + b.cursorY, span = last.log.span(e, bottom);
+    const bottom = b.baseY + b.cursorY, span = this.wiped ? { from: 0, to: bottom, endCol: Number.POSITIVE_INFINITY, cut: true } : last.log.span(e, bottom);
     if (!span) return;
     // What is on screen is read again each time: a server that clears its screen prints over rows that were read before.
     const at = this.to && !this.to.isDisposed ? this.to.line : null, read = at !== null ? Math.min(at, b.baseY) - ABOVE : span.from;
@@ -149,5 +155,5 @@ export class ServerWatch {
     if (had || this.taken) this.changed();
   }
 
-  close(): void { this.stop(); this.forget(); }
+  close(): void { this.stop(); this.forget(); this.reset.dispose(); }
 }

@@ -136,6 +136,15 @@ it("reads a screen that Vite clears before each message, and an error that is fi
   expect(line()).toBeNull();
 }, 30_000);
 
+it("hears a restart of node --watch, which wipes the whole terminal", async () => {
+  await boot(); await feed("\r\n".repeat(12)); await serve("node --watch srv.mjs"); await feed(out(o.NODE_500)); await read();
+  expect(words()).toBe("The server printed an error");
+  await feed(`${ESC}c${out(o.NODE_AGAIN)}`); await read(); await pause(800);
+  expect(line()).toBeNull();
+  await feed(out(o.NODE_500)); await read();
+  expect(words()).toBe("The server printed an error");
+}, 30_000);
+
 it("tells the Editor while it asks, also of what was printed before, and what was told before is back once the server is fine", async () => {
   f.settings = {};
   await boot();

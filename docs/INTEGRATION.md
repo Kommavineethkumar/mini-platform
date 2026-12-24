@@ -323,7 +323,7 @@ count comes back.
 
 ## `coding.lastrun`: a frame link for the errors of the last run
 
-Status: v1.2, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
+Status: v1.3, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
 parsers are `@mini/sdk/last-run` (`sdk/js/src/lastRun.ts`). Terminal provides it. The Editor consumes it, `optional`, only while its
 switch `labsRunErrors` is on; the Agent, `optional`, only while its Add menu is open. Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
 reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
@@ -347,6 +347,11 @@ runner's own count. `list` holds at most 40 tests that failed, `name` being the 
 after only those ran again (or the whole command) and passed, the same tests with `passed`. `whole` names files of which every test ran,
 so one that is not in `list` passed; it is empty whenever the list is not complete. A test whose file is not known by its full path is
 left out. The Editor keeps asking for `^1.0.0`: without the field it shows no results beside tests. An older Editor ignores the field.
+1.3 adds errors of a command that keeps running (`apps/terminal/src/serverErrors.ts`: Vite, Next, webpack, esbuild, Node, nodemon, tsx,
+uvicorn, Flask, Django, Rails, Go and cargo watch): a run with `watching`, `exit: 1`, no `tries` or `left`, and `server: true` when the
+command said where it serves. `endedAt - took` is when the program last took in the files, so a file written after that is another text.
+When the errors go, the state is the run told before them, or `null`. The call `dismiss` with `{ id }`, the Editor's alone, says that the
+person has seen them. An older Editor shows such a run as one of a watch mode.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `editor.front`: a frame link for the file in front in the Editor
