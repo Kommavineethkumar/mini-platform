@@ -4,13 +4,14 @@
 // the checked restore. Undo then writes them again as the step left them, while they are still untouched. A step done
 // outside Mini is marked and never offered.
 import { Button, Icon } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { StepTakeBack } from "../core/replay-step";
 import { LEASH_BEFORE } from "../core/replay-leash";
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
 import { shownMasked } from "./numbersShown";
+import { errText, focusIn, plural, REPLAY_STYLES, ReplayAlert, ReplayRefused, useReplayPanel } from "./replayPanel";
 
 /** What the panel needs from the controller. */
 export interface TakeBackSource {
@@ -29,8 +30,6 @@ type Phase =
   | { at: "undoing"; scope: StepTakeBack; result: RewindFilesResult }
   | { at: "undone"; undo: ReapplyResult };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The restore speaks of "the run"; here it is one step. */
 const stepWords = (t: string) => t.replace(/after the run/g, "after this step").replace(/before the run/g, "before this step").replace(/the run left/g, "the step left");
 
@@ -44,20 +43,7 @@ export function planLine(p: RewindPlanStep): string {
 const going = (plan: RewindFilesResult) => plan.plan.filter((p) => p.op !== "skip").length;
 
 export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Conversation; step: WorldStep }) {
-  const [phase, showPhase] = useState<Phase>({ at: "idle" });
-  const current = useRef<Phase>();
-  useLayoutEffect(() => {
-    current.current = phase;
-    return () => { current.current = undefined; };
-  }, []);
-  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
-  const [error, setError] = useState("");
-  const opener = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLFieldSetElement>(null);
-  const focusIn = (box: HTMLElement | null, text: string) => {
-    const b = [...(box?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((x) => x.textContent?.trim().startsWith(text) && !x.disabled);
-    b?.focus();
-  };
+  const { phase, current, setPhase, error, setError, opener, panel, close } = useReplayPanel<Phase>({ at: "idle" }, "Take back this step");
   const previewFocus = useRef<{ from: HTMLButtonElement; owned: boolean }>();
   // The read can finish after the person has moved on. Take-back/Undo focus remains separate.
   useEffect(() => {
@@ -81,13 +67,6 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
   }
   if (step.simulated || !step.files.length) return null;
 
-  const close = () => {
-    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
-    setPhase({ at: "idle" });
-    setError("");
-    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => focusIn(opener.current, "Take back this step"));
-  };
   const check = async (from: EventTarget | null) => {
     if (current.current !== phase || phase.at !== "idle" || !(from instanceof HTMLButtonElement)) return;
     const doc = from.ownerDocument;
@@ -137,16 +116,14 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
     }
   };
 
-  const box = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--wash)", minWidth: 0, margin: 0, border: 0 } as const;
-  const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" } as const;
-  const list = { margin: 0, paddingLeft: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" } as const;
+  const { box, row, list } = REPLAY_STYLES;
   // Round two hundred and thirty: the step's title, each file's name, the lines and errors show a card or routing number
   // masked; the take-back and its Undo still restore files by their real paths.
   const title = `“${shownMasked(step.title)}”`;
 
   if (phase.at === "idle" || phase.at === "checking") {
     return (
-      <div ref={opener} class="ag-replay-takeback" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <div ref={opener} class="ag-replay-takeback" style={REPLAY_STYLES.opener}>
         <div style={row}>
           <Button size="sm" kind="ghost" icon="history" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
             title="See what taking back only this step would put back. Nothing changes until you confirm.">
@@ -154,21 +131,15 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
           </Button>
           <span class="muted">Only this step's file changes; the chat and the other steps stay.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+        <ReplayAlert text={error} />
       </div>
     );
   }
 
-  const heading = <b id="ag-replay-takeback-h">Take back {title} only</b>;
   return (
     <fieldset ref={panel} class="ag-replay-takeback" aria-labelledby="ag-replay-takeback-h" style={box}>
-      {heading}
-      {phase.at === "refused" && (
-        <>
-          <span>{shownMasked(phase.reason)}</span>
-          <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
-        </>
-      )}
+      <b id="ag-replay-takeback-h">Take back {title} only</b>
+      {phase.at === "refused" && <ReplayRefused reason={phase.reason} onClose={close} />}
       {(phase.at === "checked" || phase.at === "doing") && (
         <>
           <span>Puts back what this step changed, as it was just before it. The chat and every other step stay as they are.</span>
@@ -201,7 +172,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
               {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{shownMasked(planLine(p))}</li>)}
             </ul>
           )}
-          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.result.errors.map(stepWords).join(" "))}</div>}
+          <ReplayAlert text={phase.result.errors.map(stepWords).join(" ")} />
           <div style={row}>
             {phase.result.changed.length > 0 && (
               <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
@@ -223,11 +194,11 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
               {phase.undo.skipped.map((s) => <li key={s.path}>{shownMasked(s.path)}: {shownMasked(stepWords(s.reason.replace("the rewind", "the take-back")))}</li>)}
             </ul>
           )}
-          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.undo.errors.join(" "))}</div>}
+          <ReplayAlert text={phase.undo.errors.join(" ")} />
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+      <ReplayAlert text={error} />
     </fieldset>
   );
 }

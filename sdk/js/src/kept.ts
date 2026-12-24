@@ -582,3 +582,113 @@ export function findKeptProviders(catalog: unknown, opts: { exclude?: string } =
     return [];
   }
 }
+
+// ---------------------------------------------------------------- provider helpers
+
+export const NOTES_APP_ID = "dev.mini.notes";
+
+/** True when the host-verified caller is the Notes app itself with no agent run (`task`) attached. */
+export function isNotesActor(actor: { kind?: string; appId?: string } | undefined, task: unknown): boolean {
+  return actor?.kind === "app" && actor.appId === NOTES_APP_ID && !(typeof task === "string" && task);
+}
+
+/** Standard `invalid_input` error for kept provider actions. */
+export const keptInvalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
+
+/** Validates a provider `limit` parameter (`1..max`), returning `dflt` when absent. */
+export function keptLimit(v: unknown, max: number, dflt: number): number {
+  if (v === undefined || v === null) return dflt;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) {
+    throw keptInvalid(`limit must be a whole number from 1 to ${max}.`);
+  }
+  return v;
+}
+
+/** One line of plain text within `max`: control and direction characters out, white space folded, a cut ends in "…". */
+export function keptPlain(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  let cutText = t.slice(0, max - 1);
+  if (/[\ud800-\udbff]$/.test(cutText)) cutText = cutText.slice(0, -1);
+  return `${cutText.trimEnd()}…`;
+}
+
+/** UTF-8 byte length of `s` (safe in QuickJS workers without `TextEncoder`). */
+export { utf8Length as keptUtf8Length };
+
+/** A web address taken apart for comparing kept items across Notes and Browser (no `URL`, QuickJS-safe). */
+export interface KeptAddress {
+  origin: string;
+  path: string;
+  key: string;
+  query: string;
+  host: string;
+  authority: string;
+}
+
+export const MAX_KEPT_ADDRESS = 2048;
+const KEPT_TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
+const KEPT_DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
+
+const normalKeptQuery = (raw: string) =>
+  raw.split("&").filter((p) => p && !KEPT_TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
+
+/**
+ * An http(s) address, normalised for kept-item matching: scheme and host lower case, default port (80, 443) and trailing
+ * dot on host dropped, empty path as `/`, trailing slashes dropped, percent escapes upper-cased (`%28`/`%29` as
+ * parentheses), fragment dropped. Null for anything else.
+ */
+export function parseKeptAddress(raw: unknown): KeptAddress | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (!s || s.length > MAX_KEPT_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
+  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
+  if (!m) return null;
+  const scheme = (m[1] ?? "").toLowerCase();
+  const rawAuth = m[2] ?? "";
+  if (!rawAuth || rawAuth.includes("@")) return null;
+  let host = rawAuth;
+  let port = "";
+  const v6 = rawAuth.startsWith("[");
+  if (v6 && !rawAuth.includes("]")) return null;
+  const colon = v6 ? rawAuth.indexOf("]:") + 1 : rawAuth.lastIndexOf(":");
+  if (colon > 0) {
+    host = rawAuth.slice(0, colon);
+    port = rawAuth.slice(colon + 1);
+  }
+  if (!/^\d{0,5}$/.test(port)) return null;
+  host = host.toLowerCase().replace(/\.$/, "");
+  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
+  port = port.replace(/^0+(?=\d)/, "");
+  const authority = `${host}${port && port !== KEPT_DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
+  const origin = `${scheme}://${authority}`;
+  const path =
+    (m[3] || "/")
+      .replace(/\/+$/, "")
+      .replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
+  return { origin, path, key: origin + path, query: normalKeptQuery(m[4] ?? ""), host, authority };
+}
+
+/** Same page: equal origin and path, and query equal (ignoring tracking params) or absent on either side. */
+export const sameKeptPage = (a: Pick<KeptAddress, "key" | "query">, b: Pick<KeptAddress, "key" | "query">): boolean =>
+  a.key === b.key && (!a.query || !b.query || a.query === b.query);
+
+/** Same site: equal origin (scheme, host, and port). */
+export const sameKeptSite = (a: Pick<KeptAddress, "origin">, b: Pick<KeptAddress, "origin">): boolean =>
+  a.origin === b.origin;
+
+/** A stable 16-hex-digit id from text (two FNV-1a passes). */
+export function keptHashId(s: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ s.length;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c ^ (i & 0xff), 0x01000193) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+

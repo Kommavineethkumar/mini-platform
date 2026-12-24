@@ -25,9 +25,10 @@ import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import {
-  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig,
+  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
+import { teamKeyFor } from "./team";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -417,7 +418,7 @@ export interface SurfaceManifest {
  * `ActionDef` and `WidgetDef` (crates/mini-contract/src/lib.rs), `WidgetExt` (widgets.rs) and `BackgroundBlock` (background.rs).
  * `caps` are the app's derived capabilities: a narrowed list may only name what the manifest declares.
  */
-export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">, caps: readonly string[]): SurfaceManifest | null {
+export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, caps: readonly string[]): SurfaceManifest | null {
   const uses = surfacesOf(app.html);
   const name = d.name.trim() || "App";
   const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
@@ -469,7 +470,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       handler: "worker",
     });
   }
-  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables));
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
   if (uses.reminders) {
     out.actions.push({
       id: ids.reminders,
