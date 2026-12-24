@@ -46,13 +46,13 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: true, point: true, pointlive: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, desktop: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false, chromeond: false, remotehand: false, circleit: false, baton: false, desktab: false, commons: false, pointertail: false, cuesheet: false, drift: false, attention: false, islandcc: false, runcard: false, street: false, phoneshell: false, libblocked: false, addonperf: false, enginesites: false, closedtabs: false, librollback: false, typedfields: false, molt: false, unfold: false, tilt: false, fledge: false, tabcards: false };
+    const dflt = { kin: true, point: true, pointlive: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, desktop: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false, chromeond: false, remotehand: false, circleit: false, baton: false, desktab: false, commons: false, pointertail: false, cuesheet: false, drift: false, attention: false, islandcc: false, runcard: false, street: false, phoneshell: false, libblocked: false, addonperf: false, enginesites: false, closedtabs: false, sitecards: false, librollback: false, typedfields: false, molt: false, unfold: false, projects: false, tilt: false, fledge: false, tabcards: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
 
   it("only fully working labs are on by default, and each can be turned off", () => {
-    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview"]);
+    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["kin", "point", "touch", "bar", "premended", "gravity", "tide", "receipt", "a11ypreview", "nocode"]);
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 
@@ -118,7 +118,7 @@ describe("labs", () => {
   it("The night crew lives in the Agent, keeps its switch there and is off by default", () => {
     const crew = LABS.find((l) => l.id === "nightcrew");
     if (!crew) throw new Error("no nightcrew lab");
-    expect(crew).toMatchObject({ name: "The night crew", switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" } });
+    expect(crew).toMatchObject({ name: "Overnight tasks for helpers", switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" } });
     expect(crew.defaultOn).toBeUndefined();
     expect(labNeeds(crew, new Set([BROWSER_APP]))).toBe("Agent");
     expect(labNeeds(crew, new Set([AGENT_APP]))).toBeNull();
@@ -136,7 +136,7 @@ describe("labs", () => {
   it("Hands on the desk is a core switch the host reads as labs.desktop, off by default, and needs no app", () => {
     const desk = LABS.find((l) => l.id === "desktop");
     if (!desk) throw new Error("no desktop lab");
-    expect(desk).toMatchObject({ name: "Hands on the desk", where: "App requests", switch: { kind: "core", key: "labs.desktop" } });
+    expect(desk).toMatchObject({ name: "Use other programs, with your OK", where: "App requests", switch: { kind: "core", key: "labs.desktop" } });
     expect(desk.defaultOn).toBeUndefined();
     expect(labNeeds(desk, new Set())).toBeNull();
     expect(coreLabsFrom({}).desktop).toBe(false);
@@ -146,7 +146,7 @@ describe("labs", () => {
   it("Chrome on demand is a core switch, off by default, and needs no app", () => {
     const cod = LABS.find((l) => l.id === "chromeond");
     if (!cod) throw new Error("no chromeond lab");
-    expect(cod).toMatchObject({ name: "Chrome on demand", switch: { kind: "core", key: "labs.chromeond" } });
+    expect(cod).toMatchObject({ name: "Hide the top bar while you work", switch: { kind: "core", key: "labs.chromeond" } });
     expect(cod.defaultOn).toBeUndefined();
     expect(cod.alsoNeeds).toBeUndefined();
     expect(coreLabsFrom({ "labs.chromeond": true }).chromeond).toBe(true);
@@ -155,9 +155,9 @@ describe("labs", () => {
   it("Circle it is a core switch, off by default, whose arrows and scribbles build on Patch cables", () => {
     const ink = LABS.find((l) => l.id === "circleit");
     if (!ink) throw new Error("no circleit lab");
-    expect(ink).toMatchObject({ name: "Circle it", switch: { kind: "core", key: "labs.circleit" }, alsoNeeds: "cables", alsoNeedsFor: "arrows and scribbles" });
+    expect(ink).toMatchObject({ name: "Pen strokes as commands", switch: { kind: "core", key: "labs.circleit" }, alsoNeeds: "cables", alsoNeedsFor: "arrows and scribbles" });
     expect(ink.defaultOn).toBeUndefined();
-    expect(labWaitsOn(ink, { circleit: true, cables: false })?.name).toBe("Patch cables");
+    expect(labWaitsOn(ink, { circleit: true, cables: false })?.name).toBe("Connect two panes");
     expect(labWaitsOn(ink, { circleit: true, cables: true })).toBeNull();
     expect(coreLabsFrom({ "labs.circleit": true }).circleit).toBe(true);
   });
@@ -165,7 +165,7 @@ describe("labs", () => {
   it("Pointer tail is a core switch, off by default, and needs no app", () => {
     const tail = LABS.find((l) => l.id === "pointertail");
     if (!tail) throw new Error("no pointertail lab");
-    expect(tail).toMatchObject({ name: "Pointer tail", switch: { kind: "core", key: "labs.pointertail" } });
+    expect(tail).toMatchObject({ name: "Running work beside the pointer", switch: { kind: "core", key: "labs.pointertail" } });
     expect(tail.defaultOn).toBeUndefined();
     expect(tail.alsoNeeds).toBeUndefined();
     expect(labNeeds(tail, new Set())).toBeNull();
@@ -176,7 +176,7 @@ describe("labs", () => {
   it("One island as a controller is a core switch, off by default, and needs no app", () => {
     const cc = LABS.find((l) => l.id === "islandcc");
     if (!cc) throw new Error("no islandcc lab");
-    expect(cc).toMatchObject({ name: "One island as a controller", switch: { kind: "core", key: "labs.islandcc" } });
+    expect(cc).toMatchObject({ name: "Controls in the island", switch: { kind: "core", key: "labs.islandcc" } });
     expect(cc.defaultOn).toBeUndefined();
     expect(cc.alsoNeeds).toBeUndefined();
     expect(labNeeds(cc, new Set())).toBeNull();
@@ -187,7 +187,7 @@ describe("labs", () => {
   it("Molt is a core switch, off by default, just before This site does not allow embedding, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "molt");
     if (!lab) throw new Error("no molt lab");
-    expect(lab).toMatchObject({ name: "Molt", switch: { kind: "core", key: "labs.molt" } });
+    expect(lab).toMatchObject({ name: "Update open apps in place", switch: { kind: "core", key: "labs.molt" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "framerefused") - 1);
     expect(labNeeds(lab, new Set())).toBeNull();
@@ -210,7 +210,7 @@ describe("labs", () => {
   it("Unfold is a core switch, off by default, just before the trail labs, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "unfold");
     if (!lab) throw new Error("no unfold lab");
-    expect(lab).toMatchObject({ name: "Unfold", switch: { kind: "core", key: "labs.unfold" } });
+    expect(lab).toMatchObject({ name: "Opening and icon animation", switch: { kind: "core", key: "labs.unfold" } });
     expect(lab.defaultOn).toBeUndefined();
     // Preview cards for tabs (from the tab branch) sits between Unfold and the trail labs.
     expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "trailcanvas") - 2);
@@ -219,12 +219,13 @@ describe("labs", () => {
     expect(coreLabsFrom({}).unfold).toBe(false);
     expect(SECTION_KEYWORDS.labs).toContain("Unfold");
     expect(ROW_IDS.labs?.["opening animation"]).toBe(labRowId("unfold"));
+    expect(ROW_IDS.labs?.["opening and icon animation"]).toBe(labRowId("unfold"));
   });
 
   it("Fledge is a core switch, off by default, just before Tiles that lean, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "fledge");
     if (!lab) throw new Error("no fledge lab");
-    expect(lab).toMatchObject({ name: "Fledge", switch: { kind: "core", key: "labs.fledge" } });
+    expect(lab).toMatchObject({ name: "Open a pane as its own app", switch: { kind: "core", key: "labs.fledge" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "tilt") - 1);
     expect(labNeeds(lab, new Set())).toBeNull();
@@ -322,6 +323,19 @@ describe("labs", () => {
     expect(ROW_IDS.labs?.["preview cards for tabs"]).toBe(labRowId("tabcards"));
   });
 
+  it("Live cards for websites is a core switch, off by default, in the sidebar's group, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "sitecards");
+    if (!lab) throw new Error("no sitecards lab");
+    expect(lab).toMatchObject({ name: "Live cards for websites", switch: { kind: "core", key: "labs.sitecards" }, place: "sidebar" });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(lab.alsoNeeds).toBeUndefined();
+    expect(labNeeds(lab, new Set())).toBeNull();
+    expect(coreLabsFrom({ "labs.sitecards": true }).sitecards).toBe(true);
+    expect(coreLabsFrom({}).sitecards).toBe(false);
+    expect(SECTION_KEYWORDS.labs).toContain("Live cards for websites");
+    expect(ROW_IDS.labs?.["live cards for websites"]).toBe(labRowId("sitecards"));
+  });
+
   it("Roll back a new version is a core switch, off by default, and needs no app", () => {
     const lab = LABS.find((l) => l.id === "librollback");
     if (!lab) throw new Error("no librollback lab");
@@ -366,7 +380,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "speakernotes", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "pdfchanges", "keyfacts", "termsexplained", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "invite", "lightup", "catchmeup", "catchup", "pins", "reactions", "stacks", "marks", "round", "play", "occasions", "helper", "holdmove", "lanelife", "thumbreach", "together", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "wrapup", "lookcloser", "calmboard", "leftoff", "blockersstay", "healthweeks", "roundup", "whosin", "sayitshort", "walkboard", "whohasroom", "quietcards", "sinceyou", "tasksfromlist", "columnroom", "severaltasks", "dueahead", "focustasks", "parkthought", "besthours", "nextstep", "blockplan", "quietdial", "findtime", "holdfocus", "secondclock", "typeevent", "dayload", "endearly", "todos", "todaynote", "quickinsert", "outline", "findnote", "relatednotes", "followup", "notetables", "filepreviews", "filetables", "pickseveral", "filespace", "grid", "parts", "bothviews", "filechanges", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "practicerun", "routineweek", "rundetail", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "practice", "islandcc", "runcard", "street", "phoneshell", "termdrop", "cmdlist", "openerrors", "stickycmd", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "apppics", "appnotes", "otherways", "versions", "askabout", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "outsideboards", "closedtabs", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "liveahead", "togetherbuilder", "fledge", "tilt", "unfold", "tabcards", "trailcanvas", "trailcreative", "trailbuilder"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "helperstory", "annotate", "wipe", "review", "diagram", "boardtalk", "flow", "lantern", "ports", "loops", "tallies", "gaps", "sprout", "turn", "borrow", "cursorchat", "laser", "edgemarks", "follow", "spotlight", "rollcall", "framehop", "mapfaces", "cheer", "peek", "boardtimer", "measure", "focusframe", "dotvote", "tidyup", "boardfind", "listnotes", "speakernotes", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "nocode", "firstlook", "agentids", "reel", "zoom", "readerzoom", "study", "studyreview", "pdfchanges", "keyfacts", "termsexplained", "pagebeside", "copytable", "pdfreferences", "pdfreviewmarks", "teammarks", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "invite", "lightup", "catchmeup", "catchup", "pins", "reactions", "stacks", "marks", "round", "play", "occasions", "helper", "holdmove", "lanelife", "thumbreach", "together", "pour", "pourcreative", "pourbuilder", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "copilot", "capitalwords", "plandayhours", "river", "wrapup", "lookcloser", "calmboard", "dayparts", "leftoff", "blockersstay", "healthweeks", "roundup", "whosin", "sayitshort", "whatholds", "saidanddone", "nexttotasks", "walkboard", "whohasroom", "quietcards", "sinceyou", "tasksfromlist", "columnroom", "severaltasks", "dueahead", "plantoday", "inboxbrief", "messagesbrief", "focustasks", "parkthought", "besthours", "nextstep", "blockplan", "quietdial", "plannednext", "findtime", "holdfocus", "secondclock", "typeevent", "dayload", "endearly", "sharefree", "everyonesday", "notetodos", "fittasks", "todos", "todaynote", "quickinsert", "outline", "findnote", "relatednotes", "followup", "notetables", "notepictures", "filepreviews", "filetables", "pickseveral", "filespace", "comparefiles", "foldernote", "tidyfolder", "filenames", "filetree", "sharedfiles", "clearcopies", "askfolder", "grid", "parts", "bothviews", "filechanges", "gitchanges", "twofiles", "fileproblems", "replacefiles", "filelines", "linecomments", "codeguides", "commitfiles", "runandfix", "findnames", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "routineweek", "rundetail", "recipefile", "stepfails", "recipeideas", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "practice", "pagemarkup", "islandcc", "runcard", "street", "phoneshell", "termdrop", "cmdlist", "openerrors", "afterfail", "stickycmd", "localsite", "outputfilter", "coversecrets", "termsetups", "termsay", "libblocked", "addonperf", "enginesites", "genui", "rapid", "pointat", "compare", "words", "look", "ideas", "another", "apppics", "appnotes", "otherways", "versions", "askabout", "allsizes", "lineup", "wherechanged", "watchwork", "plansteps", "timesplit", "planactual", "costsplit", "awayrecap", "spendpace", "liveboard", "outsideboards", "boardkits", "projects", "closedtabs", "sitecards", "stepnarrate", "librollback", "typedfields", "molt", "framerefused", "droplet", "fanout", "fanoutcreative", "liveahead", "togetherbuilder", "fledge", "tilt", "unfold", "tabcards", "trailcanvas", "trailcreative", "trailbuilder"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -375,10 +389,10 @@ describe("labs", () => {
     for (const l of LABS) if (l.alsoNeeds) expect(LABS.find((x) => x.id === l.alsoNeeds && !x.alsoNeeds), l.id).toBeDefined();
     const fork = LABS.find((l) => l.id === "fork");
     if (!fork) throw new Error("no fork lab");
-    expect(fork).toMatchObject({ name: "Fork the moment", switch: { kind: "core", key: "labs.fork" }, alsoNeeds: "tape" });
+    expect(fork).toMatchObject({ name: "Open an earlier moment as a room", switch: { kind: "core", key: "labs.fork" }, alsoNeeds: "tape" });
     expect(fork.defaultOn).toBeUndefined();
     // Labs says so while Tape is off, and says nothing before the switches are read or once Tape is on.
-    expect(labWaitsOn(fork, { fork: true, tape: false })?.name).toBe("Tape");
+    expect(labWaitsOn(fork, { fork: true, tape: false })?.name).toBe("Rewind the desk");
     expect(labWaitsOn(fork, { fork: false })?.id).toBe("tape");
     expect(labWaitsOn(fork, { tape: true })).toBeNull();
     expect(labWaitsOn(fork, undefined)).toBeNull();
@@ -387,27 +401,37 @@ describe("labs", () => {
     if (!answers) throw new Error("no baranswers lab");
     expect(answers).toMatchObject({ switch: { kind: "core", key: "labs.baranswers" }, alsoNeeds: "bar" });
     expect(answers.defaultOn).toBeUndefined();
-    expect(labWaitsOn(answers, { baranswers: true, bar: false })?.name).toBe("The bar knows the pane");
+    expect(labWaitsOn(answers, { baranswers: true, bar: false })?.name).toBe("App commands first in the command bar");
     expect(labWaitsOn(answers, { baranswers: true, bar: true })).toBeNull();
     // Requests wait for an answer does nothing without Tide, and Labs says so while Tide is off.
     const snooze = LABS.find((l) => l.id === "tidesnooze");
     if (!snooze) throw new Error("no tidesnooze lab");
     expect(snooze).toMatchObject({ switch: { kind: "core", key: "labs.tidesnooze" }, alsoNeeds: "tide" });
-    expect(labWaitsOn(snooze, { tidesnooze: true, tide: false })?.name).toBe("Tide");
+    expect(labWaitsOn(snooze, { tidesnooze: true, tide: false })?.name).toBe("Notices that wait while you read");
     expect(labWaitsOn(snooze, { tidesnooze: true, tide: true })).toBeNull();
     const tape = LABS.find((l) => l.id === "tape");
     if (!tape) throw new Error("no tape lab");
     expect(labWaitsOn(tape, { tape: false })).toBeNull();
   });
 
-  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves the Mac", () => {
+  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves your computer", () => {
     const l = LABS.find((x) => x.id === "sayland");
     if (!l) throw new Error("no sayland lab");
-    expect(l).toMatchObject({ name: "Say it, land it", switch: { kind: "core", key: "labs.sayland" } });
+    expect(l).toMatchObject({ name: "Send a thought from your phone", switch: { kind: "core", key: "labs.sayland" } });
     expect(l.defaultOn).toBeUndefined();
     expect(LABS.map((x) => x.id)).toContain("sayland");
     expect(l.sentence).toContain("never sends");
     expect(l.sentence).toContain("Room names");
+  });
+
+  it("calls each lab by plain words, and finds it by the design hub's name too", () => {
+    const hub = { stain: "Stain", kin: "Kin", cairn: "Cairn", tide: "Tide", mise: "Mise en place", porthole: "Porthole", molt: "Molt", baton: "Baton", glance: "Glance-safe", rim: "Ambient rim" } as const;
+    for (const [id, name] of Object.entries(hub)) {
+      expect(LABS.map((l) => l.name)).not.toContain(name);
+      expect(SECTION_KEYWORDS.labs).toContain(name);
+      expect(ROW_IDS.labs?.[name.toLowerCase()]).toBe(labRowId(id as (typeof LABS)[number]["id"]));
+    }
+    expect(new Set(LABS.map((l) => l.name)).size).toBe(LABS.length);
   });
 
   it("every lab is findable in Settings search and lands on its row", () => {

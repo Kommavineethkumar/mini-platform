@@ -113,6 +113,9 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-btn.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.12); }
 .ed-btn.ghost { background: transparent; box-shadow: none; }
 .ed-btn.danger { color: var(--danger-ink); }
+.ed-btn:not(.primary, .ghost):hover:not(:disabled) { box-shadow: var(--hover-shadow); }
+.ed-btn.primary:hover:not(:disabled) { filter: brightness(1.07); }
+.ed-btn.ghost:hover:not(:disabled) { background: var(--hover); }
 .ed-btn:disabled { opacity: var(--op-disabled); }
 .ed-ib { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); padding: 0; flex: none; }
 .ed-ib:hover:not(:disabled) { background: var(--hover); }
@@ -144,6 +147,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-pop .ft { padding: 7px var(--sp-2) 3px; margin-top: 3px; border-top: 1px solid var(--hair); color: var(--muted); font-size: calc(11.5px * var(--text-scale, 1)); }
 .ed-seg { display: inline-flex; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--fill2, var(--sel)); }
 .ed-seg button { border: 0; background: transparent; height: 24px; padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-sm)); color: var(--muted); font-weight: var(--fw-medium); display: flex; align-items: center; gap: var(--sp-15); }
+.ed-seg button:hover, .ed-tog button:hover { color: var(--ink); }
 .ed-seg button[aria-pressed="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 /* `.sw`, `.sec` and `.lab` are also global classes (widgetView.css, the kit's tokens.css, magnet.css): reset what they set. */
 .ed-seg .sw { display: block; padding: 0; background: none; width: 12px; height: 9px; border-radius: var(--r-2xs); box-shadow: inset 0 0 0 1px currentColor; opacity: .7; }

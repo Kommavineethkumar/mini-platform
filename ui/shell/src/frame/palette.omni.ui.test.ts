@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The palette's omni-search (notes, files, board tasks, recipes, bots), quick actions on the typed text, frecency,
 // the deeper calculator rows and the layout-mode commands.
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -208,7 +209,7 @@ describe("omni-search in the palette", () => {
   it("says Return opens these rows", async () => {
     await open("roadmap");
     hover(option("Launch thoughts"));
-    expect(root.querySelector("#pal-hints")!.textContent).toContain("open");
+    expect(root.querySelector("#pal-hints .pal-foot-main")!.textContent).toBe(`Open ${formatShortcut("Enter")}`);
   });
 });
 

@@ -62,7 +62,7 @@ describe("Capital Backlog, decluttered", () => {
     await act(() => render(view({ backlog: [ship], act: act_ }), host));
     await openMore();
     await act(() => { menuItem("Mark complete")?.click(); });
-    expect(act_).toHaveBeenCalledWith("backlog.complete", { id: "b1" });
+    expect(act_).toHaveBeenCalledWith("backlog.complete", { id: "b1" }, expect.stringContaining("Completed"));
     expect(menuItem("Mark complete")).toBeUndefined();
   });
 

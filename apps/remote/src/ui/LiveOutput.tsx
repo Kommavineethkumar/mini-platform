@@ -1,4 +1,4 @@
-import { Chip } from "@mini/kit";
+import { Chip, Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { AGENT_APP_ID, isObj } from "../model";
 import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
@@ -41,6 +41,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const [follow, setFollowState] = useState(readFollow);
   const setFollow = (on: boolean) => { ctl.haptic(); saveFollow(on); setFollowState(on); };
   const chosen = sessions.find((s) => s.id === target);
+  // On the computer Remote controls there is no other desktop to send to, so the words leave it out.
+  const here = ctl.via === "mini" && ctl.target?.source !== "relay";
   const terminal = chosen?.kind === "terminal";
   // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
   const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
@@ -49,7 +51,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
-    setStatus("Sending to your desktop…");
+    setStatus(here ? "Sending…" : "Sending to your desktop…");
     if (!terminal && follow) {
       // Following: the desktop brings Agent forward on this chat now (a new chat is opened there as soon as it starts).
       void ctl.send({ op: "focus_app", appId: AGENT_APP_ID, viewId: "main", openIfClosed: true, ...(conversationId ? { params: { conversationId, source: "remote" } } : {}) }, "remote-prompt:follow");
@@ -68,7 +70,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       result.ok
         ? result.status === "pending"
           ? "Accepted, waiting for approval"
-          : "Completed on your desktop"
+          : here ? "Done" : "Completed on your desktop"
         : (result.error?.message ?? "Command failed"),
     );
     if (result.ok) setText("");
@@ -78,17 +80,17 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     // Ctrl-D ends an idle shell, so it asks for a second tap before it goes.
     if (key.id === "ctrl-d" && armed !== key.id) {
       setArmed(key.id);
-      setStatus("Tap Ctrl-D again to end the shell on your desktop.");
+      setStatus(here ? "Press Ctrl-D again to end the shell." : "Tap Ctrl-D again to end the shell on your desktop.");
       return;
     }
     setArmed("");
     ctl.haptic();
     const result = await ctl.send({ op: "invoke_action", action: "terminal.input.v1", input: keyInput(chosen.id, key) }, `term-key:${key.id}`);
-    setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
+    setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : here ? `Pressed ${key.label}` : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
   };
   return (
-    <section class="deck-sec" aria-label="Send to your desktop">
-      <h2>Send to your desktop</h2>
+    <section class="deck-sec" aria-labelledby="send-h">
+      <header class="sec-head"><Icon name="upload" size={14} /><h2 id="send-h">{here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
       {hasChoice && (
         <label class="field">
           Send to
@@ -132,9 +134,10 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         <Chip
           class="lo-follow"
           pressed={follow}
-          title={follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
+          title={here ? (follow ? "Mini shows the chat you prompt. Press to stop" : "Prompts run without switching what you see. Press to show the chat")
+            : follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
           onClick={() => setFollow(!follow)}
-        >{follow ? "Following on desktop" : "Follow on desktop"}</Chip>
+        >{here ? "Show the chat" : follow ? "Following on desktop" : "Follow on desktop"}</Chip>
       )}
       <label class="field">
         {chosen?.kind === "terminal"
@@ -172,7 +175,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             ? "Running…"
             : chosen?.kind === "terminal"
               ? "Run command"
-              : "Send to desktop"}
+              : here ? "Send" : "Send to desktop"}
         </button>
       </div>
       {busy && ctl.source.cancel && (

@@ -10,7 +10,7 @@ import { EMPTY_PREFS, formatChord } from "../state/shortcutsModel";
 import { shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { stepWorkspace } from "../state/workspaceStep";
 import { runCommand } from "./commands";
-import { findShortcuts, ShortcutsSheet } from "./Overlays";
+import { findShortcuts, NewWorkspaceDialog, ShortcutsSheet } from "./Overlays";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 
@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   Object.assign(api, {
+    createLocalWorkspace: vi.fn(async (name: string) => ({ id: "ws-n", name })),
     setActive: vi.fn(async (c: Context) => { if (failSwitch) throw new Error("The host refused the switch."); active = c.workspace; return c; }),
   });
   return {
@@ -200,9 +201,37 @@ describe("the switcher menu", () => {
   it("leaves them out when there is nowhere else to go", () => {
     contexts.value = { local: [{ id: "ws-a", name: "Personal" }], accounts: [], active: { workspace: "ws-a" } } as never;
     act(() => render(h(WorkspaceMenu, { x: 0, y: 0, onClose: () => {} }), root));
-    expect(document.body.textContent).toContain("New local workspace");
+    expect(document.body.textContent).toContain("New personal workspace");
     expect(document.body.textContent).not.toContain("Next workspace");
     expect(document.body.textContent).not.toContain("Previous workspace");
+  });
+});
+
+describe("the two kinds of workspace on screen (docs/design/workspaces.md)", () => {
+  it("heads the person's own with Personal, and says the kind of each in the palette", async () => {
+    act(() => render(h(WorkspaceMenu, { x: 0, y: 0, onClose: () => {} }), root));
+    expect([...document.querySelectorAll(".sb-mh")].map((e) => e.textContent)[0]).toBe("Personal");
+    const { paletteCommands } = await import("./commands");
+    const sub = (label: string) => paletteCommands().find((c) => c.title === `Switch to workspace: ${label}`)?.sub;
+    expect(sub("Atlas")).toBe("Personal workspace");
+    expect(sub("Brand site")).toBe("Team workspace");
+  });
+
+  it("New personal workspace refuses a taken name and a half path beside their fields, and makes nothing", async () => {
+    act(() => render(h(NewWorkspaceDialog, {}), root));
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("New personal workspace");
+    const [name, folder] = [...dialog.querySelectorAll("input")] as [HTMLInputElement, HTMLInputElement];
+    const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    const create = () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Create") as HTMLButtonElement;
+    type(name, "atlas"); type(folder, "projects/mini");
+    await act(async () => { create().click(); });
+    expect(dialog.textContent).toContain("You already have a workspace with that name.");
+    expect(dialog.textContent).toContain("Use a full folder path");
+    expect(api.createLocalWorkspace).not.toHaveBeenCalled();
+    type(name, "Research"); type(folder, "~/projects/mini");
+    await act(async () => { create().click(); });
+    expect(api.createLocalWorkspace).toHaveBeenCalledWith("Research", "~/projects/mini");
   });
 });
 
@@ -215,7 +244,7 @@ describe("the ⌘/ shortcuts sheet", () => {
   it("shows each key as it is now, a moved one where it went", () => {
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { workspaceNext: { key: "Alt+Shift+N" } } };
     act(() => render(h(ShortcutsSheet, {}), root));
-    const cells = [...root.querySelectorAll(".sc-grid > span")];
+    const cells = [...root.querySelectorAll(".sc-grid dt, .sc-grid dd")];
     const keyOf = (name: string) => cells[cells.findIndex((c) => c.textContent === name) + 1]?.textContent;
     expect(keyOf("Next workspace")).toBe(keyText("Alt+Shift+N"));
     expect(keyOf("Previous workspace")).toBe(keyText("Ctrl+Shift+["));

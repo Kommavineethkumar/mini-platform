@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { Licences, topLicences, type LicenseComponent, type Licenses } from "./About";
+import { Licences, licenceWords, topLicences, type LicenseComponent, type Licenses } from "./About";
 
 const pkg = (name: string, declaredLicense: string): LicenseComponent => ({ kind: "npm", name, version: "1.0.0", declaredLicense });
 const data: Licenses = {
@@ -49,4 +49,13 @@ it("jumps to the search on / and clears it on Esc", () => {
   expect(status()).toBe("1 of 6 packages");
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   expect(status()).toBe("6 packages");
+});
+
+it("says the same choice of licences one way, however a package spells it", () => {
+  expect(licenceWords("MIT OR Apache-2.0")).toBe("Apache-2.0 or MIT");
+  expect(licenceWords("Apache-2.0 OR MIT")).toBe("Apache-2.0 or MIT");
+  expect(licenceWords("MIT/Apache-2.0")).toBe("Apache-2.0 or MIT");
+  expect(licenceWords("MIT")).toBe("MIT");
+  expect(licenceWords("(MIT OR Apache-2.0) AND Unicode-3.0")).toBe("(MIT OR Apache-2.0) AND Unicode-3.0");
+  expect(licenceWords(undefined)).toBe("");
 });

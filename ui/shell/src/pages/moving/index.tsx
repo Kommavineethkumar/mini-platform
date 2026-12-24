@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Empty, Field, Icon, PageHead, ProgressLine, Segmented, Toggle } from "@mini/kit";
 import { labMoving } from "../../state/labSignals";
-import { activeWorkspaceId } from "../../state/store";
+import { activeWorkspaceId, apps } from "../../state/store";
 import { bookmarksHow, boxCount, boxStatus, dropCookieSite, pickCookieSite, plan, siteOf, sourceOf, SOURCES, summary, toggleBox, undoable, type Box, type SourceId } from "../../state/moving";
 import { chooseSource, move, moveIn, movingBusy, openMoving, pickBookmarksFile, undoMoved, updateMove } from "../../state/movingStore";
 import { Body, Page } from "../common/ui";
@@ -48,7 +48,7 @@ export function MovingPage(props: PageProps) {
     return (
       <Page><Body max={760}>
         <PageHead icon="box" title="Move in from another browser" />
-        <Empty icon="box" title="Moving day is a lab" sub="Turn it on in Settings, Labs, to move in from another browser one box at a time."
+        <Empty level={2} icon="box" title="Moving day is a lab" sub="Turn it on in Settings › Advanced › Labs to move in from another browser one box at a time."
           action={<Button onClick={() => props.navigate("settings", { section: "labs" })}>Open Labs</Button>} />
       </Body></Page>
     );
@@ -60,6 +60,8 @@ export function MovingPage(props: PageProps) {
   const how = m.boxes.some((b) => b.viaFile) ? bookmarksHow(m.source) : null;
   const ready = plan(m).length > 0;
   const going = m.boxes.some((b) => b.state === "moving");
+  // Without the Browser app bookmarks have nowhere to unpack: the box that says so also takes you to it.
+  const needsBrowser = !apps.value.some((a) => a.id === "dev.mini.browser");
   return (
     <Page><Body max={860}>
       <PageHead icon="box" title="Move in from another browser" sub={`Mini only reads. Nothing in ${src.kind === "file" ? "the file or your old browser" : src.name} is changed or removed.`} />
@@ -68,7 +70,7 @@ export function MovingPage(props: PageProps) {
         <Segmented<SourceId> label="Moving in from" value={m.source} onChange={(v) => chooseSource(v)} items={SOURCES.map((s) => ({ value: s.id, label: s.name }))} />
       </div>
       <ul ref={boxes} class="mv-boxes" aria-label={`Boxes from ${src.name}`}>
-        {m.boxes.map((b) => <BoxCard key={`${m.source}-${b.kind}`} b={b} busy={busy} />)}
+        {m.boxes.map((b) => <BoxCard key={`${m.source}-${b.kind}`} b={b} busy={busy} onLibrary={b.kind === "bookmarks" && needsBrowser ? () => props.navigate("library") : undefined} />)}
       </ul>
       {going && <ProgressLine label="Moving boxes" />}
       <div class="mv-foot">
@@ -80,7 +82,7 @@ export function MovingPage(props: PageProps) {
   );
 }
 
-function BoxCard({ b, busy }: { b: Box; busy: boolean }) {
+function BoxCard({ b, busy, onLibrary }: { b: Box; busy: boolean; onLibrary?: () => void }) {
   const file = useRef<HTMLInputElement>(null);
   const undo = undoable(b);
   const packed = b.state === "packed" && b.available;
@@ -111,6 +113,7 @@ function BoxCard({ b, busy }: { b: Box; busy: boolean }) {
           </>
         )}
         {packed && b.kind === "cookies" && <CookieSites b={b} busy={busy} />}
+        {!b.available && onLibrary && <Button size="sm" icon="grid" onClick={onLibrary}>Open Library</Button>}
         {undo && <Button size="sm" kind="ghost" class="mv-undo" disabled={busy} onClick={() => void undoMoved(b.kind)}>{undo}</Button>}
       </div>
     </li>

@@ -109,6 +109,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
+        .route("/apps/{id}/rollback", post(roll_back_app))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -413,7 +414,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organization or projects."));
             }
         }
         Some(acct) => {
@@ -454,13 +455,7 @@ async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -
 async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let name = match b.get("name") {
-        Some(Value::String(n)) => {
-            let n = n.trim();
-            if n.is_empty() || n.chars().count() > 80 {
-                return Err(err(ErrorCode::InvalidInput, "Workspace name must be 1–80 characters."));
-            }
-            Some(n.to_string())
-        }
+        Some(Value::String(n)) => Some(mini_contract::workspace_name(n)?),
         Some(_) => return Err(err(ErrorCode::InvalidInput, "name must be a string")),
         None => None,
     };
@@ -513,8 +508,9 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
     if !list.iter().any(|w| w.id == id) {
         return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
     }
-    if list.len() <= 1 && s.store.account_list()?.is_empty() {
-        return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
+    // Bots, reminders and signing out all fall back to a personal workspace, so one always stays (design/workspaces.md).
+    if list.len() <= 1 {
+        return Err(err(ErrorCode::Conflict, "You need at least one personal workspace."));
     }
     // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
     // wait seconds for the app's terminals to exit.
@@ -1254,7 +1250,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             if name.contains("..") || name.starts_with('/') {
                                 return None;
                             }
-                            std::fs::read_to_string(app.dir.join(name)).ok()
+                            let own = std::fs::read_to_string(app.dir.join(name)).ok()?;
+                            // An outline in the text's colour would be drawn black here, whatever is behind it.
+                            Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
                         .or_else(|| apps::local_icon(&id))
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
@@ -1650,6 +1648,23 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RollBackBody {
+    scope: ScopeBody,
+    sha256: String,
+    installed_at: i64,
+}
+
+/// `POST /api/v1/apps/{id}/rollback` (shell only): the person puts the version before back while the new one is on probation.
+/// The body names the exact installation they were looking at. Never an app, an agent or the command line.
+async fn roll_back_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<RollBackBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = scope_of(&s, Some(b.scope))?;
+    // Off the async runtime: a rollback can wait seconds for the new version's terminals to exit.
+    ok(blocking(move || updates::rollback_by_person(&s, &id, &scope, &b.sha256, b.installed_at)).await?)
+}
+
 /// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.
 /// Reads nothing but the package (same absolute-path and 50 MB rules as publish); nothing is installed or kept.
 async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1719,7 +1734,19 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
     if kind != "user" && kind != "public" && id.is_none() {
         return Err(err(ErrorCode::InvalidInput, "scope.id is required for this scope"));
     }
-    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str()).await?)
+    // Who in the workspace or project it is for, by the portal's user ids; left out, everyone there. The ids go into a form field,
+    // so anything that is not an id is refused rather than sent on.
+    let people = match &b["people"] {
+        Value::Null => None,
+        Value::Array(list) if list.len() <= 200 => Some(
+            list.iter()
+                .map(|p| p.as_str().filter(|p| !p.is_empty() && p.len() <= 80 && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).map(String::from))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| err(ErrorCode::InvalidInput, "people must be a list of user ids"))?,
+        ),
+        _ => return Err(err(ErrorCode::InvalidInput, "people must be a list of user ids")),
+    };
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref()).await?)
 }
 
 async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -2163,6 +2190,15 @@ fn rules_changed(s: &S, id: &str) {
     s.emit(Event::new("trust.changed", json!({ "line": format!("rule:{id}") })));
 }
 
+/// Touch ID before a rule that would let saved logins be used with no card (`biometric::rule_skips_login_card`).
+async fn confirm_login_rule(s: &S, rule: &Rule, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() {
+        return Ok(());
+    }
+    let (st, rule) = (s.clone(), rule.clone());
+    blocking(move || crate::biometric::confirm_rule(&st.store, &rule)).await
+}
+
 async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
@@ -2188,6 +2224,7 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         risk: None,
         constraints: None,
     };
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
     rules_changed(&s, &rule.id);
@@ -2216,6 +2253,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
         rule.scope = serde_json::from_value(b["scope"].clone()).ok();
     }
     check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_update(&rule)?;
     rules_changed(&s, &rule.id);
     ok(to_value(&rule))
@@ -2364,7 +2402,9 @@ fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
 /// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
 async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+    let relayed = c.relay_session.is_some();
+    let touch = move |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?, |rule| touch(&s, rule))?) }))).await?)
 }
 
 /// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
@@ -2521,7 +2561,20 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
+    confirm_login_yes(&s, &id, b.decision, via, c.relay_session.as_deref()).await?;
     ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
+}
+
+/// Touch ID before a yes that lets a saved login or a sign-in code out, when the person turned it on
+/// (`biometric::guards_yes`). Every route that takes the person's decision on this computer calls it, so none is a way
+/// round it. A shell opened on another device through the relay (`relay_session`) has no sensor of this computer in reach;
+/// it signed in on its own and keeps the card alone.
+pub(crate) async fn confirm_login_yes(s: &S, id: &str, decision: Decision, via: Option<&str>, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() || decision == Decision::Deny {
+        return Ok(());
+    }
+    let (st, id, via) = (s.clone(), id.to_string(), via.map(String::from));
+    blocking(move || crate::biometric::confirm_yes(&st.store, &dispatch::get_request(&st, &id)?, decision, via.as_deref())).await
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
@@ -2578,19 +2631,7 @@ fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value
     Ok(to_value(&s.store.activity_query_page(&query, before_row)?))
 }
 
-/// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+use mini_contract::civil_from_days as civil;
 
 async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
@@ -2851,7 +2892,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
         }
         if k == crate::biometric::SETTING {
-            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
         }
         if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
             return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));

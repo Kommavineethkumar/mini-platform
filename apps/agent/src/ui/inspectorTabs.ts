@@ -71,6 +71,9 @@ export function rulesThatMatched(steps: readonly Step[], own: readonly Permissio
 
 export const DECISION_WORDS: Record<PermissionDecision, string> = { allow: "Allow", ask: "Ask", deny: "Don't allow" };
 
+/** A provider's id as a person knows it, for a provider whose group carries no name of its own. */
+const PROVIDER_WORDS: Record<string, string> = { openai_compatible: "OpenAI-compatible", openai: "OpenAI", anthropic: "Anthropic", ollama: "Ollama", google: "Google" };
+
 export interface HealthRow { label: string; value: string; bad?: boolean }
 export interface Health { ok: boolean; rows: HealthRow[] }
 
@@ -106,13 +109,13 @@ export function healthOf(o: {
     const usable = provider ? provider.available : !!found;
     // A saved provider choice is not evidence that its setup is broken when the catalogue read failed.
     const status = usable ? "set up" : provider?.reason ?? (!provider && o.modelsError ? "couldn’t check" : "not usable");
-    rows.push({ label: "Provider", value: `${providerName} · ${status}`, bad: !usable });
+    rows.push({ label: "Provider", value: `${PROVIDER_WORDS[providerName] ?? providerName} · ${status}`, bad: !usable });
   }
   rows.push({ label: "Fallback", value: o.fallbackModel ? parseModelKey(o.fallbackModel).model ?? o.fallbackModel : "None" });
   const lastAttempt = o.run?.attempts?.slice().reverse().find((a) => a.error);
   const lastError = o.run?.error ?? lastAttempt?.error;
   rows.push({ label: "Last error", value: lastError ?? "None", bad: !!lastError && o.run?.status === "error" });
-  rows.push({ label: "Slots", value: `${o.slots.running} of ${o.slots.limit} in use${o.slots.queued ? ` · ${o.slots.queued} waiting for a slot` : ""}` });
+  rows.push({ label: "Running now", value: `${o.slots.running} of ${o.slots.limit} at once${o.slots.queued ? ` · ${o.slots.queued} waiting` : ""}` });
   rows.push({ label: "This chat", value: `${o.running ? "Running" : "Idle"}${o.queuedHere ? ` · ${o.queuedHere} message${o.queuedHere === 1 ? "" : "s"} queued` : ""}` });
   return { ok: !rows.some((r) => r.bad), rows };
 }

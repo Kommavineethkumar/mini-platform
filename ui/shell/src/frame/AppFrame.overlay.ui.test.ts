@@ -13,6 +13,7 @@ import { api } from "../api/client";
 import * as client from "../api/client";
 import { layout, winW } from "../state/store";
 import { backdropHeld, installOcclusion, liftable, liftRefused, occluded, receiveOcclusion, unliftableHeld } from "../state/occlusion";
+import { keepClearBoxes } from "../state/keepClear";
 import { must } from "../testSupport";
 
 const A = "dev.mini.browser", B = "dev.mini.notes";
@@ -256,4 +257,18 @@ it("a frame that unmounts stops listening for the refusal", async () => {
   act(() => { render(null, rootA); });
   act(() => { liftRefused.value = true; });
   expect(posted(iframe, "overlay.live")).toEqual([]);
+});
+
+it("what an app keeps clear counts while its frame is on screen, and goes with a reload or the frame", async () => {
+  const { frame, iframe } = await mount(rootA, itemA);
+  place(iframe, 100, 50, 400, 300);
+  act(() => { frame.handler({ type: "keepClear", rects: [{ x: 10, y: 200, w: 380, h: 90 }] }); });
+  const at = () => keepClearBoxes().map(({ x, y, w, h: tall }) => [x, y, w, tall]);
+  expect(at()).toEqual([[110, 250, 380, 90]]);
+  await mount(rootA, itemA, true); // another tab in front of it
+  expect(at()).toEqual([]);
+  await mount(rootA, itemA);
+  expect(at()).toHaveLength(1);
+  act(() => render(null, rootA));
+  expect(at()).toEqual([]);
 });

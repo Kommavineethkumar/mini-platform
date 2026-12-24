@@ -8,6 +8,7 @@ import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/t
 import { mini } from "../mini";
 import { settings } from "../state";
 import { StartClosed } from "./StartClosed";
+import { StartProject } from "./StartProject";
 import { StartSlash } from "./StartSlash";
 import { DASHBOARD_APP, loadStartWidgets, START_WIDGETS_MAX_AGE_MS, startWidgets, startWidgetsContextChanged, startWidgetsEpoch, startWidgetsHere, startWidgetsStaleHere, type StartWidgetCard } from "../startWidgets";
 
@@ -51,7 +52,7 @@ function Body({ w }: { w: StartWidgetCard }) {
 
 /** The row, or nothing. Not shown in a private tab (what the Dashboard holds is not for a page that promises to leave no trace) or an agent's tab (a page the agent can read does not carry the person's Dashboard; the caller passes both as `privateTab`), nor once the setting is off, even on a page already open. */
 export function StartWidgets({ privateTab }: { privateTab: boolean }) {
-  return <><StartClosed privateTab={privateTab} /><DashboardRow privateTab={privateTab} /><StartSlash /></>;
+  return <><StartProject privateTab={privateTab} /><StartClosed privateTab={privateTab} /><DashboardRow privateTab={privateTab} /><StartSlash /></>;
 }
 
 function DashboardRow({ privateTab }: { privateTab: boolean }) {

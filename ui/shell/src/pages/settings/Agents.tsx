@@ -1,7 +1,9 @@
 // Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
 import { useEffect, useState } from "preact/hooks";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
+import { Button, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
+import { SettingsNone } from "./SettingsNone";
+import { configPath } from "../../state/typedPath";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { fullTime } from "../common/format";
@@ -37,12 +39,12 @@ export function Agents(props: PageProps) {
       <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button onClick={() => props.navigate("requests")}>Open requests</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        <div class="set-list">
           {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" safe="Your connected agents were not changed." />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
-                empty={<Empty icon="link" title="No outside agents connected" sub="To connect Claude Code, Codex, Cursor or another assistant, open “Set up another agent” below. Each new agent asks you once, in Requests." />}
+                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Open “Set up another agent” below to connect Claude Code, Codex, Cursor or another assistant." />}
                 columns={[
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
@@ -67,23 +69,23 @@ export function Agents(props: PageProps) {
           <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
             help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
-          <Setting id="connect-claude-code-http" title="Over HTTP instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
+          <Setting id="connect-claude-code-http" title="By web address instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
         </>}
         {client === "codex" && <>
-          <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">~/.codex/config.toml</span>.</>}
+          <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">{configPath("~/.codex/config.toml")}</span>.</>}
             help="Codex starts the server itself. The first time, Mini asks you in Requests." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.codex}</Code></div>
         </>}
         {client === "cursor" && <>
-          <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">~/.cursor/mcp.json</span>, or <span class="mono">.cursor/mcp.json</span> in a project.</>}
+          <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">{configPath("~/.cursor/mcp.json")}</span>, or <span class="mono">{configPath(".cursor/mcp.json")}</span> in a project.</>}
             help="Cursor starts the server itself. The first time, Mini asks you in Requests." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
         </>}
         {client === "any" && <>
-          <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
+          <Setting id="connect-mcp-stdio" title="Any other assistant" sub={<>For one that speaks MCP: the command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
-          <Setting id="connect-mcp-http" title="Streamable HTTP" sub="For clients that connect over HTTP, with the agent's token as a Bearer header." help="Mini lists the endpoint while it is running. Mini never shows a token here." />
+          <Setting id="connect-mcp-http" title="By web address instead" sub="For one that connects over HTTP, with its own token as a Bearer header." help="The address works while Mini is running. Mini never shows a token here." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
         </>}
         <Setting id="connect-agent-tools" title="What it can use once you connect it"
@@ -91,7 +93,7 @@ export function Agents(props: PageProps) {
           help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
         <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
           <details>
-            <summary style={{ cursor: "pointer", fontSize: "var(--fs-sm)" }}>Show the tool list</summary>
+            <summary>Show the tool list</summary>
             <ul style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
               {CORE_TOOLS.map((t) => <li><span class="mono">{t.name}</span> <span class="muted">{t.what}</span></li>)}
               {tools.actions.map((t) => <li><span class="mono">{t.tool}</span> <span class="muted">{t.app} · {t.title}</span></li>)}

@@ -10,7 +10,7 @@
 // A note of highlights sent from the Browser's rail is drawn as its passages in their colours under the page it came from
 // (HighlightEntry.tsx). In a Room (Customs), "This room" shows only what was written in it (`noteRooms`, core/stream/rooms.ts),
 // and `tools.reach` holds only the entries companions' words may point at here: none walled in another Room.
-import { Button, Icon, Skeleton, modKey, modPressed, reducedMotion, useFieldId } from "@mini/kit";
+import { Button, Icon, Skeleton, modKey, modPressed, reducedMotion, useFieldId, isApplePlatform } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -392,7 +392,7 @@ function Composer({ mini, disabled, onPosted }: { mini: StreamMini; disabled: bo
       <textarea id={id} class="inp st-input" rows={2} value={draft} placeholder="What are you thinking?" disabled={disabled}
         aria-describedby={`${id}-hint`} onInput={(e) => { revision.current++; setDraft(e.currentTarget.value); }} onKeyDown={onKeyDown} />
       <div class="st-composer-row">
-        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{note ?? `Saved to Notes. ${modKey()} Enter posts.`}</span>
+        <span id={`${id}-hint`} class="st-hint" aria-live="polite">{note ?? `Saved to Notes. ${modKey()}${isApplePlatform() ? " " : "+"}Enter posts.`}</span>
         <Button type="submit" kind="primary" size="sm" icon="send" disabled={!text || sending || disabled}>{sending ? "Posting" : "Post"}</Button>
       </div>
     </form>

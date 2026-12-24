@@ -1,5 +1,6 @@
 // Live board (Labs, off by default): the contract with Canvas (spec 10.3) and what a run keeps about its board.
-import type { BoardDoc } from "@mini/boardkit";
+import type { BoardDoc, Said, Scene } from "@mini/boardkit";
+import type { RunNow } from "./now";
 
 export type StepStatus = "todo" | "doing" | "done" | "holding" | "waiting_owner" | "skipped";
 
@@ -22,6 +23,12 @@ export interface LiveBoardDoc {
   focus?: string;
   /** The whole picture of the task, drawn as cards (the board kit's description). The title and the steps are the doc's own. */
   board?: LivePicture;
+  /** The board explained, scene by scene: what the Agent wrote, and the rest from the cards themselves. */
+  film?: Scene[];
+  /** The Agent's newest answers to what the person said to the board. */
+  said?: Said[];
+  /** How the run stands right now. Only on a chat's own board: a question and a pause are its person's alone. */
+  now?: RunNow;
 }
 export type LivePicture = Omit<BoardDoc, "title" | "steps">;
 
@@ -123,6 +130,11 @@ export interface LiveBoardState {
   /** Where each step came from: plan and checklist steps follow their source; the model's own stay as drawn. */
   origin: Record<string, "plan" | "todo" | "model">;
   edits: TrackedEdit[];
+  /** The scenes the model wrote. The doc's film is made from these and the cards (`filmFor`). */
+  film?: Scene[];
+  said?: Said[];
+  /** The model has been shown how to explain the board. */
+  taught?: true;
   /** Verdicts Canvas has not confirmed yet (sent with the next write, dropped once it applies). */
   resolves: BoardResolve[];
   /** Steps held by the hold rule right now (drawn as "holding"). */
@@ -154,6 +166,8 @@ export interface LiveBoardOptions {
 }
 
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
+/** The board kit in use on this device: `{ inUse: true }` answers with that one alone. */
+export const KITS_ACTION = "canvas.kit.list.v1";
 export const READ_ACTION = "canvas.liveboard.read.v1";
 export const FORGET_ACTION = "canvas.board.forget.v1";
 export const BOARD_ACTION = "agent.run.board.v1";

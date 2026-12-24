@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+// A check-in being written is kept until it is posted (keptDraft.ts).
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { useState } from "preact/hooks";
+import { blank, draftKey, KEEP_AFTER_MS, readDraft, useKeptDraft, type DraftKv, type KeptDraft, type Words } from "../src/keptDraft";
+import type { Context, Health } from "../src/core";
+
+const one = { workspace: "local:one" } as Context, two = { workspace: "local:one", project: "p2" } as Context;
+const none: Words = { done: "", next: "", blockers: "" };
+const store = new Map<string, unknown>();
+let hold: Promise<void> | undefined;
+const kv: DraftKv = {
+  get: async (key) => { await hold; return (store.get(key) ?? null) as never; },
+  set: async (key, value) => { store.set(key, value); },
+  delete: async (key) => { store.delete(key); },
+};
+const host = document.createElement("div");
+let form: Words, setForm: (w: Words) => void, from: number | null;
+function Probe({ ctx, owner = "" }: { ctx: Context; owner?: string | null }) {
+  const [words, paint] = useState<Words>(none), [health, setHealth] = useState<Health>("on_track");
+  form = words; setForm = paint;
+  from = useKeptDraft({ ctx, owner, kv, form: words, health, restore: (d) => { if (!blank(form)) return false; paint({ done: d.done, next: d.next, blockers: d.blockers }); setHealth(d.health); return true; } }).from;
+  return null;
+}
+const settle = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const show = async (ctx: Context) => { await act(async () => render(<Probe ctx={ctx} />, host)); await settle(); };
+const type = async (w: Partial<Words>) => { await act(async () => setForm({ ...form, ...w })); };
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 24, 10)); });
+afterEach(() => { act(() => render(null, host)); store.clear(); hold = undefined; vi.useRealTimers(); });
+
+it("brings the words back after the view is gone, even ones typed a moment before", async () => {
+  await show(one);
+  await type({ done: "Shipped the form" });
+  await settle(KEEP_AFTER_MS);
+  await type({ next: "Write the guide" });
+  act(() => render(null, host));
+  await show(one);
+  expect(form).toMatchObject({ done: "Shipped the form", next: "Write the guide" });
+  expect(from).toBe(Date.UTC(2026, 11, 24, 10) + KEEP_AFTER_MS);
+});
+
+it("clears the draft at once when the check-in is posted or emptied", async () => {
+  await show(one);
+  await type({ done: "Shipped" });
+  await settle(KEEP_AFTER_MS);
+  expect(store.size).toBe(1);
+  await type(none);
+  await settle();
+  expect(store.size).toBe(0);
+  await show(one);
+  expect(from).toBeNull();
+});
+
+it("keeps one draft for each project, and writes the old one under its own", async () => {
+  await show(one);
+  await type({ done: "For one" });
+  await act(async () => { setForm(none); render(<Probe ctx={two} />, host); });
+  await settle(KEEP_AFTER_MS);
+  expect([...store.keys()]).toEqual([draftKey(one)]);
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("For one");
+  expect(form.done).toBe("");
+});
+
+it("never writes over a stored draft it has not read, and typed words win over it", async () => {
+  store.set(draftKey(one), { done: "Earlier", next: "", blockers: "", health: "at_risk", at: 5 });
+  let open = () => {};
+  hold = new Promise((r) => { open = r; });
+  await show(one);
+  await type({ done: "Typed first" });
+  await settle(KEEP_AFTER_MS * 2);
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("Earlier");
+  open();
+  await settle();
+  await settle(KEEP_AFTER_MS);
+  expect(form.done).toBe("Typed first");
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("Typed first");
+  expect(from).toBeNull();
+});
+
+it("belongs to the person signed in: nobody else on this computer reads it, and nothing is kept until that is known", async () => {
+  const as = (owner: string | null) => act(async () => render(<Probe ctx={two} owner={owner} />, host));
+  await as(null);
+  await type({ done: "Private to Ana" });
+  await settle(KEEP_AFTER_MS);
+  expect(store.size).toBe(0);
+  await as("ana");
+  await settle();
+  await settle(KEEP_AFTER_MS);
+  expect([...store.keys()]).toEqual([draftKey(two, "ana")]);
+  act(() => render(null, host));
+  await as("ben");
+  await settle();
+  expect(form.done).toBe("");
+  act(() => render(null, host));
+  await as("ana");
+  await settle();
+  expect(form.done).toBe("Private to Ana");
+});
+
+it("reads only a real draft", () => {
+  expect(readDraft(null)).toBeNull();
+  expect(readDraft({ done: "x" })).toBeNull();
+  expect(readDraft({ done: " ", next: "", blockers: "" })).toBeNull();
+  expect(readDraft({ done: "x", next: "", blockers: "", health: "odd" })).toEqual({ done: "x", next: "", blockers: "", health: "on_track", at: 0 });
+});

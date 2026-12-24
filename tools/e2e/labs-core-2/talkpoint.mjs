@@ -43,12 +43,12 @@ const loop = (cx, cy, r) => Array.from({ length: 17 }, (_, i) => [cx + r * Math.
 /** Settings is a sidebar button outside the mark layer's reach? Click it by DOM so a layer on top cannot get in the way. */
 const domClick = (label) => page.evaluate((l) => document.querySelector(`button[aria-label="${l}"]`)?.click(), label);
 async function labsOpen() {
-  if (await page.getByRole("switch", { name: "Stain", exact: true }).count()) return;
+  if (await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).count()) return;
   await domClick("Settings");
   const settings = page.locator(".set-layout:visible");
   await settings.getByRole("button", { name: "Advanced", exact: true }).press("Enter");
   await settings.getByRole("tab", { name: "Labs", exact: true }).press("Enter");
-  await page.getByRole("switch", { name: "Stain", exact: true }).waitFor();
+  await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).waitFor();
 }
 
 try {

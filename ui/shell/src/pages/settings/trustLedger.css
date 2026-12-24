@@ -2,6 +2,7 @@
 /* One height across the bar: the search box and the sort list come down to the buttons' and the switch's height. */
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; --field-h: var(--hit); }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
+.tl-bar[data-bare] > :nth-child(2) { flex: none; min-width: 0; margin-left: auto; }
 .tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .tl-summary { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
@@ -9,9 +10,10 @@
 .tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }
 .tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.tl-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+/* The words keep at least 200px, as in a Settings row: buttons that do not fit beside them go under them, at the end. */
+.tl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .tl-row.locked { background: var(--fill); }
-.tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.tl-main { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .tl-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tl-row.revoked .tl-sentence { text-decoration: line-through; color: var(--muted); }
 .tl-row.expired .tl-sentence { color: var(--muted); }
@@ -19,7 +21,7 @@
 .tl-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); box-shadow: inset 0 0 0 var(--bw) var(--hair); color: var(--muted); }
 .tl-chip.end.expiring, .tl-chip.end.never { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
 .tl-chip.end.expired, .tl-chip.end.revoked { color: var(--muted); }
-.tl-act { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.tl-act { flex: none; max-width: 100%; margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .tl-lock { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .tl-said:empty { display: none; }
 /* Round one hundred and eighty-seven: a search that found nothing here, and what the other list holds for it. */
@@ -29,11 +31,12 @@
 .tl-add { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); background: var(--fill); }
 .tl-add-head { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); }
 .tl-add-sub { font-size: var(--fs-sm); }
-.tl-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-25); align-items: start; }
+.tl-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25); align-items: start; }
 .tl-add-pay { display: flex; gap: var(--sp-2); align-items: flex-start; }
 .tl-add-pay > :first-child { flex: 1; }
 .tl-add-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .tl-pick { border: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--raised)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.tl-pick:hover:not(.on) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .tl-pick.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
 .tl-add-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
@@ -42,6 +45,8 @@
 /* A harness line (TRUST-HOST.md Part 3): striking it offers two ways to end the agent; once struck it can't come back. */
 .tl-end { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
 .tl-gone { font-size: var(--fs-meta); }
+/* The last line of the card: the same room under it as beside it. */
+.tl-foot { font-size: var(--fs-sm); padding-bottom: var(--sp-35); }
 /* The static Pi row: nothing to strike. */
 .tl-static { padding-bottom: var(--sp-2); }
 .tl-row.static { background: var(--fill); box-shadow: none; }

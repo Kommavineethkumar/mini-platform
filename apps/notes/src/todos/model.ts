@@ -1,6 +1,6 @@
 // To-dos in one place (labs): every open checkbox of the notes shown, grouped by when. Pure logic, no imports but the note
 // rules in core.ts: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
-import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, type Note } from "../core";
+import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, withoutPictures, type Note } from "../core";
 
 export interface Todo {
   /** Stable while the note's lines stay where they are: note, line and words. */
@@ -56,6 +56,7 @@ const wordsOnly = (text: string): string => text.replace(/(`+)[\s\S]*?\1/g, " ")
  * in different places, so it is not read as a date.
  */
 export function dueOf(text: string, today: string): string | null {
+  if (!/\d/.test(text)) return null; // every date it knows has a figure in it
   const s = wordsOnly(text);
   let best: { at: number; day: string } | null = null;
   const take = (at: number, day: string | null) => { if (day && (!best || at < best.at)) best = { at, day }; };
@@ -107,7 +108,8 @@ export function todosIn(notes: readonly Pick<Note, "id" | "text">[], today: stri
     const lines = extractActionItemLines(n.text);
     if (!lines.length) continue;
     const note = noteName(n.text);
-    for (const { line, text } of lines) out.push({ key: `${n.id}:${line - 1}:${text}`, noteId: n.id, note, line: line - 1, text, shown: plainWords(text), due: dueOf(text, today) });
+    // A picture in the line is not part of its words, and a date in the picture's name is not when it is due.
+    for (const { line, text } of lines) { const said = withoutPictures(text); out.push({ key: `${n.id}:${line - 1}:${text}`, noteId: n.id, note, line: line - 1, text, shown: plainWords(said || text), due: dueOf(said, today) }); }
   }
   return out;
 }
@@ -115,6 +117,39 @@ export function todosIn(notes: readonly Pick<Note, "id" | "text">[], today: stri
 /** How many open to-dos there are, for the count on the way in. */
 export const countTodos = (notes: readonly Pick<Note, "text">[]): number =>
   notes.reduce((sum, n) => sum + (n.text.includes("[ ]") ? extractActionItemLines(n.text).length : 0), 0);
+
+/** A dated open to-do as another app is told it (`notes.todos.dated.v1`). */
+export interface DatedTodo {
+  id: string; noteId: string;
+  /** The note's title. */
+  note: string;
+  /** Its words as people read them, without the date when that ends the line. */
+  text: string;
+  /** The date the line names, as YYYY-MM-DD. */
+  due: string;
+  /** What opens its note at its line, as the view param `todo`. */
+  open: string;
+}
+
+const LAST_DATE = new RegExp(`[\\s,;:(\\u2013\\u2014-]+(?:(?:by|on|due):?\\s+)?(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? \\d{4})?|${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?)[\\s.)]*$`, "i");
+/** The words without the date they end with, for a place that already shows them on that day. "Book it for 5 Jan" stays whole. */
+export function withoutDate(shown: string, due: string, today: string): string {
+  const cut = shown.replace(LAST_DATE, "");
+  if (!cut || cut === shown || /\b(?:for|from|until|till|before|after|to|and|of|the|in|at|since)$/i.test(cut)) return shown;
+  return dueOf(shown.slice(cut.length), today) === due ? cut : shown;
+}
+
+/** The open to-dos of `notes` that name a date from `from` to `to`, both included. */
+export const datedTodos = (notes: readonly Pick<Note, "id" | "text">[], today: string, from: string, to: string): DatedTodo[] =>
+  todosIn(notes, today).flatMap((t) => (t.due !== null && t.due >= from && t.due <= to
+    ? [{ id: `${t.noteId}:${t.line}`, noteId: t.noteId, note: t.note, text: withoutDate(t.shown, t.due, today).slice(0, 200), due: t.due, open: openParam(t) }] : []));
+
+/** A to-do as the view param `todo` ("<line>:<words>"), and back. */
+export const openParam = (t: Pick<Todo, "line" | "text">): string => `${t.line}:${t.text}`;
+export function openParamOf(v: unknown): Pick<Todo, "line" | "text"> | null {
+  const m = typeof v === "string" ? /^(\d{1,6}):([\s\S]+)$/.exec(v) : null;
+  return m ? { line: Number(m[1]), text: m[2] ?? "" } : null;
+}
 
 /** The to-dos whose words or note title hold every word of `query`. */
 export function filterTodos(items: readonly Todo[], query: string): Todo[] {

@@ -2,6 +2,7 @@
 // (`data-mini-region="shell.*"`, shellRegions.ts) names the few Settings rows that style it, as (section, row) pairs that Settings
 // search can open and light (pages/settings/search.ts ROW_IDS, `data-setting` in SettingsUi.tsx). Pure, so the pointing overlay and
 // a test that every id resolves both read the same table.
+import { onLinux, rowHere } from "../../state/desktopWords";
 import { ROW_IDS } from "../../pages/settings/search";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
 import { REMOTE_LABEL } from "../../pages";
@@ -35,8 +36,8 @@ const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or 
 // The rows, worded once and shared by the parts that use them.
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
-  theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your Mac." },
-  accent: { section: "appearance", row: "accent", title: "Accent color", sub: "Buttons, selection and focus rings." },
+  theme: { section: "appearance", row: "theme", title: "Theme", sub: onLinux("Light, dark, or follow your system.", "Light, dark, or follow your Mac.") },
+  accent: { section: "appearance", row: "accent", title: "Accent colour", sub: "Buttons, selection and focus rings." },
   density: { section: "appearance", row: "density", title: "Density", sub: "Compact tightens rows and controls." },
   textSize: { section: "appearance", row: "text-size", title: "Text size", sub: "Scales Mini's text on this device." },
   contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
@@ -45,7 +46,7 @@ const S = {
   sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
   sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
-  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
+  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar colour", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
   island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },
   islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },
@@ -59,7 +60,7 @@ const S = {
 } satisfies Record<string, PartSetting>;
 
 /** Every registered part, by its region id. A region not listed here falls back to its nearest registered parent. */
-export const PARTS: Readonly<Record<string, Part>> = {
+const ALL_PARTS: Readonly<Record<string, Part>> = {
   // The whole top bar lists what shows in it first, as the hub's Top band panel does ("a band that is too busy"), then its look. The
   // island's own row stays on the island, the part that draws it, so the bar keeps to six.
   "shell.topband": { name: "Top bar", settings: [S.topbarSearch, S.topbarRelay, S.topbarVoice, S.look, S.transparency, S.myLayout] },
@@ -79,6 +80,9 @@ export const PARTS: Readonly<Record<string, Part>> = {
   "shell.pane-header": { name: "Pane header", settings: [S.appLooks, S.accent, S.density, S.textSize] },
   "shell.pane-body": { name: "Pane", settings: [S.textSize, S.contrast, S.theme] },
 };
+
+/** The parts with the rows this desktop shows: a Linux desktop has no Look (glass) or notch row to open. */
+export const PARTS: Readonly<Record<string, Part>> = Object.fromEntries(Object.entries(ALL_PARTS).map(([id, p]) => [id, { ...p, settings: p.settings.filter((s) => rowHere(s.section, s.row)) }]));
 
 /** The registry entry for a region id, if it has one. A top-bar action (`shell.topbar-action.<app>.<id>`) is part of the top-bar controls. */
 export function partFor(id: string): Part | undefined {

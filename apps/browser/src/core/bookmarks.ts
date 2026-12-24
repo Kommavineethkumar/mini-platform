@@ -1,4 +1,4 @@
-import type { Bookmark, BookmarksState } from "./types";
+import type { Bookmark, BookmarkFolder, BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
@@ -47,6 +47,14 @@ export function addBookmark(s: BookmarksState, b: { id: string; url: string; tit
   return { ...s, items: [...s.items, item] };
 }
 
+const TOAST_NAME_MAX = 28;
+
+/** The toast shown once a bookmark is saved, e.g. `Bookmarked “Ferry timetable” in Travel`. */
+export function bookmarkedToast(title: string, folderName: string | null): string {
+  const name = title.length > TOAST_NAME_MAX ? `${title.slice(0, TOAST_NAME_MAX)}…` : title;
+  return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
+}
+
 export const removeBookmark = (s: BookmarksState, id: string): BookmarksState => ({ ...s, items: s.items.filter((b) => b.id !== id) });
 
 /**
@@ -71,6 +79,23 @@ export const removeFolder = (s: BookmarksState, id: string): BookmarksState => (
   items: s.items.map((b) => (b.folder === id ? { ...b, folder: null } : b)),
 });
 
+/** A deleted folder as it was: the folder, its place among the folders, and the bookmarks that were filed in it. */
+export interface FolderReceipt { folder: BookmarkFolder; index: number; ids: readonly string[] }
+
+/**
+ * Put a deleted folder back (Undo) at the place it left, with the bookmarks that were in it. A bookmark filed somewhere else since
+ * stays there. Nothing changes when another folder has taken the name in the meantime.
+ */
+export function restoreFolder(s: BookmarksState, r: FolderReceipt): BookmarksState {
+  if (s.folders.some((f) => f.id === r.folder.id || f.name.toLowerCase() === r.folder.name.toLowerCase())) return s;
+  const at = Math.max(0, Math.min(r.index, s.folders.length));
+  const back = new Set(r.ids);
+  return {
+    folders: [...s.folders.slice(0, at), r.folder, ...s.folders.slice(at)],
+    items: s.items.map((b) => (b.folder === null && back.has(b.id) ? { ...b, folder: r.folder.id } : b)),
+  };
+}
+
 export const moveBookmark = (s: BookmarksState, id: string, folder: string | null): BookmarksState => ({
   ...s, items: s.items.map((b) => (b.id === id ? { ...b, folder } : b)),
 });
@@ -82,6 +107,17 @@ export function renameBookmark(s: BookmarksState, id: string, title: string): Bo
   if (!t || !b || b.title === t) return s;
   return { ...s, items: s.items.map((x) => (x.id === id ? { ...x, title: t } : x)) };
 }
+
+/** Whether another bookmark than `id` already has this address. */
+export const bookmarkAddressTaken = (s: BookmarksState, id: string, url: string): boolean => {
+  const key = bookmarkUrlKey(url);
+  return s.items.some((x) => x.id !== id && bookmarkUrlKey(x.url) === key);
+};
+
+/** A saved bookmark after its sheet: its name (blank keeps the old one), its folder and, when given, its address. The rest of it stays. */
+export const editBookmark = (s: BookmarksState, id: string, to: { title: string; folder: string | null; url?: string }): BookmarksState => ({
+  ...s, items: s.items.map((x) => (x.id === id ? { ...x, title: to.title || x.title, folder: to.folder, url: to.url ?? x.url } : x)),
+});
 
 /** BRW-17: a folder's new name; refused (the state unchanged) when blank or another folder already has it. */
 export function renameFolder(s: BookmarksState, id: string, name: string): BookmarksState {
@@ -206,4 +242,39 @@ export function undoTabBookmarks(s: BookmarksState, saved: { folderId: string; i
   const folders = keepFolder ? s.folders : s.folders.filter((f) => f.id !== saved.folderId);
   if (items.length === s.items.length && folders.length === s.folders.length) return s;
   return { folders, items };
+}
+
+/** Bookmarks taken out together, each with the place it had, in list order. */
+export interface TakenBookmark { item: Bookmark; index: number }
+
+/** Take several bookmarks out at once. The receipt holds the ones that were still there. */
+export function takeBookmarks(s: BookmarksState, ids: ReadonlySet<string>): { state: BookmarksState; taken: TakenBookmark[] } {
+  const taken = s.items.flatMap((item, index) => (ids.has(item.id) ? [{ item, index }] : []));
+  return { state: taken.length ? { ...s, items: s.items.filter((b) => !ids.has(b.id)) } : s, taken };
+}
+
+/** Put them back (Undo). First place first, so each lands where it was; one saved again since is left as it is. */
+export const putBookmarksBack = (s: BookmarksState, taken: readonly TakenBookmark[]): BookmarksState =>
+  taken.reduce((state, t) => restoreBookmark(state, t.item, t.index), s);
+
+/** Where bookmarks filed together came from: each one's id and the folder it was in. */
+export interface FiledBookmark { id: string; from: string | null }
+
+/** File several bookmarks in one folder (null: Unfiled). Nothing changes when that folder is gone. */
+export function fileBookmarks(s: BookmarksState, ids: ReadonlySet<string>, folder: string | null): { state: BookmarksState; filed: FiledBookmark[] } {
+  if (folder !== null && !s.folders.some((f) => f.id === folder)) return { state: s, filed: [] };
+  const filed = s.items.flatMap((b) => (ids.has(b.id) && b.folder !== folder ? [{ id: b.id, from: b.folder }] : []));
+  const moving = new Set(filed.map((f) => f.id));
+  return { state: filed.length ? { ...s, items: s.items.map((b) => (moving.has(b.id) ? { ...b, folder } : b)) } : s, filed };
+}
+
+/** File them back (Undo). One moved again since stays where it is; a folder deleted since leaves its bookmark Unfiled. */
+export function fileBookmarksBack(s: BookmarksState, filed: readonly FiledBookmark[], movedTo: string | null): BookmarksState {
+  const from = new Map(filed.map((f) => [f.id, f.from]));
+  const known = new Set(s.folders.map((f) => f.id));
+  return { ...s, items: s.items.map((b) => {
+    const back = from.get(b.id);
+    if (back === undefined || b.folder !== movedTo) return b;
+    return { ...b, folder: back !== null && known.has(back) ? back : null };
+  }) };
 }

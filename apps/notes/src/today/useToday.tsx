@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { api, explain } from "../api";
-import { CHANGED_SINCE, extractActionItemLines, titleOf, type NoteView } from "../core";
+import { CHANGED_SINCE, LISTED, extractActionItemLines, titleOf, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { showSpot } from "../placeView";
 import type { NotesRefs, Sel } from "../ui/types";
@@ -16,8 +16,6 @@ import { DAY_KEY, addTodos, dateOf, dayBook, dayName, dayNotes, dayOf, dayTitle,
 import "./today.css";
 
 export const TODAY_LAB = "labsToday";
-/** The notes list holds the newest 200: past that, a note missing from it may only be an older one. */
-const LISTED = 200;
 
 export interface Today { row: ComponentChildren; strip: ComponentChildren }
 interface Brought { noteId: string; oldId: string; name: string; moved: Moved[]; before: string; after: string }

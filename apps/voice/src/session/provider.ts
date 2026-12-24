@@ -8,6 +8,8 @@ import type { ActivitySpec } from "@mini/sdk/activities";
 import { parseCall, type Call, type CallWith } from "../core/call";
 import { copyFor } from "../core/copy";
 import { historyId } from "../core/liveBits";
+import { isOwnCall, VOICE_APP, type AskResult, type OwnCall } from "../core/ownCalls";
+import type { RecentTranscript } from "../core/recent";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
 
@@ -37,19 +39,29 @@ export interface SessionSource {
   say(text: string, kind?: "confirm" | "reply"): Promise<{ spoken: boolean; reason?: string }>;
   /** "Keep listening" on the closing countdown. */
   keep?(): void;
+  /** When the words of this turn were heard. Optional: older fakes have none. */
+  readonly heardAt?: number;
+  /** The Agent chat the words heard at `at` went to. */
+  readonly sentTo?: { at: number; chat: string } | null;
+  /** Listen, and go on in that chat (core/ownCalls.ts `more`). */
+  askMore?(chat: string, source: string): AskResult;
+  /** Send words the person wrote like spoken ones (core/ownCalls.ts `ask`). */
+  sendWritten?(text: string): AskResult;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
   update(id: string, patch: Record<string, unknown>): Promise<unknown>;
   end(id: string, o?: { final?: Record<string, unknown>; dismissAfterMs?: number }): Promise<unknown>;
 }
-export interface HistoryRow { id: string; text: string; at: number; agent: string | null; /** What Mini said back to it (for Replay), empty until it answered. */ reply: string }
+export interface HistoryRow { id: string; text: string; at: number; agent: string | null; /** What Mini said back to it (for Replay), empty until it answered. */ reply: string; /** The Agent chat it went to. Only for Voice's own view: it is never published. */ chat?: string }
 export interface ProviderDeps {
   ctl: SessionSource;
   provide: (link: string, o: ProvideOptions) => LinkProvider;
   activities: ActivityApi | null;
   settings(): VoiceSettings;
   now(): number;
+  /** What is kept of what was said (platform/host.ts `forgetOne`, `putBackOne`). */
+  kept?: { forget(at: number): Promise<RecentTranscript | null>; putBack(at: number, entry: RecentTranscript | null): Promise<void> };
   /** What the shell last said about the system-wide shortcut. */
   shortcut(): VoiceSessionState["shortcut"];
 }
@@ -66,7 +78,7 @@ export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "spe
     interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
     error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
-    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
+    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
     closesAt: src.closesAt ?? null, call: s.call ? { title: s.call.title.slice(0, 60), kind: s.call.kind, since: s.call.since } : null,
   });
 }
@@ -94,7 +106,11 @@ export class SessionProvider {
   private history: HistoryRow[] = [];
   private off: () => void;
   private lastN = 0;
-  /** Numbers the later turns of calls, so each has a row id of its own. */
+  /** The request taken out of Recent last, for Undo: its row here, if it had one, and what was kept of it. */
+  private removed: { at: number; row: HistoryRow | undefined; entry: RecentTranscript | null } | null = null;
+  /** When the requests were said that were taken out, so a turn still under way does not come back by itself. */
+  private dropped = new Set<number>();
+  /** Numbers the later turns of a session, so each has a row id of its own. */
   private turns = 0;
   private activityOn = false;
   private lastActivity = "";
@@ -107,7 +123,7 @@ export class SessionProvider {
       version: VOICE_SESSION_VERSION,
       features: [...VOICE_SESSION_FEATURES],
       onOpen: () => { this.publish(true); return true; },
-      onCall: (name, args) => this.call(name, args),
+      onCall: (name, args, from) => (isOwnCall(name) && from?.appId === VOICE_APP ? this.ownCall(name, args) : this.call(name, args)),
     });
     d.ctl.levelSink = (v) => this.link.signal([Math.max(0, Math.min(1, v))]);
     this.off = d.ctl.subscribe(() => this.changed());
@@ -123,20 +139,23 @@ export class SessionProvider {
     void this.syncActivity();
   }
 
-  /** Remember what was asked, once per session, and follow the Agent's progress on it. */
+  /** Remember what was asked, once per turn, and follow the Agent's progress on it. */
   private track() {
     const { s } = this.d.ctl;
     if (!s.heard) return;
     const id = historyId(s.n);
-    // A call is one session with many turns, and each is a row of its own; the first keeps the session's id.
+    const at = this.d.ctl.heardAt || this.d.now();
+    if (this.dropped.has(at)) return;
+    // A session may have many turns (a call, a follow-up, saying it again), and each is a row of its own; the first keeps its id.
     const last = this.history.find((h) => h.id === id || h.id.startsWith(`${id}.`));
-    const turn = s.call && last && last.text !== s.heard ? `${id}.${++this.turns}` : "";
+    const turn = last && last.text !== s.heard ? `${id}.${++this.turns}` : "";
     const row = turn ? undefined : last;
     // Mini's latest answer to what was asked is kept for Replay (a "Sent to the Agent" is followed by the Agent's own words); a later
     // turn in the same session, about something else, does not change it.
     const reply = s.phase === "answering" ? s.reply : "";
-    if (row) { row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
-    this.history = [{ id: turn || id, text: s.heard, at: this.d.now(), agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
+    const sent = this.d.ctl.sentTo;
+    if (row) { if (sent && sent.at === row.at) row.chat = sent.chat; row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
+    this.history = [{ id: turn || id, text: s.heard, at, agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
   }
 
   private publish(force: boolean) {
@@ -205,6 +224,44 @@ export class SessionProvider {
         return c.say(typeof t === "string" ? t.slice(0, 2000) : "", "reply");
       }
     }
+    return { ok: true };
+  }
+
+  /** What Voice's own view asks for, and nobody else may (core/ownCalls.ts). */
+  private ownCall(name: OwnCall, args: unknown): unknown {
+    const { id, text, at } = (args ?? {}) as { id?: unknown; text?: unknown; at?: unknown };
+    switch (name) {
+      case "words": return { text: id === undefined ? this.d.ctl.s.heard : this.history.find((h) => h.id === id)?.text ?? "" };
+      case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
+      case "chats": return Object.fromEntries(this.history.flatMap((h) => (h.chat ? [[h.id, h.chat]] : [])));
+      case "more": {
+        const chat = this.history.find((h) => h.id === id)?.chat;
+        return chat && this.d.ctl.askMore ? this.d.ctl.askMore(chat, "view") : { sent: false };
+      }
+      case "forget": return typeof at === "number" && Number.isFinite(at) ? this.forget(at) : { ok: false };
+      case "putBack": return this.putBack();
+    }
+  }
+
+  /** Take a request out of what is kept first, so that a failure there leaves the row to try again on, and then out of the list. */
+  private async forget(at: number): Promise<{ ok: boolean }> {
+    const entry = (await this.d.kept?.forget(at)) ?? null;
+    const row = this.history.find((h) => h.at === at);
+    this.removed = { at, row, entry };
+    this.dropped.add(at);
+    this.history = this.history.filter((h) => h !== row);
+    this.publish(true);
+    return { ok: true };
+  }
+
+  private async putBack(): Promise<{ ok: boolean }> {
+    const was = this.removed;
+    if (!was) return { ok: false };
+    await this.d.kept?.putBack(was.at, was.entry);
+    this.removed = null;
+    this.dropped.delete(was.at);
+    if (was.row) this.history = [...this.history, was.row].sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX);
+    this.publish(true);
     return { ok: true };
   }
 

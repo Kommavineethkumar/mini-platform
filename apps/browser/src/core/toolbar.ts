@@ -5,14 +5,13 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
+import { SAVE_LATER_KEY } from "./tabMenuKeys";
+import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
-export const LENS_ITEM = "engine";
 /** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
 export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
@@ -21,6 +20,11 @@ export const LOGIN_OFFER_ITEM = "vaultLogin";
 export const LOGIN_SAVE_ITEM = "vaultSave";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
+/** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
+export const TABLES_ITEM = "menu:tables";
+export const TABLES_LABEL = "Get a table from this page…";
+/** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
+export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -43,6 +47,8 @@ export interface ToolbarInput {
   engineName: string;
   tabCount: number;
   bookmarked: boolean;
+  /** The page is on the Read later list and not read yet: the item offers "Mark as read" in place of saving it. */
+  waitsToBeRead?: boolean;
   reader: "off" | "loading" | "ready";
   zoom: number;
   downloadsBusy: number;
@@ -57,10 +63,18 @@ export interface ToolbarInput {
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
   designPick?: boolean;
+  /** Labs, Live cards for websites: this page can have a card (siteCards.ts `mayHaveCard`). */
+  liveCard?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
+  /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
+  markPage?: boolean;
+  /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
+  tables?: boolean;
+  /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
+  siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -78,9 +92,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
-   *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
-  lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
   /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
    *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
   extHole?: { label: string; filled?: string };
@@ -102,6 +113,7 @@ const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reope
 const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
+const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
@@ -109,11 +121,15 @@ const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page�
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
-const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
+const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
+const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
+const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
+const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
@@ -127,7 +143,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
 ];
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
-const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "agent" };
+const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
 const MENU_SNOOZE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "s3", kind: "sep" },
   { id: "t1", kind: "title", label: "Snooze this tab" },
@@ -170,6 +186,11 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
   list.push(bookmark);
+  // A page item, so it is in More at rest and can be put in the bar with Customize toolbar. Its place never holds a private tab's page.
+  const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
+  if (i.waitsToBeRead) delete later.shortcut;
+  if (!i.web || i.isPrivate) later.disabled = true;
+  list.push(later);
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -202,6 +223,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_NEW_PRIVATE,
     MENU_HISTORY,
     MENU_BOOKMARKS,
+    MENU_READ_LATER,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
@@ -209,16 +231,21 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
+  m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
-  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "download", shortcut: "Mod+P" });
+  if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
+  if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
+  if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
+  if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
@@ -273,18 +300,12 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
-  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: lookAgainTitle(), dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
   const ch = i.changes;
   if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
     state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
     if (ch.open) state.changes.open = true;
-  }
-  // The lens ring: where the Browser's own address field would wear it (a web page), loading or not, since the engine is known.
-  const lens = i.lens;
-  if (lens && i.web && lens.name.trim() && lens.label.trim()) {
-    state.lens = { id: LENS_ITEM, kind: lens.kind, name: lens.name, label: lens.label };
-    if (lens.site) state.lens.site = true;
   }
   return state;
 }
@@ -304,6 +325,7 @@ export function suggestionRows(text: string, rows: readonly Suggestion[], notes?
     const note = notes?.get(i);
     if (note) out.note = note;
     if (enter && r === enter) out.enter = true;
+    if (r.site) out.scope = { ...r.site };
     return out;
   });
 }

@@ -1,24 +1,25 @@
 /* Team debrief (Debrief.tsx). The page is the same scrolling column as Talk to Mini (`.vbody`); these are the draft's own parts. */
-.voice .debrief p { margin: 0; }
-.voice .debrief h2, .voice .debrief h3 { margin: 0; }
+.voice .debrief :is(p, h2, h3) { margin: 0; overflow-wrap: anywhere; }
 .voice .debrief .deb-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink); }
 .voice .debrief .deb-said { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
 .voice .debrief .deb-hint { margin-top: calc(-1 * var(--sp-1)); }
 .voice .debrief .rec-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .voice .deb-draft { gap: var(--sp-4); }
 .voice .deb-group { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+/* The fold's own padding hangs outside the column, so its arrow lines up with the headings around it. */
+.voice .deb-draft .deb-fold { margin: 0 calc(-1 * var(--sp-2)); }
 .voice .deb-more { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-1); }
 .voice .deb-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 
-/* The words sit in a textarea on top of a hidden copy of themselves, which gives the box its height. */
+/* The words sit in a textarea on top of a hidden copy of themselves, which gives the box its height. Blocks, not a grid:
+   WebKit does not measure generated words again when a grid gets narrower, and the last line was cut. */
 .voice .line-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-width: 0; }
 .voice .line-row > .mini-check { margin-top: var(--sp-15); }
 .voice .line-body { flex: 1; min-width: 0; }
-.voice .line-grow { display: grid; min-width: 0; }
-.voice .line-grow::after { content: attr(data-text); visibility: hidden; white-space: pre-wrap; }
-.voice .line-grow > textarea.inp { height: 100%; min-height: 0; resize: none; overflow: hidden; }
+.voice .line-grow { position: relative; min-width: 0; }
+.voice .line-grow::after { content: attr(data-text); display: block; visibility: hidden; white-space: pre-wrap; }
+.voice .line-grow > textarea.inp { position: absolute; inset: 0; height: 100%; min-height: 0; resize: none; overflow: hidden; }
 .voice .line-grow::after, .voice .line-grow > textarea.inp {
-  grid-area: 1 / 1;
   box-sizing: border-box;
   width: 100%;
   min-height: var(--field-h);
@@ -41,6 +42,42 @@
 
 .voice .deb-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .voice .deb-items > li { padding: var(--sp-25) 0; border-top: 1px solid var(--line); }
-.voice .deb-item-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
+/* The kind, then the title beside it however long it is, and who it is for under the title. */
+.voice .deb-item-h { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.voice .deb-item-h > .muted { grid-column: 2; font-size: var(--fs-sm); }
 .voice .deb-item-h strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; min-width: 0; }
 .voice .deb-notes { margin-top: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* As tall as the list of places that takes its room when there are projects too. */
+.voice .deb-field > p { display: flex; align-items: center; min-height: var(--field-h); font-size: var(--fs-body); }
+.voice .deb-draft .deb-where { margin-top: calc(-1 * var(--sp-25)); }
+.voice .task-who > input.inp { flex: 0 1 180px; width: auto; min-width: 0; }
+
+/* Handoffs the team shared (Handoffs.tsx): the list under the card, and one opened. */
+.voice .ho-new { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--accent); }
+.voice .ho-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.voice .ho-home { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.voice .ho-home > .hist-status:empty { display: none; }
+.voice .vcard.ho-list { list-style: none; margin: 0; padding: var(--sp-1); gap: 0; }
+.voice .vcard.ho-wait { gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); }
+.voice .ho-list .mini-lr { padding-block: var(--sp-2); }
+.voice .ho-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.voice .ho-page { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.voice .ho-back { margin-inline-start: calc(-1 * var(--sp-2)); }
+.voice .vcard.ho-card { gap: var(--sp-5); padding: var(--sp-4); }
+.voice .ho-card .title { text-wrap: pretty; }
+.voice .ho-lines { margin: 0; padding-inline-start: var(--sp-4); display: grid; gap: var(--sp-1); line-height: 1.5; overflow-wrap: anywhere; }
+.voice .ho-items, .voice .ho-answers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.voice .ho-item { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
+.voice .ho-item:last-child { padding-bottom: 0; }
+.voice .ho-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
+.voice .ho-line > :last-child:not(.ho-text) { flex: none; }
+.voice .ho-text { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.voice .ho-answers { gap: var(--sp-25); padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--line); }
+.voice .ho-answers strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.voice .ho-when { color: var(--muted); font-size: var(--fs-sm); }
+.voice .ho-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.voice .ho-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.voice .ho-note { color: var(--ink); }
+.voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: 1.6; }
+.voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
+@media (forced-colors: active) { .voice .ho-new { background: Highlight; } }

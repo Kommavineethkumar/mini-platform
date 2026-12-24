@@ -64,8 +64,9 @@ describe("the sentence for the week", () => {
   });
   it("is only about what is still ahead", () => {
     const events = [day(6, 8, 18), day(7, 9, 11), day(8, 8, 16), day(9, 9, 14)];
-    expect(at(events, on(7, 11, 30)).said).toBe("Thursday is the fullest day; this afternoon is open.");
-    expect(at(events, on(7, 12, 30)).said).toBe("Thursday is the fullest day.");
+    expect(at(events, on(7, 11, 30)).said).toBe("Thursday is the fullest day left; this afternoon is open.");
+    expect(at(events, on(7, 12, 30)).said).toBe("Thursday is the fullest day left.");
+    expect(at(events.slice(1), on(7, 12, 30)).said).toBe("Thursday is the fullest day.");
     expect(at(events, on(9, 9)).said).toBeNull();
     expect(at(events, on(20, 9), me, weekDays(on(6, 9), 1)).said).toBeNull();
   });

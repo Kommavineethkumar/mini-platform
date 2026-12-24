@@ -38,6 +38,7 @@
 .lp-ib { flex: none; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); opacity: 0; cursor: default; transition: opacity var(--dur-fast) var(--ease); }
 .lp-row:hover .lp-ib, .lp-row:focus-within .lp-ib, .lp-ib.pinned { opacity: 1; }
 .lp-ib.pinned { color: var(--accent-text); }
+@media (hover: none) { .lp-ib { opacity: 1; } } /* a finger has no hover to bring them out */
 .lp-ib:hover, .lp-ib:focus-visible { background: var(--fill, var(--hover)); color: var(--ink); outline: none; }
 .lp-ib:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-ib.danger:hover, .lp-ib.danger:focus-visible { color: var(--danger-ink); }

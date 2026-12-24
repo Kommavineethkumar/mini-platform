@@ -137,10 +137,10 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(codes(checkApp(doc(), { icon: "rocket-ship" }))).toEqual(["app.icon"]);
   });
 
-  it("app.icon warns when the parser already mapped the icon to box", () => {
+  it("app.icon warns when the parser already left the icon out", () => {
     const parsed = parseReply(`@@APP {"name":"A","description":"B","icon":"rocket-ship"} @@END\n${doc()}`);
     if (parsed.kind !== "full") throw new Error(`expected a full reply, got ${parsed.kind}`);
-    expect(parsed.header.icon).toBe("box");
+    expect(parsed.header.icon).toBe("");
     expect(codes(checkApp(parsed.html, parsed.header, parsed.fixes))).toEqual(["app.icon"]);
   });
 

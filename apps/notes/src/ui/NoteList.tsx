@@ -7,13 +7,15 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
+import { useMakesRoom } from "./motion";
+import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
@@ -23,7 +25,7 @@ type Peer = CollabRoomState<Note, NotesArrangement, NotesRoom>["peers"][number];
 export interface NoteListProps {
   /** Looking at Trash (a personal workspace only). */
   inTrash: boolean;
-  notes: NoteView[] | null; trash: NoteView[] | null; shown: Shown[] | null; sections: { label: string; items: Shown[] }[];
+  notes: NoteView[] | null; trash: NoteView[] | null; shown: Shown[] | null; sections: { label: string; items: Shown[]; /** The project whose notes these are (labs): its colour. */ color?: string }[];
   sel: Sel; query: string; setQuery: (query: string) => void;
   hits: Hits | null; setHits: (hits: Hits | null) => void; retryableSearch: Ref<Hits | undefined>; setSearchAttempt: Dispatch<StateUpdater<number>>;
   tags: { tag: string; count: number }[]; tag: string | null; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
@@ -37,7 +39,11 @@ export interface NoteListProps {
   workspace: Ref<string | undefined>;
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
+  /** The shared notes a teammate changed since this person last read them (since/). */
+  changedSince: ReadonlySet<string>;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
+  lastRow: Ref<{ id: string; at: number; trash: boolean }>;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
   /** A note for today (labs): the way into it. */
@@ -85,6 +91,8 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
     const group = tagsRef.current;
     (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
   }, [allTags]);
+  // The rest of the tags come in under the first ones, and the list slides down for them.
+  useMakesRoom(tagsRef, allTags ? "all" : "", (box) => ([...box.children] as HTMLElement[]).slice(TAG_LIMIT));
   const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   // A quick filter with nothing to show is hidden, unless it is the one in use.
   const quickShown = (["pinned", "tasks"] as const).filter((q) => quick === q || quickCount[q] > 0);
@@ -141,13 +149,24 @@ export function NoteListNotices({ todayRow, inTrash, railOn, kinds, kind, setKin
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow, sortBy }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, pickRow, lastRow, sortBy }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
+  // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
+  const [, redraw] = useState(0);
+  const on = (id: string) => { if (lastRow.current.id !== id) { lastRow.current = { ...lastRow.current, id }; redraw((n) => n + 1); } };
+  const openId = sel.kind === "note" || sel.kind === "trash" ? sel.id : undefined;
+  const opened = useRef(openId);
+  if (opened.current !== openId) { opened.current = openId; if (openId) lastRow.current = { ...lastRow.current, id: openId }; }
+  const ids = sections.flatMap((s) => s.items.map((n) => n.id));
+  const last = lastRow.current;
+  const found = ids.indexOf(last.id);
+  const stopAt = found >= 0 ? found : openId && ids.includes(openId) ? ids.indexOf(openId) : last.trash === inTrash ? Math.min(last.at, ids.length - 1) : 0;
+  if (ids.length) lastRow.current = { id: last.id, at: stopAt, trash: inTrash };
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
-        <div class="skel skel-rows" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+        <Waiting class="skel skel-rows" role="status" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</Waiting>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (
@@ -157,18 +176,22 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
         <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
       ) : shown.length === 0 && quick && !error && !listError ? (
-        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open tasks here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a task."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
+        <Empty icon={quick === "pinned" ? "pin" : "check"} title={quick === "pinned" ? "No pinned notes here" : "No open to-dos here"} sub={quick === "pinned" ? "Pin a note to keep it at the top." : "Write “- [ ] ” at the start of a line to add a to-do."} action={<Button size="sm" onClick={() => { setQuick(null); setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && kind && !error && !listError ? (
         <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub="Nothing in this library matches the filters." action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (
         <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
       ) : (
         sections.map((s, i) => (
-          <div key={s.label || "all"}>
-            {(s.label || byTitle) && <div class="sec" data-flip-key={`sec:${s.label || "Notes"}`}><span>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</div>}
-            {s.items.map((n) => (
-              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
-            ))}
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
+          <div key={s.label || "all"} onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), "button.item:not([data-exit])")}
+            onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id) on(id); }}>
+            {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
+            <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
+              {s.items.map((n) => (
+                <li key={n.id}><NoteRow note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} onPick={pickRow} /></li>
+              ))}
+            </ul>
           </div>
         ))
       )}

@@ -1,0 +1,165 @@
+// @vitest-environment happy-dom
+// The Share window (docs/design/builder-share.md): who gets the app, what goes with it, what is shared now, and how it stops. Nothing
+// leaves before the Share press, and the app's records never go with the app.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../../api/client";
+import { apps, layout } from "../../state/store";
+import { ShareApp } from "./ShareApp";
+
+const ID = "com.asha.lunch";
+const pkg = { appId: ID, name: "Team lunch", version: "1.0.2", base64: "UEsDBA==" };
+const tree = (role: string) => ({ local: [], accounts: [{ id: "acc", portalUrl: "https://p.example", user: { id: "me", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "acc/ws_1", name: "Sales", role, projects: [] }] }] }], active: { account: "acc", org: "org_1", workspace: "acc/ws_1" } }) as never;
+const alone = { local: [{ id: "personal", name: "Personal" }], accounts: [], active: { workspace: "personal" } } as never;
+const PEOPLE = [{ userId: "me", name: "Asha" }, { userId: "u_r", name: "Ravi", email: "r@x" }, { userId: "u_p", name: "Priya", email: "p@x" }];
+const listing = (id: string, status: string, over: object = {}) => ({ id, version: "1.0.2", status, scopeKind: "workspace", scopeId: "ws_1", requestedBy: { id: "me" }, requestedAt: 1, ...over });
+
+let mayShare: boolean | undefined;
+let root: HTMLElement, versions: object[], members: object[], calls: [string, string, unknown][], status: string, features: string[];
+const onClose = vi.fn(), toast = vi.fn(), publish = vi.fn();
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  mayShare = undefined; versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
+  apps.value = []; layout.value = { mode: 1, items: [] };
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body: unknown) => {
+    calls.push([method, path, body]);
+    if (path.endsWith("/members")) return { members, ...(mayShare === undefined ? {} : { mayShareAlone: mayShare }) };
+    if (path === "health") return { features };
+    if (method === "GET") return { versions };
+    if (path.endsWith("/unshare")) return { withdrawn: 1, stillSharedBy: [] };
+    return { listing: { status } };
+  }) as never);
+  publish.mockImplementation(async () => ({ listing: { status } }));
+  vi.spyOn(api, "publish").mockImplementation(publish as never);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); apps.value = []; });
+
+const text = () => document.body.textContent ?? "";
+const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); });
+const open = async (t: never = tree("admin")) => { act(() => render(h(ShareApp, { pkg, tree: t, onClose, toast }), root)); await settle(); };
+/** The package's fingerprint is worked out first, which takes a few turns: wait for what it says. */
+const says = (what: string) => vi.waitFor(async () => { await settle(); expect(text()).toContain(what); });
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+const press = async (label: string) => { const b = button(label); if (!b) throw new Error(`no "${label}" in ${text()}`); act(() => b.click()); await settle(); };
+const choose = async (label: string) => {
+  const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.startsWith(label) || x.textContent?.endsWith(label));
+  const input = l?.querySelector<HTMLInputElement>("input") ?? (l?.htmlFor ? document.getElementById(l.htmlFor) : null);
+  if (!input) throw new Error(`no choice "${label}" in ${text()}`);
+  act(() => input.click()); await settle();
+};
+const changes = () => calls.filter(([m]) => m !== "GET");
+
+it("shares with everyone in one press, and nothing is sent before it", async () => {
+  await open();
+  expect(text()).toContain("Everyone in Sales");
+  expect(text()).toContain("2 people besides you");
+  expect(text()).toContain("The app only. This does not share your records");
+  expect(publish).not.toHaveBeenCalled();
+  expect(changes()).toEqual([]);
+  await press("Share"); await says("Shared with everyone in Sales");
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ base64: pkg.base64, account: "acc", scope: { kind: "workspace", id: "ws_1" } });
+  expect(text()).toContain("in the inbox and the Library");
+});
+
+it("shares with chosen people only, and not before someone is chosen", async () => {
+  await open();
+  await choose("Only people I choose");
+  expect(button("Share")?.disabled).toBe(true);
+  expect(text()).not.toMatch(/Asha/);
+  await choose("Ravi");
+  await press("Share"); await says("Shared with Ravi");
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ people: ["u_r"] });
+});
+
+it("a member shares without asking where the Portal lets them", async () => {
+  mayShare = true;
+  await open(tree("member"));
+  expect(text()).not.toContain("says yes before anyone gets it");
+  await press("Share"); await says("Shared with everyone in Sales");
+});
+
+it("a person who is not an admin asks where the Portal wants that, and hears that it waits", async () => {
+  status = "pending";
+  await open(tree("member"));
+  expect(text()).toContain("An admin of Sales says yes before anyone gets it.");
+  await press("Ask to share"); await says("Waiting for an admin");
+  expect(text()).not.toContain("Shared with");
+});
+
+it("says what is shared now, sends a newer version to the same people, and stops", async () => {
+  versions = [{ version: "1.0.1", sha256: "old", listings: [{ ...listing("l1", "approved", { people: [{ id: "u_r", name: "Ravi" }] }), version: "1.0.1" }] }];
+  await open();
+  expect(text()).toContain("Shared with Ravi");
+  expect(text()).toContain("They have an earlier version.");
+  await press("Send this version"); await says("New version sent");
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ people: ["u_r"] });
+  act(() => render(null, root));
+  await open();
+  await press("Stop sharing");
+  expect(text()).toContain("People who added it keep their copy, with their own records.");
+  expect(changes()).toEqual([]);
+  await press("Stop sharing");
+  expect(changes()).toEqual([["POST", `packages/${ID}/unshare`, { scopeKind: "workspace", scopeId: "ws_1" }]]);
+  expect(text()).toContain("Sharing stopped");
+});
+
+it("with nothing new to send, the one press left is Done", async () => {
+  versions = [{ version: "1.0.2", sha256: "x", listings: [listing("l1", "approved")] }];
+  await open();
+  expect(text()).toContain("They can get this version.");
+  await press("Done");
+  expect(onClose).toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it("a waiting request can be taken back, and an admin's no is told with its reason", async () => {
+  versions = [{ version: "1.0.2", sha256: "x", listings: [listing("l1", "pending")] }];
+  await open(tree("member"));
+  expect(text()).toContain("You asked to share it with everyone in Sales.");
+  versions = [{ version: "1.0.2", sha256: "x", listings: [listing("l0", "rejected", { note: "Use the team colours" })] }];
+  await press("Take it back");
+  expect(changes()).toEqual([["POST", "listings/l1/withdraw", {}]]);
+  expect(text()).toContain("An admin said no");
+  expect(text()).toContain("Use the team colours");
+});
+
+it("records are a choice of their own: sharing the app opens the app's own question, and says who would see them", async () => {
+  apps.value = [{ id: ID, enabled: true, scope: { kind: "user" }, manifest: { id: ID, name: "Team lunch", views: [{ id: "main", title: "Main", slots: ["pane"] }], actions: [{ id: `${ID}.lunch.change-shared.v1` }], capabilities: [] } }] as never;
+  await open();
+  expect(text()).toContain("Everyone starts with their own.");
+  await choose("Only people I choose"); await choose("Ravi");
+  await choose("The app and its records");
+  expect(text()).toContain("Everyone in Sales who has the app then sees and changes the same ones, not only the people you chose.");
+  await press("Share"); await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(publish.mock.calls)).not.toContain("record");
+  expect(layout.value.items.find((i) => i.appId === ID)?.params).toEqual({ shareRecords: expect.any(Number) });
+});
+
+it("alone, it gives the app as a file and shares with nobody", async () => {
+  const saved = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+  await open(alone);
+  expect(text()).toContain("Give Team lunch to someone outside");
+  expect(text()).toContain("never your records");
+  await press("Save the file");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect((saved.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe("Team lunch.minipkg");
+  expect(calls).toEqual([]);
+});
+
+it("a workspace with nobody else in it says so", async () => {
+  members = PEOPLE.slice(0, 1);
+  await open();
+  expect(text()).toContain("You are the only one in Sales");
+  expect(button("Share")).toBeUndefined();
+});
+
+it("a Portal that cannot keep an app to chosen people does not offer it, so nobody else gets the app by mistake", async () => {
+  features = [];
+  await open();
+  expect(text()).toContain("Everyone in Sales");
+  expect(text()).not.toContain("Only people I choose");
+});

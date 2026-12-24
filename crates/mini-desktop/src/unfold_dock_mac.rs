@@ -2,18 +2,24 @@
 //! drawn in Core Animation layers. The motion is unfold_dock.rs's frames, handed to Core Animation as keyframes, so it
 //! runs at the display's own rate while Mini is still starting: nothing here waits for the event loop.
 //!
-//! The overlay is `stage` (flipped, so its geometry reads like the page's: y grows downwards):
+//! From the back:
 //!
-//! - `sheet`: the warm glass, clipped to its rounded rectangle, which spreads from the flower's place to the window. Its
-//!   bounds start where it is, so the warm wash and the light inside it (both as large as the screen) stay put on the
-//!   screen while it grows, wherever it starts.
-//! - `hold` > `body`: the flower, in the 64-unit box the mark is drawn in. `hold` breathes while Mini is still loading;
-//!   `body` carries the flight. In it: a soft shadow under the flower, then the mark itself, from its own numbers
-//!   (unfold_dock.rs `MARK_*`, checked against assets/brand/mini/icon.svg): six petals, the centre and the eyes, drawn
-//!   at twice the screen's sharpness so they stay crisp when stretched or grown.
+//! - `soft`: the system's own blur of whatever is on the screen (an `NSVisualEffectView`), faded in and out. It has the
+//!   system's slight tint and no colour of ours. Left out when Reduce transparency is on (it would be a solid sheet) and in
+//!   Low Power Mode.
+//! - `stage` (flipped, so its geometry reads like the page's: y grows downwards), and in it:
+//!   - `glow` and `ring`: the light that wells up along the Dock's edge, and the ring of it that crosses the screen.
+//!   - `motes`: the grains of pollen, each with its own small light.
+//!   - `hold` > `halo` and `body`: the flower, in the 64-unit box the mark is drawn in. `hold` breathes while Mini is still
+//!     loading; `body` carries the flight. In it the mark itself, from its own numbers (unfold_dock.rs `MARK_*`, checked
+//!     against assets/brand/mini/icon.svg): six petals, the centre and the eyes. A petal is a box that turns round the
+//!     flower's middle with what it lays on the one below, and its gradient, in it.
+//!   - `sheet`: the warm glass, clipped to its rounded rectangle, which spreads from the flower's centre, in front of it,
+//!     to the window. Its bounds start where it is, so the warm wash and the light inside it (both as large as the
+//!     screen) stay put on the screen while it grows, wherever it starts.
 //!
-//! Nothing else is drawn: the overlay is clear, so the desktop stays in view behind the flower. While the flower is out
-//! of the Dock, Mini's Dock icon shows a faint ghost of it (icon.rs), and gets its own icon back when the window shows.
+//! While the flower is out of the Dock, Mini's Dock icon shows a faint ghost of it (icon.rs); it gets its own icon back as
+//! the window opens.
 //!
 //! A click anywhere or a key ends it at once: the monitors fade the stage from inside their handler, and the event loop
 //! then lets the window show the normal way.
@@ -29,8 +35,9 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSScreen, NSWindow,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent, NSEventMask,
+    NSScreen, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGColor;
@@ -43,23 +50,32 @@ use objc2_quartz_core::{
 use tao::window::Window;
 
 use crate::magnet::Rect;
-use crate::unfold_dock::{self as plan_mod, DockPrefs, Edge, Flight, Frame, Look, Part, Plan, Pref, Screen, Step};
+use crate::unfold_dock::{self as plan_mod, DockPrefs, Edge, Flight, Frame, Light, Look, Part, Plan, Pref, Screen, Step};
 
 /// Keyframes per second (Core Animation draws in between at the display's rate).
 const FPS: f64 = 60.0;
-/// How much sharper than the screen the flower's layers are drawn, so they stay crisp when the flight stretches them
-/// and the melt grows them (up to about one and a half times).
-const SHARP: f64 = 2.0;
+/// Frames per second for the pollen: many small things that drift.
+const FPS_MOTES: f64 = 30.0;
+/// How much sharper than the screen the flower's layers are drawn: it is nearer, so larger, at the screen's edge. (As it
+/// opens it grows past that, going by and fading.)
+const SHARP: f64 = 1.25;
+/// How much of the system's blur there is at its most: some of the sharp desktop stays, so that it is only out of focus.
+const SOFT: f64 = 0.85;
 
 struct Layers {
+    /// The layer of the view that softens the desktop, when there is one.
+    soft: Option<Retained<CALayer>>,
     stage: Retained<CALayer>,
     sheet: Retained<CALayer>,
     light: Retained<CALayer>,
+    glow: Retained<CAGradientLayer>,
+    ring: Retained<CAGradientLayer>,
+    motes: Vec<Retained<CAGradientLayer>>,
     hold: Retained<CALayer>,
+    halo: Retained<CAGradientLayer>,
     body: Retained<CALayer>,
-    shadow: Retained<CAGradientLayer>,
-    petals: Vec<Retained<CAGradientLayer>>,
-    core: Retained<CAGradientLayer>,
+    petals: Vec<Retained<CALayer>>,
+    core: Retained<CALayer>,
     eyes: Retained<CALayer>,
 }
 
@@ -75,7 +91,7 @@ pub(crate) struct Overlay {
     monitors: Vec<Retained<AnyObject>>,
     painted: bool,
     started_ms: u128,
-    /// Mini's Dock icon is showing its empty tile (until the window shows, or the opening ends).
+    /// Mini's Dock icon is showing its empty tile (until the window opens, or the opening is ended).
     ghost: bool,
 }
 
@@ -127,16 +143,15 @@ fn round(layer: &CALayer, r: f64) {
     layer.setCornerCurve(unsafe { kCACornerCurveContinuous });
 }
 
-/// Translate, then rotate (degrees, clockwise on screen), then scale: CSS's `translate() rotate() scale()`.
-fn transform(tx: f64, ty: f64, deg: f64, sx: f64, sy: f64) -> CATransform3D {
-    let (s, c) = deg.to_radians().sin_cos();
+/// Translate after the matrix `[xx, xy, yx, yy]` (y down, as the stage is).
+fn transform(tx: f64, ty: f64, [xx, xy, yx, yy]: [f64; 4]) -> CATransform3D {
     CATransform3D {
-        m11: sx * c,
-        m12: sx * s,
+        m11: xx,
+        m12: yx,
         m13: 0.0,
         m14: 0.0,
-        m21: -sy * s,
-        m22: sy * c,
+        m21: xy,
+        m22: yy,
         m23: 0.0,
         m24: 0.0,
         m31: 0.0,
@@ -151,7 +166,21 @@ fn transform(tx: f64, ty: f64, deg: f64, sx: f64, sy: f64) -> CATransform3D {
 }
 
 fn part_transform(p: &Part, u: f64) -> CATransform3D {
-    transform(p.dx * u, p.dy * u, 0.0, p.sx, p.sy)
+    let (s, c) = p.rot.to_radians().sin_cos();
+    transform(p.dx * u, p.dy * u, [c * p.sx, -s * p.sy, s * p.sx, c * p.sy])
+}
+
+/// A round light: a radial gradient `w`×`h`, centred on `(x, y)`.
+fn radial(x: f64, y: f64, w: f64, h: f64, stops: &[([u8; 3], f64, f64)]) -> Retained<CAGradientLayer> {
+    let g = CAGradientLayer::new();
+    // SAFETY: a system constant.
+    g.setType(unsafe { kCAGradientLayerRadial });
+    place(&g, x, y, w, h);
+    g.setStartPoint(CGPoint::new(0.5, 0.5));
+    g.setEndPoint(CGPoint::new(1.0, 1.0));
+    paint(&g, stops);
+    g.setOpacity(0.0);
+    g
 }
 
 /// A keyframe animation on `key` over `values`, starting `begin` seconds on Core Animation's clock.
@@ -195,11 +224,33 @@ impl Layers {
         stage.setGeometryFlipped(true);
         place(&stage, plan.screen.w / 2.0, plan.screen.h / 2.0, plan.screen.w, plan.screen.h);
 
+        // The light along the Dock's edge and the ring that leaves it, both centred on the edge, level with Mini's tile.
+        let at = plan_mod::source(plan);
+        let (gx, gy) = (at.0 - ox, at.1 - oy);
+        let (along, up) = plan_mod::GLOW_OF_SCREEN;
+        let (gw, gh) = match plan.edge {
+            Edge::Bottom => (along * plan.screen.w, up * plan.screen.h),
+            Edge::Left | Edge::Right => (up * plan.screen.w, along * plan.screen.h),
+        };
+        let glow = radial(gx, gy, gw, gh, &plan_mod::GLOW_STOPS);
+        stage.addSublayer(&glow);
+        let rr = 2.0 * plan_mod::ring_radius(plan);
+        let ring = radial(gx, gy, rr, rr, &plan_mod::RING_STOPS);
+        stage.addSublayer(&ring);
+        let mr = 2.0 * plan_mod::mote_radius(plan) * plan_mod::MOTE_BOX;
+        let motes = (0..plan_mod::MOTES)
+            .map(|_| {
+                let mote = radial(0.0, 0.0, mr, mr, &plan_mod::MOTE_STOPS);
+                stage.addSublayer(&mote);
+                mote
+            })
+            .collect();
+
         // The warm glass: its wash and light cover the screen, so they are there wherever the glass is; the wash is
         // lightest where the flower lands and reaches about as far as the window.
         let sheet = CALayer::new();
         sheet.setMasksToBounds(true);
-        round(&sheet, 30.0 * u);
+        round(&sheet, plan_mod::MARK_CENTRE.2 * u);
         sheet.setOpacity(0.0);
         sheet.setBorderWidth(1.0);
         sheet.setBorderColor(Some(&rgb([255, 255, 255], 0.45)));
@@ -219,25 +270,19 @@ impl Layers {
         light.setBackgroundColor(Some(&rgb([255, 249, 240], 1.0)));
         light.setOpacity(0.0);
         sheet.addSublayer(&light);
-        stage.addSublayer(&sheet);
 
         // The flower, in its 64-unit box, centred on the landing.
         let hold = CALayer::new();
         place(&hold, plan.land.0 - ox, plan.land.1 - oy, plan.size, plan.size);
+        let hr = plan.size * plan_mod::HALO_OF_FLOWER;
+        let halo = radial(plan.size / 2.0, plan.size / 2.0, hr, hr, &plan_mod::HALO_STOPS);
+        hold.addSublayer(&halo);
         let body = CALayer::new();
         place(&body, plan.size / 2.0, plan.size / 2.0, plan.size, plan.size);
         hold.addSublayer(&body);
         stage.addSublayer(&hold);
-
-        let shadow = CAGradientLayer::new();
-        // SAFETY: a system constant.
-        shadow.setType(unsafe { kCAGradientLayerRadial });
-        place(&shadow, 32.0 * u, 54.0 * u, 62.0 * u, 18.0 * u);
-        shadow.setStartPoint(CGPoint::new(0.5, 0.5));
-        shadow.setEndPoint(CGPoint::new(1.0, 1.0));
-        paint(&shadow, &[([0, 0, 0], 0.28, 0.0), ([0, 0, 0], 0.0, 1.0)]);
-        shadow.setOpacity(0.0);
-        body.addSublayer(&shadow);
+        // The glass is in front of the flower: it opens from its centre, over it.
+        stage.addSublayer(&sheet);
 
         // The mark itself (assets/brand/mini/icon.svg), drawn from its own numbers: six opaque petals, each with its
         // gradient from the light tip to the warm centre, then the flat warm centre and the two eyes. Round, not the
@@ -250,33 +295,43 @@ impl Layers {
                 layer.setBorderColor(Some(&rgb([255, 255, 255], 0.38)));
             }
         };
+        // A round part `r` units across its half, in a box of its own with what it lays on the parts under it.
+        let part = |x: f64, y: f64, r: f64, round: &CAGradientLayer| {
+            let b = CALayer::new();
+            place(&b, x * u, y * u, 2.0 * r * u, 2.0 * r * u);
+            let wide = 2.0 * r * u * plan_mod::SHADE_BOX;
+            let shade = radial(r * u, r * u, wide, wide, &plan_mod::SHADE_STOPS);
+            shade.setOpacity(1.0);
+            b.addSublayer(&shade);
+            place(round, r * u, r * u, 2.0 * r * u, 2.0 * r * u);
+            round.setCornerRadius(r * u);
+            round.setMasksToBounds(true);
+            edge(round);
+            b.addSublayer(round);
+            body.addSublayer(&b);
+            b
+        };
         let r = plan_mod::MARK_PETAL_R;
         let petals = plan_mod::MARK_PETALS
             .iter()
             .map(|m| {
                 let p = CAGradientLayer::new();
-                place(&p, m.centre.0 * u, m.centre.1 * u, 2.0 * r * u, 2.0 * r * u);
-                p.setCornerRadius(r * u);
-                p.setMasksToBounds(true);
                 // The gradient's ends, on the petal's own 0..1 square (the stage is flipped, so y runs down as in the SVG).
                 let at = |q: (f64, f64)| CGPoint::new((q.0 - (m.centre.0 - r)) / (2.0 * r), (q.1 - (m.centre.1 - r)) / (2.0 * r));
                 p.setStartPoint(at(m.from));
                 p.setEndPoint(at(m.to));
                 paint(&p, &[(plan_mod::MARK_LIGHT, 1.0, 0.0), (plan_mod::MARK_WARM, 1.0, 1.0)]);
-                edge(&p);
-                body.addSublayer(&p);
-                p
+                part(m.centre.0, m.centre.1, r, &p)
             })
             .collect();
 
         let (cx, cy, cr) = plan_mod::MARK_CENTRE;
-        let core = CAGradientLayer::new();
-        place(&core, cx * u, cy * u, 2.0 * cr * u, 2.0 * cr * u);
-        core.setCornerRadius(cr * u);
-        core.setMasksToBounds(true);
-        paint(&core, &[(plan_mod::MARK_WARM, 1.0, 0.0), (plan_mod::MARK_WARM, 1.0, 1.0)]);
-        edge(&core);
-        body.addSublayer(&core);
+        let disc = CAGradientLayer::new();
+        paint(&disc, &[(plan_mod::MARK_WARM, 1.0, 0.0), (plan_mod::MARK_WARM, 1.0, 1.0)]);
+        let light_in = radial(cr * u, cr * u, 2.0 * cr * u, 2.0 * cr * u, &plan_mod::ROUND_STOPS);
+        light_in.setOpacity(1.0);
+        disc.addSublayer(&light_in);
+        let core = part(cx, cy, cr, &disc);
 
         // The eyes' box: 20 by 8 units around their middle (32, 31).
         let (ex, ey) = ((plan_mod::MARK_EYES[0].0 + plan_mod::MARK_EYES[1].0) / 2.0, plan_mod::MARK_EYES[0].1);
@@ -293,7 +348,7 @@ impl Layers {
         }
         body.addSublayer(&eyes);
 
-        Layers { stage, sheet, light, hold, body, shadow, petals, core, eyes }
+        Layers { soft: None, stage, sheet, light, glow, ring, motes, hold, halo, body, petals, core, eyes }
     }
 
     /// Hand frames `from`..`to` (ms of the story) to Core Animation, starting at `begin` on its clock.
@@ -305,7 +360,7 @@ impl Layers {
         let run = |layer: &CALayer, key: &str, values: Vec<Retained<AnyObject>>| keyframes(layer, key, &format!("{tag}.{key}"), values, begin, seconds, fill_back);
         let each = |f: &dyn Fn(&Frame) -> Retained<AnyObject>| frames.iter().map(f).collect::<Vec<_>>();
 
-        run(&self.body, "transform", each(&|f| value_transform(transform(f.x, f.y, f.rot, f.scale * f.sx, f.scale * f.sy))));
+        run(&self.body, "transform", each(&|f| value_transform(transform(f.x, f.y, f.matrix()))));
         for (i, petal) in self.petals.iter().enumerate() {
             run(petal, "transform", each(&|f| value_transform(part_transform(&f.petals[i], u))));
             run(petal, "opacity", each(&|f| number(f.petals[i].opacity)));
@@ -314,12 +369,27 @@ impl Layers {
         run(&self.core, "opacity", each(&|f| number(f.core.opacity)));
         run(&self.eyes, "transform", each(&|f| value_transform(part_transform(&f.eyes, u))));
         run(&self.eyes, "opacity", each(&|f| number(f.eyes.opacity)));
-        run(&self.shadow, "transform", each(&|f| value_transform(part_transform(&f.shadow, u))));
-        run(&self.shadow, "opacity", each(&|f| number(f.shadow.opacity)));
+        run(&self.body, "opacity", each(&|f| number(f.opacity)));
+        run(&self.halo, "position", each(&|f| value_point(CGPoint::new(plan.size / 2.0 + f.x, plan.size / 2.0 + f.y))));
+        if let Some(soft) = &self.soft {
+            run(soft, "opacity", each(&|f| number(f.soft * SOFT)));
+        }
+        for (layer, light) in [(&self.glow, (|f| f.glow) as fn(&Frame) -> Light), (&self.ring, |f| f.ring), (&self.halo, |f| f.halo)] {
+            run(layer, "transform.scale", each(&|f| number(light(f).scale)));
+            run(layer, "opacity", each(&|f| number(light(f).opacity)));
+        }
+        let few: Vec<Frame> = plan_mod::frames(plan, from, to, 1000.0 / FPS_MOTES).into_iter().map(|(_, f)| f).collect();
+        let some = |f: &dyn Fn(&Frame) -> Retained<AnyObject>| few.iter().map(f).collect::<Vec<_>>();
+        for (i, mote) in self.motes.iter().enumerate() {
+            run(mote, "position", some(&|f| value_point(CGPoint::new(f.motes[i].x - ox, f.motes[i].y - oy))));
+            run(mote, "transform.scale", some(&|f| number(f.motes[i].scale)));
+            run(mote, "opacity", some(&|f| number(f.motes[i].opacity)));
+        }
         // The sheet's bounds start where it is on the screen, so what is inside it stays put.
         let local = |r: &Rect| rect(r.x - ox, r.y - oy, r.w, r.h);
+        let centre = |r: &Rect| CGPoint::new(r.x - ox + r.w / 2.0, r.y - oy + r.h / 2.0);
         run(&self.sheet, "bounds", each(&|f| value_rect(local(&f.sheet.rect))));
-        run(&self.sheet, "position", each(&|f| value_point(CGPoint::new(f.sheet.rect.x - ox + f.sheet.rect.w / 2.0, f.sheet.rect.y - oy + f.sheet.rect.h / 2.0))));
+        run(&self.sheet, "position", each(&|f| value_point(centre(&f.sheet.rect))));
         run(&self.sheet, "cornerRadius", each(&|f| number(f.sheet.radius)));
         run(&self.sheet, "opacity", each(&|f| number(f.sheet.opacity)));
         run(&self.light, "opacity", each(&|f| number(f.sheet.light)));
@@ -343,17 +413,17 @@ impl Layers {
     }
 }
 
-/// Fade the whole stage now (a key or a click ended the opening).
-fn fade(stage: &CALayer) {
+/// Fade the whole stage, and the soft desktop from as soft as it is, now (a key or a click ended the opening).
+fn fade(layer: &CALayer, from: f64) {
     let anim = CABasicAnimation::animationWithKeyPath(Some(ns_string!("opacity")));
     // SAFETY: numbers, as the key path animates.
     unsafe {
-        anim.setFromValue(Some(&NSNumber::new_f64(1.0)));
+        anim.setFromValue(Some(&NSNumber::new_f64(from)));
         anim.setToValue(Some(&NSNumber::new_f64(0.0)));
     }
     anim.setDuration(plan_mod::SKIP_FADE.as_secs_f64());
-    stage.setOpacity(0.0);
-    stage.addAnimation_forKey(&anim, Some(ns_string!("skip")));
+    layer.setOpacity(0.0);
+    layer.addAnimation_forKey(&anim, Some(ns_string!("skip")));
 }
 
 /// The screens, top-left origin, with the one holding the menu bar first (Cocoa's order).
@@ -363,6 +433,13 @@ fn screens(mtm: MainThreadMarker) -> Vec<Screen> {
     let top = primary.origin.y + primary.size.height;
     let flip = |r: NSRect| Rect { x: r.origin.x, y: top - (r.origin.y + r.size.height), w: r.size.width, h: r.size.height };
     all.iter().map(|s| Screen { frame: flip(s.frame()), visible: flip(s.visibleFrame()) }).collect()
+}
+
+/// The pointer's place, top-left origin.
+fn pointer(mtm: MainThreadMarker) -> (f64, f64) {
+    let top = NSScreen::screens(mtm).to_vec().first().map(|s| s.frame()).map_or(0.0, |f| f.origin.y + f.size.height);
+    let at = NSEvent::mouseLocation();
+    (at.x, top - at.y)
 }
 
 /// The Dock's own settings, read the way `defaults read com.apple.dock` does.
@@ -428,25 +505,52 @@ fn dock_tile(screens: &[Screen]) -> Option<(Rect, Edge)> {
     Some((plan_mod::tile_rect(on, edge, tile, &slot), edge))
 }
 
+/// The system's blur of what is on the screen, over all of it, unseen until its layer is faded in. None where it would be
+/// a solid sheet (Reduce transparency), or costs too much (Low Power Mode): the desktop then stays sharp.
+fn soften(mtm: MainThreadMarker, plan: &Plan) -> Option<Retained<NSVisualEffectView>> {
+    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency() || crate::engine_warmup::low_power_mode() {
+        return None;
+    }
+    let all = NSRect::new(objc2_foundation::NSPoint::new(0.0, 0.0), objc2_foundation::NSSize::new(plan.screen.w, plan.screen.h));
+    let view = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), all);
+    // The clearest of the system's materials, and always its dark look: the light needs something to be light against,
+    // and the light look would be a white sheet.
+    view.setMaterial(NSVisualEffectMaterial::FullScreenUI);
+    view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    view.setState(NSVisualEffectState::Active);
+    // SAFETY: a system constant.
+    view.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
+    view.setWantsLayer(true);
+    view.setAlphaValue(0.0);
+    Some(view)
+}
+
 impl Overlay {
     /// Starts the opening for `window` (built, not yet shown) when this start flies from the Dock; None otherwise, and
     /// the page plays its own opening in the window.
     pub(crate) fn begin(profile: &Path, window: &Window) -> Option<Overlay> {
-        Self::begin_with(Pref::load(profile), window)
+        // In full once: the first start since this is how it goes.
+        let full = !plan_mod::seen(profile);
+        let o = Self::begin_with(Pref::load(profile), window, full)?;
+        if full {
+            plan_mod::mark_seen(profile);
+        }
+        Some(o)
     }
 
-    /// Plays the opening again over a window that is already open (Labs, when the switch is turned on): the window is
-    /// hidden, the flower flies from the Dock as at a start, and the window comes back under the warm glass. None when
-    /// it cannot fly (the window is left as it is, and the page plays its own).
-    pub(crate) fn replay(pref: Pref, window: &Window) -> Option<Overlay> {
-        let mut o = Self::begin_with(pref, window)?;
+    /// Plays the opening in full over a window that is already open (Labs, when the switch is turned on): the window is
+    /// hidden, the flower comes from the Dock as at a start, and the window comes back under the warm glass. None when it
+    /// cannot (the window is left as it is, and the page plays its own).
+    pub(crate) fn replay(profile: &Path, pref: Pref, window: &Window) -> Option<Overlay> {
+        let mut o = Self::begin_with(pref, window, true)?;
+        plan_mod::mark_seen(profile);
         window.set_visible(false);
         // The page is already drawn.
         o.painted(Instant::now());
         Some(o)
     }
 
-    fn begin_with(pref: Pref, window: &Window) -> Option<Overlay> {
+    fn begin_with(pref: Pref, window: &Window, full: bool) -> Option<Overlay> {
         let mtm = MainThreadMarker::new()?;
         if !pref.flies(NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()) {
             return None;
@@ -460,6 +564,8 @@ impl Overlay {
             let screen = *all.iter().find(|s| s.contains(win.x + win.w / 2.0, win.y + win.h / 2.0))?;
             let (from, edge) = dock_tile(&all)?;
             let mut plan = plan_mod::plan(&screen, win, from, edge, pref.warm)?;
+            plan.full = full;
+            plan.pointer = Some(pointer(mtm));
             plan.look = if crate::icon::macos_bundled() { Look::Glass } else { Look::Flat };
             Some(Self::show(mtm, plan))
         })
@@ -490,19 +596,26 @@ impl Overlay {
                 | NSWindowCollectionBehavior::IgnoresCycle
                 | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
-        let layers = Layers::build(&plan);
+        let effect = soften(mtm, &plan);
+        let mut layers = Layers::build(&plan);
+        layers.soft = effect.as_ref().and_then(|e| e.layer());
         sharpen(&layers.stage, window.backingScaleFactor() * SHARP);
         if let Some(view) = window.contentView() {
             view.setWantsLayer(true);
+            if let Some(effect) = &effect {
+                view.addSubview(effect);
+            }
             if let Some(root) = view.layer() {
+                layers.stage.setZPosition(1.0);
                 root.addSublayer(&layers.stage);
             }
         }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        let beats = plan.beats();
         let base = CACurrentMediaTime();
-        layers.animate(&plan, 0.0, plan_mod::STAGE1_MS, base, "s1", true);
-        layers.breathe(base + plan_mod::STAGE1_MS / 1000.0);
+        layers.animate(&plan, 0.0, beats.ready, base, "s1", true);
+        layers.breathe(base + beats.ready / 1000.0);
         CATransaction::commit();
         window.orderFrontRegardless();
         CATransaction::flush();
@@ -512,10 +625,16 @@ impl Overlay {
         let skipped = Rc::new(Cell::new(false));
         let mut monitors = Vec::new();
         let on_event = {
-            let (skipped, stage) = (Rc::clone(&skipped), layers.stage.clone());
+            let (skipped, stage, soft) = (Rc::clone(&skipped), layers.stage.clone(), layers.soft.clone());
             move || {
                 if !skipped.replace(true) {
-                    fade(&stage);
+                    fade(&stage, 1.0);
+                    if let Some(soft) = &soft {
+                        // SAFETY: read on the main thread, where event monitors run.
+                        let now = unsafe { soft.presentationLayer() }.map_or(0.0, |p| p.opacity() as f64);
+                        soft.removeAllAnimations();
+                        fade(soft, now);
+                    }
                 }
             }
         };
@@ -533,7 +652,7 @@ impl Overlay {
         monitors.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(any_press, &local) });
 
         let started_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-        Overlay { window, layers, plan, base, flight: Flight::new(Instant::now()), skipped, monitors, painted: false, started_ms, ghost: true }
+        Overlay { window, layers, plan, base, flight: Flight::new(Instant::now(), beats), skipped, monitors, painted: false, started_ms, ghost: true }
     }
 
     /// The script that tells the main window's page this start's opening is the Dock's.
@@ -574,8 +693,8 @@ impl Overlay {
                     CATransaction::begin();
                     CATransaction::setDisableActions(true);
                     self.layers.hold.removeAnimationForKey(ns_string!("breath"));
-                    let to = plan_mod::STAGE1_MS + plan_mod::STAGE2_MS;
-                    self.layers.animate(&self.plan, plan_mod::STAGE1_MS, to, self.base + at_ms / 1000.0, "s2", false);
+                    let beats = self.plan.beats();
+                    self.layers.animate(&self.plan, beats.ready, beats.ready + beats.end, self.base + at_ms / 1000.0, "s2", false);
                     CATransaction::commit();
                 }
                 Step::Reveal => {

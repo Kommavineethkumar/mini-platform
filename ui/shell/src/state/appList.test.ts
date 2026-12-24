@@ -62,7 +62,7 @@ describe("uninstalling one scope", () => {
     expect(uninstallSub(a, tree)).toMatch(/Acme only\. Your other install \(Personal\) stays and takes over/);
   });
   it("is plain when it is the only install", () => {
-    expect(uninstallSub(app("dev.x", personal), tree)).toBe("This removes it from Just me only.");
+    expect(uninstallSub(app("dev.x", personal), tree)).toBe("This removes it for you, in every workspace.");
   });
 });
 

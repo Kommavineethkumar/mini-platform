@@ -1,6 +1,19 @@
 // Align, Distribute and Tidy move the doc at once and let the picture glide the shapes there (useDrawLoop.ts). What sits
 // over the board on screen (the colour bar) hears when a glide starts, so it can step aside until the shapes under it
 // have arrived instead of waiting at their new place before they get there.
+import { isBox, type Doc, type ShapeId } from "./model";
+
+/**
+ * The shapes of `ids` that an undo or a redo only put somewhere else: the same size and turn, another place or another
+ * frame. These glide there, so the eye sees which shape went back and from where. A shape that also changed size does not:
+ * its new size is there at once, and sliding it would show a shape that never was.
+ */
+export function movedOnly(was: Doc, now: Doc, ids: readonly ShapeId[]): ShapeId[] {
+  return ids.filter((id) => {
+    const a = was.get(id), b = now.get(id);
+    return isBox(a) && isBox(b) && a.w === b.w && a.h === b.h && a.rot === b.rot && (a.x !== b.x || a.y !== b.y || a.parent.id !== b.parent.id);
+  });
+}
 
 const listeners = new Set<(ms: number) => void>();
 

@@ -22,6 +22,12 @@ export function chatBoard(conversationId: unknown): string | null {
 
 export const isChatBoard = (board: unknown): board is `canvas.session.${string}` => typeof board === "string" && CHAT_BOARD.test(board);
 
+/** The chat a board belongs to, where the board's name says it. A bot's chat, or one named by its hash: null. */
+export function chatOf(board: unknown): string | null {
+  const id = isChatBoard(board) ? board.slice(SESSION_PREFIX.length) : "";
+  return id && !id.includes(".") ? `conv_${id}` : null;
+}
+
 /** The room of the live board's books for a chat's board. */
 export const chatBooks = (board: string): string => `canvas-liveboard.${board.slice(SESSION_PREFIX.length)}`;
 

@@ -1,14 +1,18 @@
 import { mini } from "@mini/sdk";
+import { isSystemClutter } from "@mini/kit/src/nativePath";
+import { platformKind } from "@mini/kit/src/platform";
 import type { RestoreReview } from "./core";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
 export const api = {
-  list: (path = "", includeHidden = false) => files.call("files.list.v1", { path, includeHidden }),
+  list: (path = "", includeHidden = false, includeGit = false) => files.call("files.list.v1", { path, includeHidden, ...(includeGit ? { includeGit } : {}) }).then((r) =>
+    includeHidden || platformKind() !== "windows" || !Array.isArray(r?.entries) ? r : { ...r, entries: r.entries.filter((e) => !isSystemClutter(e?.name ?? "", "windows")) }),
   search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000 }),
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
   write: (path: string, content: string, expectedRevision: string) => files.call("files.write.v1", { path, content, expectedRevision }),
   create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
+  createFolder: (path: string) => files.call("files.folder.create.v1", { path }),
   rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
   trashItem: (path: string) => files.call("files.trash.v1", { path }),
   trash: () => files.call("files.trash.list.v1", undefined),

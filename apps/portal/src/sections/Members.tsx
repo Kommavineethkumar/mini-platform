@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal, workspaceDisplayNames } from "../util";
+import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
@@ -27,6 +27,12 @@ export const personSub = (email: string, word: string, at: number | undefined): 
 export const inviteDates = (i: Invite, now = Date.now()): string =>
   [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
 
+/** How many people the list shows. The portal sends a page at a time and no total, so a list with more pages counts only its own. */
+export const membersLine = (n: number, o: { filtered: boolean; paged: boolean }): string => {
+  const people = plural(n, o.filtered ? "matching person" : "person", o.filtered ? "matching people" : "people");
+  return o.paged ? `${people} on this page` : people;
+};
+
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
 export const asTab = (v: unknown): Tab => v === "invited" || v === "removed" || v === "reviews" ? v : "active";
@@ -38,10 +44,6 @@ export function Members() {
   // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
-  const box = useRef<HTMLDivElement>(null);
-  const setBox = useCallback((el: HTMLDivElement | null) => { box.current = el; boxRef(el); }, [boxRef]);
-  // The page buttons follow the table when a row leaves it.
-  const underTable = { box, selector: ".portal-pager" };
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -160,15 +162,25 @@ export function Members() {
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
     ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
+  const removeNow = async (m: Member) => {
+    if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+    await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
+  };
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
-      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
-        await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
-      }} />
+      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
+    </span>);
+  /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
+  const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
+    <span class="portal-rowacts mem-acts">
+      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      <MoreMenu label={`More for ${m.name || m.email}`} items={[
+        ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
+        { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
+      ]} />
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
@@ -188,7 +200,16 @@ export function Members() {
     if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
+  // Only a settled page is counted or copied: never the rows of the filter before.
+  const settled = tab === "active" && !!page && !list.loading && !list.error;
+  const emails = settled ? rows.map((m) => m.email).filter(Boolean) : [];
+  const copyAddresses = async () => {
+    const ok = await copyText(emails.join(", "));
+    toast(ok ? `Copied ${plural(emails.length, "email address", "email addresses")}` : "Could not copy. Select the addresses and copy them by hand.", ok ? "ok" : "error");
+  };
+
   const more: PageHeadMoreItem[] = [
+    ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : []),
     ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
     { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
       // From another view it opens the list on Members; on Members it switches the list on or off.
@@ -208,35 +229,36 @@ export function Members() {
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
+          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
+      {tab === "active" && <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>}
       {tab === "active" && roleHelp && (
         <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
         </dl></Arrive>
       )}
 
-      <Panel shows={tab} box={setBox} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
+      <Panel shows={tab} box={boxRef} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)} under={underTable}><Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     {roleCell(m)}
                     <StatusPill status={m.status} />
-                    {actions(m)}
+                    {manage && narrowActions(m)}
                   </div>
                 </div>) },
             ] : [
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 140, render: roleCell },
               { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: actions }] : []),
             ]} /></TableRows>
           )}
         </Async>
@@ -244,7 +266,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)} under={underTable}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />
@@ -258,7 +280,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} /> },
               { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
               { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
-              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 110, align: "right", render: restoreButton },
             ]} /></TableRows></>
           )}
         </Async>
@@ -281,7 +303,7 @@ export function Members() {
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: revokeButton },
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
             ]} /></TableRows>
           )}
         </Async>
@@ -302,7 +324,7 @@ const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 da
 export function CodeRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-      <span class="muted" style={{ width: 80, fontSize: "var(--fs-sm)" }}>{label}</span>
+      <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
       <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} />
     </div>
   );
@@ -683,7 +705,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
             {c?.url && <CodeRow label="Invite link" value={c.url} />}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
-            {!c?.token && <div class="muted" style={{ fontSize: textPx(12.5) }}>
+            {!c?.token && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
               {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
                 : status === "accepted" ? "This teammate already accepted." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
                 : "Creation not confirmed."}
@@ -724,11 +746,11 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
       <div>
         <label class="lbl" for="invite-emails">People</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
           {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}>×</button></span>)}
           <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onCompositionStart={() => { if (isCurrent() && !running.current) composingRecipient.current = true; }}
@@ -784,10 +806,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
-        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading workspaces…</div> : wsFailure ? <div>
+        {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Loading workspaces…</div> : wsFailure ? <div>
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
-        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No workspaces yet. They join the organisation only.</div> : (
+        </div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No workspaces yet. They join the organisation only.</div> : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={labelsById.get(bare(w.id)) ?? w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>

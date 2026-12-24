@@ -15,6 +15,8 @@
   --mat-chrome: color-mix(in srgb, var(--pop) 97%, transparent);
   --menu-bg: var(--mat-thin);
 }
+/* Linux gets a tinted solid (as the kit's materials there): with no blur drawn, the words behind a menu or the palette read through it. */
+:root[data-overlays-lifted][data-platform="linux"]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) { --mat-thin: var(--pop); --mat-regular: var(--pop); --mat-chrome: var(--pop); }
 
 /* ---------------------------------------------------------------- the chrome behaves like a Mac app's
    No text selection outside content, the arrow cursor. Fields and code stay selectable. */
@@ -74,7 +76,7 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
    pick fill and the row's own ink (styles.css hooks the fill to --c-row-sel-c), so the accent block below is left out. `:where` keeps
    the selectors at the specificity they had; with no look, or a look without the mark, nothing changes. */
 :where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
-:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); } /* full ink: a 78% tint fell to 4.3:1 on Matte's and the system blue (D-15) */
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--on-accent); } /* full ink: a 78% tint fell to 4.3:1 on Matte's and the system blue (D-15) */
 :where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
 /* The palette's scrim is the kit's lighter picker scrim (--scrim-picker), set in styles.css; only the blur is dropped here. */
 .pal-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }

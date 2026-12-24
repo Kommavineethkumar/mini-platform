@@ -16,7 +16,7 @@ vi.mock("@mini/sdk", async (original) => {
 
 const root = document.createElement("div");
 document.body.append(root);
-const store = { say: vi.fn(), open: vi.fn() } as unknown as Store;
+const store = { say: vi.fn(), open: vi.fn(), fixed: { value: true }, doc: { value: null } } as unknown as Store;
 afterEach(() => { render(null, root); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it("routes a URL tile through the Mini open.url chooser", async () => {

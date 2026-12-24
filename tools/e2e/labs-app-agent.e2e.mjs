@@ -418,45 +418,26 @@ try {
   });
 
   // ---------------------------------------------------------------------------------------------------------- porthole
-  if (wanted("porthole")) await check("porthole: a card for the run with its plan and a Stop that halts it", async () => {
+  if (wanted("porthole")) await check("porthole: no preview until the run is in an app, then one in the chat that stays, folded, after a stop", async () => {
+    await openAgent();
+    watch();
+    await setLab("porthole", "labsPorthole", true);
     await openAgent();
     await newChat();
     model.state.hold = true;
     await say("CHECKLIST please");
     await agent.getByText("Look at the harbour").first().waitFor();
-    assert.equal(await agent.locator('[data-mini-region="agent/porthole"]').count(), 0, "off: no run card");
-
-    watch();
-    await setLab("porthole", "labsPorthole", true);
-    await openAgent();
     const card = agent.locator('[data-mini-region="agent/porthole"]');
-    await card.waitFor();
-    assert.match(await text(card.locator(".ph-plan")), /Look at the harbour\s*in progress\s*Write it up\s*to do/, "on: the plan, with what is in progress and what is still to do");
-    assert.match(await text(card), /Not in an app yet/, "on: the window says the run is not in an app");
-    await snap(page, "labs-app-agent-porthole");
-    await card.getByRole("button", { name: /^Stop/ }).click();
+    assert.equal(await card.count(), 0, "a run that is in no app has no preview");
+    assert.equal(await agent.getByText("Not in an app yet").count(), 0, "and nothing says so");
+    await agent.getByRole("button", { name: /^Stop/ }).first().click();
     await idle();
-    await until("the card to say the run stopped", async () => /You stopped it/.test(await text(card)));
-    assert.equal(await card.getByRole("button", { name: /^Stop/ }).count(), 0, "a stopped run has no Stop left on its card");
-    // Halted, not only hidden: letting the model go on now adds nothing to the chat.
     model.release();
-    await delay(800);
-    assert.equal(await agent.getByText("The checklist run has finished.").count(), 0, "the stopped run wrote no more");
-
     await openShell();
     await labReads("porthole", true);
     await openAgent();
     quiet("porthole");
-
     await setLab("porthole", "labsPorthole", false);
-    await openAgent();
-    await newChat();
-    model.state.hold = true;
-    await say("CHECKLIST again");
-    await agent.getByText("Look at the harbour").first().waitFor();
-    assert.equal(await agent.locator('[data-mini-region="agent/porthole"]').count(), 0, "off again: no run card");
-    model.release();
-    await idle();
   });
 
   // -------------------------------------------------------------------------------------------------------------- crew

@@ -1,7 +1,6 @@
 # Ideas from your app (Builder, Labs)
 
-**Switch:** Settings › Labs › "Ideas from your app" (Builder setting `labsIdeas`, off by default). The no-code view
-(`labsNoCode`) brings it too.
+**Switch:** Settings › Labs › "Ideas from your app" (Builder setting `labsIdeas`). On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 

@@ -36,6 +36,9 @@ export interface PopupEnv {
 export interface PopupSpec {
   /** The pop-up's element: presses and focus inside it are not "outside". */
   el: NodeLike;
+  /** Note where what opened it is, now, and return the function that gives focus back there: to it, or once it is gone (a menu
+   *  that deleted its own row) to what is nearest. Without it focus goes back to the opener alone. */
+  comeBack?(trigger: FocusableLike): () => void;
   /** Close it. Called at most once. */
   close(reason: PopupReason): void;
   label?: string;
@@ -51,7 +54,7 @@ export const FOCUS_POLL_MS = 400;
 /** After an outside press closed a menu, the click that follows it must not reach what was under the pointer. */
 export const SWALLOW_CLICK_MS = 450;
 
-interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason }
+interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason; back?: () => void }
 
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
 /** Focus moving into an app's frame this soon after a Tab in the shell is the keyboard's doing. */
@@ -236,7 +239,7 @@ export function createPopupManager(env: PopupEnv) {
     open(spec: PopupSpec): (reason?: PopupReason) => void {
       const trigger = focusedTrigger();
       closeAll("replaced");
-      const entry: Entry = { ...spec, trigger };
+      const entry: Entry = { ...spec, trigger, back: trigger ? spec.comeBack?.(trigger) : undefined };
       entries.push(entry);
       attach();
       for (const f of [...openers]) f({ label: spec.label, trigger });
@@ -250,7 +253,9 @@ export function createPopupManager(env: PopupEnv) {
         const a = env.doc.activeElement;
         const free = !a || a === env.doc.body || entry.el.contains(a);
         const t = entry.trigger;
-        if (free && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
+        if (!free || !t) return;
+        if (entry.back) entry.back();
+        else if (t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
       };
     },
     /**
@@ -260,8 +265,10 @@ export function createPopupManager(env: PopupEnv) {
      */
     adoptTrigger(el: FocusableLike | null, stale?: (trigger: FocusableLike) => boolean) {
       if (!el || el.isConnected === false) return;
-      for (const e of entries) if (!e.trigger || e.trigger.isConnected === false || stale?.(e.trigger)) e.trigger = el;
+      for (const e of entries) if (!e.trigger || e.trigger.isConnected === false || stale?.(e.trigger)) { e.trigger = el; e.back = e.comeBack?.(el); }
     },
+    /** What opened the pop-up `el` is in, if it is in one. */
+    triggerOf(el: unknown): FocusableLike | null { return entries.find((e) => e.el.contains(el))?.trigger ?? null; },
     /** Close every open pop-up (navigation, locking, a native click, opening the palette). */
     closeAll,
     /** Hear every pop-up that opens, with what opened it. Returns the unsubscribe. */

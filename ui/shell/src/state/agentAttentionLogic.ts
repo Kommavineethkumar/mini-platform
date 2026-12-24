@@ -8,6 +8,17 @@ import { summaryShown } from "./summaryShown";
 
 /** An agent run that ended: what the island showed as "done" before it was swept away. */
 export interface FinishedRun { appId: string; text: string; at: number }
+/** How a run ended, and its name: the Agent ends its last island line with "· done", "· failed" or "· stopped". */
+export function runEnding(text: string): { name: string; how: "done" | "failed" | "stopped" } {
+  const m = /^(.*?)(?: · )(done|failed|stopped)$/s.exec(text);
+  return m ? { name: m[1]!, how: m[2] as "done" | "failed" | "stopped" } : { name: text, how: "done" };
+}
+const ENDED_WORD = { done: "finished", failed: "could not finish", stopped: "stopped" } as const;
+/** What the pop-up for a run that ended says, and its icon: a tick only for a run that got to its end. */
+export function endedNotice(who: string, text: string): { text: string; icon: "check" | "warn" | "stop" } {
+  const { name, how } = runEnding(text);
+  return { text: `${who} ${ENDED_WORD[how]}${name ? `: ${name}` : ""}`, icon: how === "done" ? "check" : how === "failed" ? "warn" : "stop" };
+}
 /** The most finished runs kept to look back on. */
 export const FINISHED_MAX = 6;
 
@@ -109,4 +120,4 @@ export function remember(list: readonly FinishedRun[], runs: readonly FinishedRu
 }
 
 /** The sentence under the Agents tab when nothing is going on. */
-export const AGENTS_EMPTY = "Nothing from your agents right now. When one needs you, is working or finishes, it shows up here.";
+export const AGENTS_EMPTY = "When an agent needs you, is working or finishes, it shows up here.";

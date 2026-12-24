@@ -1,0 +1,270 @@
+/* Conversations as briefs (Labs): what Board's Inbox and Portal's Messages share. Everything is under .brief-*, so a screen with the
+   switch off is untouched; each app keeps the few rules about its own list and head beside its own styles. Quiet by intent: one
+   grey, one line of ink, and colour only on whose turn it is. */
+
+/* ---------------------------------------------------------------- the list */
+.brief-sum { margin: 0; min-width: 0; flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+.brief-tabs { min-width: 0; }
+.brief-n { margin-left: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
+.brief-sub { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.brief-turn { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 100%; padding: 1px var(--sp-15) 1px var(--sp-1); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh); white-space: nowrap; }
+.brief-turn > svg { color: var(--muted); }
+.brief-turn:is([data-turn="yours"], [data-turn="due"]) > svg { color: var(--progress-ink); }
+.brief-turn[data-turn="bot"] > svg { color: var(--agent-ink); }
+.brief-turn[data-turn="theirs"] > svg { color: var(--warn); }
+.brief-turn:is([data-turn="settled"], [data-turn="done"]) > svg { color: var(--ok-ink); }
+.brief-mark { position: relative; flex: none; display: inline-flex; }
+.brief-kind { position: absolute; right: -4px; bottom: -3px; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); }
+
+/* ---------------------------------------------------------------- what waits, where a conversation will open */
+.brief-first { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-4); }
+.brief-first h2 { margin: 0; font-size: var(--fs-head); font-weight: 650; letter-spacing: var(--track-head); line-height: var(--lh-tight); text-wrap: balance; }
+.brief-first p { margin: 0; font-size: var(--fs-sm); }
+.brief-first ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
+.brief-first li + li { border-top: 1px solid var(--hair-0); }
+.brief-first li > button { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.brief-first li > button:hover { background: var(--hover); }
+.brief-first li > button:active { background: var(--press); }
+.brief-first li > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-2xl); }
+.brief-first li > button > svg { flex: none; align-self: center; color: var(--faint); }
+.brief-first-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.brief-first-ask { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
+.brief-first-sub { font-size: var(--fs-sm); color: var(--muted); }
+
+.brief-first li > button.brief-soon { align-items: center; }
+.brief-soon > .ell { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
+.brief-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.brief-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.brief-place { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-lg); font-size: var(--fs-body); }
+/* The way back from what was just done: at the foot of the list, and above the writing box for a message. */
+/* Taller than its place, it starts at the top and scrolls; else it stands in the middle. */
+:not(.brief-firsts):has(> .brief-firsts, > .brief-first) { justify-content: flex-start; overflow: auto; }
+.brief-firsts, :not(.brief-firsts) > .brief-first { flex: none; margin-block: auto; }
+.brief-firsts { width: min(560px, 100%); display: flex; flex-direction: column; gap: var(--sp-6); }
+.brief-with { gap: var(--sp-25); }
+.brief-with h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.brief-with .brief-first-sub { margin-inline-start: auto; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-with .brief-first-sub[data-standing="needs"], .brief-with .brief-first-sub[data-standing="failed"] { color: var(--ink); font-weight: var(--fw-medium); }
+/* A bot with a long name takes a line of its own for its button, so the words it is about keep a readable width. */
+li.brief-could { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-25); }
+.brief-first .brief-could > button { flex: 1 1 calc(var(--sp-10) * 5); min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
+.brief-first li > button.brief-could-words { flex: 1 1 calc(var(--sp-10) * 5); min-width: 0; width: auto; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2) var(--sp-25) var(--sp-4); }
+.brief-could-ask { font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
+.brief-could .brief-could-words > .brief-first-sub { margin: 0; max-width: 100%; }
+/* What stopped a bot is said in its own words, which can be a long sentence: it wraps, and leaves the question most of the row. */
+.brief-standing { flex: none; max-width: 45%; align-self: center; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); text-align: end; overflow-wrap: anywhere; }
+.brief-standing:is([data-standing="needs"], [data-standing="failed"]) { color: var(--ink); font-weight: var(--fw-medium); }
+.brief-could-foot { margin: calc(-1 * var(--sp-3)) 0 0; font-size: var(--fs-sm); }
+.brief-could-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.brief-could > :is(.brief-could-acts, .brief-giving) { margin-inline-start: auto; padding-block: var(--sp-15); }
+.brief-giving { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
+.brief-undo, .brief-held > div { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink2); animation: brief-in var(--dur-enter) var(--ease); }
+.brief-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
+/* It floats over the end of the messages: nothing moves when it comes or goes. */
+.brief-held { position: relative; height: 0; }
+.brief-held + .brief-held > div { bottom: calc(var(--sp-2) + var(--hit-lg) + var(--sp-2)); }
+.brief-held > div { position: absolute; bottom: var(--sp-2); left: 50%; translate: -50%; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); box-sizing: border-box; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-35); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); }
+
+/* ---------------------------------------------------------------- in short */
+.brief-facts { flex: none; border-bottom: 1px solid var(--hair); }
+.brief-row { display: flex; align-items: stretch; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+.brief-row::-webkit-scrollbar { display: none; }
+.brief-fact { flex: none; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; }
+button.brief-fact { cursor: pointer; }
+button.brief-fact:hover { background: var(--hover); }
+button.brief-fact:active { background: var(--press); }
+button.brief-fact[aria-expanded="true"] { background: var(--sel); }
+button.brief-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.brief-label { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
+.brief-value { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; }
+.brief-value > svg { color: var(--faint); transition: transform var(--dur-base) var(--ease); }
+[aria-expanded="true"] > .brief-value > svg { transform: rotate(180deg); }
+.brief-points { list-style: none; margin: 0; padding: 0 var(--sp-2) var(--sp-2); display: flex; flex-direction: column; max-height: calc(34 * var(--dvh)); overflow-y: auto; animation: brief-in var(--dur-enter) var(--ease); }
+.brief-points[hidden] { display: none; }
+.brief-points button { width: 100%; display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-25); min-height: var(--row); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.brief-points button:hover { background: var(--hover); }
+.brief-points button:active { background: var(--press); }
+.brief-points button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.brief-when { flex: none; min-width: calc(var(--sp-10) * 2); font-weight: var(--fw-medium); }
+.brief-point { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.brief-by { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+@keyframes brief-in { from { opacity: 0; transform: translateY(-3px); } }
+
+/* ---------------------------------------------------------------- the messages */
+.brief-face { flex: none; display: inline-flex; }
+.brief-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.brief-item { position: relative; padding: var(--sp-2) var(--sp-4) var(--sp-05) calc(var(--sp-4) + var(--sp-8) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); }
+.brief-item > .brief-face { position: absolute; left: var(--sp-4); top: var(--sp-25); }
+.brief-face > .agent-av { width: 26px; height: 26px; }
+.brief-item[data-follows] { padding-top: 0; }
+.brief-meta { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); }
+.brief-who { font-weight: 650; font-size: var(--fs-sm); color: var(--ink); }
+.brief-item[data-mine] .brief-who { color: var(--progress-ink); }
+.brief-host { color: var(--muted); font-size: var(--fs-meta); }
+.brief-meta > :is(.brief-who, .brief-host) { overflow-wrap: anywhere; }
+.brief-via { color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 1px var(--sp-15); }
+.brief-state { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.brief-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.brief-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.45; user-select: text; }
+.brief-item[data-pending] .brief-body { color: var(--muted); }
+.brief-mention { display: inline; font: inherit; padding-inline: 3px; border-radius: var(--r-xs); border: 0; color: var(--progress-ink); background: var(--progress-wash); } /* style-ok: a 3px side inset keeps an inline mention on the text line */
+button.brief-mention { cursor: pointer; }
+button.brief-mention:hover { text-decoration: underline; }
+button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.brief-mention[data-me] { color: var(--agent-ink); background: var(--agent-wash); font-weight: var(--fw-semibold); }
+.brief-notice { margin: var(--sp-15) var(--sp-4); padding: var(--sp-15) var(--sp-25); display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink2); background: var(--raised); border-radius: var(--r-md); border: 1px dashed var(--hair3); overflow-wrap: anywhere; }
+.brief-notice time { margin-left: auto; font-size: var(--fs-meta); }
+.brief-items > li:focus { outline: none; }
+.brief-items > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-lg); }
+.brief-sep, .brief-new { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.brief-sep::before, .brief-sep::after, .brief-new::after { content: ""; flex: 1; height: 1px; background: var(--hair-0); }
+.brief-new { padding-block: var(--sp-2); color: var(--progress-ink); font-weight: var(--fw-semibold); }
+.brief-new::after { background: var(--progress); opacity: .4; }
+.brief-item.brief-said { padding-block: var(--sp-15) var(--sp-05); }
+.brief-item.brief-said[data-follows] { padding-top: 0; }
+
+/* A line that still waits for an answer is underlined in dots; one with answers beside it in full. Neither moves the words. */
+.brief-line { border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.brief-line[data-open] { text-decoration: underline dotted var(--warn); text-underline-offset: 4px; }
+.brief-line[data-noted] { background: var(--warn-wash); text-decoration: none; }
+.brief-line[data-quoted] { color: var(--muted); }
+.brief-line[data-lit], .brief-came[data-lit], .brief-said[data-lit], .brief-letter[data-lit] { animation: brief-lit var(--dur-loop-slow) var(--ease-exit); }
+@keyframes brief-lit { 0%, 45% { background-color: var(--progress-wash); } }
+/* One pill never outgrows its message: "Let Quarterly Research Assistant look it up" wraps inside it in a narrow pane. */
+.brief-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: 1px; max-width: 100%; white-space: normal; text-align: start; overflow-wrap: anywhere; cursor: pointer; user-select: none; }
+.brief-ask > :is(svg, .brief-bot-face) { flex: none; }
+.brief-ask:hover { box-shadow: var(--hover-shadow); }
+.brief-ask:active { background: color-mix(in srgb, var(--raised), var(--ink) 8%); }
+.brief-ask:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.brief-ask[data-done] { background: transparent; box-shadow: none; color: var(--muted); text-decoration: underline; padding-inline: var(--sp-05); }
+.brief-ask[data-done]:hover { color: var(--ink); }
+.brief-quote { align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-05) 0; padding: var(--sp-05) var(--sp-2); border: 0; border-left: 2px solid var(--hair3); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.brief-quote:hover { background: var(--fill2); color: var(--ink); }
+.brief-quote:active { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.brief-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.brief-quote > svg { flex: none; color: var(--muted); }
+.brief-give, .brief-given { gap: var(--sp-1); }
+/* The words, not the face, sit on the line beside them. */
+.brief-give::before, .brief-given::before { content: "\200b"; width: 0; margin-inline-end: calc(-1 * var(--sp-1)); }
+.brief-given[data-standing="needs"], .brief-given[data-standing="failed"] { box-shadow: inset 0 0 0 1px var(--warn); }
+/* Its ring says what it needs, so the pointer is answered by the fill. */
+.brief-given:is([data-standing="needs"], [data-standing="failed"]):hover { background: color-mix(in srgb, var(--raised), var(--ink) 5%); }
+.brief-given:is([data-standing="needs"], [data-standing="failed"]):active { background: color-mix(in srgb, var(--raised), var(--ink) 8%); }
+.brief-kept { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; user-select: none; }
+/* Reply shows on the message being pointed at or reached by keyboard, and always by touch. */
+.brief-reply { flex: none; display: inline-flex; gap: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.brief-said > .brief-reply { position: absolute; top: var(--sp-1); right: var(--sp-4); }
+:is(.brief-said, .brief-letter):is(:hover, :focus-within) .brief-reply, .brief-reply:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .brief-reply { opacity: 1; } .brief-said > .brief-reply { position: static; align-self: flex-start; } }
+
+/* ---------------------------------------------------------------- letters */
+.brief-items.brief-letters { gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) 0; }
+.brief-letter { padding: var(--sp-4) var(--sp-5) var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--sp-3); }
+.brief-from { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-meta); }
+.brief-names { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.brief-names > .brief-who { font-size: var(--fs-body); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-15); }
+/* In a narrow letter the buttons take no room of their own: three of them left the name none and pushed the time off the card. They lie over
+   the time while the letter is pointed at, on the card's own colour. A finger has no pointing, so there they stand on a line below. */
+.brief-from { position: relative; container: brief-from / inline-size; }
+@media (hover: hover) {
+  @container brief-from (max-width: 480px) {
+    .brief-letter > .brief-from > .brief-reply { position: absolute; inset-block: 0; inset-inline-end: 0; align-items: center; padding-inline-start: var(--sp-3); background: linear-gradient(var(--raised), var(--raised)) var(--ground-solid); }
+  }
+}
+@media (hover: none) {
+  .brief-from { flex-wrap: wrap; }
+  @container brief-from (max-width: 480px) {
+    .brief-letter > .brief-from > .brief-reply { order: 1; flex: 1 0 100%; justify-content: flex-end; }
+  }
+}
+.brief-letter[data-mine] .brief-who { color: var(--ink); }
+.brief-letter .brief-body { font-size: var(--fs-title); line-height: 1.6; max-width: 66ch; }
+.brief-letter[data-pending] .brief-body { color: var(--muted); }
+.brief-fold > button, .brief-came > button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-5); min-height: var(--hit-lg); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+:is(.brief-fold, .brief-came) > button:hover { background: var(--hover); color: var(--ink2); }
+:is(.brief-fold, .brief-came) > button:active { background: var(--press); }
+:is(.brief-fold, .brief-came) > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+:is(.brief-fold, .brief-came) b { font-weight: var(--fw-semibold); color: var(--ink); }
+:is(.brief-fold, .brief-came) .ell { flex: 1; min-width: 0; }
+:is(.brief-fold, .brief-came) :is(time, .brief-state) { flex: none; font-size: var(--fs-meta); }
+
+/* ---------------------------------------------------------------- notes: the talk about one line */
+.brief-noted { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); }
+.brief-note { box-sizing: border-box; margin-block: var(--sp-2); white-space: normal; line-height: var(--lh); user-select: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); font-size: var(--fs-sm); animation: brief-note-in var(--dur-enter) var(--ease); }
+/* A note in the text is a block of its own, so the line break before it would be one too many. */
+.brief-noted:not([data-beside]) .brief-note + .brief-break { display: none; }
+.brief-noted[data-beside] > .brief-body { max-width: min(66ch, calc(100% - 268px - var(--sp-6))); }
+.brief-noted[data-beside] .brief-note { margin: 0; position: absolute; right: 0; width: 268px; transition: top var(--dur-layout) var(--ease); }
+/* A short lead from the note towards the words it is about. */
+.brief-noted[data-beside] .brief-note[data-level]::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
+@keyframes brief-note-in { from { opacity: 0; transform: translateX(6px); } }
+.brief-note p { margin: 0; }
+.brief-about { font-size: var(--fs-meta); color: var(--muted); border-left: 2px solid var(--warn); padding-left: var(--sp-2); }
+.brief-reply-row { display: flex; gap: var(--sp-2); }
+.brief-reply-row > div { flex: 1; min-width: 0; }
+.brief-reply-row p { line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.brief-note-who { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.brief-note-who > * { font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
+.brief-more { align-self: flex-start; padding: var(--sp-05) var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+.brief-more:hover { background: var(--hover); color: var(--ink); }
+.brief-more:active { background: var(--press); }
+.brief-more:focus-visible { outline: 2px solid var(--focus-ring); }
+.brief-box { display: flex; flex-direction: column; gap: var(--sp-2); }
+.brief-box textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(30 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
+.brief-keep { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2); }
+.brief-keep textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: calc(var(--field-h) * 1.6); max-height: calc(24 * var(--dvh)); padding: var(--sp-2) var(--sp-25); resize: none; line-height: 1.45; font-size: var(--field-fs); }
+.brief-keep-none { display: flex; flex-direction: column; gap: var(--sp-25); }
+.brief-bot-form { display: flex; flex-direction: column; gap: var(--sp-25); }
+.brief-bot-gets > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--ink2); }
+.brief-bot-gets > div { margin-top: var(--sp-15); max-height: calc(24 * var(--dvh)); overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.brief-bot-head { display: flex; align-items: center; gap: var(--sp-2); }
+.brief-bot-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.brief-bot-state { color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.brief-bot-report { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; user-select: text; }
+.brief-bot-report[data-long] { max-height: 13em; overflow: hidden; mask-image: linear-gradient(var(--ink) 75%, transparent); }
+.brief-bot-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.brief-keep-when { display: flex; gap: var(--sp-2); }
+.brief-keep-when > * { flex: 1; min-width: 0; }
+.brief-keep p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.brief-keep-who { color: var(--muted); }
+.brief-keep-error { color: var(--danger-ink); }
+.brief-box-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
+/* "Give to" a bot with a long name wraps in its button, which stays inside the form. */
+.brief-box-acts > .btn { max-width: 100%; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- the days along the foot */
+.brief-days { flex: none; border-top: 1px solid var(--hair); background: var(--ground); }
+.brief-days > ol { list-style: none; margin: 0; padding: var(--sp-15) var(--sp-8) var(--sp-15) var(--sp-3); display: flex; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, black calc(100% - var(--sp-8)), transparent); }
+.brief-days > ol::-webkit-scrollbar { display: none; }
+.brief-days li { position: relative; flex: 1 0 auto; display: flex; min-width: calc(var(--sp-12) * 2); max-width: calc(var(--sp-12) * 4); }
+/* The line through the days: whole for what was said, dashed for what is ahead. */
+.brief-days li:not(:last-child)::before { content: ""; position: absolute; left: var(--sp-6); right: calc(-1 * var(--sp-2)); top: 13px; border-top: 1px solid var(--hair3); }
+.brief-days li[data-ahead]:not(:last-child)::before { border-top-style: dashed; }
+.brief-stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
+button.brief-stop { cursor: pointer; }
+button.brief-stop:hover { background: var(--hover); }
+button.brief-stop:active { background: var(--press); }
+button.brief-stop[aria-current="true"] { background: var(--sel); }
+button.brief-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.brief-dot { position: relative; width: 9px; height: 9px; box-sizing: border-box; margin-bottom: var(--sp-1); border-radius: var(--r-round); background: var(--muted); outline: 3px solid var(--ground); }
+[aria-current="true"] > .brief-dot { background: var(--ink); }
+[data-kind="today"] .brief-dot { background: var(--progress); }
+[data-kind="coming"] .brief-dot { background: var(--ground); border: 2px solid var(--warn); }
+.brief-day-name { font-weight: var(--fw-medium); white-space: nowrap; }
+.brief-cap { max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.brief-wrote { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.brief-faces { display: inline-flex; }
+.brief-faces > * + * { margin-left: calc(-1 * var(--sp-1)); }
+
+[data-narrow] .brief-items.brief-letters { padding-inline: var(--sp-2); }
+[data-narrow] .brief-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
+[data-narrow] :is(.brief-fold, .brief-came) > button { padding-inline: var(--sp-35); }
+
+@media (prefers-reduced-motion: reduce) { .brief-undo, .brief-held > div, .brief-note, .brief-points { animation: none; } .brief-noted[data-beside] .brief-note, .brief-value > svg { transition: none; } }
+:root:is([data-motion="reduced"], [data-motion-off]) :is(.brief-note, .brief-points, .brief-undo, .brief-held > div) { animation: none; }
+@media (forced-colors: active) {
+  .brief-notice, .brief-mention { border: 1px solid CanvasText; }
+  .brief-turn, .brief-ask, .brief-note, .brief-letter, .brief-first ul { border: 1px solid CanvasText; }
+  .brief-dot { background: CanvasText; } [data-kind="coming"] .brief-dot { background: Canvas; border-color: CanvasText; }
+  .brief-line[data-lit], .brief-line[data-noted] { outline: 1px solid Highlight; }
+}

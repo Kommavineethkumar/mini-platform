@@ -1,8 +1,8 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
+import { Badge, Button, EmptyPanel, Icon, IconButton, useAutoChunk, useListMotion } from "@mini/kit";
 import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
-import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
+import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, restoreDownloads, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
 import { blockFor } from "../orgPolicy";
@@ -21,6 +21,10 @@ const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
 
+/** What left the list, in words. The files themselves stay where they were saved. */
+export const takenText = (rows: readonly Download[]): string =>
+  rows.length === 1 && rows[0] ? `Removed “${rows[0].name}” from the list.` : `Cleared ${rows.length} downloads from the list.`;
+
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
   const [query, setQuery] = useState("");
@@ -30,6 +34,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const counts = downloadFilterCounts(list, filtering ? query : "");
   const shown = filtering ? filterDownloads(list, kind, query) : list;
   const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
+  // Rows close up when one is removed; another kind is another list. Every match is named, not only those drawn so far.
+  const rowsBox = useRef<HTMLDivElement>(null);
   // Even a single named kind can narrow All when some matching files have no kind chip.
   const showKinds = kind !== "all" || chips.some(f => f.id !== "all" && counts[f.id] < counts.all);
   const chunk = useAutoChunk(shown.length, { initial: 40, step: 40 });
@@ -92,6 +98,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
+  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -144,6 +151,21 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       }
     });
   };
+  // What Remove or Clear last took off the list, so Undo can put it back while the popup is open.
+  type Taken = { rows: Download[]; order: Download[] };
+  const [taken, setTaken] = useState<Taken>();
+  const noteTaken = (order: Download[]) => {
+    const left = new Set(downloads.peek());
+    const rows = order.filter(d => !left.has(d));
+    if (rows.length) setTaken({ rows, order });
+  };
+  const undoTaken = (from: Taken, event: MouseEvent) => {
+    if (!live.current) return;
+    // Undo goes away once it has worked: the heading keeps the keyboard's place in the popup.
+    if (event.currentTarget === document.activeElement) heading.current?.focus({ preventScroll: true });
+    restoreDownloads(from.rows, from.order);
+    setTaken(undefined);
+  };
   const removeFrom = (d: Download, event: MouseEvent) => {
     if (!live.current) return;
     const current = downloads.peek().find(row => row.id === d.id);
@@ -156,7 +178,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(".dl-row"));
       dismissFocus.current = { trigger, neighbours, awaitsCancel: current.state === "started" };
     }
-    if (current.state !== "started") { removeDownload(d.id); return; }
+    if (current.state !== "started") {
+      const order = downloads.peek();
+      removeDownload(d.id);
+      noteTaken(order);
+      return;
+    }
     const restore = dismissFocus.current;
     void cancelDownload(d.id, true).then(() => {
       if (restore?.trigger === trigger && dismissFocus.current === restore && downloads.peek().some(row => row.id === d.id)) {
@@ -201,6 +228,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     const before = downloads.peek();
     clearDownloads(finished);
     const after = downloads.peek();
+    noteTaken(before);
     if (focused && after !== before && after.every(d => d.state === "started")) {
       dismissFocus.current = { trigger, neighbours: [] };
     }
@@ -210,13 +238,17 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const days = groupByDay(visible, now);
   const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
-    <Popup label="Downloads" x={x} y={y} width={340} onClose={close}>
+    <Popup label="Downloads" x={x} y={y} width={360} onClose={close}>
       <div class="dl-head">
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
       </div>
+      {taken && <p class="dl-undo" role="status">
+        <span class="dl-undo-t">{takenText(taken.rows)}</span>
+        <Button size="sm" kind="ghost" onClick={(e) => undoTaken(taken, e)}>Undo</Button>
+      </p>}
       {history === "loading" && <EmptyPanel size={list.length ? "inline" : "compact"} kind="loading"
         title={list.length ? "Loading saved downloads…" : "Loading downloads…"} />}
       {history === "unavailable" && <div ref={historyError}>
@@ -239,6 +271,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
         action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
+      <div ref={rowsBox}>
       {visible.map((d) => {
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
@@ -251,8 +284,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
         <Fragment key={d.id}>
-        {day && <h3 class="dl-day">{day}</h3>}
-        <fieldset class="dl-row" tabIndex={-1} aria-label={d.name}
+        {day && <h3 class="dl-day" data-flip-key={`day:${d.id}`}>{day}</h3>}
+        <fieldset class="dl-row" data-flip-key={d.id} tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -267,7 +300,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
-            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{size ? ` · ${size}` : ""}{d.private ? " · Private" : ""}</div>
+            <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
@@ -292,7 +325,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
-      <div class="dl-foot muted">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
+      <div class="dl-foot muted" data-flip-key="foot">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
+      </div>
     </Popup>
   );
 }

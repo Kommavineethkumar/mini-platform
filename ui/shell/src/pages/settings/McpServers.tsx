@@ -1,6 +1,7 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
-import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Pill, Select, Table, textPx, tidyPath } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";
 import { askConfirm } from "../../state/store";
@@ -9,10 +10,12 @@ import { AgentIds } from "./AgentIds";
 import { fenceText, workspaceChoices } from "./agentIdsModel";
 import { mcpStartError, planFix } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { SettingsNone } from "./SettingsNone";
+import { tildePath } from "./pathWords";
 import { EFFECT_TEXT, MCP_PRESETS, STATUS_META, bodyOf, consentText, draftOfServer, emptyMcpDraft, envWithToken, presetDraft, presetProblems, primaryAction, validateMcp, type McpDraft, type McpPreset, type McpPresetId, type McpServer } from "./mcpServersModel";
 
 export function McpServers(props: PageProps) {
@@ -23,6 +26,9 @@ export function McpServers(props: PageProps) {
   const [editing, setEditing] = useState<{ editing: boolean; draft: McpDraft } | undefined>();
   const [consent, setConsent] = useState<McpServer | undefined>();
   const servers = list.data?.servers ?? [];
+  // A server added settles into the table, and one removed lets the others close up.
+  const table = useRef<HTMLDivElement>(null);
+  useRowMotion(table, list.data?.servers.map((s) => s.name), { selector: "tbody tr" });
   // Pre-mended: a server that is on but cannot start (its command is not installed, a vault item it names is gone) gets
   // "turn it off" staged (fixPlanners.ts); one card, for the first such server.
   const broken = labPremended.value ? servers.find((s) => mcpStartError(s)) : undefined;
@@ -46,16 +52,16 @@ export function McpServers(props: PageProps) {
   return (
     <>
       <SectionHead title="Tools for the agent" sub="Tools from other programs (MCP servers) that the agent can use." />
-      <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
+      <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono" title={list.data.path}>{tildePath(tidyPath(list.data.path))}</span></> : undefined}>
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-        {labPremended.value && serverFix && <ErrorState title="An MCP server cannot start" error={serverFix.message} fix={serverFix} />}
+        <div ref={table} class="set-list mcp-list">
+        {labPremended.value && serverFix && <ErrorState title="A server cannot start" error={serverFix.message} fix={serverFix} />}
         {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
             <Table<McpServer> rows={servers}
-              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools, like Slack or Figma. Mini starts it only when it is needed." />}
+              empty={<SettingsNone icon="server" title="No servers yet" sub="A server gives the agent more tools, like Slack or Figma." />}
               columns={[
                 { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
@@ -126,7 +132,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
     if (ok !== undefined) onSaved(d.name);
   };
   return (
-    <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
+    <Dialog title={editing ? `Edit ${d.name}` : "Add server"} width={520} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       {!editing && (
         <>
@@ -143,7 +149,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
       {d.transport === "stdio" ? (
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
-          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
+          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder={`-y @modelcontextprotocol/server-filesystem "${pathExample("/Users/me/docs")}"`} mono />
           {/* Simple first (docs/dev/SIMPLE_FIRST.md): the optional fields wait under one fold, open whenever one is filled in
               or has a problem, so nothing set is ever hidden. */}
           <details class="set-disc" open={moreOpen || !!errs.env}>

@@ -4,7 +4,8 @@
 // plain sentence what it is using and why it might be heavy; pressing it opens its numbers (the same process rows as the
 // Processes table) with a way to every other number. The List view is the same pond as text. No new actions: the only
 // action buttons stay where they were (Refresh and Copy diagnostics above, the cache buttons under Numbers).
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { SETTLE_SM, useSettle } from "@mini/kit";
 import { bytes, cpu as pct, plural } from "../core/format";
 import { pondOf, type Creature, type Pond } from "../core/pond";
 import type { MetricsGroup, MetricsSnapshot } from "../core/types";
@@ -71,7 +72,7 @@ function PondList({ pond, open, onOpen }: { pond: Pond; open: string | null; onO
           <div class="pond-list-h">
             <b>{c.name}</b>
             {c.heavy && <span class="pond-flag">Heavy</span>}
-            <button type="button" class="btn sm ghost" aria-expanded={open === c.id} aria-controls="pond-detail" aria-label={`Numbers for ${c.name}`} onClick={() => onOpen(c.id)}>Numbers</button>
+            <button type="button" class="btn sm ghost" data-id={c.id} aria-expanded={open === c.id} aria-controls="pond-detail" aria-label={`Numbers for ${c.name}`} onClick={() => onOpen(c.id)}>Numbers</button>
           </div>
           <p class="pond-list-s">{c.sentence}</p>
         </li>
@@ -84,7 +85,7 @@ function PondList({ pond, open, onOpen }: { pond: Pond; open: string | null; onO
 export function CreatureDetail({ c, group, onNumbers, onClose }: { c: Creature; group: MetricsGroup | undefined; onNumbers: () => void; onClose: () => void }) {
   const peak = Math.max(1, ...c.trend) * 1.15;
   return (
-    <section class="card pond-detail" id="pond-detail" aria-label={`${c.name}: numbers`}>
+    <section class="card pond-detail mini-settle-sm" id="pond-detail" aria-label={`${c.name}: numbers`}>
       <header class="card-h">
         <div><h2>{c.name}</h2><p class="muted">{c.about}</p></div>
         <button type="button" class="btn sm ghost" onClick={onClose}>Close</button>
@@ -126,6 +127,11 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
   }, [disappeared]);
   const said = pointed ? pond.creatures.find((c) => c.id === pointed) ?? null : null;
   const culprit = pond.heavy[0] ?? null;
+  // Show and Close go once pressed: focus goes to the part they are about, whose button opens and closes its numbers.
+  const toPart = (id: string) => document.querySelector<HTMLElement>(`.pond-card button[data-id="${CSS.escape(id)}"], .pond-list button[data-id="${CSS.escape(id)}"]`)?.focus();
+  // Pond or List, picked in the header: the one that takes the other's place settles there.
+  const picture = useRef<HTMLElement>(null);
+  useSettle(picture, view, SETTLE_SM);
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
 
   return (
@@ -134,14 +140,14 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
         <p class="pond-lead-t">{pond.lead}</p>
         {pond.basis && <p class="muted t-meta">{pond.basis}</p>}
         {culprit && opened?.id !== culprit.id && (
-          <div class="row-gap"><button type="button" class="btn sm" onClick={() => setOpen(culprit.id)}>Show {culprit.name}</button></div>
+          <div class="row-gap"><button type="button" class="btn sm" onClick={() => { setOpen(culprit.id); toPart(culprit.id); }}>Show {culprit.name}</button></div>
         )}
         {/* Announced only when which parts are heavy changes, not on every reading. */}
         <span class="sr-only" role="status">{pond.heavy.length ? `Heavy: ${pond.heavy.map((c) => c.name).join(", ")}.` : ""}</span>
       </section>
 
       {view === "pond" ? (
-        <section class="card pond-card" aria-label="The pond: one creature for each part of Mini. Bigger means more memory, ripples mean processor use, and a part that is heavy sinks and glows.">
+        <section ref={picture} class="card pond-card" aria-label="The pond: one creature for each part of Mini. Bigger means more memory, ripples mean processor use, and a part that is heavy sinks and glows.">
           <PondPicture pond={pond} open={open} onOpen={toggle} onPoint={setPointed} />
           <p class="pond-say" aria-hidden="true">
             {said ? <><b>{said.name}.</b> {said.sentence} <span class="muted">{said.about}</span></> : <span class="muted">Point at or focus a creature to hear what it is using. Press it for its numbers.</span>}
@@ -149,10 +155,10 @@ export function PondSection({ snap, hist, view, nameOf, onNumbers }: { snap: Met
           {pond.creatures.length > pond.drawn.length && <p class="muted t-meta">{plural(pond.creatures.length - pond.drawn.length, "small part")} not drawn; List has every part.</p>}
         </section>
       ) : (
-        <section class="card" aria-label="List"><PondList pond={pond} open={open} onOpen={toggle} /></section>
+        <section ref={picture} class="card" aria-label="List"><PondList pond={pond} open={open} onOpen={toggle} /></section>
       )}
 
-      {opened && <CreatureDetail c={opened} group={snap.groups.find((g) => g.id === opened.id)} onNumbers={() => onNumbers(opened.id)} onClose={() => setOpen(null)} />}
+      {opened && <CreatureDetail key={opened.id} c={opened} group={snap.groups.find((g) => g.id === opened.id)} onNumbers={() => onNumbers(opened.id)} onClose={() => { setOpen(null); toPart(opened.id); }} />}
     </>
   );
 }

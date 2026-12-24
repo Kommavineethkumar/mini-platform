@@ -237,7 +237,34 @@ describe("usePointerInput", () => {
   it("double-click on a read-only board starts nothing", () => {
     host.readOnly = true;
     api.onDblClick(at(50, 50) as unknown as MouseEvent);
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
     expect(host.setEditing).not.toHaveBeenCalled();
+    expect(host.create).not.toHaveBeenCalled();
+  });
+
+  it("double-click on empty ground makes a text box whose first line is under the pointer, in a frame too", () => {
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    // Half a line (16 by 1.3) above the press.
+    expect(host.create).toHaveBeenLastCalledWith("text", { x: 700, y: 50 - 10.4, w: 200, h: 40 });
+    api.onDblClick(at(400, 400) as unknown as MouseEvent);
+    expect(host.create).toHaveBeenLastCalledWith("text", { x: 400, y: 400 - 10.4, w: 200, h: 40 });
+    expect(host.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("double-click makes nothing with a drawing tool picked, or while a shape is picked for a comment", () => {
+    host.toolRef.current = "rect";
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    host.toolRef.current = "select";
+    host.annotating.current.picking = true;
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    expect(host.create).not.toHaveBeenCalled();
+  });
+
+  it("double-click on a frame's name edits the name", () => {
+    api.onDblClick(at(302, 290) as unknown as MouseEvent);
+    expect(host.setEditing).toHaveBeenCalledWith(F);
+    api.finishText(F, " Next\nsteps ");
+    expect(host.commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: F, patch: { text: "Next steps" } }], false);
   });
 
   it("finishText writes a changed label once and leaves the text edit", () => {

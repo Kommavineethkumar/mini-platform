@@ -118,12 +118,15 @@ describe("debrief view", () => {
     const root = await mount(p);
     await act(() => button(root, "Record a debrief")!.click());
     await flush();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Recording");
+    // Said once, and the clock beside it is not in what is read.
+    const said = () => [...root.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')].map((e) => e.textContent).filter(Boolean);
+    expect(said()).toEqual(["Recording. Only this view is recording, and only until you stop."]);
     await act(() => button(root, "Cancel")!.click());
     await flush();
     expect(cancelled).toBe(1);
     expect(root.textContent).toContain("Draft discarded");
     expect(root.textContent).not.toContain("Recording");
+    expect(said()).toEqual(["Draft discarded. Nothing was kept or shared."]);
     root.remove();
   });
 });

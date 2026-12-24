@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { api, HostError } from "../../api/client";
-import { cardFromLegacy } from "../../state/trustModel";
+import { CLICK_GUARD_MS, cardFromLegacy } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 import { must } from "../../testSupport";
 
@@ -29,7 +29,9 @@ beforeEach(() => {
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
 
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const mount = async () => { act(() => { render(h(RequestsPage, { navigate() {}, openApp() {}, toast }), root); }); await flush(); };
+/** Past the click-through guard: a button that allows waits this long once its request comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, CLICK_GUARD_MS + 30)); });
+const mount = async () => { act(() => { render(h(RequestsPage, { navigate() {}, openApp() {}, toast }), root); }); await flush(); await guard(); };
 const labels = () => [...root.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent?.trim());
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const press = async (t: string) => { await act(async () => { button(t)!.click(); }); await flush(); };

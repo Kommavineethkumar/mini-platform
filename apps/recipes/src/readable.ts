@@ -57,7 +57,7 @@ export function secretKey(key: string): boolean {
 }
 
 /** Is this value one that a secret field would hide? A count of tokens or a yes or no gives nothing away. */
-const hidesValue = (key: string, v: unknown): boolean => {
+export const hidesValue = (key: string, v: unknown): boolean => {
   if (v === undefined || v === null || v === "" || typeof v === "boolean") return false;
   if (typeof v === "number") return keyWords(key).some((w) => /^(pin|otp|totp|cvv|cvc|ssn|passcode|password)$/.test(w)) || /code$/.test(keyWords(key).join(""));
   return true;

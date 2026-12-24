@@ -1,11 +1,12 @@
 // The Reader's keyboard shortcuts, in one table. App.tsx matches a key event against it and runs the command.
 // Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. A `Mod` chord needs Shift and Alt exactly as it
 // names them, so Ctrl+Shift+I (the browser's developer tools) is not Ctrl+I. A plain key lets Shift through (plain "+"
-// needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘.
+// needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘, unless it names Alt; then Shift must be up, as
+// Alt+Shift+arrow is Mini's own.
 import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from "@mini/kit";
 
 export type CommandId =
-  | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
+  | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
   | "present" | "properties" | "print" | "saveCopy" | "shortcuts";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
@@ -27,6 +28,8 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "first", keys: ["Home"], label: "First page", group: "Navigate" },
   { id: "last", keys: ["End"], label: "Last page", group: "Navigate" },
   { id: "gotoPage", keys: ["g"], label: "Go to page", group: "Navigate" },
+  // As a browser's Back. Plain Left is the previous page.
+  { id: "goBack", keys: ["Alt+ArrowLeft"], label: "Back to where you were before a jump", group: "Navigate" },
   { id: "toggleView", keys: ["r"], label: "Reading view", group: "View" },
   { id: "cycleMode", keys: ["t"], label: "Next colour mode", group: "View" },
   { id: "toggleHdr", keys: ["h"], label: "Extra contrast", group: "View" },
@@ -75,7 +78,7 @@ export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
       if (b.id === "escape") { if (e.key === s.key) return b.id; continue; }
       if (s.mod !== mod) continue;
       if (ctx.typing && !s.mod) continue;
-      if (s.mod ? e.shiftKey !== s.shift || e.altKey !== s.alt : e.altKey || (s.shift && !e.shiftKey)) continue;
+      if (s.mod ? e.shiftKey !== s.shift || e.altKey !== s.alt : e.altKey !== s.alt || (s.shift && !e.shiftKey) || (s.alt && e.shiftKey !== s.shift)) continue;
       if (s.mod ? e.key.toLowerCase() === s.key.toLowerCase() : e.key === s.key) return b.id;
     }
   }

@@ -73,7 +73,7 @@ await run("pair", s, [
     await off(true);
   }],
   ["on: drag highlights only the other app; Escape cancels without splitting", async () => {
-    await setLab(page, "Pair", true);
+    await setLab(page, "Drag two apps together", true);
     assert(await labIsOn(page, "Pair"), "Pair not on");
     await icon("files").click();
     const before = await expectStage(["Files"]);
@@ -119,7 +119,7 @@ await run("pair", s, [
   }],
   ["reload keeps the switch on", async () => { await reload(page); await openLabs(page); assert(await labIsOn(page, "Pair"), "off after reload"); }],
   ["off again: no highlight, split or palette command", async () => {
-    await setLab(page, "Pair", false);
+    await setLab(page, "Drag two apps together", false);
     await off();
   }],
 ]);

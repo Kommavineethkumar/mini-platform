@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, KV, Pill, Radio, Section, TextArea, textPx } from "@mini/kit";
+import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { Reveal } from "../moves";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { JOIN_MODES, accessBody, accessDirty, draftFromAccess, joinModeLabel, validateAccess, type AccessDraft } from "../access";
@@ -70,19 +71,19 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
         <fieldset disabled={busy} aria-label="How people join" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}
         </fieldset>
-        {d.joinMode === "invite_only" ? (
+        <Reveal shows={d.joinMode === "invite_only" ? "invite" : "domains"}>{d.joinMode === "invite_only" ? (
           <div><Button onClick={() => s.go("members", { invite: "1" })}>Invite people</Button></div>
         ) : (
           <div style={{ maxWidth: 560 }}>
             <TextArea label="Allowed email domains" rows={2} mono value={d.domains} disabled={busy} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com" />
             {show && errors.domains ? <div class="hint"><Problem text={errors.domains} /></div> : <div class="hint">Separate with commas or new lines. Public mail providers such as gmail.com are not accepted.</div>}
             <div style={{ marginTop: "var(--sp-25)" }}>
-              {d.joinMode === "domain_auto_join"
+              <Reveal shows={d.joinMode}>{d.joinMode === "domain_auto_join"
                 ? <Note icon="warn">This portal does not verify email addresses. Anyone who can register with an address at these domains joins as a member straight away, so use it only for domains where only your people can sign up. People who already have an account are not added; invite them.</Note>
-                : <Note>Requests to join are not collected yet. The setting is recorded, and people still join by invitation.</Note>}
+                : <Note>Requests to join are not collected yet. The setting is recorded, and people still join by invitation.</Note>}</Reveal>
             </div>
           </div>
-        )}
+        )}</Reveal>
       </Section>
       {access.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(access.updatedAt)}{access.updatedBy?.name ? ` by ${access.updatedBy.name}` : ""}.</div> : null}
     </div>
@@ -93,7 +94,7 @@ function ReadOnly({ access }: { access: OrgAccess }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <Section title="Joining" right={<Pill>{joinModeLabel(access.joinMode)}</Pill>}>
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>{JOIN_MODES.find((m) => m.value === access.joinMode)?.sub}</div>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{JOIN_MODES.find((m) => m.value === access.joinMode)?.sub}</div>
         {access.joinMode !== "invite_only" && <KV keyWidth={110} rows={[["Email domains", access.allowedDomains.length ? access.allowedDomains.join(", ") : "—"]]} />}
         <Note icon="lock">Only owners and admins can change how people join.</Note>
       </Section>

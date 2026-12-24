@@ -71,11 +71,15 @@ describe("scale tokens are declared exactly once, in :root", () => {
   for (const [scale, names] of Object.entries(added)) {
     it(`${scale}: ${names.join(" ")}`, () => {
       for (const name of names) {
-        expect(countAll(name), `${name} declarations in tokens.css`).toBe(1);
+        expect(countAll(name), `${name} declarations in tokens.css`).toBe(name === "--bw-md" ? 2 : 1); // and once more below a 2x screen, checked next
         expect(countRoot(name), `${name} declarations in :root`).toBe(1);
       }
     });
   }
+});
+
+it("below a 2x screen the middle line width is a whole pixel, the only other place it is set", () => {
+  expect(code).toContain("@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}");
 });
 
 describe("the scales climb strictly", () => {
@@ -168,6 +172,10 @@ describe("nothing declared before the scales has changed", () => {
     // light and dark), and stops redeclaring the focus ring there so its contrast clamp holds (C1).
     more["--sel-strong-line"] = (more["--sel-strong-line"] ?? 0) + 4;
     more["--focus-ring"] = (more["--focus-ring"] ?? 0) - 4;
+    // Below a 2x screen the raised surfaces are drawn once more with a whole-pixel ring: a half pixel one loses its top and left.
+    for (const k of ["--pill-shadow", "--hover-shadow", "--ns-pill-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow", "--ns-card-rim"]) more[k] = (more[k] ?? 0) + 1;
+    // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
+    for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

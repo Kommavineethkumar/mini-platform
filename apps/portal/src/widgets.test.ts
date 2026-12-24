@@ -5,7 +5,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import { redactWidgetOutput } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "./worker";
-import { approvalsWidget, notConnected, oneLine, organisationWidget } from "./widgets";
+import { approvalsWidget, notConnected, oneLine, organisationWidget, requestParam, spotParams } from "./widgets";
 
 const NOW = 1_700_000_000_000;
 const req = (o: Record<string, unknown> = {}) => ({ id: "ar_1", summary: "Run a build", risk: "low", status: "pending", createdAt: NOW - 1000, expiresAt: 4_000_000_000_000, user: { name: "Priya" }, ...o });
@@ -35,11 +35,11 @@ describe("approvalsWidget", () => {
     const w = approvalsWidget([req({ id: "a", risk: "low", createdAt: 1 }), req({ id: "b", risk: "high", createdAt: 9 }), req({ id: "c", risk: "high", createdAt: 5 }), req({ id: "d", risk: "medium", createdAt: 2 })], "Acme", NOW);
     expect(w.items!.map((i) => i.id)).toEqual(["c", "b", "d", "a"]);
     expect(w.items!.every((i) => i.private === true && i.icon === "hand")).toBe(true);
-    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "Priya · high risk", time: 5 });
+    expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "High risk · waiting 19675 days · Priya", open: { params: { section: "approvals", request: "c" } } });
     expect(w.items![3]!.tint).toBeUndefined();
     expect(w.glance).toEqual({ text: "4 waiting", icon: "hand", tint: "danger" });
-    expect(w.footer!.text).toBe("Open approvals");
-    expect(w.subtitle).toBe("Acme");
+    expect(w.footer!.text).toBe("Open approvals · Acme");
+    expect([w.value, w.subtitle]).toEqual([4, "waiting"]);
     valid(w);
   });
   it("shows six at most and counts the rest", () => {
@@ -57,10 +57,27 @@ describe("approvalsWidget", () => {
     expect([...it.title].length).toBeLessThanOrEqual(90);
     expect(it.title).not.toContain("\n");
     expect(it.subtitle).toBeUndefined();
-    expect(it.time).toBeUndefined();
+    expect(it.open.params).toEqual({ section: "approvals" });
     expect(it.id).toBe("r0");
-    expect(w.subtitle).toBe("O rg");
+    expect(w.footer?.text).toBe("Open approvals · O rg");
     valid(w);
+  });
+  it("says how long each has waited, or when it runs out once that is soon", () => {
+    const w = approvalsWidget([req({ id: "a", risk: "high", createdAt: NOW - 3 * 3_600_000, expiresAt: NOW + 12 * 60_000 }), req({ id: "b", risk: "low", createdAt: NOW - 25 * 60_000, expiresAt: NOW + 86_400_000 })], "Acme", NOW);
+    expect(w.items?.map((i) => i.subtitle)).toEqual(["High risk · runs out in 12 min · Priya", "Low risk · waiting 25 min · Priya"]);
+  });
+  it("leads a member, who decides none, to their own requests, and offers no buttons to anyone", () => {
+    const w = approvalsWidget([req({ id: "a" })], "Acme", NOW, "member");
+    expect(w.items?.[0]?.open.params).toEqual({ section: "requests", tab: "agent" });
+    expect([w.subtitle, w.footer]).toEqual(["with an admin", { text: "Open your requests · Acme", open: { app: "dev.mini.portal", view: "main", params: { section: "requests", tab: "agent" } } }]);
+    for (const role of ["member", "approver", undefined]) expect(JSON.stringify(approvalsWidget([req({ id: "a" })], "Acme", NOW, role))).not.toContain('"action');
+  });
+  it("reads only a well-formed request id from the view's params", () => {
+    expect(requestParam({ section: "approvals", request: "req_1" })).toBe("req_1");
+    for (const bad of [undefined, null, "x", {}, { section: "devices", request: "req_1" }, { section: "approvals", request: "a/b" }, { section: "approvals", request: 4 }]) expect(requestParam(bad)).toBeUndefined();
+    expect(spotParams({ section: "approvals", request: "req_1" })).toEqual({ id: "req_1" });
+    expect(spotParams({ section: "requests", tab: "agent" })).toEqual({ tab: "agent" });
+    expect(spotParams({ section: "approvals" })).toBeUndefined();
   });
   it("shows only the headline when redacted: no summary or name leaves the widget", () => {
     const w = approvalsWidget([req({ summary: "Wire the secret budget", user: { name: "Priya" } })], "Acme", NOW);
@@ -123,7 +140,7 @@ describe("worker: portal.widget.approvals.v1", () => {
     const f = fake({ "orgs/org_9": { body: { org: { name: "Acme" } } }, "orgs/org_9/agent-requests?status=pending": { body: { requests: [req()] } } });
     const w = await run({}, f.ctx);
     expect(w.kind).toBe("list");
-    expect(w.subtitle).toBe("Acme");
+    expect(w.footer?.text).toBe("Open approvals · Acme");
     expect(f.calls.every((c) => c.cap === "portal.api" && c.op === "request" && c.args.method === "GET" && c.args.account === "acct_1")).toBe(true);
     expect(f.calls.map((c) => c.args.path).sort()).toEqual(["orgs/org_9", "orgs/org_9/agent-requests?status=pending"]);
     valid(w);
@@ -138,7 +155,7 @@ describe("worker: portal.widget.approvals.v1", () => {
   });
   it("asks for an organisation workspace when the account has no org in the context", async () => {
     const f = fake({}, { account: "a", workspace: "a/ws" });
-    expect((await run({}, f.ctx)).empty?.text).toMatch(/organisation workspace/);
+    expect((await run({}, f.ctx)).empty?.text).toMatch(/team workspace/);
     expect(f.calls).toEqual([]);
   });
   it("still answers when the org name cannot be read, and fails honestly when the requests cannot", async () => {

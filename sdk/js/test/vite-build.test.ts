@@ -105,9 +105,10 @@ const KIT = {
   "ui/kit/src/tactile.css": ".kit-tactile-marker { color: #020304; }\n",
   "ui/kit/src/keyboard.css": ".kit-keyboard-marker { color: #030405; }\n",
   "ui/kit/src/flow.css": ".kit-flow-marker { color: #040506; }\n",
+  "ui/kit/src/linux.css": ".kit-linux-marker { color: #040507; }\n",
   "ui/kit/src/widgets.css": ".kit-widgets-marker { color: #050607; }\n",
   "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "not a real font",
-  "ui/kit/src/index.ts": `import "./tokens.css";\nimport "./tactile.css";\nimport "./keyboard.css";\nimport "./flow.css";\nimport "./widgets.css";\nexport const kit = 1;\n`,
+  "ui/kit/src/index.ts": `import "./tokens.css";\nimport "./tactile.css";\nimport "./keyboard.css";\nimport "./flow.css";\nimport "./linux.css";\nimport "./widgets.css";\nexport const kit = 1;\n`,
 };
 const APP = {
   "app/manifest.json": manifest({ entry: { ui: "ui/index.html" }, views: [{ id: "main", title: "Main", slots: ["pane"] }] }),
@@ -168,7 +169,7 @@ describe("the package output", () => {
   });
 });
 
-const MARKERS = ["kit-tokens-marker", "kit-tactile-marker", "kit-keyboard-marker", "kit-flow-marker"];
+const MARKERS = ["kit-tokens-marker", "kit-tactile-marker", "kit-keyboard-marker", "kit-flow-marker", "kit-linux-marker"];
 /** Every stylesheet the build wrote for the UI, as one string. */
 function emittedCss(root: string): string {
   const dir = join(root, "app/dist/ui/assets");
@@ -185,7 +186,7 @@ describe("the kit's base stylesheets", () => {
     const css = emittedCss(root);
     for (const marker of MARKERS) expect(css, marker).not.toContain(marker);
     expect(css).toContain("app-own-marker");
-    expect(css).toContain("kit-widgets-marker"); // widgets.css is not one of the four
+    expect(css).toContain("kit-widgets-marker"); // widgets.css is not one of the five
     expect(css).not.toContain("GoogleSans");
     const page = html(root);
     expect(SHARED_KIT_CSS_HREF).toBe("/shared/v1/kit.css");

@@ -11,6 +11,7 @@ import { bare, fmtDate, logoProblem } from "../util";
 import { LOGO_TYPES, readLogo } from "../logo";
 import { SsoSection, WebhooksSection } from "./Governance";
 import { IdentityGroupsSection } from "./IdentityGroups";
+import { Rows, answered } from "../moves";
 
 const SWATCHES = ["#1f4fd1", "#2c9f6b", "#d9822b", "#c2477d", "#8a5cd6", "#2b8fbd", "#141416", "#6d7a86"];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -67,6 +68,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
     setPickProblem("");
     const got = await readLogo(file);
     if (scope.signal.aborted || turn !== picking.current || currentDraft.current.logo !== before) return;
+    answered();
     if ("logo" in got) edit({ logo: got.logo }); else setPickProblem(got.problem);
   };
 
@@ -83,6 +85,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
   const dirty = Object.keys(brandingChanges(draft)).length > 0;
   const colorBad = badColor(color);
   const logoBad = logoProblem(logo);
+  const shownLogo = logoBad ? "" : logo.trim();
   const save = async () => {
     const next = currentDraft.current;
     const changes = brandingChanges(next);
@@ -106,19 +109,19 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
               {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
+              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
               {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>
           <div>
             <div class="lbl">Logo</div>
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
-              {logo.trim() && !logoBad && <img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} />}
+            <Rows as="div" rows=":scope > :not(input)" keys={[...(shownLogo ? [shownLogo] : []), ...(editable ? ["choose", ...(logo.trim() ? ["remove"] : [])] : [])]} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
+              {shownLogo && <img key={shownLogo} alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(shownLogo)}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} />}
               {editable && <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>{logo.trim() ? "Choose another picture" : "Choose a picture"}</Button>}
               {logo.trim() && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setPickProblem(""); edit({ logo: "" }); }}>Remove logo</Button>}
               <input ref={picker} hidden type="file" accept={LOGO_TYPES} aria-label="Logo picture" tabIndex={-1} onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void pick(f); }} />
-            </div>
+            </Rows>
             {logoBad || pickProblem ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad || pickProblem}</div> : <div class="hint">Optional. A square picture works best.</div>}
             {/* Text that is not a usable logo opens the box, so what is wrong can be put right; it then stays as the person leaves it. */}
             {editable && <details open={pasting || !!logoBad} onToggle={(e) => setPasting(e.currentTarget.open)} style={{ marginTop: "var(--sp-2)" }}>
@@ -137,7 +140,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
         <AccessSettings />
         <BotSharing editable={editable} />
-        <Disclosure id="org-advanced" title="Advanced" sub="Mail with other organisations, company sign-in, directory groups and security tools" open={advanced ?? anyInUse} onToggle={setAdvanced}>
+        <Disclosure class="pt-flush-disc" id="org-advanced" title="Advanced" sub="Mail with other organisations, company sign-in, directory groups and security tools" open={advanced ?? anyInUse} onToggle={setAdvanced}>
           <div class="portal-fold-stack">
             <FederationSettings onInUse={mark("mail")} />
             <SsoSection editable={editable} onInUse={mark("sso")} />

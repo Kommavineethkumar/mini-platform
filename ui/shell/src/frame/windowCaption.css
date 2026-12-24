@@ -1,0 +1,114 @@
+/* Windows only: the window buttons the shell draws because the window has no native frame (titlebar.rs, Frameless;
+   WindowCaption.tsx). Nothing here applies elsewhere: only that component makes these elements, and it puts `data-win-caption`
+   (they are shown), `data-win-maximized` and `--win-cap-h` (their height) on <html>. */
+
+/* ───────────── their room in the bar ───────────── */
+:root .shell.frameless .topband { padding-right: 0; }
+/* As wide as the three buttons, less what the bar already keeps off the window's edge (--card-gap), so the last control of the
+   bar stands one gap from Minimize. */
+.win-room { flex: none; align-self: stretch; width: calc(138px - var(--card-gap, 0px)); pointer-events: none; }
+:is(.pop-bar, .boot-drag) > .win-room { width: 138px; }
+/* Connecting, Host lost and the lock screen stand outside the shell, which sets the band's height: the same 48px, so the
+   buttons do not change size when the shell arrives. */
+:root[data-win-caption] .boot-drag { height: 48px; }
+/* A narrow pop-out: its name and title give way in an ellipsis, the title first, so nothing is pushed under the buttons. */
+:root[data-win-caption] .pop-bar > .app { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-win-caption] .pop-bar > .ttl { flex-shrink: 8; }
+:root[data-win-caption] .pop-bar > :is(.ico, .sep, .btn, .ib) { flex: none; }
+
+/* ───────────── the buttons ─────────────
+   In the window's very corner and its last pixel, so throwing the pointer at the corner hits Close. Above every scrim, menu,
+   sheet and dialog, as native ones are: the window can be minimised or closed whatever is open. */
+.win-caption { position: fixed; top: 0; right: 0; z-index: 10060; /* style-ok: above the kit's highest scrim (--z-modal-scrim, 10050), under the launch opening */
+  display: flex; height: var(--win-cap-h, 32px); color: var(--card-ink, var(--ink)); -webkit-app-region: no-drag; }
+/* A screen over the shell, Liquid Glass, a theme frame and the Agent panel's plane are not painted in the page's own colour. */
+.win-caption[data-cover], :root:is([data-material="liquid"], [data-frame]:not([data-frame="classic"])) .win-caption, :root:has(.shell > .main .panes > .pane[data-plane]) .win-caption { color: var(--ink); }
+.win-host[inert] { display: none; }
+.win-cap { width: 46px; height: 100%; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background-color: transparent; color: inherit; cursor: default;
+  transition: background-color var(--dur-enter) var(--ease), color var(--dur-enter) var(--ease); }
+/* The hover arrives at once and fades out, as on Windows. */
+.win-cap:is(:hover, :active) { transition: none; }
+.win-cap:hover { background-color: color-mix(in srgb, currentColor 9%, transparent); }
+.win-cap:hover:active { background-color: color-mix(in srgb, currentColor 16%, transparent); }
+.win-cap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.win-close:hover { background-color: #c42b1c; color: #fff; } /* style-ok: Windows' own Close red and its white glyph, in both themes */
+.win-close:hover:active { background-color: color-mix(in srgb, #c42b1c 90%, var(--ground-solid, var(--ground))); color: #fff; } /* style-ok: the same red, pressed */
+
+/* The glyphs: a line one screen pixel wide at every scale (two at 200 %), on whole pixels. */
+.win-gl { display: block; width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
+.win-gl-x { shape-rendering: geometricPrecision; stroke-width: 1.05; }
+@media (min-resolution: 1.2dppx) { .win-gl { width: 10.4px; height: 10.4px; stroke-width: .77; } }
+@media (min-resolution: 1.45dppx) { .win-gl { width: 10px; height: 10px; stroke-width: .6667; } .win-gl-x { stroke-width: .85; } }
+@media (min-resolution: 1.7dppx) { .win-gl { width: 10.2857px; height: 10.2857px; stroke-width: .5555; } .win-gl-x { stroke-width: .8; } }
+@media (min-resolution: 1.95dppx) { .win-gl { width: 10px; height: 10px; stroke-width: 1; } }
+
+/* Windows contrast themes: button colours at rest, the highlight pair under the pointer, Close included. */
+@media (forced-colors: active) {
+  .win-cap { forced-color-adjust: none; background-color: ButtonFace; color: ButtonText; transition: none; }
+  .win-cap:is(:hover, :active, :hover:active) { background-color: Highlight; color: HighlightText; }
+  .win-cap:focus-visible { outline-color: Highlight; }
+  .win-cap:is(:hover, :active):focus-visible { outline-color: HighlightText; }
+}
+
+/* ───────────── what else reaches the corner ─────────────
+   An overlay whose own Close would lie under the buttons starts below them. --traffic-clear is the kit's name for "the lowest an
+   overlay's top edge may be there" (tokens.css): dialogs, the launcher and the phone home read it. */
+:root[data-win-caption] { --win-cap-h: 48px; --traffic-clear: calc(var(--win-cap-h) + 8px); }
+:root[data-win-caption] .shell { --pal-traffic-top: var(--win-cap-h); }
+@media (min-width: 561px) { :root[data-win-caption] :is(.shell, .pop) > .mini-sheet { top: calc(var(--win-cap-h) + var(--sp-1)); } }
+:root[data-win-caption] .th-top { padding-right: calc(138px + var(--sp-3)); } /* style-ok: the three window buttons */
+:root[data-win-caption] .zd { padding-top: calc(var(--win-cap-h) + var(--sp-1)); }
+/* The microphone chip over the voice bar stands left of the bar's right-hand controls, which stand left of these. */
+:root[data-win-caption] .vi-mic { right: calc(var(--tb-right-w, 196px) + 138px + var(--sp-4)); }
+/* The lightbox and Voice's stage are dark in both themes. */
+:root:has(:is(.lightbox, .vi-host[data-box="stage"])) .win-caption { color: #fff; } /* style-ok: white on the always-dark lightbox scrim and voice stage, as their own words */
+
+/* ───────────── the window's own states ───────────── */
+/* Maximized: the page card runs to the screen's edges, with square corners there, like any maximized window. */
+:root[data-win-maximized] .shell { --card-gap: 0px; }
+:root[data-win-maximized] .shell::before { border-radius: var(--stage-r) 0 0 0; }
+:root[data-win-maximized] .shell > .main { --stage-r: 0px; }
+:root[data-win-maximized] .shell.nosb::before { border-radius: 0; }
+
+/* The band settled into its seam (labs.chromeond, chromeOnDemand.css): the buttons stand on a corner tab of the shell's plane. */
+:root:has(.shell[data-chrome="seam"]) .win-caption { height: 32px; background: var(--side); color: var(--ink); box-shadow: 0 1px 0 var(--hair); border-radius: 0 0 0 var(--r-lg); overflow: hidden; }
+
+/* The launcher strip is the sidebar alone: it starts below the buttons, which had gone with the band. */
+.shell.frameless[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet) { top: calc(var(--win-cap-h, 32px) + var(--sp-1)); }
+/* One view as the whole window: the buttons wait above the top edge and come with the way out (.skin-exit). */
+:root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption { transform: translateY(-100%); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); border-radius: 0 0 0 var(--r-lg); overflow: hidden; }
+.win-caption { transition: transform var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .win-caption { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .win-caption { transition: none; } }
+:root:has(:is(.skin-edge:hover, .skin-exit:hover, .skin-exit:focus-within)) .win-caption, :root:has(.shell[data-stage="full-skin"][data-skin="view"]) .win-caption:hover { transform: none; }
+
+/* ───────────── the theme frames (frames/<name>/) ─────────────
+   They draw no top band, so the room is a title bar of its own: 32px above the stage, from the frame's column to the window's
+   edge. Its bare ground drags the window (windowDrag.ts). */
+:root[data-frame]:not([data-frame="classic"])[data-win-caption] .shell > .win-room {
+  position: absolute; z-index: 4; /* style-ok: over the stage's top edge, under a frame's own column (5) */
+  top: 0; right: 0; left: var(--frame-left, 0px); width: auto; height: 32px; pointer-events: auto;
+}
+:root:is([data-frame="ruler"], [data-frame="leaf"], [data-frame="wall"], [data-frame="poster"], [data-frame="island"], [data-frame="dial"])[data-frame][data-win-caption] { --frame-top: 32px; }
+/* Night's strip, Tint's strips and Matte's window row are title bars already: the buttons end them, as tall as they are. */
+:root:is([data-frame="lamp"], [data-frame="tint"], [data-frame="sheet"])[data-frame][data-win-caption] .shell > .win-room { left: auto; width: 138px; pointer-events: none; }
+:root[data-frame="lamp"][data-frame][data-win-caption] .shell > .win-room { height: var(--lamp-strip); }
+:root[data-frame="lamp"][data-win-caption] .lamp-strip { padding-right: calc(138px + var(--sp-2)); } /* style-ok: the three window buttons */
+:root[data-frame="tint"][data-frame][data-win-caption] .shell > .win-room { height: var(--tint-bar); }
+:root[data-frame="tint"][data-win-caption] :is(.panes > .pane[data-pos="last"], .panes[data-cols="1"] > .pane:not([data-dock])) .tint-strip { padding-right: 134px; } /* style-ok: the three window buttons less the stage's 8px, and a gap */
+:root[data-frame="tint"][data-win-caption] .pane-switch { padding-right: 134px; } /* style-ok: as above */
+:root[data-frame="sheet"][data-win-caption] { --mt-top: 36px; }
+:root[data-frame="sheet"][data-frame][data-win-caption] .shell > .win-room, :root[data-frame="sheet"][data-win-caption] .shell .mt-winrow { height: var(--mt-top); }
+/* Shapes' wall is ultramarine to the window's edge in both modes, so the glyphs on it are white. */
+:root[data-frame="wall"][data-win-caption]:not(:has(.th-desk)) .win-caption:not([data-cover]) { color: var(--wall-key-ink); }
+/* Poster's narrow field is the bar: its name and Lists key end before the buttons. */
+@media (max-width: 720px) {
+  :root[data-frame="poster"][data-frame][data-win-caption] { --frame-top: calc(12px + max(var(--po-tap), var(--po-name) * .86) + 12px + var(--po-tap)); }
+  :root[data-frame="poster"][data-win-caption] .po-head { margin-right: 126px; } /* style-ok: the three window buttons less the field's own padding, and a gap */
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="1"]) .win-caption:not([data-cover]) { color: var(--x-k1); }
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="2"]) .win-caption:not([data-cover]) { color: var(--x-k2); }
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="3"]) .win-caption:not([data-cover]) { color: var(--x-k3); }
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="4"]) .win-caption:not([data-cover]) { color: var(--x-k4); }
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="5"]) .win-caption:not([data-cover]) { color: var(--x-k5); }
+  :root[data-frame="poster"][data-win-caption]:has(.po-field[data-pair="6"]) .win-caption:not([data-cover]) { color: var(--x-k6); }
+}

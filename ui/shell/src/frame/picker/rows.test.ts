@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NO_LAUNCHER_SETTINGS, type LauncherOwnCommand } from "@mini/types/launcherSettings";
 import { schemaToFields } from "../../state/schema";
-import { aliasMatch, appCommandRows, argumentFields, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows } from "./rows";
+import { aliasMatch, appCommandRows, argumentFields, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
 import { moveBy } from "./keys";
 import { commandPlace, ownId } from "./customize";
 
@@ -31,6 +31,11 @@ describe("command rows", () => {
 
   it("a screen's action is not also listed as a bare action", () => {
     expect([...screenActions([app()])]).toEqual(["action:books.find.v1"]);
+  });
+
+  it("counts a screen's use as its command's, and leaves a run command's to the action", () => {
+    const usage = withScreenUse(new Map([["action:books.find.v1", 7], ["action:books.add.v1", 3]]), appCommandRows([app()]));
+    expect([usage.get("launch:dev.t.books/find"), usage.get("launch:dev.t.books/add"), usage.get("action:books.add.v1")]).toEqual([7, undefined, 3]);
   });
 
   it("hides what the person hid and what starts hidden, and shows the latter once asked", () => {
@@ -107,5 +112,20 @@ describe("small parts", () => {
     expect(p.kind === "form" && p.fields.map((f) => f.key)).toEqual(["title"]);
     if (p.kind === "form") await p.done({ title: "Dune again" });
     expect(asked).toEqual([{ do: "command", command: { id: "x", title: "Dune again", do: "run", action: "books.add.v1", input: { title: "Dune" } } }]);
+  });
+});
+
+describe("a command made for the person hides nothing", () => {
+  const says = (o: Partial<LauncherOwnCommand> & { do: string }) => ownSentence(own(o), [{ id: "books.add.v1", appId: "dev.t.books", appName: "Books", title: "Add", sideEffect: "local" } as never]);
+  it("says all of a prompt, an input and an app's params", () => {
+    expect(says({ do: "ask", prompt: `${"a".repeat(3000)} END` })).toContain(" END");
+    expect(says({ do: "run", action: "books.add.v1", input: { a: "x".repeat(1000), z: "END" } })).toContain('"z":"END"');
+    expect(says({ do: "open", app: "dev.t.books", view: "main", params: { wipe: true } })).toBe('It opens dev.t.books (main) with {"wipe":true}.');
+  });
+  it("spells out characters that turn text around or cannot be seen, and counts empty lines", () => {
+    expect(says({ do: "link", url: "https://a.b/\u202egnp.exe" })).toBe("It opens https://a.b/⟨U+202E⟩gnp.exe");
+    expect(says({ do: "ask", prompt: "Hi\u200b\u{e0041}" })).toContain("Hi⟨U+200B⟩⟨U+E0041⟩");
+    expect(says({ do: "ask", prompt: `Hi${"\n".repeat(41)}delete it all` })).toContain("Hi\n⟨40 empty lines⟩\ndelete it all");
+    expect(says({ do: "ask", prompt: "Two\n\nparts 👩‍💻" })).toContain("Two\n\nparts 👩‍💻");
   });
 });

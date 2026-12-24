@@ -77,7 +77,7 @@ const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 };
-const sheet = () => must(root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]'), "the Bot Studio sheet");
+const sheet = () => must(root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]'), "the Bot Studio sheet");
 const btn = (text: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
 /** Save on the Automation tab: what was added, removed or switched there is written only now. */
@@ -167,7 +167,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     const Head = () => { const s = useCtl(c); return s.conv ? <BotHeader c={c} s={s} conv={s.conv} onEdit={() => {}} /> : null; };
     await act(() => render(<Head />, root));
     await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
-    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open Bot Studio")?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open bot settings")?.click(); });
     expect(c.state).toMatchObject({ studioOpen: true, studioBotId: id, studioTab: "overview" });
     expect(sheet().querySelector(".bs-studio")).not.toBeNull();
     await act(() => render(null, root));
@@ -229,7 +229,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await show(c);
     const p = panel("triggers");
     const how = p.querySelector<HTMLElement>('[role="tablist"][aria-label="How often"]')!;
-    expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Every N", "Daily", "Weekdays", "Custom days"]);
+    expect([...how.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Repeating", "Daily", "Weekdays", "Custom days"]);
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Weekdays at 09:00");
     await act(() => { btn("Custom days", how)!.click(); });
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Mon, Wed and Fri at 09:00");
@@ -245,7 +245,7 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     expect(invoked.find((x) => x.action === "recipes.routine.create.v1")!.input).toMatchObject({ conversationId: id, label: "Scout", prompt: "Triage the board", daily: "08:30", weekdays: true, mode: "ask" });
     expect(p.textContent).toContain("Schedule created: Weekdays at 08:30.");
     // an interval, and a draft that is not a schedule
-    await act(() => { btn("Every N", how)!.click(); });
+    await act(() => { btn("Repeating", how)!.click(); });
     expect(p.querySelector(".bs-preview-card")!.textContent).toContain("Every 30 minutes");
     await type(byLabel<HTMLInputElement>("Every")!, "0");
     expect(btn("Create schedule")!.disabled).toBe(true);

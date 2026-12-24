@@ -195,16 +195,33 @@ describe("AGT-11 · 7-day use", () => {
     expect(sevenDayUse([1, 0, 0, 0, 0, 0, 3].map((n, i) => day(String(i), n)))).toBe(19);
   });
 
-  it("shows in the header with running and queued, from the data the bars draw", async () => {
+  it("shows in the header, from the data the bars draw", async () => {
     const { c } = await setup();
     await c.store.saveRun(run("r1"));
     await c.store.saveRun(run("r2"));
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(c.state.tasks.loaded).toBe(true));
     const head = need(root.querySelector(".tasks-head"), "header");
-    expect(head.textContent).toContain(`Running 0 · queued 0 · 7-day use ${sevenDayUse(c.state.tasks.days)}%`);
+    expect(head.textContent).toContain(`7-day use ${sevenDayUse(c.state.tasks.days)}%`);
+    // Nothing runs or waits, so the header does not count them.
+    expect(head.textContent).not.toMatch(/Running|queued/i);
     // Two runs today and nothing on the other six days: today's bar is the only full one.
     expect(head.textContent).toContain("7-day use 14%");
+  });
+});
+
+describe("a week with no runs", () => {
+  it("says so in a line; the chart comes with the first run", async () => {
+    const { c } = await setup();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(c.state.tasks.loaded).toBe(true));
+    const week = () => need(root.querySelector('[aria-labelledby="tasks-last-7"]'), "week");
+    expect(week().textContent).toContain("No runs in this time.");
+    expect(week().querySelector(".tasks-days")).toBeNull();
+    await c.store.saveRun(run("r1"));
+    await act(() => c.refreshTasks());
+    await until(() => expect(week().querySelector(".tasks-days")).not.toBeNull());
+    expect(week().textContent).toContain("1 run");
   });
 });
 
@@ -255,7 +272,7 @@ describe("Tasks count read evidence", () => {
         expect(slots.running).toBe(0);
         expect(progress()?.textContent).not.toContain("A local run slot is in use");
         if (scenario === "no active run listed") {
-          expect(head()).toContain("Running 0");
+          expect(head()).toBe("TasksNew chat");
           expect(progress()?.textContent).toContain("Nothing is running");
         }
         if (scenario === "shared queue unavailable") expect(progress()?.textContent).toContain("The shared queue couldn’t be checked.");
@@ -287,7 +304,7 @@ describe("Tasks count read evidence", () => {
       expect(usage()).toBeNull();
       await act(async () => { complete([]); await pending; });
       await until(() => expect(c.state.tasks.loaded).toBe(true));
-      expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+      expect(head()).toBe("TasksNew chat");
       expect(root.textContent).toContain("Nothing is running");
       expect(read).toHaveBeenCalledTimes(1);
       expect(invoked).not.toHaveBeenCalled();
@@ -318,7 +335,7 @@ describe("Tasks count read evidence", () => {
       expectNoCurrentTotals();
     } finally { await act(async () => { finish([]); await pending; }); }
     await until(() => expect(c.state.tasks.loaded).toBe(true));
-    expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+    expect(head()).toBe("TasksNew chat");
     expect(root.textContent).toContain("Nothing is running");
     expect(root.textContent).not.toContain("Couldn’t load tasks");
     expect(read).toHaveBeenCalledTimes(2);
@@ -334,7 +351,7 @@ describe("Tasks count read evidence", () => {
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain(saved.title));
     const row = rowWith(saved.title);
-    const trace = need(btn("Trace", row), "existing Trace control");
+    const trace = need(btn("See steps", row), "existing Trace control");
     expect(root.textContent).toContain("Nothing is running");
     expect(usage()?.textContent).toContain("Last 7 days");
     expect(usage()?.textContent).toContain("1 run · 10 tokens");
@@ -344,7 +361,7 @@ describe("Tasks count read evidence", () => {
     expect(head()).toContain("Current task totals unavailable");
     expectNoCurrentTotals();
     expect(rowWith(saved.title)).toBe(row);
-    expect(btn("Trace", row)).toBe(trace);
+    expect(btn("See steps", row)).toBe(trace);
     expect(usage()?.querySelector("h2")?.textContent).toBe("Last loaded 7-day usage");
     expect(usage()?.textContent).toContain("1 run · 10 tokens");
     expect(root.textContent).toContain("Showing the last loaded list.");
@@ -353,7 +370,7 @@ describe("Tasks count read evidence", () => {
     await click(btn("Retry", root));
     await until(() => expect(root.textContent).not.toContain(saved.title));
     expect(usage()?.querySelector("h2")?.textContent).toBe("Last 7 days");
-    expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
+    expect(head()).toBe("TasksNew chat");
     expect(root.textContent).toContain("Nothing is running");
     expect(read).toHaveBeenCalledTimes(3);
     expect(invoked).not.toHaveBeenCalled();
@@ -391,7 +408,7 @@ describe("reading the shared Tasks queue", () => {
     });
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain("Completed in this pane"));
-    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 here, shared count unavailable");
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("Queued 0 here, shared count unavailable");
     expect(root.textContent).toContain("Couldn’t read the shared queue.");
     expect(root.textContent).not.toContain("Showing its last loaded entries.");
     const inProgress = root.querySelector('[aria-labelledby="tasks-in-progress"]');
@@ -401,7 +418,7 @@ describe("reading the shared Tasks queue", () => {
     unavailable = false;
     await click(btn("Retry shared queue", root));
     await until(() => expect(root.textContent).toContain("Teammate’s waiting report"));
-    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 1 ·");
+    expect(root.querySelector(".tasks-head")?.textContent).toContain("Queued 1 ·");
     expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
     expect(inProgress?.textContent).not.toContain("The shared queue couldn’t be checked.");
     expect(inProgress?.textContent).not.toContain("Nothing is running");
@@ -445,10 +462,10 @@ describe("reading the shared Tasks queue", () => {
       expect(root.textContent).toContain("Last confirmed peer run");
       expect(root.textContent).toContain("Showing its last loaded entries.");
       expect(root.textContent).not.toContain("Nothing is running");
-      expect(root.querySelector(".tasks-head")?.textContent).not.toContain("queued 0 ·");
+      expect(root.querySelector(".tasks-head")?.textContent).not.toBe("TasksNew chat");
     } finally { await act(async () => { finish(); await pending; }); }
     await until(() => expect(root.textContent).not.toContain("Last confirmed peer run"));
-    expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 ·");
+    expect(root.querySelector(".tasks-head")?.textContent).toBe("TasksNew chat");
     expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
     expect(await get(K.queued)).toBeUndefined();
     expect(streams()).toBe(0);
@@ -646,7 +663,7 @@ describe("AGT-11 · Remove a queued run", () => {
     const row = rowWith("Weekly report");
     expect(row.textContent).toContain("in another Agent pane");
     expect(btn("Remove", row)).toBeUndefined();
-    expect(need(root.querySelector(".tasks-head"), "header").textContent).toContain("queued 1");
+    expect(need(root.querySelector(".tasks-head"), "header").textContent).toContain("Queued 1");
   });
 });
 
@@ -719,7 +736,7 @@ describe("AGT-11 · open a task's run in a pane", () => {
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(root.textContent).toContain("Tidy Downloads"));
     const row = rowWith("Tidy Downloads");
-    await click(btn("Trace", row));
+    await click(btn("See steps", row));
     expect(views.at(-1)).toEqual({ view: "run", params: { runId: "r_done" }, slot: "pane", undoName: "Tidy Downloads" });
   });
 });

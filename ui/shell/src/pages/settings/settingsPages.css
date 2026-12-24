@@ -1,0 +1,96 @@
+/* Settings pages that need a line or two of their own beyond the shared rows and cards (settingsUi.css). Tokens only. */
+
+/* Nothing here yet (SettingsNone.tsx): one quiet row under the row that adds the first one. */
+.set-none { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.set-none-i { flex: none; display: flex; color: var(--muted); }
+.set-none-tx { min-width: 0; }
+.set-none-t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.set-none-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: break-word; }
+
+/* A command in a box: its one line sits level with Copy. */
+.set-code pre { align-self: center; }
+
+/* A table inside a card keeps the card's own edges: no header band floating in the middle of it. */
+.set-table { padding: var(--sp-1) 0 var(--sp-2); }
+.set-table[data-empty] { padding: var(--sp-3) 0; }
+.set-list { padding: var(--sp-1) 0 var(--sp-35); }
+:is(.set-table, .set-list) .tbl th { background: transparent; }
+:is(.set-table, .set-list) .tbl td { vertical-align: middle; }
+:is(.set-table, .set-list) .tbl :is(th, td):first-child { padding-left: 0; }
+:is(.set-table, .set-list) .tbl :is(th, td):last-child { padding-right: 0; }
+
+/* Tools for the agent: a long command gives way first, so a server's button stays in the card. */
+.mcp-list .tbl td:first-child { max-width: 158px; }
+.mcp-list .tbl td:first-child .muted { overflow: hidden; text-overflow: ellipsis; }
+
+/* A table row's button and its More menu, on one line at the end of the row. */
+.set-row-acts { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+
+/* Two buttons at the end of a row; they wrap together, under the words. */
+.set-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* Browser engine: each engine is a part of its card, divided by a hairline, not a card in a card. */
+.eng-list { display: flex; flex-direction: column; padding: var(--sp-1) 0 var(--sp-05); }
+.eng-row { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-35) 0; border-top: 1px solid var(--hair); }
+.eng-row:first-child { border-top: 0; }
+
+/* Accounts: an organisation and its workspaces. The hairlines start where the names start. */
+.acct-org { padding: var(--sp-3) 0 var(--sp-2); border-top: 1px solid var(--hair); }
+.acct-org-head { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.acct-ws { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); margin-left: 30px; /* style-ok: the organisation mark (22px) and its gap */ padding: var(--sp-15) 0; border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+
+/* Vault: a label and its value share one line height, so they line up beside an icon button too. */
+.vault-kv > div:first-child { align-items: start; }
+.vault-kv > div:first-child > span { min-height: var(--hit-sm); display: flex; align-items: center; }
+.vault-hides { font-size: var(--fs-sm); }
+.vault-hides-soon { color: var(--ink); }
+.vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
+/* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
+.vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
+.vault-found { font-size: var(--fs-sm); }
+.vault-switch .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.vault-switch .mini-seg::-webkit-scrollbar { display: none; }
+.vault-n { color: var(--muted); font-weight: var(--fw-regular); }
+/* A new item's password: long ones stop before the eye at the end of the field, and the maker sits right under it. */
+.vault-new-secret { display: flex; flex-direction: column; gap: var(--sp-2); }
+.vault-new-secret .inp { padding-inline-end: calc(var(--icon-hit) + var(--sp-3)); }
+.vault-make { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.vault-make-said { font-size: var(--fs-sm); }
+
+/* About: the mark sits beside the page title, which the layout draws just above this row. */
+.set-lead .about-mark { margin: calc(-1 * var(--sp-8)) 0 0; }
+
+/* About: a hairline between packages, as between any two rows. */
+.lic-row { border-top: 1px solid var(--hair); }
+/* A package's line opens its licence: the wash reaches a step past the words, which stay on the card's edge. */
+.lic-hit { display: flex; align-items: baseline; gap: var(--sp-25); box-sizing: border-box; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.lic-hit:hover { background: var(--hover); }
+.lic-hit:active { background: var(--press); }
+
+/* Remote access: what a quick tunnel cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
+.relay-kind-note { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.relay-link-how { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); }
+.relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+
+/* Channels: a platform that is not set up is one row; its form opens under it. */
+.chan-add { border-top: 1px solid var(--hair); }
+.set-group-head + .chan-add { border-top: 0; }
+.set-layout .chan-add details > summary { gap: var(--sp-4); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-3) var(--sp-2); color: inherit; font-weight: var(--fw-regular); }
+.set-layout .chan-add details > summary::before { content: none; }
+.chan-add .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chan-add .ti { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.chan-add .su { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
+.chan-add summary:hover .chan-open { background: var(--sel); }
+.chan-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) 0 var(--sp-4); }
+@media (forced-colors: active) { .relay-save { border: 1px solid CanvasText; } }
+
+/* Find more assistants: the search and how many match, over the rows; the rest of a long list is one press away. */
+.acp-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
+.acp-count { font-size: var(--fs-sm); }
+.acp-count:empty { display: none; }
+.acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+
+/* Models: what is under "Models and usage" reads as notes under its fold, not as the browser's paragraphs and list. */
+.mdl-use > :is(p, ul) { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.mdl-use > ul { padding: 0 0 0 var(--sp-5); font-variant-numeric: tabular-nums; }
+.mdl-use > strong { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }

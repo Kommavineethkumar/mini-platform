@@ -1,5 +1,6 @@
 // The files a run made (DC3): so that deleting the chat can remove them too. Only what the run created is ever removed:
 // an action that replaced something that was already there is listed, never deleted.
+import { pathName } from "@mini/kit/src/nativePath";
 import type { ActionInfo, FileRecord } from "./types";
 
 const MAX_FILES = 50;
@@ -25,7 +26,7 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
     const path = str(out.path) ?? writePath(action.id, input);
     if (!path) return undefined;
     const bytes = typeof out.bytes === "number" && Number.isSafeInteger(out.bytes) && out.bytes >= 0 ? out.bytes : undefined;
-    return { action: action.id, app: action.appId, path, title: path.split("/").pop() || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
+    return { action: action.id, app: action.appId, path, title: pathName(path) || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
   }
   const m = /^(.+)\.create\.v1$/.exec(action.id);
   if (!m) return undefined;

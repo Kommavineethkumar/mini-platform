@@ -59,7 +59,7 @@ beforeEach(async () => {
   for (const f of FILES) await click(`.trow[title="${f}"]`);
   for (const d of DIRS) await click(`.trow[title="${d}"]`);
   await vi.waitFor(() => {
-    for (const f of FILES) expect(root.querySelector(`[role="tab"][title="${f}"]`)).toBeTruthy();
+    for (const f of FILES) expect(root.querySelector(`.tab[title="${f}"]`)).toBeTruthy();
     for (const d of DIRS) expect(root.querySelector(`.trow[title="${d}/${d}-x.txt"]`)).toBeTruthy();
   });
   vi.clearAllMocks(); setupDisk(); mocks.treeRenders = 0;

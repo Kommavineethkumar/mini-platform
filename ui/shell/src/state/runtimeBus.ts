@@ -8,6 +8,8 @@
 //   desktop → source  __MINI_SHELL__.runtimeSent({nonce, accepted, reason?})
 //   any → desktop     {type:"runtime.views", views} · {type:"runtime.focus", windowId} · {type:"runtime.pull", windowId, edge}
 //   desktop → shell   __MINI_SHELL__.runtimeSendAll({to, edge})      (the other side of a pull)
+//   any → desktop     {type:"runtime.showTab", windowId, id}         (after a focus: a Browser tab whose page that window holds)
+//   desktop → shell   __MINI_SHELL__.runtimeShowTab({id})
 // Kin round two hundred and thirty-four: between browser windows only, `{t:"showTab", to, tab:{view, id}}` asks the window
 // that holds a Browser view to bring one of its tabs to the front (`showTab`, ids only); the desktop's IPC has no such message.
 // Kin round two hundred and sixty-seven: between browser windows only, `{t:"kinMoved", moves, to?}` tells the other windows
@@ -66,6 +68,11 @@ export interface RuntimeBus {
   peers: ReadonlySignal<RuntimePeer[]>;
   focus(windowId: string): void;
   /**
+   * A tab was pressed in this window's sidebar and window `windowId` holds its page: that window puts it in front, as a press on
+   * the row there would (frame/sidebar/tabFromWindow.ts). By the row's id alone. A bus that talks to nobody has none.
+   */
+  pressTab?(windowId: string, id: string): void;
+  /**
    * Kin round two hundred and thirty-four: ask `windowId` to bring the tab `tab` to the front in the Browser view that holds
    * it. Only where windows can tell each other (browser windows); the desktop's IPC carries a window id alone, so its bus and
    * a bus that talks to nobody have none.
@@ -102,13 +109,14 @@ const NO_ANSWER = "The other window did not answer. Nothing was moved.";
 const plain = (s: string): boolean => { for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 32 || c === 127) return false; } return true; };
 /** The longest tab row id kept (the host refuses a sidebar row id longer than 200). */
 const TAB_ID_MAX = 200;
+const rowIdOk = (id: unknown): id is string => typeof id === "string" && !!id && id.length <= TAB_ID_MAX && plain(id);
 /** Kin round two hundred and thirty-four: a `showTab` ask's tab, checked (a view id as peers tell it, a row id of 1–200 plain characters), or null. */
 export function parseShowTab(raw: unknown): ShowTab | null {
   if (!isObj(raw)) return null;
   const view = viewIdOf(raw.view);
   const id = raw.id;
   if (!view || !plain(view)) return null;
-  if (typeof id !== "string" || !id || id.length > TAB_ID_MAX || !plain(id)) return null;
+  if (!rowIdOk(id)) return null;
   return { view, id };
 }
 
@@ -176,6 +184,7 @@ export interface DesktopBus extends RuntimeBus {
   /** `__MINI_SHELL__.runtimeAbsorb` */ receiveAbsorb(raw: unknown): boolean;
   /** `__MINI_SHELL__.runtimeSent` */ receiveSent(raw: unknown): boolean;
   /** `__MINI_SHELL__.runtimeSendAll` */ receiveSendAll(raw: unknown): boolean;
+  /** `__MINI_SHELL__.runtimeShowTab` */ receiveShowTab(raw: unknown): boolean;
   /** The windows push changed. */ windows(list: readonly PopInfo[], meta: WindowsMeta): void;
 }
 
@@ -204,6 +213,7 @@ export function createDesktopBus(o: { self: string; post: (m: Record<string, unk
     send: (m) => c.ask((nonce) => tell({ type: "runtime.send", to: m.to, edge: m.edge, nonce, views: m.views, closeSource: false })),
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => tell({ type: "runtime.focus", windowId }),
+    pressTab: (windowId, id) => { if (rowIdOk(id)) tell({ type: "runtime.showTab", windowId, id }); },
     pull: (windowId, e = "auto") => tell({ type: "runtime.pull", windowId, edge: e }),
     publish(info) {
       // The main window is not a row of the desktop's list; only runtime windows report their views.
@@ -222,6 +232,12 @@ export function createDesktopBus(o: { self: string; post: (m: Record<string, unk
     },
     receiveSent: c.answer,
     receiveSendAll: c.askAll,
+    receiveShowTab(raw) {
+      const id = isObj(raw) ? raw.id : undefined;
+      if (!rowIdOk(id)) return false;
+      pressTabHere(id);
+      return true;
+    },
     windows(list, meta) { peers.value = peersFromWindows(list, meta, o.self); },
     close: c.drop,
   };
@@ -244,6 +260,7 @@ export interface BrowserEnv {
   magnet?: (raw: unknown) => void;
   /** Kin round two hundred and thirty-four: where another window's ask to bring a tab to the front goes, already checked. */
   showTab?: (t: ShowTab) => void;
+  pressTab?: (id: string) => void;
   /** Kin round two hundred and sixty-seven: where another window's renames go, already checked. */
   kinMoved?: (moves: KinMovedWord[]) => void;
   /** Kin round two hundred and sixty-seven: another window (`from`) asked for the renames this one heard. */
@@ -312,6 +329,9 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
         if (t) { try { env.showTab?.(t); } catch (e) { console.warn("[mini] showTab failed", e); } }
         break;
       }
+      case "pressTab":
+        if (mine && rowIdOk(m.id)) { try { env.pressTab?.(m.id); } catch (e) { console.warn("[mini] pressTab failed", e); } }
+        break;
       case "kinMoved": {
         // To every window, or only the one that asked.
         if (m.to !== undefined && !mine) break;
@@ -424,6 +444,7 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
     },
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => say({ t: "focus", to: resolve(windowId) }),
+    pressTab: (windowId, id) => { if (rowIdOk(id)) say({ t: "pressTab", to: resolve(windowId), id }); },
     showTab: (windowId, tab) => { const t = parseShowTab(tab); if (t) say({ t: "showTab", to: resolve(windowId), tab: t }); },
     kinMoved(moves, to) {
       const checked = parseKinMoved(moves);
@@ -451,6 +472,9 @@ export const browserSelf = `browser:${Math.random().toString(36).slice(2, 10)}${
 export const selfWindowId = () => desktopWindowId() ?? browserSelf;
 
 let current: RuntimeBus | null = null;
+let pressTabHere: (id: string) => void = () => {};
+/** Set what this window does when a tab whose page it holds is pressed in another window's sidebar. */
+export function setPressTabHandler(fn: (id: string) => void): void { pressTabHere = fn; }
 /** Kin round two hundred and thirty-four: what this window does with another window's `showTab` ask (frame/sidebar/kinShowTab.ts). */
 let showTabHere: (t: ShowTab) => void = () => {};
 /** Set what this window does with another window's ask to bring a tab to the front. Reads nothing; the handler checks the lab. */
@@ -486,6 +510,7 @@ export function runtimeBus(): RuntimeBus {
     raise: () => { try { window.focus(); } catch { /* the browser said no */ } },
     magnet: receiveMagnet,
     showTab: (t) => showTabHere(t),
+    pressTab: (id) => pressTabHere(id),
     kinMoved: kinMovedHeardHere,
     kinMovedAsk: kinMovedAskedHere,
   });
@@ -496,9 +521,10 @@ export function runtimeBus(): RuntimeBus {
 /** This window's bus if one was made already, else null; never makes one (Kin round two hundred and sixty-seven). */
 export const existingRuntimeBus = (): RuntimeBus | null => current;
 
-/** The desktop's calls (`__MINI_SHELL__.runtimeAbsorb` / `runtimeSent` / `runtimeSendAll`). False when not on the desktop. */
+/** The desktop's calls (`__MINI_SHELL__.runtimeAbsorb` / `runtimeSent` / `runtimeSendAll` / `runtimeShowTab`). False when not on the desktop. */
 export const receiveRuntimeAbsorb = (raw: unknown): boolean => { runtimeBus(); return desktop?.receiveAbsorb(raw) ?? false; };
 export const receiveRuntimeSent = (raw: unknown): boolean => { runtimeBus(); return desktop?.receiveSent(raw) ?? false; };
 export const receiveRuntimeSendAll = (raw: unknown): boolean => { runtimeBus(); return desktop?.receiveSendAll(raw) ?? false; };
+export const receiveRuntimeShowTab = (raw: unknown): boolean => { runtimeBus(); return desktop?.receiveShowTab(raw) ?? false; };
 /** Tests: forget the bus. */
 export function resetRuntimeBus(next: RuntimeBus | null = null) { current?.close(); current = next; desktop = null; }

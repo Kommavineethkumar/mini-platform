@@ -53,7 +53,7 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     when: "See what changed (status, diff, log) before and after editing files, and commit when the person asks. Never commit unasked.",
     tools: ["platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.commit.v1"],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
-    build: '{"id":"host.git","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.git","status"|"diff"|"log"|"branches"|"stage"|"commit"|…,{repo?,…}).',
+    build: '{"id":"host.git","roots":["${workspace}"],"mode":"r"|"rw","reason":"…"}; ctx.cap("host.git","status"|"diff"|"log"|"show"|"blame"|"branches"|"stage"|"commit"|…,{repo?,…}).',
   },
   "host.pty": {
     id: "host.pty", title: "Terminal", does: "Interactive terminal sessions a person can watch and type into.",
@@ -112,8 +112,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
-    when: "Organisation data (people, approvals, shared tasks). Agents reach it through the apps that use it (Team board, Check-in, Portal).",
-    tools: ["teamboard.*", "checkin.*", "portal.*"],
+    when: "Organisation data (people, approvals, shared tasks), and what the team keeps on its shelf and says about its items. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools.",
+    tools: ["platform.team.items.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {

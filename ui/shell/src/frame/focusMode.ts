@@ -2,6 +2,7 @@
 // stays visible); "Peek at sidebar" shows it temporarily, moves focus into it, and Escape (or closing it) puts focus back
 // where it was. The sidebar sheet itself (Sidebar.tsx) already takes focus on open and closes on Escape.
 import { effect } from "@preact/signals";
+import { isApplePlatform } from "@mini/kit";
 import { announce } from "../state/announce";
 import { isRuntimeWindow, sidebarHidden, sidebarSheet } from "../state/store";
 import { layoutMode } from "../state/layoutMode";
@@ -17,7 +18,7 @@ export function toggleFocusMode(): void {
   const on = !sidebarHidden.value;
   sidebarHidden.value = on;
   sidebarSheet.value = false;
-  announce(on ? "Focus mode on. Sidebar hidden. Press Command Option Backslash to peek at it." : "Focus mode off. Sidebar shown.");
+  announce(on ? `Focus mode on. Sidebar hidden. Press ${isApplePlatform() ? "Command Option" : "Control Alt"} Backslash to peek at it.` : "Focus mode off. Sidebar shown.");
 }
 
 let origin: HTMLElement | null = null;

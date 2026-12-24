@@ -41,3 +41,15 @@ export function watchShortcut(toDesktop: (msg: Record<string, unknown>) => void,
 export const ISLAND_ITEM_ID = "island-host";
 /** Id of Voice's session frame: the one place that holds the microphone and the voice session. */
 export const SESSION_ITEM_ID = "voice-session-host";
+
+/** Where this device keeps that it was told once that its desktop has no system-wide shortcuts. */
+export const NO_SYSTEM_KEYS_TOLD = "mini.voice.noSystemKeysTold";
+
+/** True the first time on this device for `key`, and never again. Where nothing can be kept, it is always the first time. */
+export function firstTimeHere(key: string): boolean {
+  try {
+    if (localStorage.getItem(key)) return false;
+    localStorage.setItem(key, "1");
+  } catch { /* storage is off: say it */ }
+  return true;
+}

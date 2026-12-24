@@ -1,0 +1,130 @@
+// @vitest-environment happy-dom
+// Vault without a mouse: one Tab stop in the list, focus that follows what opens and closes, and typed work Escape keeps.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { App } from "../src/main";
+
+const mock = vi.hoisted(() => ({ items: [] as { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean }[], create: vi.fn(), remove: vi.fn(), totp: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  ready: () => Promise.resolve(),
+  on: () => () => {},
+  ui: { setTitle: () => {} },
+  vault: {
+    listStatus: () => Promise.resolve({ items: mock.items, locked: false }),
+    create: (...args: unknown[]) => mock.create(...args),
+    delete: (...args: unknown[]) => mock.remove(...args),
+    totpCode: (...args: unknown[]) => mock.totp(...args),
+  },
+} }));
+
+const host = document.createElement("div");
+document.body.append(host);
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+const need = <T,>(value: T | null | undefined, what: string): T => { if (!value) throw new Error(`no ${what}`); return value; };
+const named = (name: string) => need([...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name), name);
+/** Focus a control and press it, as Enter does. */
+const press = async (el: HTMLElement) => { await act(async () => { el.focus(); el.click(); }); await settle(); };
+const key = async (name: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+  await act(async () => { need(document.activeElement, "focus").dispatchEvent(event); });
+  await settle();
+  return event;
+};
+const focused = () => document.activeElement as HTMLElement;
+const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".item")];
+
+beforeEach(async () => {
+  localStorage.clear();
+  mock.items = ["Bank", "Chat", "Docs", "Mail"].map(name => ({ id: name, kind: "login", name, site: `https://${name.toLowerCase()}.example`, username: "ava", hasTotp: name === "Mail" }));
+  mock.create.mockReset(); mock.remove.mockReset(); mock.totp.mockReset();
+  mock.create.mockImplementation(async (item: { kind: string; name: string }) => { const made = { id: "made", kind: item.kind, name: item.name, hasTotp: false }; mock.items = [...mock.items, made]; return made; });
+  mock.remove.mockImplementation(async (id: string) => { mock.items = mock.items.filter(item => item.id !== id); return { ok: true, id }; });
+  mock.totp.mockResolvedValue({ code: "123456", digits: 6, period: 30, secondsRemaining: 20 });
+  await act(async () => render(<App />, host));
+  await settle();
+});
+afterEach(() => { act(() => { render(null, host); }); });
+
+it("makes the item list one Tab stop that arrows, Home and End walk", async () => {
+  expect(rows().map(row => row.tabIndex)).toEqual([0, -1, -1, -1]);
+  rows()[0]?.focus();
+  expect((await key("ArrowDown")).defaultPrevented).toBe(true);
+  expect(focused()).toBe(rows()[1]);
+  await key("End");
+  expect(focused()).toBe(rows()[3]);
+  expect(rows().map(row => row.tabIndex)).toEqual([-1, -1, -1, 0]);
+  await key("Home");
+  expect(focused()).toBe(rows()[0]);
+  expect((await key("ArrowDown", { metaKey: true })).defaultPrevented).toBe(false);
+  expect(focused()).toBe(rows()[0]);
+});
+
+it("opens the new item form on its first field and hands focus back when it closes", async () => {
+  await press(named("New item"));
+  expect(focused().closest("label")?.textContent).toContain("Name");
+  await press(named("Close new item form"));
+  expect(focused()).toBe(named("New item"));
+});
+
+it("moves into the import and export cards and back to More", async () => {
+  for (const [row, inside, close] of [["Import logins…", "input[type=file]", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
+    await press(named("More"));
+    await press(named(row));
+    expect(focused().matches(inside)).toBe(true);
+    await press(named(close));
+    expect(focused()).toBe(named("More"));
+  }
+});
+
+it("asks once more before Escape drops a half-written item, and leaves Escape to an input method", async () => {
+  await press(named("New item"));
+  const name = focused() as HTMLInputElement;
+  await key("Escape", { isComposing: true });
+  expect(name.isConnected).toBe(true);
+  await act(async () => { name.value = "Work"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await key("Escape");
+  expect(name.isConnected).toBe(true);
+  expect(name.value).toBe("Work");
+  expect(host.textContent).toContain("Press Esc again");
+  await key("Escape");
+  expect(name.isConnected).toBe(false);
+  expect(focused()).toBe(named("New item"));
+});
+
+it("returns to the item's row when its details close", async () => {
+  await press(need(rows()[2], "row"));
+  named("Copy username").focus();
+  await key("Escape");
+  expect(host.querySelector(".detail")).toBeNull();
+  expect(focused()).toBe(rows()[2]);
+});
+
+it("keeps focus through Delete, Cancel and Confirm delete, then on the next item", async () => {
+  await press(need(rows()[1], "row"));
+  await press(named("Delete"));
+  expect(focused()).toBe(named("Cancel"));
+  await press(named("Cancel"));
+  expect(focused()).toBe(named("Delete"));
+  await press(named("Delete"));
+  await press(named("Confirm delete"));
+  expect(rows()).toHaveLength(3);
+  expect(focused()).toBe(rows()[1]);
+  expect(focused().textContent).toContain("Docs");
+  named("Undo").focus();
+  await press(named("Undo"));
+  expect(rows()).toHaveLength(4);
+  expect(focused().textContent).toContain("Chat");
+  await press(named("Delete"));
+  await press(named("Confirm delete"));
+  named("Delete now").focus();
+  await press(named("Delete now"));
+  expect(mock.remove).toHaveBeenCalledWith("Chat");
+  expect(focused().textContent).toContain("Docs");
+});
+
+it("moves from Show 2FA code to Copy code", async () => {
+  await press(need(rows()[3], "row"));
+  await press(named("Show 2FA code"));
+  expect(focused()).toBe(named("Copy 2FA code"));
+});

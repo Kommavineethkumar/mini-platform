@@ -7,6 +7,7 @@
 
 use crate::apps;
 use crate::state::S;
+use mini_contract::launcher::{launcher_hidden, launcher_line_ok};
 use mini_contract::{Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -62,9 +63,13 @@ fn space(c: char) -> bool {
 fn unspaced(s: &str) -> bool {
     !s.chars().any(|c| space(c) || c.is_control())
 }
-/// One line of 1 to `max` characters.
+/// One line of 1 to `max` characters that a person can see.
 fn line_ok(v: Option<&Value>, max: usize) -> bool {
-    v.and_then(Value::as_str).is_some_and(|s| !s.chars().all(space) && len(s) <= max && !s.chars().any(char::is_control))
+    v.and_then(Value::as_str).is_some_and(|s| launcher_line_ok(s, max))
+}
+/// The host writes a maker's name. One it could not show well is still a maker: the command is never read as the person's own.
+fn name_ok(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).is_some_and(|s| !s.chars().all(space) && len(s) <= MAKER_MAX && !s.chars().any(char::is_control))
 }
 /// 1 to `max` ASCII characters: the first passes `first`, the others `rest`.
 fn id_ok(v: Option<&Value>, max: usize, first: fn(char) -> bool, rest: fn(char) -> bool) -> bool {
@@ -79,7 +84,7 @@ fn row_ok(s: &str) -> bool {
         && s.split_once(':').is_some_and(|(kind, id)| matches!(kind, "launch" | "action" | "app" | "view" | "page" | "command" | "own") && !id.is_empty() && unspaced(id))
 }
 fn alias_ok(s: &str) -> bool {
-    (1..=ALIAS_MAX).contains(&len(s)) && unspaced(s) && s.to_lowercase() == s
+    launcher_line_ok(s, ALIAS_MAX) && unspaced(s) && s.to_lowercase() == s
 }
 /// Absent, or an object of at most 4096 bytes.
 fn small_json(v: Option<&Value>) -> bool {
@@ -101,10 +106,10 @@ fn own_problem(v: &Value) -> Option<String> {
         return bad("id must be 1 to 40 characters of a-z, 0-9, . - _");
     }
     if !line_ok(get("title"), 60) {
-        return bad("title must be one line of 1 to 60 characters");
+        return bad("title must be one line of 1 to 60 visible characters");
     }
     if c.contains_key("subtitle") && !line_ok(get("subtitle"), 120) {
-        return bad("subtitle must be one line of 1 to 120 characters");
+        return bad("subtitle must be one line of 1 to 120 visible characters");
     }
     let icon = |c: char| lower(c) || c == '-';
     if c.contains_key("icon") && !id_ok(get("icon"), 40, icon, icon) {
@@ -144,7 +149,7 @@ fn read_own(v: &Value) -> Option<Value> {
         }
     }
     let by = &v["madeBy"];
-    if matches!(by["kind"].as_str(), Some("agent" | "app")) && line_ok(by.get("name"), MAKER_MAX) {
+    if matches!(by["kind"].as_str(), Some("agent" | "app")) && name_ok(by.get("name")) {
         out.insert("madeBy".into(), json!({ "kind": by["kind"], "name": by["name"] }));
     }
     Some(Value::Object(out))
@@ -322,13 +327,13 @@ fn made_by(state: &S, app: &InstalledApp, actor: &Actor) -> MiniResult<Option<Va
     };
     // A name that cannot be kept would leave the command with no maker, so it is always made to fit.
     let mut fits = String::new();
-    for c in name.trim_matches(space).chars().filter(|c| !c.is_control()) {
+    for c in name.trim_matches(space).chars().filter(|c| !c.is_control() && !launcher_hidden(*c)) {
         if len(&fits) + c.len_utf16() > MAKER_MAX {
             break;
         }
         fits.push(c);
     }
-    if fits.chars().all(space) {
+    if !launcher_line_ok(&fits, MAKER_MAX) {
         fits = if kind == "agent" { "An agent" } else { "An app" }.into();
     }
     Ok(Some(json!({ "kind": kind, "name": fits })))
@@ -367,7 +372,7 @@ fn open(state: &S, call: &CapCall, relay_session: Option<&str>) -> MiniResult<Va
     }
     if let Some(query) = call.args.get("query").filter(|v| !v.is_null()) {
         if !line_ok(Some(query), QUERY_MAX) {
-            return Err(MiniError::invalid(format!("query must be one line of 1 to {QUERY_MAX} characters.")));
+            return Err(MiniError::invalid(format!("query must be one line of 1 to {QUERY_MAX} visible characters.")));
         }
         show["query"] = query.clone();
     }

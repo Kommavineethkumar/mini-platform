@@ -14,6 +14,7 @@ import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
 import { SAMPLES_BUILD_TEXT } from "./samples";
+import { WIDGET_TEXT } from "./surfaces";
 import { TOOLS_BUILD_TEXT } from "./tools";
 
 /** One chat message, the shape `mini.models` takes. */
@@ -73,8 +74,8 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 // The size numbers, read together:
 //   - The local model runs with a 65,536-token context window. The build prompt is kept inside
 //     BUILD_PROMPT_TOKEN_BUDGET (32,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
-//     stay near 60,000 tokens, inside the window; an app of several views (up to about 60 KB) still gets its plan and its
-//     review with a change. engine.ts also clamps each reply to the window it is told about.
+//     stay near 60,000 tokens, inside the window. A turn that carries the app's file has EDIT_PROMPT_TOKEN_BUDGET (48,000), so
+//     the largest app that can be kept (96 KB) still gets its plan and its review with a change. engine.ts also clamps each reply to the window it is told about.
 //   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, and an app of five views at 62 KB in about 19,000,
 //     so a new app (written with an empty source) gets the whole MAX_TOKENS, and a change at least MIN_TOKENS. SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
@@ -99,7 +100,7 @@ OUTPUT FORMAT
 - Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
 - Then the header block, exactly:
 @@APP
-{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, note, book, star, clock, tag, folder, kanban, bell, mail, flag, zap, box>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
+{"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
 - Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
@@ -123,10 +124,11 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
-- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays" or "mon"; data-daily with data-date="1" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names it.
-- Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
+- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
+- Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
+- const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
 ${RECORDS_BUILD_TEXT}
 
@@ -161,7 +163,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list. Either line can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
 Change: `;
 
@@ -170,6 +172,11 @@ Change: `;
  * inside this many tokens. Both models are told the number, and `fitBrief` trims the brief to hold it.
  */
 export const BUILD_PROMPT_TOKEN_BUDGET = 32000;
+/**
+ * The same for a turn that carries the app's file (a change, its review, a polish): an app that has grown over many changes may
+ * be up to 96 KB (history.ts MAX_SOURCE_BYTES), about 33,000 tokens by `estimateTokens`, and still gets its plan and its review.
+ */
+export const EDIT_PROMPT_TOKEN_BUDGET = 48000;
 /** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
 export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
@@ -197,7 +204,7 @@ ${platformPromptLines().join("\n")}
 - These two are declared in "uses" with a plain reason the person reads before the app is installed. Like the internet and other apps' data, they do not run in Builder's preview (the app shows a short message there). Use any of them only when the request cannot be met without it, and ask for the least. Most apps need none.
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
 ${TEAM_PLAN_TEXT}
-- Not there: any other way to the internet than mini.fetch (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, roles or records only some people may see, messages between people, sharing with anyone outside the workspace, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than reminders and scheduled jobs, emoji, pictures or fonts from a URL.
+- Not there: any other way to the internet than mini.fetch (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), accounts, sign-in, roles or records only some people may see, messages between people, sharing with anyone outside the workspace, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than reminders and scheduled jobs, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in -> none is needed; "only managers may approve" -> a status anyone in the workspace can set, kept with the name of who decided; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos, receipts, scans and signed papers -> a file field of a table; decoration -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; anything recurring the app should do by itself ("every morning", "check hourly", "each Friday") -> a scheduled job; adding something from elsewhere in Mini -> mini.inbox.
 
 ONE QUESTION, ONLY WHEN IT TRULY MATTERS
@@ -259,11 +266,14 @@ export function createMessages(request: string, notes?: readonly string[], brief
 /** How the page structure is introduced to the builder model, at the end of the build prompt. */
 export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
 
+/** How an app shows a picture (draw/pictureArt.ts): Mini draws it, in the app's own colours, so the writer only says where and which. */
+export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg> shows, for this app. Put exactly that in the empty state of the main list, and draw no picture of your own there. Only when the request asks for another picture, show it the same way under a name that says what it is, like #art-herb-garden.';
+
 /** The one page structure the style resolves to (look.ts `frameFor`): its markup with occupied slots and the helpers the app may call. */
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
-  return `${PAGE_INTRO}\n${markup.trim()}${calls}`;
+  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
@@ -329,9 +339,9 @@ export function estimateTokens(text: string): number {
   return Math.ceil(bytes(text) / 3);
 }
 
-/** The brief, cut at a line end to what is left of the build prompt's token budget once `used` tokens are spent. Empty when nothing fits. */
-export function fitBrief(brief: string, used: number): string {
-  const room = BUILD_PROMPT_TOKEN_BUDGET - used;
+/** The brief, cut at a line end to what is left of the token budget (a build's, or `budget`) once `used` tokens are spent. Empty when nothing fits. */
+export function fitBrief(brief: string, used: number, budget: number = BUILD_PROMPT_TOKEN_BUDGET): string {
+  const room = budget - used;
   if (room <= 0) return "";
   if (estimateTokens(brief) <= room) return brief;
   let kept = "";
@@ -350,15 +360,15 @@ export function fitBrief(brief: string, used: number): string {
 export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
-  const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
+  const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
   const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
-  const changePlan = plan.change ? fitBrief(withoutStyle(plan.change), used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`)) : "";
+  const changePlan = plan.change ? fitBrief(withoutStyle(plan.change), used + estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n`), EDIT_PROMPT_TOKEN_BUDGET) : "";
   if (changePlan) used += estimateTokens(`\n\n${CHANGE_PLAN_INTRO}\n${changePlan}`);
-  const brief = plan.brief ? fitBrief(withoutStyle(plan.brief), used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`)) : "";
+  const brief = plan.brief ? fitBrief(withoutStyle(plan.brief), used + estimateTokens(`\n\n${EDIT_BRIEF_INTRO}\n`), EDIT_PROMPT_TOKEN_BUDGET) : "";
   return [
     system(),
     { role: "user", content: brief ? `${first}\n\n${EDIT_BRIEF_INTRO}\n${brief}` : first },
@@ -378,7 +388,7 @@ export interface EditPlan {
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */
-export const EDIT_BRIEF_INTRO = `BUILD BRIEF (the plan this app was built from, with the changes planned since. Keep the app true to it unless the change asked for says otherwise. This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget.)`;
+export const EDIT_BRIEF_INTRO = `BUILD BRIEF (the plan this app was built from, with the changes planned since. Keep the app true to it unless the change asked for says otherwise. This whole prompt is kept inside a ${EDIT_PROMPT_TOKEN_BUDGET}-token budget.)`;
 /** How a change plan is introduced, under the change itself. */
 export const CHANGE_PLAN_INTRO = "CHANGE PLAN (worked out from the change above; make all of it. Where it and the person's own words disagree, the person's words win.)";
 
@@ -430,7 +440,7 @@ export function polishMessages(html: string, problems: readonly RepairProblem[],
     .slice(0, MAX_POLISH_FINDINGS)
     .map((p) => `- ${p.message}`)
     .join("\n")}`;
-  if (estimateTokens(SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  if (estimateTokens(SYSTEM_PROMPT) + estimateTokens(user) > EDIT_PROMPT_TOKEN_BUDGET) return null;
   return [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: user }];
 }
 

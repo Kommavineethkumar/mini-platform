@@ -542,7 +542,7 @@ describe("remote steering of a headless run", () => {
     state = { ctl: { cmd: "steer", text: "Use the EU region", id: "s1", at: 5 } };
     await ctl.poll();
     await ctl.poll(); // the same record again: not delivered twice
-    expect(ctl.takeSteers()).toEqual([{ text: "Use the EU region" }]);
+    expect(ctl.takeSteers()).toEqual([{ id: "s1", text: "Use the EU region" }]);
     expect(fired).toBe(1);
     expect(acks).toHaveLength(1);
     expect(ctl.paused).toBe(false);
@@ -551,7 +551,7 @@ describe("remote steering of a headless run", () => {
     expect(state.ctl).toMatchObject({ cmd: "pause", at: 10, steers: [{ id: "s2" }] });
     await ctl.poll();
     expect(ctl.paused).toBe(true);
-    expect(ctl.takeSteers()).toEqual([{ text: "Then stop" }]);
+    expect(ctl.takeSteers()).toEqual([{ id: "s2", text: "Then stop" }]);
     expect(withoutRemoteSteers(state.ctl!)).toEqual({ cmd: "pause", at: 10 });
     expect(withoutRemoteSteers({ cmd: "steer", text: "x", at: 3 })).toEqual({ cmd: "steered", at: 3 });
   });
@@ -614,7 +614,7 @@ describe("remote steering of a headless run", () => {
     await owner.poll();
     expect(owner.paused).toBe(true);
     expect(owner.takeSteers()).toEqual([
-      { text: "Keep track of the release notes." }, { text: "Keep track of the release notes." },
+      { id: "first", text: "Keep track of the release notes." }, { id: "separate", text: "Keep track of the release notes." },
     ]);
     expect(consumed).toEqual([state.ctl]);
   });

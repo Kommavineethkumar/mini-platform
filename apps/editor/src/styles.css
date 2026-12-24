@@ -3,6 +3,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 .ed {
+  /* The bar over the file and the head of the file list: one height, with room for a finger's buttons, so the lines under the two meet. */
+  --bar-h: max(36px, calc(var(--hit) + var(--sp-1)));
   display: flex;
   height: 100%;
   min-width: 0;
@@ -24,18 +26,17 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed.compact .tree-col {
   position: absolute;
   z-index: 20;
-  top: 36px;
+  top: var(--bar-h);
   bottom: 0;
   left: 0;
-  background: var(--raised);
+  background: var(--pop); /* over the code, which showed through --raised under Liquid Glass */
   box-shadow: var(--pop-shadow);
   border-right: 1px solid var(--hair);
   width: 256px;
 }
-.ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: 36px 0 0; padding: 0; border: 0; background: none; }
+.ed .tree-scrim { position: absolute; z-index: 20; /* style-ok: with the drawer it belongs to, which comes after it */ inset: var(--bar-h) 0 0; padding: 0; border: 0; background: none; }
 .ed .tree-head {
-  /* As tall as the bar beside it, so the lines under the two meet. */
-  min-height: max(36px, var(--hit));
+  min-height: var(--bar-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -79,7 +80,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .trow svg { color: var(--muted); flex: none; }
 .ed .trow[aria-current="true"] svg { color: var(--ink2); }
 .ed .dirty { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink2); flex: none; }
-.ed .tree-note { font-size: var(--fs-sm); color: var(--muted); padding: var(--sp-1) var(--sp-2); min-height: 22px; }
+.ed .tree-note { font-size: var(--fs-sm); color: var(--muted); padding: var(--sp-1) var(--sp-2); min-height: 22px; overflow-wrap: anywhere; }
 /* A line down from each open folder, so a deep file still shows which folder it is in. */
 .ed .tree-kids { position: relative; }
 .ed .tree-kids::before { content: ""; position: absolute; inset: 0 auto 0 var(--guide-x); width: var(--bw); background: var(--hair); pointer-events: none; }
@@ -87,7 +88,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Main editor column */
 .ed .col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .ed .phead {
-  height: 36px;
+  height: var(--bar-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -137,7 +138,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .review-more .review-ids { margin: 0; }
 
 /* Crisp tab strip: 34px, and taller with larger text */
+/* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .ed .tabs {
+  list-style-type: "";
+  margin: 0;
+  padding: 0;
   min-height: calc(34px * var(--text-scale));
   flex: none;
   display: flex;
@@ -168,7 +173,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   max-width: calc(var(--sp-12) * 4);
 }
 .ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
-.ed .tab[aria-selected="true"] {
+.ed .tab[data-on="true"] {
   background: var(--ground);
   color: var(--ink);
   font-weight: var(--fw-medium);
@@ -191,7 +196,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The folder, for open files that share a name. */
 .ed .tab button.name .td { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .ed .tab button.name svg { flex: none; color: var(--faint); }
-.ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
+.ed .tab[data-on="true"] button.name svg { color: var(--ink2); }
 .ed .tab .x {
   flex: none;
   width: var(--hit-sm);
@@ -256,7 +261,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .ed-ext > .mini-banner-actions { flex: 1 0 100%; max-width: none; justify-content: flex-start; padding: 0 0 var(--sp-1) calc(14px + var(--sp-25)); }
 }
 .ed .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.ed .ed-blocker { z-index: 50; background: var(--ground); }
+.ed .ed-blocker { z-index: 50; background: var(--ground-solid); }
 .ed .ed-ext { flex: none; }
 .ed .ed-stain-here { flex: none; margin: 0; padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
 /* A red note above the file, clear of the tabs over it and of the banner or code under it. */
@@ -280,8 +285,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .welcome-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); color: var(--ink2); }
 .ed .welcome-s { margin: 0 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; color: var(--muted); }
 .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
-.ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp status bar: 26px, and taller with larger text */
 .ed .status {
@@ -300,8 +303,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .status .sb { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .status .sb.sel { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 /* In a narrow pane the bar wrapped onto two cut lines: what the file says for itself gives way first. */
-@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .lang) { display: none; } }
+@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .pick) { display: none; } }
 @media (max-width: 400px) { .ed .status .sb.lines, .ed .status .sb.unsaved .kbd { display: none; } }
+/* What a press on the bar changes: the indentation and the language (indent/, langs/). */
+.ed .status .sb.pick { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .status .sb.pick:hover, .ed .status .sb.pick[aria-expanded="true"] { color: var(--ink); text-decoration: underline; }
+.ed .status .sb.pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.menu-says { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .ed .status .sb.unsaved { color: var(--warn-ink); }
 .ed .status .sb.saved { color: var(--ok-ink); }
 
@@ -309,8 +317,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
    a broken bar for changed, a wedge between two lines for removed. */
 .ed .cm-editor .cm-changes { width: 12px; }
 .ed .cm-changes .cm-gutterElement { position: relative; }
-/* A long line scrolled sideways goes under the marks, not through them. */
-.ed .cm-editor .cm-gutters:has(.cm-changes) { background: var(--ed-surface, var(--ground)); }
 .ed .cm-change { position: absolute; inset: 0; cursor: pointer; }
 .ed .cm-change::before { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--ok); }
 .ed .cm-change-changed::before { background: repeating-linear-gradient(to bottom, var(--progress) 0 4px, transparent 4px 7px); }
@@ -321,17 +327,21 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-change-removed:hover::before { width: 9px; }
 .ed .ed-changes-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-changes-count) .sb:not(button, .num, .sel, .unsaved, .saved) { display: none; }
+.ed.compact .status:has(.ed-changes-count) .sb:is(.pick, :not(button, .num, .sel, .unsaved, .saved)) { display: none; }
 .ed.compact .status:has(.ed-changes-count) .sb { white-space: nowrap; }
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 /* The card (in a portal, so not under .ed). */
+/* Solid: the code behind it showed through the code on it. */
+.mini-menu:has(> * > .ed-was) { background: var(--c-pop-c, var(--sheet)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed-was { padding: var(--sp-15) var(--sp-2) var(--sp-2); }
 .ed-was-head { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--icon-hit); }
 .ed-was-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); outline: none; }
 .ed-was-of { margin-right: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-was-lead { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .ed-was pre { margin: 0; padding: var(--sp-15) var(--sp-2); max-height: 220px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+/* Where a long line goes on under itself it steps in, so the next line of the file reads as one. */
+.ed-was-line { display: block; padding-left: 3ch; /* style-ok: a step of three letters, whatever their size */ text-indent: -3ch; }
 .ed-was pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ed-was-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-2); }
 @media (forced-colors: active) {
@@ -355,7 +365,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   display: flex;
   flex-direction: column;
   max-height: calc(100% - 40px);
+  transform-origin: top center;
+  animation: mini-pop var(--dur-overlay) var(--ease-settle);
+  --exit: on;
+  --exit-y: calc(var(--motion-shift) * -1);
+  --exit-scale: .98;
 }
+/* It takes keys from its first frame, and is gone at once: only a picture of it fades (exit.ts). The list beside the text is not centred by a transform. */
+.ed .qo.parts { animation-name: mini-pop-c; }
+:root[data-motion="reduced"] .ed .qo { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed .qo { animation-name: mini-fade; } }
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(38px * var(--text-scale)); flex: none; border-bottom: 1px solid var(--hair); color: var(--muted); }
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
@@ -366,14 +385,17 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
 .ed .qo .res :is(.n, .d) b { font-weight: var(--fw-semibold); color: var(--ink); background: color-mix(in srgb, var(--warn) 24%, transparent); border-radius: var(--r-2xs); }
-.ed .qo .res .d { flex: 0 1000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
+/* 100000: with 1000 the name still lost part of a pixel, and with it three letters. */
+.ed .qo .res .d { flex: 0 100000 auto; direction: rtl; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: min(64px, 30%); text-align: left; }
 .ed .qo .res .d bdi { direction: ltr; unicode-bidi: isolate; }
 .ed .qo .res svg { color: var(--muted); }
+/* The line a pasted place names, at the row's end: said whole, the folder gives way before it. */
+.ed .qo .res .at { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
 .ed .qo-foot { border-top: 1px solid var(--hair); padding: var(--sp-15) var(--sp-3); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); display: flex; gap: var(--sp-15); align-items: center; flex-wrap: wrap; }
 
 /* Find in files */
 .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
-.ed .fif-status { flex: none; padding: var(--sp-2) var(--sp-35) 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.ed .fif-status { flex: none; overflow-wrap: anywhere; /* what was looked for can be one long word: it was cut at the panel's edge */ padding: var(--sp-2) var(--sp-35) 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .ed .fif-status:empty { display: none; }
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
 .ed .fif-status.err { color: var(--danger-ink); }
@@ -393,6 +415,34 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: color-mix(in srgb, var(--warn) 24%, transparent); color: inherit; border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
 .ed .fif [aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+
+/* Replace in every file (Labs, replace/): the second field, each match as it is and as it will be, and the button. */
+.ed .rep-tick { display: inline-flex; flex: none; position: relative; }
+.ed .rep-tick::after, .ed .rep-tick::before { content: none; } /* the whole row is pressed, so the box needs no larger area of its own */
+.ed .rep-tick .box { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.ed .rep-tick .box svg { color: inherit; }
+.ed .rep-sum { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); padding-top: var(--sp-1); padding-right: var(--sp-2); }
+.ed .rep-sum:has(> span:only-child:empty) { display: none; }
+.ed .rep-sum .btn, .ed .rep-last .btn { flex: none; }
+.ed .rep-list:focus-visible { outline: none; }
+.ed .rep-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .rep-list :is(.fif-file, .fif-hit):hover { background: var(--hover); }
+.ed .rep-list:not(:focus-visible) [aria-selected="true"]:not(:hover) { background: transparent; }
+.ed .rep-hit { align-items: center; gap: var(--sp-2); padding-left: var(--sp-8); }
+.ed .rep-hit .tx { flex: 1; }
+.ed .rep-hit del { text-decoration-thickness: 1px; background: var(--danger-wash); color: var(--danger-ink); border-radius: var(--r-2xs); }
+.ed .rep-hit ins { margin-left: var(--sp-05); text-decoration: none; background: var(--ok-wash); color: var(--ok-ink); border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
+.ed .rep-hit.off { color: var(--muted); }
+.ed .rep-hit.off del { text-decoration: none; background: transparent; color: inherit; }
+.ed .fif-file .odd { flex: none; color: var(--warn-ink); font-size: var(--fs-meta); }
+.ed .rep-end { margin: 0; list-style: none; }
+.ed .rep-run { padding: var(--sp-2) var(--sp-35) var(--sp-3); }
+.ed .rep-last { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+.ed .rep-foot { flex-wrap: nowrap; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); }
+.ed .rep-foot .hint { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
+.ed .rep-foot .btn { flex: none; }
+@media (max-width: 480px) { .ed .rep-foot .hint.keys { visibility: hidden; } .ed .rep-hit { padding-left: var(--sp-6); } .ed .rep-hit .ln { min-width: 20px; } }
+@media (forced-colors: active) { .ed .rep-list [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
 
 .ed .phead .mini-seg { flex: none; }
 
@@ -496,14 +546,18 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 @media (forced-colors: active) {
   .ed .qo { border: 1px solid CanvasText; }
-  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .fif [aria-selected="true"], .ed .tab[aria-selected="true"] { outline: 1px solid Highlight; }
+  .ed .trow[aria-current="true"], .ed .qo .res[aria-selected="true"], .ed .fif [aria-selected="true"], .ed .tab[data-on="true"] { outline: 1px solid Highlight; }
   .ed .dirty { background: CanvasText; }
 }
 @media (pointer: coarse) { .ed .tab { height: 40px; } .ed .trow { height: 40px; } }
+/* What is found is as tall for a finger as a file in the list. The name over its lines is not pressed, and stays as it is. */
+@media (pointer: coarse) { .ed .qo .res, .ed .fif-file:not(.head), .ed .fif-hit { min-height: var(--hit-sm); } .ed .fif-hit { align-items: center; padding-block: 0; } }
 
 /* Compare dialog (rendered in a portal, so not under .ed): two readable columns that wrap instead of cutting lines. */
 .ed-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .ed-cmp section { min-width: 0; }
+/* The dialog spaces its own parts; the browser's margins on the line over the columns came on top. */
+.ed .mini-dialog .db > p { margin: 0; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed-cmp h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -526,6 +580,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
 }
+:root[data-material="liquid"] .ed .bar-dry { background: var(--pop); } /* --raised is clear there, and what is under the strip read through its words */
 .ed .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .ed .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .ed .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -566,6 +621,64 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (pointer: coarse) { .ed .beside-bar { width: 25px; transform: translateX(-13px); } .ed .beside-bar::before { left: 12px; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 11px; } }
 @media (forced-colors: active) { .ed .beside-bar::before { background: CanvasText; } .ed .beside-bar:is(:hover, :active, :focus-visible)::before { background: Highlight; } }
 
+/* Say what is wrong in this file (Labs, problems/): a wavy line at the place, the sentence under it, the count in the bar. */
+.ed .cm-problem { text-decoration: underline wavy var(--danger); text-decoration-thickness: var(--bw); text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.ed .cm-tooltip:has(> .ed-problem), .ed .cm-tooltip.ed-problem { margin-top: var(--sp-1); }
+.ed .ed-problem { max-width: min(400px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); box-sizing: border-box; font-family: var(--font); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.ed .ed-problem p { margin: 0; overflow-wrap: anywhere; }
+.ed .ed-problem-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
+.ed .ed-problem-acts .kbd { margin-left: var(--sp-05); }
+.ed .ed-problems-count { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: var(--danger-ink); font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-problems-count:hover { text-decoration: underline; }
+.ed .ed-problems-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .ed-problem-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A narrow status bar has room for the count or the language's name, not both. */
+.ed.compact .status:has(.ed-problems-count) :is(.sb.pick, .sb.lines) { display: none; }
+.ed.compact .status:has(.ed-problems-count) .sb { white-space: nowrap; }
+@media (forced-colors: active) { .ed .cm-problem { text-decoration-color: Highlight; } }
+/* Lines you can work with (Labs, lines/): the commands, and how the first lines would read beside them. */
+.ed .qo.lines { width: min(620px, calc(100% - 24px)); }
+.ed .lines-t { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .lines-of { font-size: var(--fs-sm); }
+.ed .lines-in { display: flex; flex: 0 1 auto; min-height: 0; }
+.ed .lines .qo-list { flex: none; width: 212px; outline: none; border-right: 1px solid var(--hair); }
+.ed .lines .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .lines .res.first { margin-top: var(--sp-25); position: relative; }
+.ed .lines .res.first::before { content: ""; position: absolute; left: 9px; right: 9px; top: calc(var(--sp-25) / -2); border-top: 1px solid var(--hair); }
+.ed .lines-see { flex: 1; min-width: 0; min-height: calc(230px * var(--text-scale)); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ed .lines-says { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.ed .lines-says.same { color: var(--muted); }
+.ed .lines-pre { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; overflow: hidden; }
+.ed .lines-pre .l { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.ed .lines-pre .more { color: var(--muted); font-family: var(--font); }
+.ed .status .lines-said { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .ed .lines-in { flex-direction: column-reverse; }
+  .ed .lines .qo-list { flex: 0 1 auto; width: auto; border-right: 0; border-top: 1px solid var(--hair); }
+  .ed .lines-see { flex: none; height: calc(224px * var(--text-scale)); }
+  .ed .status:has(.lines-said) .sb:is(.lines, .pick) { display: none; }
+}
+@media (forced-colors: active) { .ed .lines .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+
+/* Changes since your last commit (Labs, gitchanges/): the panel in the look of Find in files, a word for each file. */
+.ed .gitc { outline: none; }
+.ed .gitc h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ed .gitc-branch { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 45%; font-size: var(--fs-sm); }
+.gitc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .gitc .fif-status { padding-bottom: var(--sp-1); }
+.ed .gitc-wait { padding: var(--sp-3) var(--sp-35); }
+.ed .gitc .qo-list { outline: none; }
+.ed .gitc .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .gitc .gone .n { text-decoration: line-through; }
+.ed .gitc :is(.gitc-here, .gitc-kind) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .gitc .gitc-here { flex: none; color: var(--ink); font-weight: var(--fw-medium); }
+.ed .gitc .gitc-num { flex: none; min-width: 9ch; text-align: right; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ed .gitc .num .add { color: var(--ok-ink); }
+.ed .gitc .num .del { color: var(--danger-ink); }
+.ed .gitc .gitc-ask { margin-left: auto; }
+.ed .gitc-gone { display: flex; flex-direction: column; min-height: calc(120px * var(--text-scale)); overflow: auto; }
+.ed-was-next { margin-right: auto; min-width: 0; }
+
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
 .ed .welcome-rh { margin: 0 0 var(--sp-05); padding: 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
@@ -573,4 +686,21 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The name first, as in Quick open: a long one gives way in its middle, after its folder has. */
 .ed .welcome-rn { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); }
 .ed .welcome-rf svg { flex: none; }
-.ed .welcome-rd { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ed .welcome-rd { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+
+/* Review and commit (Labs, commit/): the branch in the status bar and the words on changed files in the list. The view's own
+   styles come with it (commit/commit.css). */
+.ed .status .sb.ed-branch { flex: 0 1 auto; gap: 0; min-width: 0; white-space: pre; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .ed-branch > svg { flex: none; margin-right: var(--sp-1); }
+.ed .ed-branch-n { max-width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .ed-branch-c { flex: none; }
+.ed .ed-branch:hover { color: var(--ink); }
+.ed .ed-branch:hover > span { text-decoration: underline; }
+.ed .ed-branch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .trow .gmark { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .trow .gmark.new { color: var(--ok-ink); }
+.ed .trow .gmark.changed { color: var(--warn-ink); }
+.ed .trow .gmark.conflict { color: var(--danger-ink); }
+/* A narrow status bar: the branch and the place in the file stay, what the file says for itself goes. */
+.ed.compact .status:has(.ed-branch) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .ed-branch-n { max-width: 12ch; }

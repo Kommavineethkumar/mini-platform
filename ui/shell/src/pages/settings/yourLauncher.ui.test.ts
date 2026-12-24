@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+// Settings › General › Your launcher: everything changed about the launcher in one place, each with its way back.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launcherSettings";
+import { apps } from "../../state/store";
+import { labBar } from "../../state/labs";
+import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
+import { noteOpened, openedList, openedOn } from "../../state/openedLately";
+import { palettePins } from "../../frame/palette/pins";
+import { General } from "./General";
+import { YourLauncher, bringBack, launcherSummary } from "./YourLauncher";
+
+const saved: { launcher: LauncherSettings }[] = [];
+let stored: Record<string, unknown> = {};
+let refuse = false;
+vi.mock("../../api/client", async (orig) => {
+  const m = await orig<typeof import("../../api/client")>();
+  return { ...m, api: { ...m.api, actions: async () => [], iconUrl: () => "", coreSettings: async () => stored,
+    saveCoreSettings: async (s: { launcher: LauncherSettings }) => { if (refuse) throw new Error("no"); saved.push(s); stored = { ...stored, ...s }; } } };
+});
+
+const notes = { id: "dev.mini.notes", enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Notes", category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Notes", slots: ["pane"] }], actions: [] } };
+const FULL: LauncherSettings = {
+  aliases: { "app:dev.mini.notes": "n", "own:plan": "p" }, hidden: ["app:dev.mini.notes", "launch:dev.mini.gone/x"], shown: [], pins: ["own:plan"],
+  commands: [{ id: "plan", title: "Plan my day", do: "ask", prompt: "Plan my day" }, { id: "docs", title: "Docs", do: "link", url: "https://example.com", madeBy: { kind: "agent", name: "Agent" } }],
+};
+const toast = vi.fn();
+let root: HTMLElement;
+const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); });
+const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+const press = async (label: string) => { const b = button(label); if (!b) throw new Error(`no button ${label}`); act(() => b.click()); await settle(); };
+const group = (id: string) => root.querySelector<HTMLElement>(`[data-setting="${id}"]`);
+const mount = async (s: LauncherSettings = FULL, pins = false) => {
+  stored = { launcher: s }; await loadLauncherSettings();
+  act(() => render(h(YourLauncher, { toast, pins }), root)); await settle();
+};
+const alias = (name: string) => root.querySelector<HTMLInputElement>(`input[aria-label="Alias for ${name}"]`)!;
+const write = async (el: HTMLInputElement, text: string) => {
+  act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle();
+};
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  localStorage.clear(); refuse = false; toast.mockClear();
+  // In this order: once wired, a change to the pins alone is saved.
+  launcherSettings.value = NO_LAUNCHER_SETTINGS; palettePins.value = []; saved.length = 0;
+  apps.value = [notes] as never;
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; labBar.value = false; vi.unstubAllGlobals(); });
+
+describe("Settings › Your launcher", () => {
+  it("turns Pick up again off, which empties its list, and on again", async () => {
+    noteOpened({ id: "note:dev.mini.notes:1", kind: "note", title: "Budget", appId: "dev.mini.notes", ref: "1" }, "a");
+    expect(openedList.value).toHaveLength(1);
+    await mount(NO_LAUNCHER_SETTINGS);
+    const toggle = () => root.querySelector<HTMLElement>('[data-setting="launcher-pick-up"] [role="switch"]');
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    act(() => toggle()?.click()); await settle();
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    expect(openedList.value).toEqual([]);
+    expect(localStorage.getItem("mini.palette.opened")).toBeNull();
+    act(() => toggle()?.click()); await settle();
+    expect(openedOn.value).toBe(true);
+  });
+  it("draws no empty list, and nothing to reset, when nothing was changed", async () => {
+    await mount(NO_LAUNCHER_SETTINGS);
+    expect(group("launcher")!.textContent).toContain("Nothing is changed.");
+    expect(button("Reset…")!.disabled).toBe(true);
+    for (const id of ["launcher-commands", "launcher-aliases", "launcher-hidden", "palette-pins"]) expect(group(id)).toBeNull();
+  });
+
+  it("lists each change by the launcher's own names, and says what a command does and who made it", async () => {
+    await mount(FULL, true);
+    await vi.waitFor(async () => { await settle(); expect(group("launcher-hidden")!.textContent).toContain("Notes"); }, { timeout: 20_000, interval: 50 });
+    expect(group("launcher-hidden")!.textContent).toContain("dev.mini.gone/x");
+    expect(alias("Notes").value).toBe("n");
+    expect(alias("Plan my day").value).toBe("p");
+    expect(root.querySelector('[data-own="plan"]')!.textContent).toContain("It asks the agent: “Plan my day”");
+    expect(root.querySelector('[data-own="plan"]')!.textContent).not.toContain("Made by");
+    expect(root.querySelector('[data-own="docs"]')!.textContent).toContain("Made by Agent. Mini asks you before it runs the first time.");
+    expect(group("palette-pins")!.textContent).toContain("Plan my day");
+    expect(group("palette-pins")!.textContent).not.toContain("this device only");
+  }, 30_000); // the names come with the palette's module
+
+  it("changes an alias, says why one cannot be used, and takes one off", async () => {
+    await mount();
+    await write(alias("Plan my day"), "N");
+    expect(root.querySelector('[role="alert"]')!.textContent).toBe("`n` is already the alias of another row.");
+    expect(saved).toEqual([]);
+    await write(alias("Plan my day"), "Day");
+    expect(saved.at(-1)!.launcher.aliases["own:plan"]).toBe("day");
+    await press("Remove the alias of Plan my day");
+    expect(saved.at(-1)!.launcher.aliases).toEqual({ "app:dev.mini.notes": "n" });
+  });
+
+  it("shows a hidden row again", async () => {
+    await mount({ ...NO_LAUNCHER_SETTINGS, hidden: ["launch:dev.mini.gone/x"] });
+    await press("Show dev.mini.gone/x");
+    expect(saved.at(-1)!.launcher.hidden).toEqual([]);
+    expect(group("launcher-hidden")).toBeNull();
+  });
+
+  it("deletes a command with what belonged to it, and Undo brings all of it back", async () => {
+    await mount();
+    await press("Delete Plan my day");
+    expect(saved.at(-1)!.launcher).toMatchObject({ aliases: { "app:dev.mini.notes": "n" }, pins: [], commands: [{ id: "docs" }] });
+    await act(async () => { toast.mock.calls.at(-1)![1].run(); }); await settle();
+    expect(launcherSettings.value).toMatchObject({ aliases: FULL.aliases, pins: ["own:plan"], hidden: FULL.hidden });
+    expect(launcherSettings.value.commands.map((c) => c.id).sort()).toEqual(["docs", "plan"]);
+    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0]!)).toHaveLength(1);
+    // One made by somebody else cannot be put back as theirs, and is never put back as the person's.
+    await press("Delete Docs");
+    expect(toast).toHaveBeenLastCalledWith("Deleted Docs.", undefined);
+  });
+
+  it("resets everything only after asking once", async () => {
+    await mount();
+    await press("Reset…");
+    expect(group("launcher")!.textContent).toContain("This removes 2 commands, 2 aliases, 2 hidden rows, 1 pin.");
+    expect(document.activeElement).toBe(button("Keep them"));
+    expect(saved).toEqual([]);
+    await press("Keep them");
+    expect(launcherSettings.value).toEqual(FULL);
+    await press("Reset…"); await press("Reset");
+    expect(saved.at(-1)!.launcher).toEqual(NO_LAUNCHER_SETTINGS);
+    expect(palettePins.value).toEqual([]);
+    expect(launcherSummary(launcherSettings.value)).toBe("");
+  });
+
+  it("keeps everything when a reset cannot be saved", async () => {
+    await mount(); refuse = true;
+    await press("Reset…"); await press("Reset");
+    expect(launcherSettings.value).toEqual(FULL);
+    expect(root.querySelector('[role="status"]')!.textContent).toBe("Mini could not save that.");
+  });
+
+  it("is in General, whose More options opens by itself once something was changed", async () => {
+    stored = {}; await loadLauncherSettings();
+    act(() => render(h(General, { navigate: () => {}, toast } as never), root)); await settle();
+    const more = () => root.querySelector<HTMLDetailsElement>('[data-more="general-more"]')!;
+    expect(more().open).toBe(false);
+    expect(more().contains(group("launcher"))).toBe(true);
+    act(() => { launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { "app:dev.mini.notes": "n" } }; }); await settle();
+    expect(more().open).toBe(true);
+  });
+});

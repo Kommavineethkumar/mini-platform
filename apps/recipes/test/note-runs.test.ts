@@ -146,7 +146,8 @@ describe("a kept recipe as a note", () => {
       expect(recipe.title).toBe(b.title);
       expect(recipe.mode).toBe(b.mode);
       expect(recipe.prompt).toBe(b.prompt.trim());
-      expect(recipe.steps.map(({ line: _l, ...s }) => s)).toEqual(b.steps.map((s) => ({ ...s })));
+      const whole = (s: { input?: unknown }) => ({ ...s, input: s.input ?? {} }); // no input and an empty one say the same
+      expect(recipe.steps.map(({ line: _l, ...s }) => whole(s))).toEqual(b.steps.map(whole));
       expect(recipe.inputs.map((i) => i.name)).toEqual(b.inputs.map((i) => i.name));
       expect(new Set(recipe.actions)).toEqual(new Set(b.actions));
     }

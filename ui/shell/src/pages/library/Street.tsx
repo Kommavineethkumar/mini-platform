@@ -5,6 +5,7 @@
 // Add is the Library's own Get: it opens the usual install review, where nothing is allowed until the person accepts. Nothing here
 // approves, requests or installs anything, and nothing is sent anywhere. The illustration is CSS shapes over the kit's tokens.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useSettleSm } from "../common/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill } from "@mini/kit";
 import { AppIcon } from "../common/ui";
@@ -29,6 +30,8 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   const [door, setDoor] = useState<string | undefined>();
   const root = useRef<HTMLDivElement>(null);
   const doorHead = useRef<HTMLHeadingElement>(null);
+  const doorSlot = useRef<HTMLElement>(null);
+  useSettleSm(doorSlot, door);
   const index = new Map(street.order.map((s, i) => [s.key, i]));
   const open = door ? street.order.find((s) => s.key === door) : undefined;
   // Following the same shop across a refresh moves only its tab stop, not actual focus.
@@ -105,7 +108,7 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
           </div>
         )}
       </section>
-      <section id="st-door" class="st-door-slot" aria-label={open ? `${open.name}, at the door` : "A shop's door"}>
+      <section ref={doorSlot} id="st-door" class="st-door-slot" aria-label={open ? `${open.name}, at the door` : "A shop's door"}>
         {open ? <Door shop={open} headRef={doorHead} onBack={back} onGet={onGet} onUpdate={onUpdate} onDetails={onDetails} onSettings={onSettings} />
           : <p class="st-hint muted">Walk up to a shop: press it, or move with the arrow keys and press Enter. Its door shows who made it and what it can touch.</p>}
       </section>

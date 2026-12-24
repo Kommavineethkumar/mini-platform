@@ -75,3 +75,9 @@ a card no run waits on" and "tells a screen reader the card arrived and that the
 off-after-on chat history case, and the run in a live Mini (including a real screen reader).
 
 **A run in a live Mini is still needed** for all four checks in the section above; none of this replaces it.
+
+**Update (2026-12-24):** the off-after-on case is covered: `surface-card.test.tsx` "a card from before the switch went off
+still reads in the chat, with what was answered". An answered card stays readable and can't be pressed again. What is left
+before Answers you can press can take the free place is the run in a live Mini, with a keyboard and a real screen reader.
+Some labs were renamed in plain words since this sheet was written; the names on by default are in
+`docs/design/default-surface.md`.

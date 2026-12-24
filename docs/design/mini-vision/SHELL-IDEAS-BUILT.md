@@ -146,6 +146,8 @@ shell test suite.
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
   `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- A launcher row can have a key (`row:<row id>`): own commands and rows with an alias or a pin are listed under Launcher, and
+  "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
 - Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
   Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
 - Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".
@@ -600,49 +602,14 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   pages/settings/LabCables.tsx; the selection hook in frame/AppFrame.tsx; apps/notes/src/cables.ts and its handler in
   App.tsx; apps/agent/src/core/cable.ts, `cableIn` / `cableUndo` in ui/controller.ts, the take-back in ui/Composer.tsx.
 
-## Engine as a lens (`browse.html#engine-lens`; CRITIQUE row: Edge IE Mode already switches engine per site, the colour ring is new)
-- Switch: Browser app setting `labsLens` (Settings › Labs › Engine as a lens), off by default. It lives entirely in the Browser,
-  on top of what it already had: the host's engine list (`GET /api/v1/engines`), the per-tab engine (`requestEngine` /
-  `reopenTab`) and the per-site rules in the Browser's `storage.kv` (`saveRule`, `KV.siteEngines`). No new host capability, no new
-  engine, nothing leaves the device.
-- The ring: with the switch on, the address field of a web page wears a 2 px ring in the colour of the engine drawing the tab
-  (green Built-in, blue WebKit pack, orange Chromium; the kit's peer hues, so light, dark and high contrast all read), and a mark
-  inside the field (dot, engine name, "site" when the site remembers it) replaces the plain engine badge. The mark's label says why
-  in one sentence: "You turned this tab to Chromium.", "huddle.example is set to always open in Chromium.", "… but this tab stayed
-  in Built-in.", or "Built-in is the engine new tabs use." The ring pulses once when the lens turns on the same tab (still when
-  motion is reduced). In the shell's top band (hosted bar) the band's engine item opens the lens instead of the engine menu.
-- The lens (a popover from the mark): one lens per engine the host listed, Built-in first. Pointing at or focusing a lens says in
-  a plain sentence what turning to it changes (what the engine is, that this tab reloads and typed-but-unsent text may be lost,
-  and that other tabs stay, or that the remembered site opens there from now on); pressing it reopens this tab in that engine.
-  Only engines that can run now can be turned to: a pack that is not downloaded, downloading, unable to start or not available on
-  this computer is shown with the honest reason and left to Engine options, so the lens never starts a download. "Always open
-  {site} in {engine}" saves or clears the existing site rule for the engine in use; once a site remembers its engine, turning the
-  lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
-  both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
-  drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
-- In the shell's top band (follow-up): while the band carries the Browser's bar, the address field that wears the ring has stepped
-  aside, so the Browser says which engine draws the active pane's page in one optional `toolbar.state` field, `lens {id, kind,
-  name, label, site?}` (docs/CONTRACT.md § 5 "An app's bar in the top band"): `kind` is one of `builtin`, `webkit`, `chromium`, plus
-  the engine's short name and the same sentence its own ring says (which can name the site whose rule chose the engine, a host the
-  state's address already carries); nothing read from the page. It sends it only with `labsLens` on and
-  only for a web page. The shell checks it like the other fields (`parseLens` in sdk/types/toolbar.ts; an unknown kind, an empty
-  name or sentence, or one of the band's own ids drops the field and keeps the rest), and draws the domain pill with a 2 px ring in
-  the engine's peer hue (an outline in forced colours), drawn outside the pill with room of its own so it never covers the address,
-  plus a mark in the pill: a real button with the engine's name (always in its accessible name and tooltip, led by the name if the
-  app's sentence leaves it out) that sends `toolbar.item {id: "engine"}`, and the Browser opens its lens there. No pulse in the band,
-  so reduced motion has nothing to stop. No field, or the switch off: the pill is exactly as before. Code: `lensOf`,
-  `lensSentence`, `LensMark` in ui/shell/src/frame/BrowserBand.tsx, the `.bb-pill.lens*` and `.bb-lens*` rules in
-  frame/browserBand.css; `lens` in apps/browser/src/core/toolbar.ts and Main.tsx. Tests: state/toolbarModel.test.ts and
-  state/bridgeMsg.test.ts (the check), frame/browserBand.ui.test.ts (ring, name, keyboard, unknown kind, unchanged without it),
-  apps/browser core/toolbar.test.ts and ui/Main.lensBand.test.ts (the Browser publishes it only with the switch on, only on a
-  web page). Not yet looked at in a running Mini by this follow-up (the earlier Labs verify saw the band's ring and mark).
-- Not built: one ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
-  site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
-  blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
-- Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
-  (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
-  menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
-  ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.
+## Engine as a lens (`browse.html#engine-lens`): built, then taken out on 24 Dec 2026
+- The person who runs Mini found the ring and the engine's name on the address too much to look at for something they rarely ask.
+  The Labs switch (`labsLens`), the ring, its panel and the `lens` field of `toolbar.state` are gone. A saved `labsLens` is ignored.
+- What shows an engine now: nothing at rest while every open tab uses one engine. While open tabs use two, a tab that is not in the
+  engine new tabs open in has a small hollow dot in the sidebar (Settings › Appearance › Row details, "Browser engine dot", on by
+  default; `state/rowFacts.ts` `usesTwoEngines`, `.sb-eng`). It is the last of a row's marks: anything else the row has to say wins.
+- Where to look for it: "Opened in Chromium" in the tooltip of a sidebar tab and of the address, whenever the tab is not in the usual
+  engine; and the Browser's More › How Mini browses, which names this tab's engine, switches it, and keeps one for a site.
 
 ## Co-pilot terminal (`browse.html#copilot-terminal`; CRITIQUE row: Warp AI, Amazon Q (Fig) ghost text, fish autosuggest, Copilot CLI)
 - Switch: Terminal app setting `labsCopilot` (Settings › Labs › Co-pilot terminal), off by default. It lives entirely in the
@@ -2421,7 +2388,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   -> Reader; dark mode -> Reader's dark theme, and Settings › Appearance; clippers -> Save Page/Selection to Notes (More);
   read-later -> Bookmarks, and the Read later digest recipe; highlighters -> Gathered highlights; download managers -> Downloads
   land; page monitors -> Look again, and the Watch a web page recipe; summarisers -> The web, rewritten for you, and the Summarise
-  this page recipe; user-agent and "open in another browser" -> Engine as a lens; translators -> nothing yet, said plainly.
+  this page recipe; user-agent and "open in another browser" -> How Mini browses (More); translators -> nothing yet, said plainly.
   Coupon finders, cashback and wallets are refused on purpose: named in the extension's name they win outright, and otherwise any
   hit wins unless another kind scores higher; the panel says nothing in Mini changes prices, tries codes at checkout or pays.
 - The panel: one sentence on what the extension does (the kind's words, or the listing's own first sentence quoted when nothing
@@ -3865,7 +3832,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Trash)" is not built; nothing in this flow deletes anything the host did not already delete, and `crates/` is unchanged.
 - Built, the remove step: the row menu says Remove…, and the dialog "Remove “Name”?" asks "Choose what happens to its
   data." with two cards. "Remove it, keep its data" (chosen first): "Mini keeps its name, folder and layout on this Mac, so
-  you can add it back from this page." "Remove it and delete its data": "Its layout is deleted and it cannot be added
+  you can add it back in Settings › Workspaces." "Remove it and delete its data": "Its layout is deleted and it cannot be added
   back." Under both: files in its folder are not touched, and apps installed only for it are uninstalled (their own data
   stays). Delete needs a second confirm: a field "Type “Name” to delete its data" ("This cannot be undone."); the button
   ("Remove and delete data") stays off until the name is typed as it is. The only local workspace still cannot be removed.
@@ -4792,9 +4759,10 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
 - Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
   labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
-  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
-  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
-  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+  `api.rollBackApp(app)` (`POST /apps/{id}/rollback`, the person's own request) and says "<app> is back on <version>.", or why
+  the host refused. The update history and the activity log say the person rolled it back, no update error is kept, and
+  `auto-safe` does not put that version in again. On a host without the request it says that rolling back needs a newer Mini;
+  it never reports the version as failing to start. (Until 2026-12-24 it did, through `api.started` with ok false.)
 - Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
   keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
   line keeps Turn on. A widget that is gone (not just off) is not called paused.
@@ -5059,8 +5027,9 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
   that section's row focused. A link that names a section opens on it. Wider, nothing changes.
 - On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
-  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
-  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+  give the agent nothing new. SET-34 is behind the lab because it was built before the host could carry it. Since 2026-12-24 the
+  manifest schema takes a setting of type json and `SettingDef` keeps `min` and `max`, and the host checks both on save
+  (CONTRACT § 2 "Settings"). With the lab off a json setting is named but not edited, and the form never sends it.
 - Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
   (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
   index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
@@ -5071,7 +5040,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (not run here: no Chrome in this environment).
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
-  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+  owns Privacy's data rows). SET-34: no bundled app declares a json setting or a range yet.
 
 ## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
 - What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar

@@ -81,26 +81,6 @@ export interface ToolbarChanges {
   open?: boolean;
 }
 
-/**
- * Which engine draws this page, as a ring on the address (the Browser's Engine as a lens, which rings its own address field). While
- * the band carries the bar it rings the address pill in the engine's colour and shows its mark: `name` on it, `label` as its name
- * and tooltip; a press sends `toolbar.item {id}` and the app opens its own panel. Absent: no ring. A shell that does not know the
- * field draws nothing for it; an app that never sets it gets no ring in a new shell.
- */
-export type ToolbarLensKind = "builtin" | "webkit" | "chromium";
-export interface ToolbarLens {
-  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
-  id: string;
-  /** Which colour: green built-in, blue WebKit, orange Chromium. Never the only sign: `name` is always drawn beside it. */
-  kind: ToolbarLensKind;
-  /** The engine's short name ("Chromium"). */
-  name: string;
-  /** The whole sentence ("Engine lens: Chromium. This tab uses the engine you chose in Settings."). */
-  label: string;
-  /** The engine is remembered for this site. */
-  site?: boolean;
-}
-
 export interface ToolbarState {
   v: 1;
   /** Exact active tab for hosted address actions; null means no tab. Older apps omit it. */
@@ -135,8 +115,6 @@ export interface ToolbarState {
   reload?: ToolbarReload;
   /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
   changes?: ToolbarChanges;
-  /** The engine that draws this page (see ToolbarLens). Shown only on a web page. */
-  lens?: ToolbarLens;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -158,6 +136,13 @@ export interface ToolbarSuggestion {
   note?: { text: string; title: string };
   /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
   enter?: boolean;
+  /**
+   * Picking this row opens nothing: the field stays open and searches one site (the Browser's "Search Wikipedia"). From then on the band
+   * sends `scope: id` with `toolbar.suggest` and `toolbar.commit`, shows `name` in the field, and Backspace at the start ends it.
+   * `text`: words to start with. `tab`: Tab starts it while the highlight has not been moved. A shell that does not know the field
+   * commits the row, which opens the site's front page.
+   */
+  scope?: { id: string; name: string; text?: string; tab?: boolean };
 }
 
 // ---------------------------------------------------------------- validation
@@ -209,18 +194,6 @@ function parseChanges(raw: unknown): ToolbarChanges | undefined {
   return out;
 }
 
-const LENS_KINDS: readonly string[] = ["builtin", "webkit", "chromium"];
-function parseLens(raw: unknown): ToolbarLens | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as Record<string, unknown>;
-  const id = str(r.id, TOOLBAR_LIMITS.id), name = str(r.name, 40), label = str(r.label, TOOLBAR_LIMITS.text);
-  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !name?.trim() || !label?.trim()) return undefined;
-  if (typeof r.kind !== "string" || !LENS_KINDS.includes(r.kind)) return undefined;
-  const out: ToolbarLens = { id, kind: r.kind as ToolbarLensKind, name, label };
-  if (r.site === true) out.site = true;
-  return out;
-}
-
 function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -267,7 +240,6 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   if (r.tabStrip === "auto" || r.tabStrip === "always" || r.tabStrip === "never") state.tabStrip = r.tabStrip;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
   const changes = parseChanges(r.changes); if (changes) state.changes = changes;
-  const lens = parseLens(r.lens); if (lens) state.lens = lens;
   return state;
 }
 
@@ -289,6 +261,12 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
     const noteText = n ? str(n.text, 40) : undefined;
     if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    const s = r.scope && typeof r.scope === "object" ? (r.scope as Record<string, unknown>) : null;
+    const scopeId = s ? str(s.id, TOOLBAR_LIMITS.id) : undefined, scopeName = s ? str(s.name, 40) : undefined;
+    if (scopeId && ID.test(scopeId) && scopeName?.trim()) {
+      const words = str(s?.text, TOOLBAR_LIMITS.text);
+      row.scope = { id: scopeId, name: scopeName, ...(words ? { text: words } : {}), ...(s?.tab === true ? { tab: true } : {}) };
+    }
     if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }

@@ -12,9 +12,9 @@ export function isNewRecipe(r: Pick<Recipe, "builtin" | "createdAt">, now: numbe
 }
 
 /** The latest run of any of a recipe's routines, as a short line: "Ran 5 min ago", "Ran yesterday", "Ran Dec 3". */
-export function lastRunLine(routines: readonly { history: readonly { at: number }[] }[], now: number): { at: number; text: string } | null {
+export function lastRunLine(routines: readonly { history: readonly { at: number; status?: string }[] }[], now: number): { at: number; text: string } | null {
   let at = -Infinity;
-  for (const r of routines) for (const h of r.history) if (Number.isFinite(h.at) && h.at > at) at = h.at;
+  for (const r of routines) for (const h of r.history) if (h.status !== "skipped" && Number.isFinite(h.at) && h.at > at) at = h.at;
   if (!Number.isFinite(at)) return null;
   const when = ago(at, Math.max(now, at));
   return { at, text: `Ran ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}` };

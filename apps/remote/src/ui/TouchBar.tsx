@@ -1,14 +1,14 @@
 // The Touch Bar strip: focused-app selector and Needs You on the left, the focused app's live status and actions in
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
-import { useCallback, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
-import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout, type TopbarEntry } from "../model";
+import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
-import { QuickOffers, RequestCard } from "./Requests";
+import { QuickOffers, RequestCard, inAskedOrder } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
 
@@ -23,7 +23,7 @@ export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: strin
   const key = o.key ?? `act:${actionId}`;
   const missing = requiredKeys(action?.input).filter((k) => !(o.preset && k in o.preset));
   const confirm = needsConfirm(action, o.confirm ? { confirm: o.confirm } : undefined);
-  if (missing.length || confirm) {
+  if (missing.length || confirm || (action && !o.preset && !runsAtOnce(action))) {
     ctl.haptic();
     ctl.setSheet({ appId: app.id, actionId, title, ...(action ? { action } : {}), ...(o.preset ? { preset: o.preset } : {}), confirm, key });
     return;
@@ -132,7 +132,7 @@ export type ScrubItem =
   | { kind: "topbar"; entry: TopbarEntry }
   | { kind: "pin" | "quick" | "input"; action: RemoteActionSchema };
 
-/** The bar's actions in order (top bar, pinned, one tap, input), split into what the scrubber shows and the rest. */
+/** The bar's actions in order (top bar, pinned, one tap, input, then what only reads), split into what the scrubber shows and the rest. */
 export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: ScrubItem[]; more: ScrubItem[] } {
   const all: ScrubItem[] = [
     ...layout.topbar.map((entry) => ({ kind: "topbar" as const, entry })),
@@ -140,7 +140,8 @@ export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: Scru
     ...layout.quick.map((action) => ({ kind: "quick" as const, action })),
     ...layout.inputs.map((action) => ({ kind: "input" as const, action })),
   ];
-  return { shown: all.slice(0, max), more: all.slice(max) };
+  // Readers are never on the bar: they wait at the end of More, and a pinned one shows as any pin does.
+  return { shown: all.slice(0, max), more: [...all.slice(max), ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
 }
 
 const scrubKey = (it: ScrubItem) => (it.kind === "topbar" ? `tb:${it.entry.topbar.id}` : `act:${it.action.id}`);
@@ -188,7 +189,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const close = useCallback(() => { setOpen(null); setAllActions(false); }, []);
   const strip = layout === "strip";
   const app = ctl.target.app;
-  const reqs = ctl.snapshot.requests;
+  // The host lists the newest first: here the one that has waited longest keeps the buttons when others arrive.
+  const reqs = inAskedOrder(ctl.snapshot.requests);
   const toggle = (o: Open) => { ctl.haptic(); setAllActions(false); setOpen((x) => (x === o ? null : o)); };
   const alerts = ctl.settings.showTopbarActivities ? alertCount(ctl.snapshot) : 0;
   const { dnd, presenting } = ctl.snapshot.shell;
@@ -219,6 +221,23 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const menu = rows.map((r, i) => (r === "sep" ? <MenuSep key={`sep-${i}`} /> : <MenuItem key={r.key} icon={r.icon} danger={r.danger} onClick={r.onClick}>{r.label}</MenuItem>));
   const moreOpen = open === "more" && rows.length > 0;
 
+  // In the strip, a sheet or an open control takes the whole bar, so the button that was pressed is gone. Focus goes into what
+  // came (after its Close), and back to that button when the bar returns.
+  const sub = !strip ? null : ctl.sheet ? `act:${ctl.sheet.key}` : open && (open !== "more" || moreOpen) ? open : null;
+  const from = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = from.current;
+    from.current = sub;
+    if (sub === was || !document.hasFocus() || (now && now !== document.body)) return;
+    if (sub) {
+      const bar = document.querySelector(".tb.sub");
+      (bar?.querySelector<HTMLElement>(":is(.tb-scrub, form) :is(button, input, select, textarea):not([disabled])") ?? bar?.querySelector<HTMLElement>(".close"))?.focus();
+    } else if (was) {
+      const bar = document.querySelector(".tb");
+      (bar?.querySelector<HTMLElement>(`[data-opens="${CSS.escape(was)}"]`) ?? bar?.querySelector<HTMLElement>('[aria-label="More"], .app-pill'))?.focus();
+    }
+  }, [sub]);
+
   // In the strip, a sheet or an open control takes the whole bar.
   if (strip && ctl.sheet) {
     return (
@@ -237,7 +256,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         ) : (
           <div class="tb-scrub" onKeyDown={stripKeys}>
             {open === "apps" && <AppSwitcher ctl={ctl} onPick={close} compact />}
-            {open === "needs" && reqs.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} compact />)}
+            {open === "needs" && reqs.map((r, i) => <RequestCard key={r.id} ctl={ctl} req={r} compact place={i} />)}
             {open === "needs" && !reqs.length && <span class="muted">Nothing needs you.</span>}
             {open === "topbar" && <TopbarList ctl={ctl} compact />}
           </div>
@@ -251,7 +270,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
     <div class={`tb-wrap tb-${layout}`}>
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
         <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
-          <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
+          <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={11} />
@@ -259,11 +278,11 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           <FollowToggle ctl={ctl} />
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
-              <button type="button" class="tb-pill needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
+              <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
                 <span class="pulse" aria-hidden="true" />Needs you<span class="num">{reqs.length}</span>
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
-                <QuickOffers ctl={ctl} req={first} />
+                <QuickOffers key={first.id} ctl={ctl} req={first} />
               ) : first ? (
                 <button type="button" class="tb-btn sm ok" onClick={() => toggle("needs")}><Icon name="info" size={12} />Answer</button>
               ) : null}
@@ -275,7 +294,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
         <div class="tb-right">
           {showAlerts && (
-            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
+            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-opens="topbar" data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
               <Icon name={dnd.enabled ? "eyeoff" : presenting ? "eye" : "bell"} size={14} />
               {alerts > 0 && <span class="num">{alerts}</span>}
             </button>
@@ -316,7 +335,8 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const { shown } = splitScrub(ctl.layout);
   return (
-    <div class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
+    // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
+    <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`} onKeyDown={stripKeys}>
       {live && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
@@ -338,12 +358,12 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
         </span>
       )}
       {shown.map((it) => it.kind === "topbar" ? (
-        <button key={scrubKey(it)} type="button" class={`tb-btn act topbar${it.entry.topbar.hidden ? " hidden-tb" : ""}`} title={it.entry.topbar.shortcut ? `${it.entry.topbar.title} (${it.entry.topbar.shortcut})` : it.entry.topbar.title}
+        <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act topbar${it.entry.topbar.hidden ? " hidden-tb" : ""}`} title={it.entry.topbar.shortcut ? `${it.entry.topbar.title} (${it.entry.topbar.shortcut})` : it.entry.topbar.title}
           onClick={() => pressScrub(ctl, app, it)}>
           <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} /><span>{it.entry.topbar.title}</span>
         </button>
       ) : (
-        <button key={scrubKey(it)} type="button" class={`tb-btn act ${it.kind}`} title={it.action.description ?? it.action.title} onClick={() => pressScrub(ctl, app, it)}>
+        <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act ${it.kind}`} title={it.action.description ?? it.action.title} onClick={() => pressScrub(ctl, app, it)}>
           <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} />
           <span>{it.action.title}</span>{it.kind === "input" && <span class="more" aria-label="needs input">…</span>}
         </button>

@@ -138,7 +138,7 @@ describe("recording", () => {
     press("KeyC", "c", mod);
     expect(rowOf("closeView").textContent).toContain("belongs to Copy, paste and undo");
     press("KeyJ", "j", { altKey: true });
-    expect(rowOf("closeView").textContent).toContain("Copy as call");
+    expect(rowOf("closeView").textContent).toContain(shortcutOs === "linux" ? "Alt on its own opens menus" : "Copy as call");
     press("Escape", "Escape");
     expect(recBox()).toBeNull();
     expect(saveShortcutPrefs).not.toHaveBeenCalled();
@@ -207,7 +207,7 @@ describe("the Hyper key", () => {
 
   it("says where the workspace, stack and full screen keys work", () => {
     expect(root.textContent).toContain("work inside an app or a page too");
-    expect(root.textContent).toContain("A workspace or group key you change works inside an app too, but not on a web page");
+    expect(root.textContent).toContain("A workspace, group or sidebar key you change works inside an app and on a web page too");
     expect(root.textContent).toContain("Other keys you change work while the sidebar or Mini's own window has the keyboard");
     expect(root.textContent).not.toContain("not yet");
   });

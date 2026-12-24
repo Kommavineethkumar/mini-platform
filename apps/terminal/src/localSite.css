@@ -1,0 +1,4 @@
+/* Labs: Open what just started (localSiteButton.tsx), in the tab bar. A long name gives way before the tabs do. */
+.term .local-site { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; }
+.term .local-site .btn { min-width: 0; max-width: calc(var(--sp-12) * 5); }
+.term .local-site .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

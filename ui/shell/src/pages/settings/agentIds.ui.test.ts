@@ -81,6 +81,16 @@ describe("Agent IDs keys", () => {
     expect(toast).toHaveBeenLastCalledWith(expect.stringContaining("old one taken out"));
   });
 
+  it("says when the public keys are copied, and when the system refused the copy", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("NotAllowedError"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await mount();
+    await act(async () => { button("Copy").click(); });
+    expect(toast).toHaveBeenLastCalledWith("Public keys copied");
+    await act(async () => { button("Copy").click(); });
+    expect(toast).toHaveBeenLastCalledWith("Mini could not copy it. Your system did not allow it.", undefined, "error");
+  });
+
   it("forgets the leaked box when the confirmation is cancelled", async () => {
     await mount();
     await act(async () => { button("Rotate key").click(); });

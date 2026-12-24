@@ -13,10 +13,12 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
   const titleField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     phase.current = "open";
-    dialog.current?.showModal();
+    // Taking a modal dialog off the page does not give focus back, and nothing outside takes focus while it is open: close it first.
+    const back = document.activeElement as HTMLElement | null, d = dialog.current;
+    d?.showModal();
     titleField.current?.focus();
     titleField.current?.select();
-    return () => { phase.current = "closed"; };
+    return () => { phase.current = "closed"; d?.close(); if (back?.isConnected) back.focus(); };
   }, []);
   const cancel = () => {
     if (phase.current !== "open") return;

@@ -336,14 +336,8 @@ pub fn effective_policy(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResu
     Ok(json!({"orgId": org.id, "policies": out}))
 }
 
-pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
-    let org = find_org(tx, org_key)?;
-    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
-    let area = PolicyArea::parse(area)?;
-    let json = match body {
-        Value::Object(mut m) if m.len() == 1 && m.contains_key("json") => m.remove("json").unwrap_or(Value::Null),
-        other => other,
-    };
+/// What the Portal refuses in a policy, whichever way it is written.
+fn check_policy(area: PolicyArea, json: &Value) -> MiniResult<()> {
     if !json.is_object() {
         return Err(MiniError::invalid("A policy must be a JSON object."));
     }
@@ -354,12 +348,26 @@ pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str,
             }
         }
     }
-    if area == PolicyArea::Publishing && json.get("reviewOwnPublish").is_some_and(|v| !v.is_boolean()) {
-        return Err(MiniError::invalid("reviewOwnPublish must be true or false."));
+    for key in ["reviewOwnPublish", "memberShare"] {
+        if area == PolicyArea::Publishing && json.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(MiniError::invalid(format!("{key} must be true or false.")));
+        }
     }
     if serde_json::to_vec(&json).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
         return Err(MiniError::invalid("A policy must be under 256 KB."));
     }
+    Ok(())
+}
+
+pub fn put_policy_draft(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
+    let area = PolicyArea::parse(area)?;
+    let json = match body {
+        Value::Object(mut m) if m.len() == 1 && m.contains_key("json") => m.remove("json").unwrap_or(Value::Null),
+        other => other,
+    };
+    check_policy(area, &json)?;
     let next = tx.policy_published(&org.id, area)?.map(|p| p.version + 1).unwrap_or(1);
     let now = now_ms();
     let p = match tx.policy_draft(&org.id, area)? {
@@ -402,6 +410,53 @@ pub fn publish_policy(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str) -
     tx.update_policy(&d)?;
     audit(tx, Some(&org.id), Some(user), "policy.publish", "policy", &d.id, json!({"area": area, "version": d.version}))?;
     Ok(d)
+}
+
+/// Changes only the named keys of the policy in force, at once: one switch in Settings, without the editor. Everything else in
+/// force stays, and a draft someone is working on keeps its other edits and is not published; it takes the same keys, so
+/// publishing it later does not undo the change.
+pub fn set_policy_keys(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str, body: Value) -> MiniResult<Policy> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
+    let area = PolicyArea::parse(area)?;
+    let Value::Object(keys) = body else { return Err(MiniError::invalid("Send the keys to change as a JSON object.")) };
+    if keys.is_empty() {
+        return Err(MiniError::invalid("Name at least one key to change."));
+    }
+    let with = |json: Option<&Value>| {
+        let mut m = json.and_then(Value::as_object).cloned().unwrap_or_default();
+        m.extend(keys.clone());
+        Value::Object(m)
+    };
+    let now_in_force = tx.policy_published(&org.id, area)?;
+    let json = with(now_in_force.as_ref().map(|p| &p.json));
+    check_policy(area, &json)?;
+    let draft = tx.policy_draft(&org.id, area)?;
+    let p = match now_in_force {
+        Some(p) if p.json == json => p,
+        before => {
+            let p = Policy {
+                id: new_id("pol"),
+                org_id: org.id.clone(),
+                area,
+                version: before.map(|p| p.version + 1).unwrap_or(1),
+                json,
+                published_by: user.id.clone(),
+                published_at: now_ms(),
+                is_draft: false,
+            };
+            tx.insert_policy(&p)?;
+            let names: Vec<&String> = keys.keys().collect();
+            audit(tx, Some(&org.id), Some(user), "policy.publish", "policy", &p.id, json!({"area": area, "version": p.version, "keys": names}))?;
+            p
+        }
+    };
+    if let Some(mut d) = draft {
+        d.json = with(Some(&d.json));
+        d.version = p.version + 1;
+        tx.update_policy(&d)?;
+    }
+    Ok(p)
 }
 
 // ---------------------------------------------------------------- audit

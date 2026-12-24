@@ -139,10 +139,12 @@ describe("the quiet line once it is answered", () => {
 describe("the question card", () => {
   let root: HTMLElement;
   let shell: { postMessage: ReturnType<typeof vi.fn> };
-  const c = { state: { conv: { id: "conv_1" } }, mini: { context: { workspace: "w" }, on: () => () => {} } } as unknown as Controller;
+  let c: Controller;
   const sent = () => shell.postMessage.mock.calls.map((x) => x[0]);
 
   beforeEach(() => {
+    // A view of its own for each test: a view keeps the answer begun to a question (ui/keptWords.ts).
+    c = { state: { conv: { id: "conv_1" } }, mini: { context: { workspace: "w" }, on: () => () => {} } } as unknown as Controller;
     root = document.createElement("div");
     document.body.append(root);
     shell = { postMessage: vi.fn() };

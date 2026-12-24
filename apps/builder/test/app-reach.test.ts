@@ -188,7 +188,7 @@ describe("what the person is asked", () => {
     expect(askWords(["net.fetch:wttr.in", "net.fetch:api.example.com"])).toEqual(["send and receive information with wttr.in and api.example.com over the internet"]);
     const sentence = capsSentence(["storage.kv", "model", "net.fetch:wttr.in"]);
     expect(sentence).toBe(
-      "keep its own data on this Mac, use your AI model to answer questions, which can use up some of your AI allowance and send and receive information with wttr.in over the internet",
+      "keep its own data on this computer, use your AI model to answer questions, which can use up some of your AI allowance and send and receive information with wttr.in over the internet",
     );
     expect(sentence).not.toMatch(/net\.fetch|storage\.kv|\bmodel\b(?! to)/);
   });

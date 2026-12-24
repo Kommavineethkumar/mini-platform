@@ -2,6 +2,7 @@
 // What it shows comes from the row's entry alone: the title, the site and the picture the Browser already published. Nothing
 // is fetched, and a row the shell hides from other eyes (private, redacted, or the audience is not just you) has no card.
 import { HoverCard, type HoverCardHandle } from "@mini/kit";
+import { engineLine } from "../../state/rowFacts";
 import { domainOf, type SbEntry } from "../../state/sidebarModel";
 
 export const CARD_TITLE_MAX = 200;
@@ -11,6 +12,8 @@ export const CARD_THUMB_MAX = 100_000;
 export interface TabCard {
   title: string;
   site: string;
+  /** "Opened in Chromium", when the tab is not in the usual engine; else "". The card stands in for the row's tooltip, which says it. */
+  engine: string;
   thumbnail: string | null;
 }
 
@@ -33,17 +36,23 @@ export function tabCardOf(e: SbEntry, ctx: CardContext): TabCard | null {
   if (!title) return null;
   const t = e.thumbnail;
   const thumbnail = t && t.length <= CARD_THUMB_MAX && IMAGE.test(t) ? t : null;
-  return { title, site: site === title ? "" : site, thumbnail };
+  return { title, site: site === title ? "" : site, engine: engineLine(e), thumbnail };
 }
 
-/** The card for an open row. The picture is a plain `<img>` of a data URL the Browser made, never HTML. */
-export function TabCardBody({ hc, card }: { hc: HoverCardHandle; card: TabCard }) {
-  if (!hc.open || !hc.anchor || !hc.describedBy) return null;
+/** What the card says of the tab itself. The picture is a plain `<img>` of a data URL the Browser made, never HTML. */
+export function TabCardFacts({ card }: { card: TabCard }) {
   return (
-    <HoverCard anchor={hc.anchor} id={hc.describedBy}>
+    <>
       {card.thumbnail && <img class="mini-hovercard-thumb" src={card.thumbnail} alt="" decoding="async" draggable={false} />}
       <span class="mini-hovercard-title">{card.title}</span>
       {card.site && <span class="mini-hovercard-site">{card.site}</span>}
-    </HoverCard>
+      {card.engine && <span class="mini-hovercard-site">{card.engine}</span>}
+    </>
   );
+}
+
+/** The card for an open row. */
+export function TabCardBody({ hc, card }: { hc: HoverCardHandle; card: TabCard }) {
+  if (!hc.open || !hc.anchor || !hc.describedBy) return null;
+  return <HoverCard anchor={hc.anchor} id={hc.describedBy}><TabCardFacts card={card} /></HoverCard>;
 }

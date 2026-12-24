@@ -1,6 +1,6 @@
 // The colour bar's own logic: where it sits over the selection, the selection's colour now, and the one edit a pick makes.
 import { describe, expect, it } from "vitest";
-import { BAR_FILLS, BAR_GAP, BAR_MARGIN, colourOps, currentColour, placeBar, screenBounds } from "../src/recolour";
+import { BAR_FILLS, BAR_GAP, BAR_MARGIN, colourOps, currentColour, overAdd, placeBar, screenBounds } from "../src/recolour";
 import type { BoxShape, Connector, Doc, Shape, ShapeId } from "../src/model";
 
 const bar = { w: 186, h: 36 }, stage = { w: 800, h: 600 };
@@ -12,6 +12,12 @@ describe("placing the colour bar", () => {
   it("sits centred just above the selection when there is room", () => {
     const at = placeBar({ x: 300, y: 200, w: 200, h: 100 }, bar, stage);
     expect(at).toEqual({ x: 400 - 93, y: 200 - BAR_GAP - bar.h, below: false });
+  });
+
+  it("knows when it covers the Add pill at the top middle", () => {
+    expect(overAdd(307, 8, bar.w, stage.w)).toBe(true);
+    expect(overAdd(307, 60, bar.w, stage.w)).toBe(false);
+    expect(overAdd(8, 8, bar.w, stage.w)).toBe(false);
   });
 
   it("goes below the selection when there is no room above", () => {

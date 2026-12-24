@@ -9,6 +9,7 @@
 //
 // These are shell → app commands (CONTRACT § 5) the Agent answers with `mini.handle`; they are not catalog actions, so no
 // agent and no other app can call them. The list never leaves the device and the model sees nothing new.
+import { enterWord } from "@mini/kit";
 import type { PaletteItem } from "../../state/rank";
 import { matches } from "../../state/crossSearch";
 import { callFrame, frameById } from "../bridge";
@@ -58,7 +59,7 @@ export function parseSkills(out: unknown): PaneSkill[] {
 /** The row's second line: the description, then where the skill comes from; a row that runs on Return says so first. */
 export const skillSub = (s: PaneSkill, run = false): string => {
   const about = [s.description, s.source && `from ${s.source}`].filter(Boolean).join(" · ");
-  return run ? ["Press Return to run it", about].filter(Boolean).join(" · ") : about || "Skill";
+  return run ? [`Press ${enterWord()} to run it`, about].filter(Boolean).join(" · ") : about || "Skill";
 };
 
 /** Rows for the skills `query` finds (all words in the name or description); with nothing typed, the first few. */

@@ -114,7 +114,7 @@ describe("the standalone window's bar", () => {
     standalone("macos");
     show();
     expect(bar().hasAttribute("data-traffic")).toBe(true);
-    expect(root.querySelector(".win-caption")).toBeNull();
+    expect(document.querySelector(".win-caption, .win-room")).toBeNull();
     act(() => { receiveFullScreen(true); });
     expect(bar().hasAttribute("data-traffic")).toBe(false);
     act(() => { receiveFullScreen(false); });
@@ -125,8 +125,8 @@ describe("the standalone window's bar", () => {
     standalone("windows");
     show();
     expect(bar().hasAttribute("data-traffic")).toBe(false);
-    const caption = bar().lastElementChild as HTMLElement;
-    expect(caption.matches(".win-caption")).toBe(true);
+    expect(must(bar().lastElementChild).matches(".win-room")).toBe(true);
+    const caption = must(document.querySelector<HTMLElement>(".win-caption"));
     postMessage.mockReset();
     act(() => { must(caption.querySelector<HTMLButtonElement>('[aria-label="Minimize"]')).click(); });
     act(() => { must(caption.querySelector<HTMLButtonElement>('[aria-label="Maximize"]')).click(); });
@@ -137,7 +137,7 @@ describe("the standalone window's bar", () => {
     standalone("linux");
     show();
     expect(bar().hasAttribute("data-traffic")).toBe(false);
-    expect(root.querySelector(".win-caption")).toBeNull();
+    expect(document.querySelector(".win-caption, .win-room")).toBeNull();
     const back = must(bar().querySelector<HTMLButtonElement>("button.sa-back"));
     expect(back.textContent).toContain("Back to Mini");
     expect(back.disabled).toBe(false);

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { applyMotion } from "@mini/kit";
+import { applyMotion, formatShortcut } from "@mini/kit";
 import { Panes } from "./Panes";
 import { COMMONS_COMMANDS, COMMONS_OPEN, COMMONS_PALETTE_COMMANDS, COMMONS_RESET, COMMONS_SHORTCUT, COMMONS_TOGGLE, isCommonsKey } from "./commonsCommands";
 import { labCommons, labPaper, labRemoteHand, labZoomOut } from "../state/labs";
@@ -345,7 +345,7 @@ describe("Standing in the Commons: a split pair, kept per Room, its own key, pic
     expect(stagePanes()).toEqual([NOTES.id, BROWSER.id]);
     expect(root.querySelectorAll("[data-frame-slot]")).toHaveLength(2);
     expect(must(q(".cm-stage .cm-panes")).hasAttribute("data-pair")).toBe(true);
-    expect(say()).toBe("Facing Notes and Browser, a split pair that turns together. Notes is the focused pane: ⌘K and anything that acts on the focused pane act on it.");
+    expect(say()).toBe(`Facing Notes and Browser, a split pair that turns together. Notes is the focused pane: ${formatShortcut("Mod+K")} and anything that acts on the focused pane act on it.`);
     // A click in the other half moves the focus there; you still face the pair.
     const yaw = commonsYaw.value;
     act(() => { focusedId.value = BROWSER.id; });

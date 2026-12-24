@@ -9,6 +9,7 @@ import { InstallFlow, ReadyDialog, ReviewDialog } from "../library/InstallFlow";
 import { apps } from "../../state/store";
 import { reviewLines } from "../library/logic";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { hereWords } from "../common/hereWords";
 
 let root: HTMLElement;
 // The app icon is fetched from the host; there is none here.
@@ -39,7 +40,7 @@ it("lists the permissions with the switch off, as today", async () => {
   const text = document.body.textContent ?? "";
   expect(text).toContain("Review install");
   expect(text).toContain("Permissions");
-  expect(text).toContain("Open terminal sessions on this Mac");
+  expect(text).toContain(hereWords("Open terminal sessions on this computer"));
   expect(document.body.querySelector('[data-testid="capability-map"]')).toBeNull();
   expect(document.body.querySelectorAll('input[type="checkbox"]').length).toBe(2);
 });
@@ -54,7 +55,7 @@ it("shows the map in place of the list with the switch on", async () => {
   const pty = map.querySelector<HTMLElement>('[data-cap="host.pty"]')!;
   expect(pty.dataset.state).toBe("lit");
   expect(pty.hasAttribute("data-amber")).toBe(true);
-  expect(pty.textContent).toContain("Open terminal sessions on this Mac");
+  expect(pty.textContent).toContain(hereWords("Open terminal sessions on this computer"));
   expect(map.querySelector<HTMLElement>('[data-cap="host.process"]')!.dataset.state).toBe("dim");
   expect(map.querySelector<HTMLElement>('[data-cap="storage.kv"]')!.textContent).toContain("Automatic.");
 });
@@ -89,10 +90,11 @@ it("lights an update's new access distinctly", () => {
 
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label);
 
-async function openWith(r: InstallReview, onDone = vi.fn(), toast = vi.fn()) {
+/** A file is for the person alone here (nobody else can be chosen), so its review opens by itself; a catalogue app asks who it is for. */
+async function openWith(r: InstallReview, onDone = vi.fn(), toast = vi.fn(), kind: "file" | "catalog" = "file") {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review: r });
-  act(() => render(h(InstallFlow, { target: { source: { kind: "file", path: "/tmp/tb.minipkg" }, name: "Terminal Buddy" }, tree: undefined, onDone, onClose: () => {}, toast }), root));
-  await act(async () => { button("Continue")!.click(); });
+  act(() => render(h(InstallFlow, { target: { source: kind === "file" ? { kind, path: "/tmp/tb.minipkg" } : { kind, packageId: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone, onClose: () => {}, toast }), root));
+  await act(async () => { button("Continue")?.click(); });
   await flush();
   return { onDone, toast };
 }
@@ -118,11 +120,20 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
 
 it("keeps today's install with the lab off: no ready screen, done at once", async () => {
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
-  const { onDone } = await openWith(review);
+  const { onDone } = await openWith(review, vi.fn(), vi.fn(), "catalog");
   await act(async () => { button("Install and allow")!.click(); });
   await flush();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(document.body.querySelector('[data-testid="install-ready"]')).toBeNull();
+});
+
+it("an app from a file says it is ready, with the lab off too: whoever was sent it has nowhere else to open it from yet", async () => {
+  vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
+  const { onDone } = await openWith(review);
+  await act(async () => { button("Install and allow")?.click(); });
+  await flush();
+  expect(document.body.querySelector('[data-testid="install-ready"]')).not.toBeNull();
+  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("warns that a file's publisher is not verified and asks to Install anyway (LIB-05)", async () => {

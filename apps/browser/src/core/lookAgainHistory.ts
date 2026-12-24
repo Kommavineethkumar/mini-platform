@@ -5,6 +5,7 @@
 //
 // Only the person's own visits wear a chip (an Agent tab never keeps text), each in the profile it was visited in, and only pages
 // Look again may keep. One local read per page, never a request to the site.
+import { altName } from "./keyNames";
 import { barChipText, barCount, barKey, type BarChange } from "./lookAgainBar";
 import { mayKeep, normalisePageUrl } from "./lookAgain";
 import type { HistoryEntry } from "./types";
@@ -42,7 +43,7 @@ export const historyChipText = barChipText;
 /** The row's tooltip: the whole sentence, and what a click and an Option-click do. */
 export function historyRowTitle(url: string, c: BarChange | undefined, now: number, locale?: string): string {
   if (!c || barCount(c) <= 0) return url;
-  return `${url}\n${barChipText(c, now, locale)}. Click opens the page at the change; Option-click opens it as it is now.`;
+  return `${url}\n${barChipText(c, now, locale)}. Click opens the page at the change; ${altName()}-click opens it as it is now.`;
 }
 
 /** What a click on a row does: open it at the change only on a plain click on a row with a chip. */

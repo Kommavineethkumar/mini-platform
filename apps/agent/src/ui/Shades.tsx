@@ -36,7 +36,7 @@ function showInThread(sel: string): void {
 export const AFTERWORD_MS = 6000;
 
 /** The live line over the box: what the run is doing and for how long, or what it waits on from you. */
-/** `quiet`: Porthole is on and its card says what the run is doing, so the plain working line is left to it; a request
+/** `quiet`: the live preview in the chat (Labs: Porthole) says what the run is doing, so the plain working line is left to it; a request
  *  waiting for you and what came of it still dock here. */
 export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; quiet?: boolean }) {
   const runId = s.session.running ? s.session.runId : undefined;

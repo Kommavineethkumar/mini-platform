@@ -10,6 +10,7 @@ import { api, type ShellApp } from "../../api/client";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import { apps } from "../../state";
 import { comparable, publishDiff, publishLines, publishNote, publishReach } from "../library/publishTouch";
+import { hereWords } from "../common/hereWords";
 
 const org = { id: "org1", name: "Acme", role: "member", workspaces: [] };
 const tree = { active: {}, local: [], accounts: [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@x.test" }, orgs: [org] }] } as never;
@@ -69,7 +70,7 @@ describe("publishing with the map", () => {
     expect(tile("host.pty")?.hasAttribute("data-amber")).toBe(true);
     expect(tile("vault")?.getAttribute("data-state")).toBe("dim");
     expect(map.querySelectorAll("button.cmap-tile")).toHaveLength(0);
-    expect(q('[data-says="host.pty"]')?.textContent).toContain("Terminal Buddy could open terminal sessions on this Mac.");
+    expect(q('[data-says="host.pty"]')?.textContent).toContain(hereWords("Terminal Buddy could open terminal sessions on this computer."));
     expect(q("[data-testid=publish-touch-diff]")).toBeNull();
     // Just me needs no approver, so the note says only that publishing allows nothing.
     expect(q("[data-testid=publish-touch-note]")?.textContent).toBe("Publishing allows nothing by itself. Each person who installs it reviews this access first and can switch off anything not marked Automatic.");

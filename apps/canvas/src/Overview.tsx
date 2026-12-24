@@ -7,6 +7,7 @@
 // pictures never see it. Turned off in More, or with "Hide overview" in the command menu; the choice stays on this device.
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { keepChoice, onChoices, readChoice } from "./deviceChoices";
 import { worldBounds } from "./fit";
 import { faceAt, facesBounds, facesKey, union, type Face } from "./mapFaces";
 import { isBox, isConnector, type Doc, type Fill, type Rect } from "./model";
@@ -34,15 +35,7 @@ export function overviewSize(): OverviewSize {
 /** A press that moves less than this is a click, not a drag. */
 const CLICK_SLOP = 3;
 
-export function readOverviewOn(): boolean {
-  try { return globalThis.localStorage?.getItem(OVERVIEW_KEY) !== "off"; } catch { return true; }
-}
-function keepOverviewOn(on: boolean): void {
-  try {
-    if (on) globalThis.localStorage?.removeItem(OVERVIEW_KEY);
-    else globalThis.localStorage?.setItem(OVERVIEW_KEY, "off");
-  } catch { /* kept for this visit only */ }
-}
+export const readOverviewOn = (): boolean => readChoice(OVERVIEW_KEY) !== "off";
 
 /** The part of the board a `w` by `h` stage shows at `v`. */
 export function viewRect(v: Viewport, w: number, h: number): Rect {
@@ -149,6 +142,11 @@ const sameBoxes = (a: BoxesKey, b: BoxesKey) => a.content === b.content && a.sca
 
 export function useOverview(host: OverviewHost): OverviewApi {
   const [on, setOn] = useState(readOverviewOn);
+  useEffect(() => {
+    const follow = () => setOn(readOverviewOn());
+    follow(); // the choice may have come in since the first render
+    return onChoices(follow);
+  }, []);
   /** Some of the board has been out of view since this board was opened: the overview is on screen, if only faded out. */
   const [needed, setNeeded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -200,8 +198,10 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
     // Someone out of view counts as board out of view: the overview comes up to show where they are.
     const all = people.length ? union(content.current.all, facesBounds(people)) : content.current.all, view = viewRect(v, w, sh);
+    // Where the view is going decides, not where the picture is on its way there: a glide back from a slide does not blink it on.
+    const aim = h.viewport();
     // While a drag is under way the overview keeps the map it started with, so the board stays still under the hand.
-    const showing = !!drag.current || (!!w && !!sh && contentBeyond(all, view, v.zoom));
+    const showing = !!drag.current || (!!w && !!sh && contentBeyond(all, viewRect(aim, w, sh), aim.zoom));
     // Not on screen until it is first needed, so a board that fits has nothing extra in it.
     if (!box || !c) { if (showing && !needed) setNeeded(true); return; }
     if (showing) box.setAttribute("data-shown", ""); else box.removeAttribute("data-shown");
@@ -324,7 +324,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
   }
 
   const set = (next: boolean) => {
-    keepOverviewOn(next);
+    keepChoice(OVERVIEW_KEY, next ? null : "off");
     if (!next) { drag.current = null; last.current = null; }
     setOn(next);
   };

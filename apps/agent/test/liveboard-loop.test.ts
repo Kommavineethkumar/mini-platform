@@ -241,7 +241,7 @@ describe("live board: the hold rule", () => {
     expect(p.invocations.filter((i) => i.action === "mail.send.v1")).toHaveLength(1);
     expect(shown(p.requests[2])).toContain("board_respond");
     expect(shown(p.requests[2])).toContain("e1");
-    const order = p.invocations.map((i) => i.action).filter((a) => a !== APPLY_ACTION);
+    const order = p.invocations.map((i) => i.action).filter((a) => !a.startsWith("canvas."));
     expect(order).toEqual(["notes.create.v1", "mail.send.v1"]);
   });
 

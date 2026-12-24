@@ -131,13 +131,27 @@ describe("the Browser's fixed chords", () => {
   it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
     for (const os of ["mac", "windows", "linux"] as const) {
       const map = owned(os);
-      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
     }
   });
   it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {
     expect(owned("mac").get(String(canonical("Mod+Alt+T", "mac")))).toMatch(/Browser/);
     expect(owned("linux").get(String(canonical("Mod+Alt+T", "linux")))).toBe("your desktop");
     expect(owned("windows").has(String(canonical("Mod+Alt+T", "windows")))).toBe(false);
+  });
+});
+
+describe("what a Linux desktop keeps", () => {
+  it("names the window keys of GNOME and KDE, and explains Super and Alt in Linux words", () => {
+    const at = new Map(reservedChords("linux").map((r) => [r.chord, r.note]));
+    expect(at.get("Alt+F2")).toMatch(/^Run a command\./);
+    expect(at.get("Alt+`")).toMatch(/^Switch windows of one app\./);
+    expect(at.get("Alt+Space")).toBeTruthy();
+    expect(reservedChords("windows").some((r) => r.chord === "Alt+F2")).toBe(false);
+    const o = { os: "linux" as const, hyper: false };
+    expect(checkChord("Super+K", "openSettings", "key", {}, o)).toMatchObject({ kind: "reserved", owner: "your desktop", note: "The desktop keeps the Super key for its own shortcuts." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, o)).toEqual({ kind: "invalid", reason: "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, { ...o, os: "mac" })).toMatchObject({ reason: expect.stringMatching(/^⌥ on its own types characters/) });
   });
 });
 

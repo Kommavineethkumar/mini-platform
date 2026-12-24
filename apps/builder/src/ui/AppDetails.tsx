@@ -1,9 +1,13 @@
-import { Button, Icon, Sheet } from "@mini/kit";
+import { BusyButton, Button, Icon, Sheet } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
+import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
 import type { AppDraft } from "../core/types";
+import { FaceTile } from "./AppFace";
+import { useFolds } from "./motion";
+import type { DownloadSaid } from "./useDownload";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
 // it does in Mini and what it can use, with the few things a person may want to do about it. It takes the place of four studio
@@ -16,6 +20,8 @@ type Check = { kind: "idle" } | { kind: "running" } | { kind: "passed" } | { kin
 
 export interface AppDetailsProps {
   name: string;
+  /** The app's icon. */
+  face?: AppFace;
   /** "Version 3". */
   version: string;
   description: string;
@@ -24,8 +30,13 @@ export interface AppDetailsProps {
   check: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Write this in the chat box. Nothing is sent. */
   onAsk: (ask: string) => void;
-  /** Save the app as a file. Rejects with a sentence for the person when it cannot. */
-  onDownload: () => Promise<void>;
+  /** Save the app as a file. */
+  onDownload: () => void;
+  /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
+  downloading?: boolean;
+  downloaded?: DownloadSaid | null;
+  /** Opens Name and icon. */
+  onName?: () => void;
   onClose: () => void;
 }
 
@@ -47,10 +58,10 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, version, description, app, check, onAsk, onDownload, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
-  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const fold = useFolds();
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
@@ -80,11 +91,17 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
   return (
     <Sheet title={name} sub={version} label="About this app" scrim width={440} onClose={onClose}>
       <div class="bd-about">
+        {face && onName && (
+          <div class="bd-about-id">
+            <FaceTile face={face} size={44} />
+            <Button size="sm" onClick={() => { onClose(); onName(); }}>Change name or icon</Button>
+          </div>
+        )}
         {description.trim() && <p class="bd-about-say">{description}</p>}
         {does.length > 0 && (
           <Section title="What you can do">
             <ul class="bd-about-list">{(all ? does : does.slice(0, SHOWN_LINES)).map((l) => <li key={l}>{l}</li>)}</ul>
-            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
+            {does.length > SHOWN_LINES && <Button kind="ghost" size="sm" expanded={all} onClick={(e) => { fold((e.currentTarget as HTMLElement).previousElementSibling as HTMLElement | null, all, `:scope > li:nth-child(n+${SHOWN_LINES + 1})`); setAll(!all); }}>{all ? "Show less" : `Show all ${does.length}`}</Button>}
           </Section>
         )}
         <Section title="In Mini">
@@ -97,14 +114,16 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
             </div>
           )}
         </Section>
-        {screens.length > 0 && (
-          <Section title="Its screens">
-            <dl class="bd-about-kept">
-              {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
-            </dl>
-            <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
-          </Section>
-        )}
+        <Section title="Its screens">
+          {screens.length > 0
+            ? (
+              <dl class="bd-about-kept">
+                {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
+              </dl>
+            )
+            : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+        </Section>
         {kept.length > 0 && (
           <Section title="What it keeps">
             <dl class="bd-about-kept">
@@ -136,9 +155,11 @@ export function AppDetails({ name, version, description, app, check, onAsk, onDo
           <div class="bd-about-act">
             <div>
               <b>Download a copy</b>
-              <span class="muted" role={saveNote ? "alert" : undefined}>{saveNote ?? "A file you can keep, or add to another Mini."}</span>
+              <span class="muted">A file you can keep, or add to another Mini.</span>
+              {/* The sheet is modal, so a screen reader hears how it went from here and not from the message beside the sheet. */}
+              <span class="sr-only" role="status">{downloaded ? `${downloaded.text}. ${downloaded.sub}` : ""}</span>
             </div>
-            <Button size="sm" onClick={() => { setSaveNote(null); onDownload().catch((e: unknown) => setSaveNote(e instanceof Error ? e.message : String(e))); }}>Download</Button>
+            <BusyButton size="sm" busy={downloading} busyLabel="Making the file…" onClick={onDownload}>Download</BusyButton>
           </div>
         </Section>
       </div>

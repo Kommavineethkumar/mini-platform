@@ -10,7 +10,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-check = runpy.run_path(str(ROOT / "packaging/linux/mini-check"))["check"]
+program = runpy.run_path(str(ROOT / "packaging/linux/mini-check"))
+check, report = program["check"], program["report"]
 
 
 class Desktop(unittest.TestCase):
@@ -28,6 +29,28 @@ class Desktop(unittest.TestCase):
         self.assertEqual([r["name"] for r in rows if r["status"] == "error"], ["GTK 3", "WebKitGTK 4.1"])
         rows = check({}, lambda args: None if "gtk_init_check" in args[-1] else b"")
         self.assertIn("headless", rows[2]["advice"])
+
+    def test_the_report_answers_the_question_and_names_the_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            system = Path(tmp) / "os-release"
+            for text, command in [('ID=pop\nID_LIKE="ubuntu debian"\n', "sudo apt install"), ("ID=fedora\n", "sudo dnf install"),
+                                  ("ID=arch\n", "sudo pacman -S"), ('ID="opensuse-leap"\n', "sudo zypper install"),
+                                  ("ID=nixos\n", "from your distribution's packages")]:
+                system.write_text(text)
+                rows = check({"DISPLAY": ":1"}, lambda args: None if "webkit" in args[-1] else b"(true,)", str(system))
+                self.assertIn(command, rows[1]["advice"])
+        said = report(rows, True)
+        self.assertIn("  problem  WebKitGTK 4.1\n           Missing or damaged.", said)
+        self.assertTrue(said.endswith("Not yet. Fix each problem above, then run this again."))
+        self.assertTrue(report(check({"DISPLAY": ":1"}, lambda args: b"(true,)"), False).endswith("Everything Mini uses is here."))
+        self.assertLess(max(map(len, said.splitlines())), 100)
+
+    def test_the_commands_match_the_installer(self):
+        installer = (ROOT / "packaging/linux/install.sh").read_text()
+        source = (ROOT / "packaging/linux/mini-check").read_text()
+        for manager in ["apt", "dnf", "pacman", "zypper"]:
+            command = next(line.split('"')[1] for line in source.splitlines() if f'return "sudo {manager} ' in line)
+            self.assertIn(f'echo "{command}"', installer)
 
     def test_explicit_backend_wins(self):
         probes = []

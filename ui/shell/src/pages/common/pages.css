@@ -2,3 +2,6 @@
 /* ListRow: icon, words and trailing controls. Compact density (html[data-density="compact"], a fine pointer) tightens it. */
 .pg-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-row-r, var(--r-lg)); width: 100%; border: 0; text-align: left; }
 :root[data-density="compact"][data-pointer="fine"] .pg-row { padding: var(--sp-15) var(--sp-25); gap: var(--sp-25); }
+/* Back to the page before (BackLink): quiet at rest, ink under the pointer. */
+.pg-back { color: var(--muted); border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease); }
+.pg-back:hover { color: var(--ink); }

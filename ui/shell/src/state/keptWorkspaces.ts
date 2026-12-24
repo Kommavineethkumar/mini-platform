@@ -1,4 +1,4 @@
-// Flow ACC-08 (start.html#flow=ACC-08): removing a local workspace asks what happens to its data. Pure model, unit tested;
+// Flow ACC-08 (start.html#flow=ACC-08): removing a personal workspace asks what happens to its data. Pure model, unit tested;
 // state/keptWorkspacesStore.ts does the host calls and keeps the list on this device.
 //
 // What "its data" can mean here is set by what the host already does. Removing a workspace (DELETE /local/workspaces/{id})
@@ -7,7 +7,9 @@
 // - keep: before the host removes it, Mini copies its name, folder and layout into this device's storage, so it can be added
 //   back later (or at once, with Undo). Added back, it is a new workspace with the same name, folder and layout.
 // - delete: the host removes it as it always has, and Mini keeps no copy. A second confirm (typing the name) goes first.
+import { tidyPath } from "@mini/kit";
 import type { Layout } from "@mini/types";
+import { WORKSPACE_NAME_MAX as NAME_MAX } from "@mini/types/workspace";
 
 export type RemoveChoice = "keep" | "delete";
 
@@ -26,14 +28,12 @@ export interface KeptWorkspace {
 
 /** How many removed workspaces Mini keeps; the oldest goes first. */
 export const KEPT_MAX = 20;
-/** The host's limit on a workspace name. */
-export const NAME_MAX = 80;
 
 /** What each choice does, in the words the dialog shows. */
 export const CHOICE_TEXT: Record<RemoveChoice, { label: string; sub: string }> = {
   keep: {
     label: "Remove it, keep its data",
-    sub: "Mini keeps its name, folder and layout on this computer, so you can add it back from this page.",
+    sub: "Mini keeps its name, folder and layout on this computer, so you can add it back in Settings › Workspaces.",
   },
   delete: {
     label: "Remove it and delete its data",
@@ -118,5 +118,5 @@ export function addedBackText(name: string, asName: string, folderGone: string |
 export function keptSub(e: Pick<KeptWorkspace, "folder" | "removedAt">, now: number): string {
   const d = Math.max(0, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(e.removedAt).setHours(0, 0, 0, 0)) / 86_400_000));
   const when = d === 0 ? "Removed today" : d === 1 ? "Removed yesterday" : `Removed ${d} days ago`;
-  return `${when} · ${e.folder ?? "No folder"}`;
+  return `${when} · ${e.folder ? tidyPath(e.folder) : "No folder"}`;
 }

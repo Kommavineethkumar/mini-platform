@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // Settings › Models › Agent harness (flow AGT-57) in a real DOM: the built-in loop and each registered agent as one choice,
 // choosing one turns it on in Agent with the same question as "Enable in Agent" and makes its model the Agent's default
-// model, and Set up another opens the Register dialog with the preset.
+// model, and Set up another opens the Add an assistant dialog with the preset.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api, type AcpRegistration, type DetectedView, type ModelProvider } from "../../api/client";
+import { HostError, api, type AcpRegistration, type DetectedView, type ModelProvider } from "../../api/client";
 import { AgentHarness } from "./AgentHarness";
 import { AGENT_APP, RUNTIME_PRESETS } from "./harnessLogic";
 import { AcpRegistrations } from "./Models";
@@ -61,13 +61,25 @@ describe("AgentHarness", () => {
   });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
+  it("without Agent, says where to get it instead of showing an error", async () => {
+    vi.mocked(api.settings).mockRejectedValue(new HostError(404, { code: "not_found", message: "That app is not installed." }));
+    const navigate = vi.fn();
+    act(() => render(h(AgentHarness, { providers: PROVIDERS, registrations: REGS, toast, onChanged, onSetUp, navigate } as never), root));
+    await flush();
+    expect(root.textContent).toContain("Agent is not installed");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(root.textContent).not.toContain("That app is not installed.");
+    need([...root.querySelectorAll("button")].find((b) => b.textContent === "Open Library")).click();
+    expect(navigate).toHaveBeenCalledWith("library", { tab: "apps", sub: "" });
+  });
+
   it("lists the built-in loop and each registered agent, with what each is", async () => {
     await mount();
     const group = need(root.querySelector('[role="radiogroup"][aria-label="Which assistant runs your chats"]'));
     expect([...group.querySelectorAll('[role="radio"]')].map((r) => r.getAttribute("data-name"))).toEqual(["builtin", "acp_1", "acp_2", "acp_3"]);
     expect(radio("builtin").getAttribute("aria-checked")).toBe("true");
-    expect(radio("acp_1").textContent).toContain("asks before each of its tool calls");
-    expect(radio("acp_2").textContent).toContain("runs without tools");
+    expect(radio("acp_1").textContent).toContain("asks before each step it takes");
+    expect(radio("acp_2").textContent).toContain("cannot act");
     expect(radio("acp_2").textContent).toContain("choosing it turns it on");
     expect(radio("acp_3").disabled).toBe(true);
     expect(radio("acp_3").textContent).toContain("Press Refresh");
@@ -93,7 +105,7 @@ describe("AgentHarness", () => {
   it("asks before turning an agent on, as Enable in Agent does, and changes nothing on Cancel", async () => {
     await mount();
     await act(async () => { radio("acp_2").click(); });
-    expect(document.body.textContent).toContain("Mini will send the conversation to this runtime.");
+    expect(document.body.textContent).toContain("Mini will send your chats to Pi, ");
     await act(async () => { need(dialogButton("Cancel")).click(); });
     expect(api.setAcpTurns).not.toHaveBeenCalled();
     expect(api.saveSettings).not.toHaveBeenCalled();
@@ -122,7 +134,7 @@ describe("AgentHarness", () => {
     expect(radio("builtin").textContent).toContain("Add a provider above first.");
   });
 
-  it("opens the Register dialog with a preset from Set up another", async () => {
+  it("opens the Add an assistant dialog with a preset from Set up another", async () => {
     await mount();
     const select = need(root.querySelector<HTMLSelectElement>('select[aria-label="Set up another assistant"]'));
     expect([...select.options].map((o) => o.textContent)).toEqual(["Choose an assistant…", "Claude", "ChatGPT (Codex)", "Pi", "Antigravity", "OpenCode", "Hermes"]);
@@ -141,7 +153,7 @@ describe("AgentHarness", () => {
   });
 });
 
-describe("the Register dialog opened from Set up another", () => {
+describe("the Add an assistant dialog opened from Set up another", () => {
   let root: HTMLDivElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -154,9 +166,11 @@ describe("the Register dialog opened from Set up another", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(opened).toHaveBeenCalledOnce();
     const dialog = need(document.querySelector(".mini-dialog"));
-    expect(dialog.textContent).toContain("Register agent provider");
+    expect(dialog.textContent).toContain("Add an assistant");
+    expect([...dialog.querySelectorAll("button")].some((b) => b.textContent === "Add")).toBe(true);
+    expect(document.body.textContent).not.toContain("Register");
     const inputs = [...dialog.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value);
     expect(inputs).toEqual(expect.arrayContaining(["Pi", "pi", "--mode", "rpc"]));
-    expect(dialog.textContent).toContain("Pi runs without tools");
+    expect(dialog.textContent).toContain("Pi answers and plans in words");
   });
 });

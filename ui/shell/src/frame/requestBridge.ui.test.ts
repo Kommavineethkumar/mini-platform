@@ -235,7 +235,7 @@ describe("RequestReview for a question", () => {
     pendingRequests.value = [question()];
     act(() => { render(h(Toasts, {}), root); });
     expect(button("Answer")).toBeTruthy();
-    expect(button("Approve")).toBeUndefined();
+    expect(button("Allow once")).toBeUndefined();
   });
 });
 

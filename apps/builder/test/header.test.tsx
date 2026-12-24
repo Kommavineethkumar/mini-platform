@@ -127,54 +127,62 @@ describe("Working screen header", () => {
     await until(() => frameDoc().includes("<h1>Two</h1>"), "the second turn's app on the stage");
   });
 
-  it("the app name is renamed in place: Enter keeps the new name, Escape keeps the old one", async () => {
+  it("the app name opens Name and icon: Save keeps both as one step, and Undo takes them back", async () => {
     await mount();
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const field = () => dialog()?.querySelector<HTMLInputElement>("input") ?? null;
+    const inDialog = (name: string) => [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+    const before = appName()?.textContent?.trim();
+    const icon = () => head()?.querySelector(".bd-work-name img")?.getAttribute("src");
+    const drawn = icon();
     await act(async () => { appName()?.click(); });
-    let field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    expect(field).toBeTruthy();
-    expect(document.activeElement).toBe(field);
+    await until(() => field() !== null, "Name and icon");
+    expect(document.activeElement).toBe(field());
+    expect(inDialog("Save")?.disabled).toBe(true);
     await act(async () => {
-      if (!field) return;
-      field.value = "Score";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      const f = field();
+      if (!f) return;
+      f.value = "Score";
+      f.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(appName()?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(appName());
-
-    await act(async () => { appName()?.click(); });
-    field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    await act(async () => {
-      if (!field) return;
-      field.value = "Nope";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(appName()?.textContent?.trim()).toBe("Score");
-    expect(document.activeElement).toBe(appName());
+    await act(async () => { inDialog("Truck")?.click(); });
+    expect(inDialog("Truck")?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { inDialog("Save")?.click(); });
+    await until(() => appName()?.textContent?.trim() === "Score", "the new name");
+    expect(dialog()).toBeNull();
+    expect(icon()).not.toBe(drawn);
+    await act(async () => { control("Undo")?.click(); });
+    await settle();
+    expect(appName()?.textContent?.trim()).toBe(before);
+    expect(icon()).toBe(drawn);
   });
-  it("keeps the name on blur without taking focus from where the person went", async () => {
+
+  it("Cancel and an empty name change nothing", async () => {
     await mount();
+    const before = appName()?.textContent?.trim();
     await act(async () => { appName()?.click(); });
-    const field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    const chat = root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
-    expect(field).toBeTruthy();
-    expect(chat).toBeTruthy();
+    await until(() => document.querySelector('[role="dialog"] input') !== null, "Name and icon");
     await act(async () => {
-      if (!field) return;
-      field.value = "Agenda board";
-      chat?.focus();
+      const f = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      if (!f) return;
+      f.value = "  ";
+      f.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(appName()?.textContent?.trim()).toBe("Agenda board");
-    expect(document.activeElement).toBe(chat);
+    const press = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === name);
+    expect(press("Save")?.disabled).toBe(true);
+    await act(async () => { press("Cancel")?.click(); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(appName()?.textContent?.trim()).toBe(before);
   });
 });
 
 describe("More menu", () => {
-  it("for an app draft outside an organisation, leaves out the team, page-editing and bot rows", async () => {
-    await mount();
+  it("for an app draft outside a project, leaves out the reviews, page-editing and bot rows", async () => {
+    await mount({ loadWorkshop: async () => ({ subscribe: () => () => {} }) as unknown as WorkshopStore });
     await openMore();
     expect(control("More")?.getAttribute("aria-expanded")).toBe("true");
     const rows = menuRows();
-    expect(rows).not.toContain("Share with my team");
+    expect(rows).not.toContain("Project reviews");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
     expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
@@ -192,7 +200,7 @@ describe("More menu", () => {
   it("never has more than ten rows, and shows the team, page and bot rows when they apply", () => {
     const all = moreRows({ visual: true, bot: true, org: true });
     expect(all.length).toBeLessThanOrEqual(10);
-    expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Share with my team", "Edit the page", "Try the bot"]));
+    expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Project reviews", "Edit the page", "Try the bot"]));
     expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
   });
 
@@ -223,12 +231,12 @@ describe("More menu", () => {
     expect(head()).toBeTruthy();
   });
 
-  it("Share with my team opens the Workshop pane inside an organisation", async () => {
+  it("Project reviews opens the Workshop pane in an organisation project, and is not offered anywhere else", async () => {
     const store = { subscribe: () => () => {} } as unknown as WorkshopStore;
-    await mount({ loadWorkshop: async () => store });
+    await mount({ loadWorkshop: async () => store, inProject: true });
     await openMore();
-    expect(menuRows()).toContain("Share with my team");
-    await pickRow("Share with my team");
+    expect(menuRows()).toContain("Project reviews");
+    await pickRow("Project reviews");
     await settle();
     expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
   });

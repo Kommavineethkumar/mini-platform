@@ -1,8 +1,8 @@
 // The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
 import { LiveOutput } from "./LiveOutput";
 import { PhoneTerminal } from "./PhoneTerminal";
-import { useCallback, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { useCallback, useRef, useState } from "preact/hooks";
+import { Icon, SETTLE_SM, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { AppGlyph, ConnBanner, ConnPill } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
@@ -62,6 +62,8 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   ];
   // A tab that has gone (its lab switched off) falls back to Controls.
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";
+  const body = useRef<HTMLElement>(null);
+  useSettle(body, tab, SETTLE_SM);
   return (
     <div class="mobile">
       <header class="m-top">
@@ -74,7 +76,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
-      <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
+      <main ref={body} class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
         {shownTab === "controls" && (
           <>
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}

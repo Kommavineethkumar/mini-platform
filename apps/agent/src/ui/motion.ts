@@ -1,0 +1,66 @@
+// The Agent's own motion, built on the kit's (docs/design/design-system/motion.md). Two rules hold here above the rest:
+// text that is being read never moves, and what the agent does by itself is only shown in place. So everything below
+// that travels or settles answers a press (`personActed`), and the one thing that does not (a checklist tick) stays in
+// its own box.
+import { SETTLE_SM, personActed, settle, type SettleOptions } from "@mini/kit";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+
+/** A message this old, or older, was already in the chat: opening it does not play its arrival again. */
+export const JUST_SENT_MS = 2000;
+
+/** Whether the message at `at` is the one the person sent a moment ago, and not one read back with an older chat. */
+export const justSent = (at: number, now = Date.now()): boolean => now - at < JUST_SENT_MS && now - at > -JUST_SENT_MS;
+
+/** The message the person just sent settles into its place in the chat, once. A message read back is simply there. */
+export function useSentMotion(ref: RefObject<HTMLElement | null>, at: number): void {
+  useLayoutEffect(() => {
+    if (ref.current && justSent(at) && personActed()) settle(ref.current);
+  }, []);
+}
+
+/**
+ * `useSettle` for something that can also change by itself (another device opens a chat, a run ends): it settles when the
+ * change answers a press, and is simply there when it does not. Nothing plays on the first render.
+ */
+export function useActedSettle(ref: RefObject<HTMLElement | null>, key: unknown, opts: SettleOptions = SETTLE_SM): void {
+  const last = useRef(key);
+  useLayoutEffect(() => {
+    if (Object.is(last.current, key)) return;
+    last.current = key;
+    if (ref.current && personActed()) settle(ref.current, opts);
+  }, [key]);
+}
+
+/** Which rows of a checklist became done since `before`: their ticks pop. A row already done when it was first seen is not one. */
+export function newlyDone(before: ReadonlyMap<string, string> | undefined, now: ReadonlyMap<string, string>): Set<string> {
+  const out = new Set<string>();
+  if (before) for (const [k, status] of now) if (status === "done" && before.has(k) && before.get(k) !== "done") out.add(k);
+  return out;
+}
+
+const ids = new WeakMap<object, string>();
+let made = 0;
+/** A stable key for a thing that carries no id of its own (an attachment waiting to be sent): the same object, the same key. */
+export function keyOf(x: object): string {
+  let k = ids.get(x);
+  if (!k) { k = `k${++made}`; ids.set(x, k); }
+  return k;
+}
+
+/**
+ * Another chat, or one of the Agent's pages, takes the main column: what the person opened settles into place. A chat
+ * that opens by itself (this device follows another) is simply there, and so is one that the message just sent started
+ * (`sent`): there the message settles, not the whole thread.
+ */
+export function useThreadSettle(ref: RefObject<HTMLElement | null>, shown: string | undefined, sent: () => boolean): void {
+  const last = useRef(shown);
+  useLayoutEffect(() => {
+    if (last.current === shown) return;
+    last.current = shown;
+    if (ref.current && shown && personActed() && !sent()) settle(ref.current, SETTLE_SM);
+  }, [shown]);
+}
+
+/** `ref` while `rows` holds something, and nothing once it is empty: for a row that goes away with the last thing in it. */
+export const whileAny = <T extends HTMLElement>(ref: RefObject<T>, rows: readonly unknown[]): RefObject<T> => (rows.length ? ref : { current: null });

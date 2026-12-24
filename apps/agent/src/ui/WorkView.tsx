@@ -347,13 +347,13 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
         </span>
       )}
       {unreadableDraft && <span class="ag-work-report">
-        <label for={`${id}-private-unavailable`}>Your unsent edits (saved report unavailable)</label>
+        <label class="lbl" for={`${id}-private-unavailable`}>Your unsent edits (saved report unavailable)</label>
         <textarea id={`${id}-private-unavailable`} class="inp" rows={3} readOnly value={unreadableDraft.text} />
       </span>}
       {privateDrafts.map((old, i) => {
         const label = i === 0 ? `${id}-private` : `${id}-private-${i}`;
         return <span class="ag-work-report" key={old.key}>
-          <label for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
+          <label class="lbl" for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
           <textarea id={label} class="inp" rows={3} readOnly value={old.text} />
           {!old.text.trim() && <span class="muted">You left this draft blank.</span>}
         </span>;
@@ -450,8 +450,10 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            <span class="ag-mail-acts">
+              <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+              <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            </span>
           </li>
         ))}
       </ul>}
@@ -512,7 +514,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   const lastConfirmed = work.loading || !!work.error;
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         {scheduled}
         <div class="ag-mail-bar">
@@ -538,14 +540,14 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       <span class="ag-mail-from">{t.assignedByName ?? t.assignedBy ?? "Someone"}</span>
                       <span class="ag-mail-subject">{t.title}</span>
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
-                      <Pill kind={tone(t)}>{workLine(t)}</Pill>
-                      {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
-                      {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
+                      <span class="ag-mail-state"><Pill kind={tone(t)}>{workLine(t)}</Pill></span>
+                      {b.details?.[t.id] ? <span class="muted ag-mail-note" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
+                      {untagged(b.tag, t) ? <span class="muted ag-mail-note">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
                       <TaskActions c={c} t={t} ready={fresh} current={() => !!work && freshWork.current === work} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in the bot's settings to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
             </section>
           );
         })}

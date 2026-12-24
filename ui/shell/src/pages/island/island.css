@@ -24,7 +24,8 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-compact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; border-radius: 12px; }
 /* Each ear is the strip beside the notch: the middle is hardware and shows nothing. */
 .isl-ear { display: flex; align-items: center; max-width: 84px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
-.isl-ear.right { justify-content: flex-end; }
+/* Words, so a plain box: a flex one cuts them mid-letter instead of ending them in "…". */
+.isl-ear.right { display: block; text-align: right; }
 
 .isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
 .isl-act { display: flex; flex-direction: column; gap: 6px; }
@@ -45,8 +46,9 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
   flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;
   background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: default;
 }
-.isl-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.isl-btn:not(.primary, :disabled):hover { background: rgba(255, 255, 255, 0.26); }
 .isl-btn.primary { background: #fff; color: #000; }
+.isl-btn.primary:not(:disabled):hover { background: rgba(255, 255, 255, 0.86); }
 .isl-btn:disabled { opacity: var(--op-disabled); cursor: default; }
 .isl-btn:focus-visible, .isl-head:focus-visible, .isl-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* A waiting request in the Line form (TRUST-SPEC 5.11): the app, "What → Where", "Cost · Undo glyph and word", then the buttons. */
@@ -64,6 +66,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 /* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2; it ellipsizes with the line. */
 .isl-req-agent[data-outside] { color: var(--warn); }
 .isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
+.isl-more:hover { color: inherit; }
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }

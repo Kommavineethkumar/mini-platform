@@ -43,6 +43,8 @@ pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `Action
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
+pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule and the one name limit
+pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
 pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
@@ -60,6 +62,128 @@ pub fn now_ms() -> i64 {
 /// Prefixed random id, e.g. `new_id("req")` → `req_01J…` (uuid v7, time ordered).
 pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
+}
+
+/// Days since 1970-01-01 → `(year, month 1–12, day 1–31)` (Howard Hinnant's algorithm, UTC).
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn glob_slice<T: Copy + PartialEq>(p: &[T], t: &[T], star_tok: T, q_tok: T) -> bool {
+    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == t[ti] || p[pi] == q_tok) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == star_tok {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == star_tok {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Simple `*` / `?` glob matching with fast paths for literals, `prefix*`, and ASCII slices.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if !pattern.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+        return pattern == text;
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        if !prefix.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+            return text.starts_with(prefix);
+        }
+    }
+    if pattern.is_ascii() && text.is_ascii() {
+        return glob_slice(pattern.as_bytes(), text.as_bytes(), b'*', b'?');
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    glob_slice(&p, &t, '*', '?')
+}
+
+/// Key-sorted compact JSON serialization: equal JSON values produce identical strings regardless of key insertion order.
+pub fn canonical_json(v: &Value) -> String {
+    fn write(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(m) => {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::to_string(k).unwrap_or_default());
+                    out.push(':');
+                    write(&m[*k], out);
+                }
+                out.push('}');
+            }
+            Value::Array(a) => {
+                out.push('[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write(x, out);
+                }
+                out.push(']');
+            }
+            _ => out.push_str(&serde_json::to_string(v).unwrap_or_default()),
+        }
+    }
+    let mut out = String::new();
+    write(v, &mut out);
+    out
+}
+
+/// Whether an `agent.highRisk` rule's `appliesTo` specifier covers `role`.
+pub fn policy_applies_to(spec: &str, role: Option<&str>) -> bool {
+    let s = spec.trim().to_ascii_lowercase();
+    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
+        return true;
+    }
+    let want = s.strip_suffix('s').unwrap_or(&s);
+    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
+}
+
+/// Whether an `agent.highRisk` policy rule matches `(role, id, lowercase_canonical_input)`.
+pub fn policy_rule_matches(rule: &Value, role: Option<&str>, id: &str, hay_lower: &str) -> bool {
+    let Some(spec) = rule["action"].as_str() else {
+        return false;
+    };
+    let mut words = spec.split_whitespace();
+    let Some(pat) = words.next() else {
+        return false;
+    };
+    let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
+    id_hit
+        && words.all(|w| {
+            let w = w.to_ascii_lowercase();
+            hay_lower.contains(&w) || id.to_ascii_lowercase().contains(&w)
+        })
+        && policy_applies_to(rule["appliesTo"].as_str().unwrap_or("Everyone"), role)
 }
 
 // ---------------------------------------------------------------- errors
@@ -661,7 +785,7 @@ pub struct CapabilityRequest {
 #[serde(rename_all = "camelCase")]
 pub struct SettingDef {
     pub key: String,
-    /// string | number | boolean | enum | secret
+    /// string | number | boolean | enum | secret | json
     #[serde(rename = "type")]
     pub kind: String,
     pub title: String,
@@ -671,6 +795,52 @@ pub struct SettingDef {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
+    /// The lowest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The largest value of a `json` setting, as JSON text (the same as an organisation's `json` setting on the portal).
+pub const SETTING_JSON_MAX_BYTES: usize = 64 * 1024;
+
+impl SettingDef {
+    /// Whether `v` may be saved for this setting; the refusal is a sentence for the person. `null` (which unsets a setting) is
+    /// the caller's to handle.
+    pub fn check_value(&self, v: &Value) -> MiniResult<()> {
+        let ok = match self.kind.as_str() {
+            "string" | "secret" => v.is_string(),
+            "number" => v.is_number(),
+            "boolean" => v.is_boolean(),
+            "enum" => v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)),
+            _ => true,
+        };
+        if !ok {
+            return Err(MiniError::invalid(format!("{} has the wrong type (expected {}).", self.title, self.kind)));
+        }
+        if self.kind == "number" {
+            let n = v.as_f64().unwrap_or(f64::NAN);
+            let outside = self.min.is_some_and(|m| n < m) || self.max.is_some_and(|m| n > m);
+            if let (true, Some(range)) = (outside, self.range_words()) {
+                return Err(MiniError::invalid(format!("{} must be {range}.", self.title)));
+            }
+        }
+        if self.kind == "json" && serde_json::to_vec(v).map_or(true, |b| b.len() > SETTING_JSON_MAX_BYTES) {
+            return Err(MiniError::invalid(format!("{} is too large: {} KB at most.", self.title, SETTING_JSON_MAX_BYTES / 1024)));
+        }
+        Ok(())
+    }
+
+    fn range_words(&self) -> Option<String> {
+        match (self.min, self.max) {
+            (Some(a), Some(b)) => Some(format!("from {a} to {b}")),
+            (Some(a), None) => Some(format!("{a} or more")),
+            (None, Some(b)) => Some(format!("{b} or less")),
+            (None, None) => None,
+        }
+    }
 }
 
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
@@ -819,6 +989,7 @@ impl Manifest {
                 return Err(MiniError::invalid("host.desktop can be declared only once"));
             }
         }
+        self.validate_settings()?;
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
@@ -833,6 +1004,21 @@ impl Manifest {
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
         self.validate_relevance()?;
+        Ok(())
+    }
+
+    /// CONTRACT § 2 "Settings": what a number's range and a `json` setting's default promise has to hold. Everything a manifest
+    /// could say before those two existed is still accepted as it was.
+    fn validate_settings(&self) -> MiniResult<()> {
+        for s in &self.settings {
+            if s.kind == "number" && matches!((s.min, s.max), (Some(a), Some(b)) if a > b) {
+                return Err(MiniError::invalid(format!("setting {}: min is above max", s.key)));
+            }
+            let limited = s.kind == "json" || (s.kind == "number" && (s.min.is_some() || s.max.is_some()));
+            if let Some(d) = s.default.as_ref().filter(|d| limited && !d.is_null()) {
+                s.check_value(d).map_err(|e| MiniError::invalid(format!("setting {}: its default is refused: {}", s.key, e.message)))?;
+            }
+        }
         Ok(())
     }
 
@@ -1106,7 +1292,7 @@ pub struct Scope {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Context {
-    /// Portal account id; `None` for local workspaces.
+    /// Portal account id; `None` for personal workspaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1115,12 +1301,6 @@ pub struct Context {
     pub workspace: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-}
-
-impl Context {
-    pub fn is_local(&self) -> bool {
-        self.account.is_none()
-    }
 }
 
 // ---------------------------------------------------------------- actors
@@ -1597,6 +1777,11 @@ pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
     /// Folder bound to a workspace (local workspaces can have one), used for `${workspace}` roots.
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf>;
+    /// True only when the host read this personal workspace's record and it names no folder. An unknown workspace,
+    /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
+    fn personal_workspace_unbound(&self, _context: &Context) -> bool {
+        false
+    }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
 
@@ -1803,6 +1988,73 @@ mod tests {
             "capabilities": [{"id": "storage.kv", "reason": "Keep notes"}, {"id": "net.fetch", "hosts": ["a.example.com"]}]
         }))
         .unwrap()
+    }
+
+    fn with_settings(settings: Value) -> Result<Manifest, String> {
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["settings"] = settings;
+        let m: Manifest = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        m.validate().map(|_| m).map_err(|e| e.message)
+    }
+
+    #[test]
+    fn a_manifest_may_declare_json_settings_and_number_ranges() {
+        let settings = serde_json::json!([
+            {"key": "templates", "type": "json", "title": "Templates", "default": {"weekly": true}},
+            {"key": "autosave", "type": "number", "title": "Autosave seconds", "default": 10, "min": 2, "max": 60.5},
+            {"key": "sort", "type": "enum", "title": "Sort by", "options": ["recent"], "default": "recent"}
+        ]);
+        let m = with_settings(settings).unwrap();
+        // The bounds reach the shell, and a setting without them says nothing about them.
+        let out = serde_json::to_value(&m.settings).unwrap();
+        assert_eq!((out[1]["min"].as_f64(), out[1]["max"].as_f64()), (Some(2.0), Some(60.5)));
+        assert!(out[2].get("min").is_none() && out[2].get("max").is_none(), "{out}");
+        assert_eq!(serde_json::from_value::<Vec<SettingDef>>(out).unwrap(), m.settings);
+    }
+
+    #[test]
+    fn a_range_and_a_json_default_must_hold_and_older_manifests_are_read_as_before() {
+        let number = |extra: Value| {
+            let mut s = serde_json::json!({"key": "n", "type": "number", "title": "Count"});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            with_settings(serde_json::json!([s]))
+        };
+        assert_eq!(number(serde_json::json!({"min": 9, "max": 2})).unwrap_err(), "setting n: min is above max");
+        assert_eq!(number(serde_json::json!({"min": 2, "default": 1})).unwrap_err(), "setting n: its default is refused: Count must be 2 or more.");
+        assert_eq!(number(serde_json::json!({"max": 2, "default": "1"})).unwrap_err(), "setting n: its default is refused: Count has the wrong type (expected number).");
+        assert!(number(serde_json::json!({"min": "2"})).is_err(), "a bound is a number");
+        number(serde_json::json!({"min": 2, "max": 2, "default": 2})).unwrap();
+        let big = with_settings(serde_json::json!([{"key": "j", "type": "json", "title": "Rules", "default": "x".repeat(SETTING_JSON_MAX_BYTES)}]));
+        assert_eq!(big.unwrap_err(), "setting j: its default is refused: Rules is too large: 64 KB at most.");
+        // What the host never checked it still does not refuse: a default of another type, a type it does not know, bounds elsewhere.
+        with_settings(serde_json::json!([
+            {"key": "a", "type": "number", "title": "A", "default": "ten"},
+            {"key": "b", "type": "colour", "title": "B", "default": 3},
+            {"key": "c", "type": "string", "title": "C", "min": 9, "max": 2}
+        ])).unwrap();
+    }
+
+    #[test]
+    fn a_setting_refuses_a_value_outside_its_range_or_too_large_in_a_sentence() {
+        let def = |v: Value| serde_json::from_value::<SettingDef>(v).unwrap();
+        let why = |d: &SettingDef, v: Value| d.check_value(&v).err().map(|e| e.message);
+        let autosave = def(serde_json::json!({"key": "a", "type": "number", "title": "Autosave seconds", "min": 2, "max": 60}));
+        for ok in [serde_json::json!(2), serde_json::json!(60.0), serde_json::json!(2.5)] {
+            assert_eq!(why(&autosave, ok), None);
+        }
+        for out in [serde_json::json!(1.99), serde_json::json!(61), serde_json::json!(-1e300)] {
+            assert_eq!(why(&autosave, out).as_deref(), Some("Autosave seconds must be from 2 to 60."));
+        }
+        assert_eq!(why(&autosave, serde_json::json!("10")).as_deref(), Some("Autosave seconds has the wrong type (expected number)."));
+        assert_eq!(why(&SettingDef { min: None, ..autosave.clone() }, serde_json::json!(61)).as_deref(), Some("Autosave seconds must be 60 or less."));
+        assert_eq!(why(&SettingDef { max: None, ..autosave }, serde_json::json!(0.5)).as_deref(), Some("Autosave seconds must be 2 or more."));
+        let templates = def(serde_json::json!({"key": "t", "type": "json", "title": "Templates"}));
+        for ok in [serde_json::json!({"weekly": [1, "x"]}), serde_json::json!("text"), serde_json::json!(false)] {
+            assert_eq!(why(&templates, ok), None);
+        }
+        // The limit counts the JSON text: a string is its characters and two quotes.
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 2))), None);
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 1))).as_deref(), Some("Templates is too large: 64 KB at most."));
     }
 
     #[test]

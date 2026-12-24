@@ -19,13 +19,16 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
 export interface FrameCommandReply {
@@ -50,8 +53,14 @@ export type AppMessage =
   | { type: "setTitle"; title: string; subtitle?: string }
   /** The sidebar row this view shows now, or null (state/viewRows.ts). */
   | { type: "sidebar.shows"; id: string | null }
+  /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
+  | { type: "shared.show"; item: SharedItem | null }
+  /** Its app asks for the item's discussion, or to hand it to a teammate. */
+  | { type: "shared.ask"; act: SharedAsk }
+  /** Open an item in the app it belongs to: the app gets the key and nothing else. */
+  | { type: "shared.open"; app: string; key: string; context?: Context }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
@@ -88,6 +97,7 @@ export type AppMessage =
   | { type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { type: "webview.bounds.clear"; pageId?: string }
   | { type: "occlude"; on: boolean }
+  | { type: "keepClear"; rects: ClearRect[] }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
@@ -119,6 +129,8 @@ export type AppMessage =
   | GravitySpotsMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
+  /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
+  | ({ type: "project.environment" } & EnvProposal)
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -326,6 +338,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (id === null) return null;
 
   switch (d.type) {
+    case "shared.show": {
+      const item = d.item === null ? null : parseSharedItem(d.item);
+      return item || d.item === null ? { type: "shared.show", item } : null;
+    }
+    case "shared.ask": {
+      const act = SHARED_ASKS.find((a) => a === d.act);
+      return act ? { type: "shared.ask", act } : null;
+    }
+    case "shared.open": {
+      const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
+      return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
+    }
     case "ui/engineAction": {
       const request = parseEngineAction(d);
       return id && request ? { type: "ui/engineAction", id, ...request } : null;
@@ -404,6 +428,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ? { type: "webview.bounds.clear", pageId: d.pageId } : null;
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "keepClear": { // where the person types: the shell's toasts stay off it (state/keepClear.ts)
+      const rects = parseKeepClear(d.rects);
+      return rects ? { type: "keepClear", rects } : null;
+    }
     case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")
       const c = parseSeamCrossed(d);
       return c ? { type: "seam.crossed", ...c } : null;
@@ -432,6 +460,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointFocusedMessage(d);
     case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
+    case ENV_PROPOSED: { // Projects (labs): read only from an Agent frame, with the lab on; nothing is saved by it (frame/projectEnvFrames.ts)
+      const p = envProposalOf(d);
+      return p ? { type: ENV_PROPOSED, ...p } : null;
+    }
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)
@@ -522,7 +554,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const undoName = named && named.length <= LIMITS.title && !/[\p{Cc}\p{Cf}]/u.test(named) ? named : undefined;
       const context = parseOpenContext(d.context);
       if (context === null) return null;
-      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}) };
+      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}),
+        // How the new pane arrives: with the light (state/glowOpen.ts). Any other word is left out and the view still opens.
+        ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
     }
     case "closeView":
       return { type: "closeView" };
@@ -832,19 +866,26 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
 export const requestFromApp = (r: Pick<ApprovalRequest, "actor">, appId: string): boolean =>
   (r.actor?.kind === "agent" || r.actor?.kind === "app") && r.actor.appId === appId;
 
+export const AGENT_APP = "dev.mini.agent", CANVAS_APP = "dev.mini.canvas";
+/** `forAgent`: Live board is on, so Canvas holds the board on which the Agent asks (a chat's own, apps/canvas useRun.tsx). */
+export interface AskPlace { forAgent?: boolean }
+/** The request is `appId`'s own, or the Agent's while Canvas shows it on the chat's board. No other app speaks for another. */
+export const requestFrom = (r: Pick<ApprovalRequest, "actor">, appId: string, place: AskPlace = {}): boolean =>
+  requestFromApp(r, appId) || (place.forAgent === true && appId === CANVAS_APP && requestFromApp(r, AGENT_APP));
+
 export type QuestionDecision = { ok: true; decision: "answer" | "deny"; answer?: QuestionAnswer } | { ok: false; reason: string };
 
 /**
  * May the app `appId` answer request `r` the way `msg` says, and with what? Only a pending `question` that this very app
- * asked, routed to the person; the answer must fit the question (one of its choices, text only when it takes text, Done
+ * asked (or that the Agent asked, from its board in Canvas: `requestFrom`), routed to the person; the answer must fit the question (one of its choices, text only when it takes text, Done
  * only when it waits for a tab). Everything else is refused: an app can never approve permissions, actions, installs or
  * credentials through this, nor answer another app's question.
  */
-export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<QuestionAnswerMsg, "requestId" | "decision" | "choiceId" | "text" | "done">, appId: string): QuestionDecision {
+export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<QuestionAnswerMsg, "requestId" | "decision" | "choiceId" | "text" | "done">, appId: string, place: AskPlace = {}): QuestionDecision {
   const gone = "This question has already been answered or has expired.";
   if (!r || r.id !== msg.requestId) return { ok: false, reason: gone };
   if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
-  if (!requestFromApp(r, appId)) return { ok: false, reason: "This question was asked by another app." };
+  if (!requestFrom(r, appId, place)) return { ok: false, reason: "This question was asked by another app." };
   if (r.status !== "pending") return { ok: false, reason: gone };
   if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
   if (msg.decision === "deny") return { ok: true, decision: "deny" };

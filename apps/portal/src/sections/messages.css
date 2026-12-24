@@ -28,8 +28,18 @@
 .msg-row-title { flex: 1; min-width: 0; font-size: var(--fs-body); }
 .msg-row[data-unread] .msg-row-title { font-weight: 650; }
 .msg-row-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.msg-row-app { flex: 0 1 auto; max-width: 40%; font-size: var(--fs-meta); color: var(--muted); }
 .msg-row-line { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
+/* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
+.msg-group { position: sticky; bottom: 0; background: var(--ground); }
+.msg-group-head { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
+button.msg-group-head { cursor: pointer; border-radius: var(--c-row-r, var(--r-md)); }
+button.msg-group-head:hover { background: var(--c-row-hov-c, var(--hover)); }
+button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.msg-group-head > .mini-badge { margin-inline-start: auto; }
+/* A row the keyboard reaches never stops behind that line. */
+.msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
 .msg-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
@@ -72,7 +82,7 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-root[data-narrow] .msg-compose-actions { justify-content: flex-end; }
 .msg-compose-feedback { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 .msg-compose-feedback:not(:empty) { margin-inline-end: var(--sp-2); }
-.msg-sent-icon { display: inline-flex; animation: msg-send-settle 180ms ease-out both; }
+.msg-sent-icon { display: inline-flex; animation: msg-send-settle var(--dur-enter) ease-out both; }
 @keyframes msg-send-settle {
   from { opacity: 0; transform: translateY(3px) scale(.85); }
   to { opacity: 1; transform: none; }
@@ -97,20 +107,25 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
 .mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
-.msg-chips[data-error] { border-color: var(--danger); }
+.msg-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */
 .msg-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .msg-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; }
-.msg-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+/* A repeated name is told apart by the end of its address, so the address wraps instead of being cut. */
+.msg-chip > .ell { white-space: normal; }
+.msg-chip-x { flex: none; border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip-x:hover { background: var(--hover); color: var(--ink); }
 .msg-chip-x:focus-visible { outline: 2px solid var(--focus-ring); }
 .msg-error { color: var(--danger-ink); }
 
 .msg-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.msg-members li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--sp-2); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.msg-members li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--sp-25); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
 .msg-members li:first-child { border-top: 0; }
-.msg-members li .ib { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
-.msg-member-name, .msg-members code { grid-column: 1; min-width: 0; }
-.msg-member-name { font-size: var(--fs-body); }
+.msg-members li > :first-child { grid-row: 1 / span 2; grid-column: 1; align-self: center; }
+.msg-members li .ib { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+.msg-member-name, .msg-member-id { grid-column: 2; min-width: 0; }
+.msg-member-name { font-size: var(--fs-body); align-self: end; }
+.msg-member-id { font-size: var(--fs-meta); align-self: start; }
 .msg-members code { font-size: var(--fs-meta); white-space: normal; overflow-wrap: anywhere; }
 .msg-members-add { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 
@@ -146,3 +161,13 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-route i { color: var(--muted); font-style: normal; }
 /* A stop is a pill on the raised surface, not a card: it reads no card slot, so a look that restyles cards cannot change its fill and leave its pill radius behind. */
 .msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--hair2); overflow-wrap: anywhere; }
+
+/* Conversations as briefs (Labs; @mini/briefs draws the shared parts): this list and head around them. */
+.msg-h1-brief { flex: none; }
+.msg-root[data-brief] .msg-row { padding: var(--sp-25) var(--sp-2); }
+.msg-root[data-brief] .msg-row-main { gap: var(--sp-1); }
+.msg-root[data-brief] .msg-list-head > .btn { margin-inline-start: auto; }
+.msg-root[data-brief] .msg-input textarea { display: block; min-height: var(--field-h); field-sizing: content; resize: none; }
+.msg-root[data-brief][data-narrow] .msg-compose-row { flex-direction: row; align-items: flex-end; }
+.msg-root[data-brief] .msg-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
+.msg-root[data-brief] .brief-days + .msg-compose { border-top: 0; padding-top: var(--sp-1); }

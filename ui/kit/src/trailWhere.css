@@ -17,8 +17,10 @@
 .mini-trail-where-said { color: var(--ink); font-size: var(--fs-meta); }
 .mini-trail-where-said[data-ok="false"] { color: var(--warn-ink); }
 .mini-trail-where-act { flex: none; }
-/* A Trail action that cannot be pressed now only looks so (aria-disabled keeps the focus on it); the one doing the work waits. */
-.mini-trail-act[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
+/* A Trail action that cannot be pressed now only looks so (aria-disabled keeps the focus on it); the one doing the work waits.
+   It dims only where the page keeps its own colours: forced colours say it in GrayText (below), which dimming would make faint. */
+.mini-trail-act[aria-disabled="true"] { cursor: default; }
+@media (forced-colors: none) { .mini-trail-act[aria-disabled="true"] { opacity: var(--op-disabled); } }
 .mini-trail-act[data-busy] { cursor: progress; }
 
 .mini-trail-where:not([data-still]) .mini-trail-where-row { animation: mini-trail-where-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--trail-where-i, 0) * var(--dur-base)); }
@@ -33,5 +35,5 @@
    did not work keeps its words (colour is never the only sign). */
 @media (forced-colors: active) {
   .mini-trail-where-mark, .mini-trail-where-head, .mini-trail-where-state, .mini-trail-where-live, .mini-trail-where-said { color: CanvasText; }
-  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-trail-act[aria-disabled="true"] { opacity: 1; color: GrayText; text-decoration-color: transparent; }
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-trail-act[aria-disabled="true"] { color: GrayText; text-decoration-color: transparent; }
 }

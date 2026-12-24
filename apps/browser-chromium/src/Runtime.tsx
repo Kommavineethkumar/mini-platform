@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusShort, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -93,7 +93,7 @@ export function App() {
   // A download leads the window title with its percent, so it can be followed from the tab strip.
   const dl = engine?.download;
   const percent = dl && downloadActive(dl) && dl.total ? `${Math.round(Math.max(0, Math.min(1, dl.received / dl.total)) * 100)}% · ` : "";
-  const titleString = engine ? `${percent}${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
+  const titleString = engine ? `${percent}${statusShort(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
   // Escape answers the remove question with Keep, as a dialog would.
@@ -170,7 +170,10 @@ export function App() {
   shown.current = { rows: menuRows.length, notes: notes.length };
   const actions = confirmRemove || active ? [] : !downloaded ? (available ? [
     <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You're offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
-  ] : []) : problem ? [
+  ] : [
+    // Nothing to download or start here: the way on is the engine that does work.
+    selected ? <Button key="builtin" kind="primary" onClick={builtIn}>Use Built-in</Button> : <Button key="open" kind="primary" onClick={openBrowser}>Open browser</Button>,
+  ]) : problem ? [
     <Button key="check" kind="primary" disabled={disabled || !available} onClick={() => void run("check")}>Try again</Button>,
   ] : !available ? [
     <Button key="open" onClick={openBrowser}>Open browser</Button>,

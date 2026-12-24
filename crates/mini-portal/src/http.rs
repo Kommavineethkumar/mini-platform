@@ -581,6 +581,7 @@ pub fn router(state: PortalState) -> Router {
             "/packages/{id}/versions/{v}/listings",
             post(request_listing),
         )
+        .route("/packages/{id}/unshare", post(unshare_package))
         .route("/catalog", get(catalog))
         .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
@@ -650,7 +651,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/bots/{bot}", axum::routing::patch(patch_bot).delete(delete_bot))
         .route("/orgs/{org}/access", get(get_access).put(put_access))
         .route("/orgs/{org}/policies", get(list_policies))
-        .route("/orgs/{org}/policies/{area}", put(put_policy))
+        .route("/orgs/{org}/policies/{area}", put(put_policy).patch(patch_policy))
         .route("/orgs/{org}/policies/{area}/publish", post(publish_policy))
         .route("/orgs/{org}/policies/{area}/previews", post(create_policy_preview))
         .route("/orgs/{org}/policies/{area}/previews/{id}", get(get_policy_preview))
@@ -1114,7 +1115,11 @@ async fn not_found() -> ApiError {
 
 async fn health() -> Json<Value> {
     Json(
-        json!({"ok": true, "service": "mini-portal", "version": env!("CARGO_PKG_VERSION"), "api": "v1"}),
+        json!({"ok": true, "service": "mini-portal", "version": env!("CARGO_PKG_VERSION"), "api": "v1",
+            // `listing.people`: a listing can name who it is for. A Mini must see it here before it names anyone, because an older
+            // Portal would ignore the names and share with everyone.
+            // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
+            "features": ["listing.people", "policy.keys"]}),
     )
 }
 
@@ -1181,6 +1186,12 @@ macro_rules! tx_handler_item {
 
 /// Declares thin Axum handlers that extract `State(s)`, `Auth(c)`, and optional extractors,
 /// then run a single `read!`, `write!`, or `private_json_response` store transaction.
+/// `apps=1`: rows about shared apps too. An older Mini does not ask, since it would show them as something else.
+#[derive(serde::Deserialize, Default)]
+struct InboxQ {
+    apps: Option<String>,
+}
+
 macro_rules! tx_handlers {
     ($($(#[$meta:meta])* $kind:ident $name:ident ($($params:tt)*) |$tx:ident, $u:ident| $body:expr;)*) => {
         $(tx_handler_item!($(#[$meta])* $kind $name ($($params)*) |$tx, $u| $body);)*
@@ -1804,6 +1815,7 @@ fn publish_in(
     scope_kind: Option<&str>,
     scope_id: Option<String>,
     availability: Option<&str>,
+    people: Option<Vec<String>>,
 ) -> MiniResult<packages::PublishIn> {
     let scope_kind = parse_scope(scope_kind.unwrap_or("user"))?;
     let availability = Availability::parse(
@@ -1816,6 +1828,7 @@ fn publish_in(
         scope_kind,
         scope_id,
         availability,
+        people,
     })
 }
 
@@ -1824,7 +1837,7 @@ async fn upload_package(
     Auth(c): Auth,
     mut mp: Multipart,
 ) -> ApiResult {
-    let (mut file, mut scope_kind, mut scope_id, mut availability) = (None, None, None, None);
+    let (mut file, mut scope_kind, mut scope_id, mut availability, mut people) = (None, None, None, None, None);
     while let Some(field) = mp
         .next_field()
         .await
@@ -1839,7 +1852,7 @@ async fn upload_package(
                     .map_err(|e| MiniError::invalid(format!("bad upload: {e}")))?;
                 file = Some(b.to_vec());
             }
-            "scopeKind" | "scopeId" | "availability" => {
+            "scopeKind" | "scopeId" | "availability" | "people" => {
                 let t = field
                     .text()
                     .await
@@ -1848,6 +1861,8 @@ async fn upload_package(
                 match name.as_str() {
                     "scopeKind" => scope_kind = Some(t),
                     "scopeId" => scope_id = Some(t),
+                    // user ids separated by commas: who in the workspace or project it is for
+                    "people" => people = Some(t.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()),
                     _ => availability = Some(t),
                 }
             }
@@ -1856,13 +1871,14 @@ async fn upload_package(
     }
     let bytes =
         file.ok_or_else(|| MiniError::invalid("Attach the .minipkg as the 'file' field."))?;
-    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref())?;
+    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref(), people)?;
     Ok(Json(publish_bytes(&s, &c.user, bytes, input).await?))
 }
 
 tx_handlers! {
     read get_package(Path(id): Path<String>) |tx, u| packages::get_package(tx, u, &id);
     read list_versions(Path(id): Path<String>) |tx, u| packages::list_versions(tx, u, &id);
+    write unshare_package(Path(id): Path<String>, JsonIn(b): JsonIn<service::app_sharing::StopIn>) |tx, u| service::app_sharing::stop(tx, u, &id, b);
 }
 async fn download(
     State(s): State<PortalState>,
@@ -2002,6 +2018,8 @@ struct ListingIn {
     scope_id: Option<String>,
     #[serde(default)]
     availability: Option<String>,
+    #[serde(default)]
+    people: Option<Vec<String>>,
 }
 
 async fn request_listing(
@@ -2010,7 +2028,7 @@ async fn request_listing(
     Path((id, v)): Path<(String, String)>,
     JsonIn(b): JsonIn<ListingIn>,
 ) -> ApiResult {
-    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref())?;
+    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref(), b.people)?;
     write!(s, c, |tx, u| packages::request_listing(
         tx, u, &id, &v, input
     ))
@@ -2362,6 +2380,7 @@ tx_handlers! {
     write put_access(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access::put(tx, u, &org, b);
     read list_policies(Path(org): Path<String>) |tx, u| admin::list_policies(tx, u, &org);
     write put_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
+    write patch_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::set_policy_keys(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
     write publish_policy(Path((org, area)): Path<(String, String)>) |tx, u| admin::publish_policy(tx, u, &org, &area) .map(|p| json!({"policy": p}));
     write create_policy_preview(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>) |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b);
 }
@@ -2832,7 +2851,7 @@ tx_handlers! {
     read list_task_comments(Path(id): Path<String>) |tx, u| tasks::list_comments(tx, u, &id);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
-    read org_notifications(Path(org): Path<String>) |tx, u| tasks::discussion::inbox(tx,u,&org);
+    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"));
     private_read open_assigned_plan_change(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_change(tx, u, &org, &id);
     private_read open_assigned_plan_revision(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_revision(tx, u, &org, &id);
     private_read open_assigned_plan_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_outcome(tx, u, &org, &id);

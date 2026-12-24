@@ -279,7 +279,13 @@ async fn connect_tree_templates_catalog_proxy_publish_offline() {
     let (st, _) = call("GET", u("/api/v1/catalog"), &sh, None).await;
     assert_eq!(st, 200, "catalog tolerates an offline portal");
 
-    // sign out removes the account, its installs, and falls back to a local workspace
+    // the last personal workspace stays, also while an account is connected: signing out needs somewhere to go
+    let personal = ctx["local"][0]["id"].as_str().unwrap();
+    assert_eq!(ctx["local"].as_array().unwrap().len(), 1, "{ctx}");
+    let (st, r) = call("DELETE", u(&format!("/api/v1/local/workspaces/{personal}")), &sh, None).await;
+    assert_eq!((st, r["code"].as_str().or(r["error"]["code"].as_str())), (409, Some("conflict")), "{r}");
+
+    // sign out removes the account, its installs, and falls back to a personal workspace
     let (st, r) = call("DELETE", u(&format!("/api/v1/accounts/{acct_id}")), &sh, None).await;
     assert_eq!(st, 200, "{r}");
     let (_, ctx) = call("GET", u("/api/v1/contexts"), &sh, None).await;

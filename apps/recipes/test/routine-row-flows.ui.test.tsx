@@ -191,17 +191,17 @@ describe("AGT-65: a failed routine's row", () => {
 describe("AGT-67: the event trigger picker", () => {
   it("groups the known events by app, in words, and the search narrows by words, name or app", () => {
     const all = eventGroups(KNOWN_EVENTS);
-    expect(all.map((g) => g.app)).toEqual(["Board", "Notes", "Portal"]);
-    expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.moved"]);
+    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Schedule"]);
+    expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "moves").flatMap((g) => g.items.map((i) => i.event))).toEqual(["teamboard.task.moved"]);
-    expect(eventGroups(KNOWN_EVENTS, "portal").map((g) => g.app)).toEqual(["Portal"]);
+    expect(eventGroups(KNOWN_EVENTS, "portal")).toEqual([]); // no app sends one, so none is offered
     expect(eventGroups(["a.b", "a.b", " ", "files.pdf.added"]).flatMap((g) => g.items.map((i) => i.label))).toEqual(["a.b", "files.pdf.added"]);
   });
 
-  async function picker(value: string) {
+  async function picker(value: string, events?: readonly string[]) {
     const onChange = vi.fn();
     const root = document.createElement("div"); document.body.append(root);
-    const draw = (v: string) => act(() => render(<EventTrigger value={v} onChange={(x) => { onChange(x); void draw(x); }} />, root));
+    const draw = (v: string) => act(() => render(<EventTrigger value={v} events={events} onChange={(x) => { onChange(x); void draw(x); }} />, root));
     await draw(value);
     return { root, onChange, close: async () => { await act(() => render(null, root)); root.remove(); } };
   }
@@ -215,9 +215,9 @@ describe("AGT-67: the event trigger picker", () => {
     const p = await picker("");
     expect(p.root.textContent).toContain("No event");
     await click(byText("Choose an event", p.root));
-    const team = must([...p.root.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === "Board"));
-    expect([...team.querySelectorAll(".rc-evt-opt span")].map((s) => s.textContent)).toEqual(["A task is assigned", "A task moves to another column"]);
-    await click(buttons(team).find((b) => b.textContent?.includes("teamboard.task.moved")));
+    const team = must(p.root.querySelector<HTMLElement>('[role="group"][aria-label="Board"]'));
+    expect([...team.querySelectorAll(".rc-evt-opt span")].map((s) => s.textContent)).toEqual(["A task is given to a bot", "A task is done", "A task moves to another column"]);
+    await click(buttons(team).find((b) => b.textContent?.includes("A task moves")));
     expect(p.onChange).toHaveBeenLastCalledWith("teamboard.task.moved");
     expect(p.root.textContent).toContain("Board · A task moves to another column");
     expect(p.root.querySelector(".rc-evt-pick")).toBeNull();
@@ -225,7 +225,7 @@ describe("AGT-67: the event trigger picker", () => {
   });
 
   it("searches, and keeps an event that is not listed as free text", async () => {
-    const p = await picker("");
+    const p = await picker("", [...KNOWN_EVENTS, "acme.one", "acme.two", "acme.three"]); // enough of them for a search
     await click(byText("Choose an event", p.root));
     await typeIn(must(p.root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')), "invoice");
     expect(p.root.textContent).toContain("No listed event matches “invoice”.");
@@ -266,7 +266,7 @@ it("does not delete or save a routine twice while a pause write is in flight", a
   try {
     await click(byLabel("More for Weekly vendor check", v.root));
     const chooseDelete = must(menuItem("Weekly vendor check", "Delete…"));
-    const pause = must(byLabel("Pause Weekly vendor check", v.root));
+    const pause = must(byLabel("Run Weekly vendor check on its schedule", v.root));
     await act(() => { pause.click(); pause.click(); chooseDelete.click(); });
     expect({ writes: save.mock.calls.length, deleteReview: !!document.querySelector('[role="dialog"]') }).toEqual({ writes: 1, deleteReview: false });
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "rt_a", enabled: false }));

@@ -35,7 +35,7 @@ afterEach(() => {
 
 test("current is local when __MINI__ has no environment", async () => {
   const m = await load();
-  expect(m.current.value).toEqual({ id: "local", name: "This Mac", kind: "local" });
+  expect(m.current.value).toEqual({ id: "local", name: "This computer", kind: "local" });
 });
 
 test("current reads the environment from __MINI__", async () => {

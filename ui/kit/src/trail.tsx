@@ -90,7 +90,8 @@ export function Trail(p: TrailProps): JSX.Element {
   };
   return (
     <nav class={`mini-trail${p.class ? ` ${p.class}` : ""}`} aria-label={p.label ?? "Where this has been"} data-still={reducedMotion() ? "" : undefined}>
-      <ol ref={ol} onKeyDown={onKey}>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ol role="list" ref={ol} onKeyDown={onKey}>
         {all.map((s, i) => {
           const w = words[i] ?? { app: s.app, title: s.title };
           const last = i === all.length - 1;

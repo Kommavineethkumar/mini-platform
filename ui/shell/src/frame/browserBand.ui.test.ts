@@ -12,7 +12,7 @@ import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../stat
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { PASTE_MAX_SHELL, addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
+import { PILL_ICON_ONLY, parseSuggestions, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -291,6 +291,85 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+describe("searching one site from the address field", () => {
+  const site = (over: Record<string, unknown> = {}) => ({ kind: "site", title: "Search Wikipedia", url: "https://en.wikipedia.org/", label: "Press Tab", scope: { id: "wikipedia", name: "Wikipedia", tab: true, ...over } });
+  const web1 = { kind: "search", title: "wiki", url: "https://s.test/?q=wiki", label: "Search the web", complete: "wikitravel.test/" };
+  const open = () => {
+    show({ mode: 1, items: [web] });
+    publish("b1");
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    return must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  };
+  const input = () => must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const put = (value: string) => act(() => { input().value = value; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = (k: string, over: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over });
+    act(() => { input().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  const chip = () => q<HTMLButtonElement>(".bb-scope");
+
+  it("Tab on the site's word starts it, the words go with its id, and Backspace at the start ends it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki"); await tick();
+    // Offered, not started: the text is still the person's own.
+    expect(chip()).toBeNull();
+    expect(must(q(".bb-foot")).textContent).toContain("search Wikipedia");
+    suggestRows = [{ kind: "history", title: "red pandas", url: "https://en.wikipedia.org/?s=red%20pandas", label: "Searched before" }];
+    expect(key("Tab")).toBe(true);
+    expect(must(chip()).textContent).toBe("Wikipedia");
+    expect([input().value, input().getAttribute("aria-label"), input().placeholder]).toEqual(["", "Search Wikipedia", "Search Wikipedia"]);
+    await tick();
+    expect(must(calls("toolbar.suggest").at(-1)).args).toEqual({ text: "", scope: "wikipedia" });
+    expect(root.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(key("Backspace")).toBe(true);
+    expect([chip(), input().value]).toEqual([null, "wiki"]);
+    suggestRows = [site()]; await tick();
+    key("Tab"); suggestRows = []; put("red pandas");
+    act(() => input().setSelectionRange(3, 3));
+    expect(key("Backspace")).toBe(false);
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, scope: "wikipedia", alt: false, meta: false });
+  });
+
+  it("Tab pressed before the rows came back waits for them, and only an exact word takes it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki");
+    expect(key("Tab")).toBe(true);
+    expect(chip()).toBeNull();
+    await tick();
+    expect(chip()?.textContent).toBe("Wikipedia");
+    act(() => must(chip()).click());
+    expect(chip()).toBeNull();
+    // A site the text only begins: Tab finishes the address, as before.
+    suggestRows = [web1, site({ tab: false })];
+    put("wik"); await tick();
+    key("Tab");
+    expect([chip(), input().value]).toEqual([null, "wikitravel.test/"]);
+  });
+
+  it("picking the row starts it with the words already typed, and an ordinary commit says nothing of a site", async () => {
+    open();
+    suggestRows = [web1, site({ tab: false, text: "red pandas" })];
+    put("wiki red pandas"); await tick();
+    act(() => must([...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)).click());
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect([chip()?.textContent, input().value]).toEqual(["Wikipedia", "red pandas"]);
+    act(() => must(chip()).click());
+    expect(input().value).toBe("red pandas");
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, alt: false, meta: false });
+  });
+
+  it("takes a site only in the shape it knows", () => {
+    const parse = (scope: unknown) => parseSuggestions({ rows: [{ ...web1, scope }] })[0]?.scope;
+    expect(parse({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true, more: 1 })).toEqual({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true });
+    for (const bad of [null, "wikipedia", { id: "wikipedia" }, { id: "a b", name: "x" }, { id: 4, name: "x" }, { id: "x", name: " " }]) expect(parse(bad)).toBeUndefined();
+  });
+});
+
 it("a row the app gave a note wears it, and the footer says what Return does there", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -318,6 +397,14 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   await type("ledg");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
   expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
+  // The footer names this computer's keys: words on key caps on Windows, plain glyphs on a Mac.
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+  await type("led");
+  expect([...must(q(".bb-foot")).querySelectorAll(".kbd")].map((k) => k.textContent)).toEqual(expect.arrayContaining(["Enter", "Alt+Enter", "Ctrl+Enter"]));
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+  await type("ledg");
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go⌥↵ open beside⌘↵ ask the agent");
+  vi.unstubAllGlobals();
 });
 
 it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {
@@ -750,84 +837,14 @@ it("the pill makes room for the change chip", () => {
   expect(after).toBeLessThan(before);
 });
 
-// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
-const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
-
-it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect(pill.classList.contains("lens")).toBe(true);
-  expect(pill.classList.contains("lens-chromium")).toBe(true);
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
-  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
-  expect(b.getAttribute("aria-label")).toBe(LENS.label);
-  expect(b.title).toBe(LENS.label);
-  act(() => { b.click(); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // Another engine: the colour class follows, and a remembered site is said.
-  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
-  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
-});
-
-it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  expect(q('[data-testid="band-lens"]')).not.toBeNull();
-  publish("b1");
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-});
-
-it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
-  expect(b.title).toBe(b.getAttribute("aria-label"));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
-});
-
-it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.tagName).toBe("BUTTON");
-  expect(b.getAttribute("type")).toBe("button");
-  expect(b.tabIndex).toBe(0);
-  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
-  b.focus();
-  expect(document.activeElement).toBe(b);
-  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
-  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
-  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
-  expect(b.textContent).toContain("Chromium");
-});
-
-it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+// Engine as a lens was a Labs switch, now gone. An older Browser with it saved on may still send the field.
+it("never rings or marks the pill for an engine, even when an older Browser still sends its lens", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
-  publish("b1", state({ lens: LENS }));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
-  publish("b1");
+  const lens = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium." };
+  publish("b1", must(parseToolbarState({ ...state(), lens })));
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
-});
-
-it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
-  show({ mode: 1, items: [web] });
-  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
-  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
 });
 
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.

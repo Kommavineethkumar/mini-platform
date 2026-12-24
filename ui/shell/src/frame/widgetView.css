@@ -44,8 +44,8 @@
    Where nothing hovers (touch) it always shows. */
 .sw-more { position: absolute; right: 18px; top: 4px; width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
 .sw:hover .sw-more, .sw:focus-within .sw-more, .sw-more[aria-expanded="true"] { opacity: 1; }
-.sw:is(:hover, :focus-within) .sw-text { padding-right: 24px; }
-@media (hover: none) { .sw-more { opacity: 1; } .sw-text { padding-right: 24px; } }
+.sw:is(:hover, :focus-within) .sw-text { padding-right: var(--sp-6); }
+@media (hover: none) { .sw-more { opacity: 1; } .sw-text { padding-right: var(--sp-6); } }
 .sw-more:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sw-title:focus-visible, .sw-more:focus-visible, .sw-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sw-line.warn { color: var(--warn-ink); } .sw-line.danger { color: var(--danger-ink); }
@@ -66,7 +66,7 @@
 .wg-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, 18px); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .wg-card[draggable="true"] .wg-stage { cursor: grab; }
 .wg-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.wg-head .tt { font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); }
+.wg-head .tt { margin: 0; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); }
 .wg-head .st { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-stage { border-radius: var(--r-2xl); padding: var(--sp-35); display: grid; place-items: center; min-height: 120px; background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%), radial-gradient(120% 100% at 100% 100%, color-mix(in srgb, var(--agent) 14%, transparent), transparent 60%), var(--wash); box-shadow: inset 0 0 0 .5px var(--hair); pointer-events: auto; }
 .wg-pv { position: relative; flex: none; pointer-events: none; }

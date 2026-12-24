@@ -4,7 +4,7 @@ import { Button, ErrorNote, Select, Toggle } from "@mini/kit";
 import { api, type DataProtectionStatus } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { IDLE_CHOICES, unlockHint } from "./privacyModel";
+import { IDLE_CHOICES, ownerCheckFirst, ownerCheckHelp, ownerCheckName, unlockHint } from "./privacyModel";
 
 export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
   const act = useAction();
@@ -17,13 +17,13 @@ export function LockSection({ s, reload }: { s: DataProtectionStatus; reload: ()
       <Setting id="lock-now" title="Lock Mini now" sub={unlockHint(s)} help="Mini keeps running; what you had open stays where it is."
         control={<Button icon="lock" disabled={act.busy} onClick={async () => { if (await act.run(() => api.dpLock("manual"))) reload(); }}>Lock now</Button>} />
       <Setting id="lock-idle" title="Lock when I am away" sub={`After this long without using Mini.${s.hasOsSlot && !al.custom ? " Off by default, because Mini opens again by itself when it restarts." : ""}`}
-        control={<Select<string> ariaLabel="Lock when I am away" value={idle} width={150} options={options.map((c) => ({ value: String(c.minutes), label: c.label }))} onChange={(v) => { setIdle(v); void set({ idleMinutes: Number(v) }); }} />} />
+        control={<Select<string> ariaLabel="Lock when I am away" value={idle} width={220} options={options.map((c) => ({ value: String(c.minutes), label: c.label }))} onChange={(v) => { setIdle(v); void set({ idleMinutes: Number(v) }); }} />} />
       <Setting id="lock-sleep" title="Lock when the computer sleeps" sub="Also when the lid closes or the screen locks." help="As far as Mini can tell, which depends on what your system reports."
         control={<Toggle on={al.onSleep} label="Lock when the computer sleeps" onChange={(v) => void set({ onSleep: v })} />} />
       {s.touchId?.available && (
-        <Setting id="lock-touch-id" title="Use Touch ID" sub="Open Mini after Lock now with your fingerprint, and confirm before a saved secret is shown."
-          help={s.hasOsSlot ? "Mini asks for your account password if your fingerprint does not work." : "Opening Mini again with Touch ID needs the key to be kept in your Mac's keychain; here Mini only asks before it shows a secret."}
-          control={<Toggle on={s.touchId.enabled} label="Use Touch ID" onChange={(v) => void (async () => { if (await act.run(() => api.dpTouchId(v))) reload(); })()} />} />
+        <Setting id="lock-touch-id" title={`Use ${ownerCheckName(s)}`} sub={`${ownerCheckFirst(s)} opens Mini after Lock now, and confirms before a saved secret is shown or an agent or app uses a saved login.`}
+          help={ownerCheckHelp(s)}
+          control={<Toggle on={s.touchId.enabled} label={`Use ${ownerCheckName(s)}`} onChange={(v) => void (async () => { if (await act.run(() => api.dpTouchId(v))) reload(); })()} />} />
       )}
       <ErrorNote error={act.error} />
     </SettingGroup>

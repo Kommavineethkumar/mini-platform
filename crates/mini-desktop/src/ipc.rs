@@ -1,5 +1,6 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
+use crate::autostate::{PageKey, MAX_PAGE_KEY_CODE, MAX_PAGE_KEY_NAME};
 use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
 use crate::occlusion::{OverlayBox, Rect, Region};
 use crate::ops::validate_external_url;
@@ -117,6 +118,9 @@ fn parse_app_id(v: &Value, key: &str) -> MiniResult<String> {
         _ => Err(MiniError::invalid(format!("{key} is not an app id."))),
     }
 }
+
+/// The longest sidebar row id (the host refuses a longer one).
+const MAX_ROW_ID: usize = 200;
 
 fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
     v.get(key).and_then(|x| x.as_str()).filter(|x| is_window_id(x)).map(str::to_string).ok_or_else(|| MiniError::invalid(format!("{key} is not a window id.")))
@@ -274,6 +278,11 @@ pub fn menubar_url(host_url: &str) -> String {
     format!("{}/?menubar=1", host_url.trim_end_matches('/'))
 }
 
+/// The shell address loaded by the live card's own window (`?livecard=1`).
+pub fn livecard_url(host_url: &str) -> String {
+    format!("{}/?livecard=1", host_url.trim_end_matches('/'))
+}
+
 /// The shell address loaded by the notch island window (`?island=1`).
 pub fn island_url(host_url: &str) -> String {
     format!("{}/?island=1", host_url.trim_end_matches('/'))
@@ -294,7 +303,7 @@ pub enum WindowOp {
     FirstPaint,
     /// A pop-out only: close it and open its view again in the main window.
     MoveBack,
-    /// A pop-out only: the native window title follows the view's title.
+    /// The native window title follows the view's title: a pop-out's everywhere, the main window's on Linux.
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
@@ -302,7 +311,7 @@ pub enum WindowOp {
     /// Reduce transparency in Settings), or follow the system again. macOS only; nothing elsewhere.
     ForceGlass(bool),
     /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
-    Ground { rgb: [u8; 3], dark: bool },
+    Ground(crate::window_state::Ground),
     /// Windows: save the backdrop for the next start (`Some`), or just ask what it is (`None`). Either way the
     /// host answers with `window.__MINI_SHELL__.backdrop(...)`. Ignored elsewhere.
     Backdrop(Option<crate::window_state::Backdrop>),
@@ -433,6 +442,8 @@ pub enum ShellIpc {
     RuntimeAbsorbed { nonce: String, accepted: Vec<usize>, reason: Option<String> },
     /// `{type:"runtime.focus", windowId}`: bring a window to the front (the main window is shown if hidden).
     RuntimeFocus { window_id: String },
+    /// `{type:"runtime.showTab", windowId, id}`: ask window `windowId` to bring the Browser tab `id`, whose page it holds, to its front.
+    RuntimeShowTab { window_id: String, id: String },
     /// `{type:"runtime.pull", windowId, edge?}`: ask window `windowId` to send every view it holds to the asking window.
     RuntimePull { window_id: String, edge: AbsorbEdge },
     /// `{type:"view.closed", viewInstance}`: a shell view closed, so any native pages it still owns must close now.
@@ -470,6 +481,15 @@ pub enum ShellIpc {
     IslandReady,
     /// `{type:"island.expand", expanded}`: the island page wants the expanded card (pointer over it) or the compact one.
     IslandExpand { expanded: bool },
+    /// `{type:"livecard.open", w, h, held?, back?}`: show the live card's own window (Labs), this large. `held`: the person is dragging
+    /// the card out, with the pointer this far from its top left. `back`: it was only away, so it takes the place and size it had.
+    LiveCardOpen { size: (f64, f64), held: Option<(f64, f64)>, back: bool },
+    /// `{type:"livecard.carry"}`: the held card goes where the pointer is now.
+    LiveCardCarry,
+    /// `{type:"livecard.drop"}`: the person let go of it.
+    LiveCardDrop,
+    /// `{type:"livecard.close"}`: take the live card's window away.
+    LiveCardClose,
     /// `{type:"menubar.ready"}`: menu bar popover mounted and asks for latest glance snapshot.
     MenubarReady,
     /// `{type:"menubar.toggle"}`: open the menu bar window, or close it (the shell's command; its system-wide key is handled here).
@@ -478,6 +498,12 @@ pub enum ShellIpc {
     MenubarDrag,
     /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
     MenubarKeep,
+    /// `{type:"menubar.hold", on}`: a picture or copied text waits in the window's box, unsent; while it does, the closed window is not let go.
+    MenubarHold { on: bool },
+    /// `{type:"menubar.unfolding"}`: the page has drawn the first frames of its opening, so the window may be seen.
+    MenubarUnfolding,
+    /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
+    MenubarUnfolded,
     /// `{type:"menubar.size", height}`: how tall the menu bar popover's content is, in points; the window is fitted to it.
     MenubarSize { height: f64 },
     /// `{type:"menubar.picture", what}`: the person pressed for a picture of their screen, for the popover's box (crate::screen_picture).
@@ -515,6 +541,30 @@ pub enum ShellIpc {
     /// `{type:"webview.slide", fromX, toX, durationMs, hold}`: run a single GPU CoreAnimation horizontal slide on
     /// this window's native pages during a sidebar toggle without resizing the WKWebViews mid-animation.
     WebviewSlide { from_x: f64, to_x: f64, duration_ms: f64, hold: bool },
+    /// `{type:"pageKeys", keys:[{key, code, ctrl, alt, shift, meta}…]}`: the run keys the person has moved in Settings, for the Browser
+    /// pages of this window to listen for. A page hands back a name from this list and nothing else.
+    PageKeys(Vec<PageKey>),
+}
+
+/// The most moved run keys a shell may name: every command that is one, with room to spare.
+pub const MAX_PAGE_KEYS: usize = 32;
+
+fn parse_page_keys(v: &Value) -> MiniResult<Vec<PageKey>> {
+    let bad = || MiniError::invalid("keys must be a list of chords.");
+    let list = v.get("keys").and_then(|k| k.as_array()).filter(|l| l.len() <= MAX_PAGE_KEYS).ok_or_else(bad)?;
+    list.iter()
+        .map(|k| {
+            let key = k["key"].as_str().filter(|s| !s.is_empty() && s.len() <= MAX_PAGE_KEY_NAME && s.bytes().all(|b| b.is_ascii_graphic())).ok_or_else(bad)?;
+            let code = k["code"].as_str().filter(|s| !s.is_empty() && s.len() <= MAX_PAGE_KEY_CODE && s.bytes().all(|b| b.is_ascii_alphanumeric())).ok_or_else(bad)?;
+            let held = |name: &str| k[name].as_bool().ok_or_else(bad);
+            let (ctrl, alt, shift, meta) = (held("ctrl")?, held("alt")?, held("shift")?, held("meta")?);
+            // A key pressed alone, or with Shift only, is typing: a page never hands that over.
+            if !(ctrl || alt || meta) {
+                return Err(bad());
+            }
+            Ok(PageKey { key: key.to_string(), code: code.to_string(), ctrl, alt, shift, meta })
+        })
+        .collect()
 }
 
 /// The environment id of the running host itself.
@@ -550,11 +600,13 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::RuntimeSend(_)
         | ShellIpc::RuntimeAbsorbed { .. }
         | ShellIpc::RuntimeFocus { .. }
+        | ShellIpc::RuntimeShowTab { .. }
         | ShellIpc::RuntimePull { .. }
         | ShellIpc::ViewClosed { .. }
         | ShellIpc::AppStopped { .. }
         | ShellIpc::WebviewBounds { .. }
         | ShellIpc::WebviewSlide { .. }
+        | ShellIpc::PageKeys(_)
         | ShellIpc::Windows
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
@@ -578,11 +630,18 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarToggle
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarHold { .. }
+        | ShellIpc::MenubarUnfolding
+        | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
         | ShellIpc::MenubarPictureSettings
         | ShellIpc::MenubarAction { .. }
         | ShellIpc::IslandReady
         | ShellIpc::IslandExpand { .. }
+        | ShellIpc::LiveCardOpen { .. }
+        | ShellIpc::LiveCardCarry
+        | ShellIpc::LiveCardDrop
+        | ShellIpc::LiveCardClose
         | ShellIpc::Glance { .. }
         | ShellIpc::GlanceAct { .. }
         | ShellIpc::GlanceResult { .. }
@@ -601,7 +660,7 @@ pub fn remote_admits(msg: &ShellIpc, focused: bool, same_environment: impl Fn(&s
             ShellIpc::AppMenuSync { .. } => focused,
             // These reach the main window: only when it is on the same environment.
             ShellIpc::Window(WindowOp::ShowMain | WindowOp::MoveBack) => same_environment(MAIN_WINDOW),
-            ShellIpc::RuntimeFocus { window_id } => same_environment(window_id),
+            ShellIpc::RuntimeFocus { window_id } | ShellIpc::RuntimeShowTab { window_id, .. } => same_environment(window_id),
             ShellIpc::OpenExternal(url) => remote_link_allowed(url),
             _ => true,
         }
@@ -616,11 +675,13 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::RuntimeSend(_) => "runtime.send",
         ShellIpc::RuntimeAbsorbed { .. } => "runtime.absorbed",
         ShellIpc::RuntimeFocus { .. } => "runtime.focus",
+        ShellIpc::RuntimeShowTab { .. } => "runtime.showTab",
         ShellIpc::RuntimePull { .. } => "runtime.pull",
         ShellIpc::ViewClosed { .. } => "view.closed",
         ShellIpc::AppStopped { .. } => "app.stopped",
         ShellIpc::WebviewBounds { .. } => "webview.bounds",
         ShellIpc::WebviewSlide { .. } => "webview.slide",
+        ShellIpc::PageKeys(_) => "pageKeys",
         ShellIpc::Windows => "windows",
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
@@ -634,11 +695,18 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarClose => "menubar.close",
         ShellIpc::IslandReady => "island.ready",
         ShellIpc::IslandExpand { .. } => "island.expand",
+        ShellIpc::LiveCardOpen { .. } => "livecard.open",
+        ShellIpc::LiveCardCarry => "livecard.carry",
+        ShellIpc::LiveCardDrop => "livecard.drop",
+        ShellIpc::LiveCardClose => "livecard.close",
         ShellIpc::MenubarReady => "menubar.ready",
         ShellIpc::MenubarSize { .. } => "menubar.size",
         ShellIpc::MenubarToggle => "menubar.toggle",
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarHold { .. } => "menubar.hold",
+        ShellIpc::MenubarUnfolding => "menubar.unfolding",
+        ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarAction { .. } => "menubar.action",
@@ -1050,7 +1118,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                     Some("light") => false,
                     _ => return Err(MiniError::invalid("scheme must be light or dark.")),
                 };
-                Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
+                let edge = v.get("edge").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex);
+                Ok(ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb, dark, edge })))
             }
             Some("backdrop") => match v.get("value") {
                 None | Some(Value::Null) => Ok(ShellIpc::Window(WindowOp::Backdrop(None))),
@@ -1150,6 +1219,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.send") => Ok(ShellIpc::RuntimeSend(parse_runtime_send(&v)?)),
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
         Some("runtime.focus") => Ok(ShellIpc::RuntimeFocus { window_id: parse_window_id(&v, "windowId")? }),
+        Some("runtime.showTab") => {
+            let id = v.get("id").and_then(|x| x.as_str()).filter(|s| !s.is_empty() && s.chars().count() <= MAX_ROW_ID && !s.chars().any(char::is_control)).ok_or_else(|| MiniError::invalid("id is not a tab's id."))?;
+            Ok(ShellIpc::RuntimeShowTab { window_id: parse_window_id(&v, "windowId")?, id: id.to_string() })
+        }
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
         Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
@@ -1190,10 +1263,29 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let expanded = v.get("expanded").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("expanded must be true or false."))?;
             Ok(ShellIpc::IslandExpand { expanded })
         }
+        Some("livecard.open") => {
+            let pair = |v: &Value, a: &str, b: &str| {
+                let n = |k: &str| v.get(k).and_then(|x| x.as_f64()).filter(|n| n.is_finite() && *n >= 0.0);
+                Some((n(a)?, n(b)?))
+            };
+            let size = pair(&v, "w", "h").ok_or_else(|| MiniError::invalid("w and h must be numbers."))?;
+            let held = match v.get("held") {
+                None | Some(Value::Null) => None,
+                Some(at) => Some(pair(at, "x", "y").ok_or_else(|| MiniError::invalid("held must be {x, y}."))?),
+            };
+            let back = v.get("back").and_then(|x| x.as_bool()).unwrap_or(false);
+            Ok(ShellIpc::LiveCardOpen { size, held, back })
+        }
+        Some("livecard.carry") => Ok(ShellIpc::LiveCardCarry),
+        Some("livecard.drop") => Ok(ShellIpc::LiveCardDrop),
+        Some("livecard.close") => Ok(ShellIpc::LiveCardClose),
         Some("menubar.ready") => Ok(ShellIpc::MenubarReady),
         Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
         Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
+        Some("menubar.hold") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarHold { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
+        Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
+        Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
         Some("menubar.size") => {
             let height = v.get("height").and_then(|x| x.as_f64()).filter(|h| h.is_finite() && *h > 0.0).ok_or_else(|| MiniError::invalid("height must be a number above 0."))?;
             Ok(ShellIpc::MenubarSize { height })
@@ -1239,6 +1331,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::AppMenuSync { title, items })
         }
         Some("glass") => parse_glass(&v).map(ShellIpc::Glass),
+        Some("pageKeys") => parse_page_keys(&v).map(ShellIpc::PageKeys),
         Some("openExternal") => {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
@@ -1504,7 +1597,11 @@ mod tests {
         assert!(parse(r#"{"type":"viewport","w":0,"h":10}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"appearance","value":"dark"}"#).unwrap(), ShellIpc::Window(WindowOp::Appearance(Appearance::Dark)));
         assert!(parse(r#"{"type":"window","op":"appearance","value":"pink"}"#).is_err());
-        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
+        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb: [235, 235, 234], dark: false, edge: None })));
+        assert_eq!(
+            parse(r##"{"type":"window","op":"ground","value":"#fafafb","scheme":"light","edge":"#f2f2f3"}"##).unwrap(),
+            ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb: [250, 250, 251], dark: false, edge: Some([242, 242, 243]) }))
+        );
         assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
         assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
         use crate::unfold_dock::{Motion, Pref};
@@ -1793,7 +1890,13 @@ mod tests {
         assert_eq!(parse(r#"{"type":"runtime.focus","windowId":"main"}"#).unwrap(), ShellIpc::RuntimeFocus { window_id: "main".into() });
         assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"win_3"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "win_3".into(), edge: AbsorbEdge::Auto });
         assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"main","edge":"left"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "main".into(), edge: AbsorbEdge::Left });
+        assert_eq!(parse(r#"{"type":"runtime.showTab","windowId":"main","id":"t_1"}"#).unwrap(), ShellIpc::RuntimeShowTab { window_id: "main".into(), id: "t_1".into() });
+        assert!(parse(&serde_json::json!({"type": "runtime.showTab", "windowId": "main", "id": "a".repeat(201)}).to_string()).is_err());
         for bad in [
+            r#"{"type":"runtime.showTab","windowId":"main"}"#,
+            r#"{"type":"runtime.showTab","id":"t_1"}"#,
+            r#"{"type":"runtime.showTab","windowId":"main","id":""}"#,
+            r#"{"type":"runtime.showTab","windowId":"main","id":"a\nb"}"#,
             r#"{"type":"runtime.focus"}"#,
             r#"{"type":"runtime.focus","windowId":"insp_1"}"#,
             r#"{"type":"runtime.focus","windowId":"win_3/../main"}"#,
@@ -1871,14 +1974,30 @@ mod tests {
         assert!(parse(r#"{"type":"palette.dispatch","payload":"bad"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.close"}"#).unwrap(), ShellIpc::MenubarClose);
         assert_eq!(parse(r#"{"type":"island.ready"}"#).unwrap(), ShellIpc::IslandReady);
+        assert_eq!(parse(r#"{"type":"livecard.open","w":320,"h":200}"#).unwrap(), ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false });
+        assert_eq!(
+            parse(r#"{"type":"livecard.open","w":320,"h":200,"held":{"x":12,"y":8},"back":true}"#).unwrap(),
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: Some((12.0, 8.0)), back: true }
+        );
+        for bad in [r#"{"type":"livecard.open"}"#, r#"{"type":"livecard.open","w":-1,"h":200}"#, r#"{"type":"livecard.open","w":320,"h":200,"held":3}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse(r#"{"type":"livecard.carry"}"#).unwrap(), ShellIpc::LiveCardCarry);
+        assert_eq!(parse(r#"{"type":"livecard.drop"}"#).unwrap(), ShellIpc::LiveCardDrop);
+        assert_eq!(parse(r#"{"type":"livecard.close"}"#).unwrap(), ShellIpc::LiveCardClose);
         assert_eq!(parse(r#"{"type":"island.expand","expanded":true}"#).unwrap(), ShellIpc::IslandExpand { expanded: true });
         assert!(parse(r#"{"type":"island.expand"}"#).is_err());
         assert!(parse(r#"{"type":"island.expand","expanded":"yes"}"#).is_err());
         assert_eq!(island_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?island=1");
+        assert_eq!(livecard_url("http://127.0.0.1:7410/"), "http://127.0.0.1:7410/?livecard=1");
         assert_eq!(parse(r#"{"type":"menubar.ready"}"#).unwrap(), ShellIpc::MenubarReady);
         assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
         assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
         assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
+        assert_eq!(parse(r#"{"type":"menubar.hold","on":true}"#).unwrap(), ShellIpc::MenubarHold { on: true });
+        assert!(parse(r#"{"type":"menubar.hold"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
+        assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
         assert_eq!(
             parse(r#"{"type":"menubar.size","height":412.5}"#).unwrap(),
             ShellIpc::MenubarSize { height: 412.5 }
@@ -1940,9 +2059,11 @@ mod tests {
         let ShellIpc::Glass(GlassIpc::Sync(panels)) = parse(deep).unwrap() else { panic!("not a glass sync") };
         assert_eq!(panels.iter().map(|p| (p.depth, p.group.as_deref())).collect::<Vec<_>>(), [(2, Some("toolbar")), (1, Some("toolbar"))]);
         assert_eq!(parse(r#"{"type":"glass","op":"sync","panels":[]}"#).unwrap(), ShellIpc::Glass(GlassIpc::Sync(vec![])));
+        // An absolute path is one with a drive on Windows, where the unit tests run too.
+        let sea = if cfg!(windows) { "C:/Users/me/Pictures/sea.jpg" } else { "/Users/me/Pictures/sea.jpg" };
         assert_eq!(
-            parse(r#"{"type":"glass","op":"config","enabled":true,"wallpaper":"/Users/me/Pictures/sea.jpg"}"#).unwrap(),
-            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/sea.jpg".into()), reflection: Reflection::default() })
+            parse(&format!(r#"{{"type":"glass","op":"config","enabled":true,"wallpaper":"{sea}"}}"#)).unwrap(),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some(sea.into()), reflection: Reflection::default() })
         );
         assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":false,"wallpaper":null}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: false, wallpaper: None, reflection: Reflection::default() }));
         assert_eq!(parse(r#"{"type":"glass","op":"config","enabled":true}"#).unwrap(), ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: None, reflection: Reflection::default() }));
@@ -2056,6 +2177,7 @@ mod tests {
         assert!(remote_ok(&ShellIpc::RuntimeFocus { window_id: "pop_win_7".into() }));
         for other in ["pop_win_8", MAIN_WINDOW] {
             assert!(!remote_ok(&ShellIpc::RuntimeFocus { window_id: other.into() }), "{other}");
+            assert!(!remote_ok(&ShellIpc::RuntimeShowTab { window_id: other.into(), id: "t_1".into() }), "{other}");
         }
         // The main window is this computer's unless it is on the same environment.
         assert!(!remote_ok(&ShellIpc::Window(WindowOp::ShowMain)));
@@ -2074,9 +2196,16 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
+            ShellIpc::MenubarUnfolding,
+            ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false },
+            ShellIpc::LiveCardCarry,
+            ShellIpc::LiveCardDrop,
+            ShellIpc::LiveCardClose,
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
             ShellIpc::GlanceResult { to: "main".into(), id: "g".into(), ok: true, message: None },
@@ -2173,6 +2302,7 @@ mod tests {
             ShellIpc::RuntimeSend(RuntimeSend { to: "pop_win_7".into(), edge: AbsorbEdge::Auto, nonce: "n".into(), views: Vec::new(), close_source: false }),
             ShellIpc::RuntimeAbsorbed { nonce: "n".into(), accepted: Vec::new(), reason: None },
             ShellIpc::RuntimeFocus { window_id: MAIN_WINDOW.into() },
+            ShellIpc::RuntimeShowTab { window_id: MAIN_WINDOW.into(), id: "t_1".into() },
             ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },
@@ -2192,10 +2322,17 @@ mod tests {
             ShellIpc::MenubarClose,
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::LiveCardOpen { size: (320.0, 200.0), held: None, back: false },
+            ShellIpc::LiveCardCarry,
+            ShellIpc::LiveCardDrop,
+            ShellIpc::LiveCardClose,
             ShellIpc::MenubarReady,
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
+            ShellIpc::MenubarUnfolding,
+            ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
             ShellIpc::Glance { model: Value::Null },
             ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
@@ -2402,6 +2539,20 @@ mod tests {
         assert!(!remote_link_allowed("https://user:pass@example.com/"));
         assert!(!remote_link_allowed("https://user@example.com/"));
         assert!(remote_link_allowed("https://example.com/a@b"));
+    }
+
+    #[test]
+    fn the_moved_run_keys_are_chords_with_a_command_key_and_nothing_else() {
+        let key = |code: &str, ctrl: bool, shift: bool| format!(r#"{{"key":"Mod+Shift+Y","code":"{code}","ctrl":{ctrl},"alt":false,"shift":{shift},"meta":false}}"#);
+        let msg = |keys: &str| parse(&format!(r#"{{"type":"pageKeys","keys":[{keys}]}}"#));
+        let want = PageKey { key: "Mod+Shift+Y".into(), code: "KeyY".into(), ctrl: true, alt: false, shift: true, meta: false };
+        assert_eq!(msg(&key("KeyY", true, true)).unwrap(), ShellIpc::PageKeys(vec![want]));
+        assert_eq!(msg("").unwrap(), ShellIpc::PageKeys(vec![]));
+        // A bare or shifted key is typing, and would let a shell read what is typed in a page.
+        for bad in [key("KeyY", false, true), key("KeyY", false, false), key("Key Y", true, true), key("", true, true), "{}".into(), r#""Mod+Y""#.into(), vec![key("KeyY", true, true); MAX_PAGE_KEYS + 1].join(",")] {
+            assert!(msg(&bad).is_err(), "{bad}");
+        }
+        assert!(parse(r#"{"type":"pageKeys"}"#).is_err());
     }
 
     #[test]

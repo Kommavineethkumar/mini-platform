@@ -44,8 +44,9 @@ export function OfflineChip() {
         </button>
       )}
       {w && at && (
-        <Popover x={at.x} y={at.y} width={WIDTH} label="You’re offline" onClose={close}>
-          <div class="off-panel" data-testid="offline-panel">
+        <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="You’re offline" onClose={close}>
+          {/* Nothing in here can be pressed, so the panel takes the focus itself: that is what gets it read. */}
+          <div class="off-panel" data-testid="offline-panel" tabIndex={-1} autofocus>
             <ErrorCard tone="warn" level={3} title={w.title} happened={w.happened} safe={w.safe} todo={w.todo} />
             {w.synced && <p class="off-synced" data-testid="offline-synced">{w.synced}</p>}
           </div>

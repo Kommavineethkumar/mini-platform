@@ -183,7 +183,7 @@ describe("the Trust ledger remembers the person's sort and source", () => {
     choose(sortList(), "used");
     await flush();
     lines = null;
-    await mount({ rules: [] });
+    await mount({ rules: [{ id: "n1", actorKind: "agent", actionPattern: "notes.create.v1", where: "*", decision: "allow", source: "local", createdAt: Date.now() } as Rule] });
     expect(sortList().value).toBe("expiry");
     expect([...sortList().options].map((o) => o.value)).toEqual(["expiry", "newest"]);
     forgetLedgerPicks();

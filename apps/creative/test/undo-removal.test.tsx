@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Forgiving removals: a deleted card and a session taken off the list can be put back for a few seconds.
+// Forgiving steps: a deleted, moved, labelled or edited card, and a session taken off the list or renamed, can be put
+// back for a few seconds.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,8 +8,8 @@ import type { CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
 import { voteId, type SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
-import { Session } from "../src/Session";
-import { UNDO_MS } from "../src/undo";
+import { EDIT_PASSED, LABEL_PASSED, listKept, MOVE_PASSED, Session } from "../src/Session";
+import { RENAMED, RENAME_PASSED, UNDO_MS } from "../src/undo";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 
@@ -88,6 +89,11 @@ afterEach(async () => {
 const named = (name: string) => [...document.querySelectorAll<HTMLElement>("button")]
   .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const click = (el: Element | null | undefined) => act(async () => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
+/** Something in a row's own menu: "Rename", "Remove from this list". */
+const inRowMenu = async (title: string, item: string) => {
+  await act(async () => { [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith(item))?.click(); });
+};
 const undoNotice = () => root.querySelector(".creative-undo");
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -111,7 +117,7 @@ describe("a session taken off the list", () => {
   it("says so with Undo, and Undo puts the same session back", async () => {
     await show();
     const value = rows[0].value;
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     expect(room.remove).toHaveBeenCalledWith("s1");
     expect(undoNotice()?.textContent).toContain("Session removed from the list");
     const undo = named("Undo");
@@ -126,7 +132,7 @@ describe("a session taken off the list", () => {
   it("goes away by itself after six seconds", async () => {
     vi.useFakeTimers();
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     expect(undoNotice()).not.toBeNull();
     await act(() => { vi.advanceTimersByTime(UNDO_MS - 100); });
     expect(undoNotice()).not.toBeNull();
@@ -138,9 +144,9 @@ describe("a session taken off the list", () => {
   it("offers back only the latest removal", async () => {
     vi.useFakeTimers();
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     await act(() => { vi.advanceTimersByTime(4000); });
-    await click(named("Remove Retro from this list"));
+    await inRowMenu("Retro", "Remove");
     expect(root.querySelectorAll(".creative-undo")).toHaveLength(1);
     // The second removal has its own six seconds.
     await act(() => { vi.advanceTimersByTime(4000); });
@@ -160,7 +166,7 @@ describe("a session taken off the list", () => {
     try {
       await show();
       const original = rows[0].value;
-      await click(named("Remove Planning from this list"));
+      await inRowMenu("Planning", "Remove");
       const restore = named("Undo");
       const titleDraft = root.querySelector<HTMLInputElement>("form.new input");
       if (!restore || !titleDraft) throw new Error("Missing Undo or title draft");
@@ -203,7 +209,7 @@ describe("a session taken off the list", () => {
 
   it("does not restore over a session that is back already", async () => {
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     rows.push(session("s1", "Planning again"));
     await click(named("Undo"));
     expect(room.update).not.toHaveBeenCalled();
@@ -212,7 +218,7 @@ describe("a session taken off the list", () => {
 
   it("drops the offer when the room closes", async () => {
     await show();
-    await click(named("Remove Planning from this list"));
+    await inRowMenu("Planning", "Remove");
     room.status = "closed";
     await act(() => room.emit("status", { status: "closed" }));
     expect(undoNotice()).toBeNull();
@@ -220,7 +226,7 @@ describe("a session taken off the list", () => {
 
   it("shows nothing to someone who can only read", async () => {
     await show(true);
-    expect(named("Remove Planning from this list")).toBeUndefined();
+    expect(named("More for Planning")).toBeUndefined();
     expect(undoNotice()).toBeNull();
   });
 });
@@ -285,6 +291,323 @@ describe("a deleted card", () => {
     await deleteCard("Hack week");
     expect(undoNotice()).toBeNull();
     expect(root.textContent).toContain("The card was not deleted: No network");
+  });
+});
+
+describe("a moved card", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string, lane = "ideas"): Row => ({ id, value: { t: "card", text, lane, by, at: 1 } });
+  const laneOfCard = (id: string) => root.querySelector(`[data-card="${id}"]`)?.closest("section.lane")?.getAttribute("aria-label");
+  const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    room.patch = vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex(e => e.id === id);
+      const was = rows[i];
+      if (!was) throw new Error(`Missing ${id}`);
+      rows[i] = { id, value: { ...(was.value as object), ...change } };
+      room.changed();
+    }) as typeof room.patch;
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const pressOn = async (id: string, key: string) => {
+    const el = root.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    if (!el) throw new Error(`Missing card ${id}`);
+    await act(async () => { el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await flush();
+  };
+
+  it("offers Undo in the same notice, and Undo moves it back with the keyboard", async () => {
+    await open([card("c1", "Hack week"), card("c2", "Customer day")]);
+    await pressOn("c2", "3");
+    expect(laneOfCard("c2")).toBe("Decided");
+    expect(undoNotice()?.textContent).toContain("Card moved to Decided");
+    // The status line says the move, so the notice is not read out as well.
+    expect(said()).toBe("Moved to Decided.");
+    expect(undoNotice()?.querySelector("[aria-live]")).toBeNull();
+    const undo = named("Undo");
+    undo?.focus();
+    await click(undo);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(laneOfCard("c2")).toBe("Ideas");
+    expect(undoNotice()).toBeNull();
+    expect(said()).toBe("Moved back to Ideas.");
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c2"]'));
+  });
+
+  it("leaves the card where someone else has moved it since, and says so", async () => {
+    const rows = [card("c1", "Hack week")];
+    const room = await open(rows);
+    await pressOn("c1", "2");
+    rows[0] = card("c1", "Hack week", "decided");
+    await act(() => room.changed());
+    await click(named("Undo"));
+    await flush();
+    expect(laneOfCard("c1")).toBe("Decided");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(MOVE_PASSED);
+  });
+
+  it("drops the offer when the move does not go through, and says the error instead", async () => {
+    const room = await open([card("c1", "Hack week")]);
+    room.patch.mockImplementationOnce(async () => { throw new Error("No network"); });
+    await pressOn("c1", "2");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The card was not moved: No network");
+  });
+});
+
+describe("a labelled card", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string, label?: string): Row => ({ id, value: { t: "card", text, lane: "ideas", by, at: 1, ...(label ? { label } : {}) } });
+  const chip = (id: string) => root.querySelector(`[data-card="${id}"] .label-chip`)?.textContent ?? null;
+  const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    room.patch = vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex(e => e.id === id);
+      const was = rows[i];
+      if (!was) throw new Error(`Missing ${id}`);
+      rows[i] = { id, value: { ...(was.value as object), ...change } };
+      room.changed();
+    }) as typeof room.patch;
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const press = async (id: string, key: string) => {
+    const el = root.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    if (!el) throw new Error(`Missing card ${id}`);
+    await act(async () => { el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await flush();
+  };
+  const undo = async () => { await click(named("Undo")); await flush(); };
+
+  it("gets its earlier label back in one step, however often L was pressed", async () => {
+    await open([card("c1", "Hack week", "idea")]);
+    await press("c1", "l");
+    await press("c1", "l");
+    expect(chip("c1")).toBe("Risk");
+    expect(root.querySelectorAll(".creative-undo")).toHaveLength(1);
+    expect(undoNotice()?.textContent).toContain("Labelled as Risk");
+    expect(said()).toBe("Labelled Hack week as Risk");
+    await undo();
+    expect(chip("c1")).toBe("Idea");
+    expect(undoNotice()).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c1"]'));
+  });
+
+  it("can be taken back from the menu too, and stepping round to the first label leaves nothing to undo", async () => {
+    await open([card("c1", "Hack week")]);
+    const row = (name: string) => [...document.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]")].find(i => i.textContent?.trim() === name);
+    await click(named("More for Hack week"));
+    await click(row("Label"));
+    await click(row("Question"));
+    await flush();
+    expect(chip("c1")).toBe("Question");
+    await undo();
+    expect(chip("c1")).toBeNull();
+    for (let i = 0; i < 4; i++) await press("c1", "l");
+    expect(undoNotice()?.textContent).toContain("Labelled as Action");
+    await press("c1", "l");
+    expect(chip("c1")).toBeNull();
+    expect(undoNotice()).toBeNull();
+  });
+
+  it("keeps a label someone else has given it since, and says so", async () => {
+    const rows = [card("c1", "Hack week")];
+    const room = await open(rows);
+    await press("c1", "l");
+    rows[0] = card("c1", "Hack week", "action");
+    await act(() => room.changed());
+    await undo();
+    expect(chip("c1")).toBe("Action");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(LABEL_PASSED);
+  });
+
+  it("drops the offer when the label does not go through", async () => {
+    const room = await open([card("c1", "Hack week")]);
+    room.patch.mockImplementationOnce(async () => { throw new Error("No network"); });
+    await press("c1", "l");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The label was not changed: No network");
+  });
+});
+
+describe("an edited card and a renamed session", () => {
+  const by = { id: "me", name: "Rico" };
+  const card = (id: string, text: string): Row => ({ id, value: { t: "card", text, lane: "ideas", by, at: 1 } });
+  const words = (id: string) => root.querySelector(`[data-card="${id}"] .card-text`)?.textContent;
+  const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+  const undo = async () => { await click(named("Undo")); await flush(); };
+  const patching = (rows: Row[]) => {
+    const room = fakeRoom(rows);
+    room.patch = vi.fn(async (id: string, change: object) => {
+      const i = rows.findIndex(e => e.id === id);
+      rows[i] = { id, value: { ...(rows[i]?.value as object), ...change } };
+      room.changed();
+    }) as typeof room.patch;
+    return room;
+  };
+  async function open(rows: Row[], rename?: (title: string, base: string) => Promise<unknown>) {
+    const room = patching(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} rename={rename} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const type = async (el: HTMLInputElement | HTMLTextAreaElement | null | undefined, v: string) => {
+    await act(() => { if (!el) throw new Error("Missing field"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { el?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await flush();
+  };
+  const edit = async (id: string, v: string) => {
+    const el = root.querySelector<HTMLElement>(`[data-card="${id}"]`);
+    await act(async () => { el?.focus(); el?.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })); });
+    await type(root.querySelector<HTMLTextAreaElement>(".card-edit textarea"), v);
+  };
+
+  it("a card gets its earlier words back, and the keyboard", async () => {
+    await open([card("c1", "Hack week")]);
+    await edit("c1", "Hack week in May");
+    expect(words("c1")).toBe("Hack week in May");
+    expect(undoNotice()?.textContent).toContain("Card changed");
+    expect(said()).toBe("Saved Hack week in May");
+    await undo();
+    expect(words("c1")).toBe("Hack week");
+    expect(undoNotice()).toBeNull();
+    expect(said()).toBe("Put back Hack week");
+    expect(document.activeElement).toBe(root.querySelector('[data-card="c1"]'));
+  });
+
+  it("leaves words someone else has written since, and offers nothing when the edit was not saved", async () => {
+    const rows = [card("c1", "Hack week")];
+    const room = await open(rows);
+    await edit("c1", "Hack week in May");
+    rows[0] = card("c1", "Hack week in June");
+    await act(() => room.changed());
+    await undo();
+    expect(words("c1")).toBe("Hack week in June");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(EDIT_PASSED);
+    vi.mocked(room.patch).mockImplementationOnce(async () => { throw new Error("No network"); });
+    await edit("c1", "Lost");
+    expect(undoNotice()).toBeNull();
+    expect(root.textContent).toContain("The card was not changed: No network");
+  });
+
+  it("a session renamed at its top gets its title back", async () => {
+    const rename = vi.fn(async () => {});
+    await open([card("c1", "Hack week")], rename);
+    await click(root.querySelector(".title-button"));
+    await type(root.querySelector<HTMLInputElement>(".title-input"), "Spring offsite");
+    expect(rename).toHaveBeenLastCalledWith("Spring offsite", "Offsite ideas");
+    expect(undoNotice()?.textContent).toContain(RENAMED);
+    await undo();
+    expect(rename).toHaveBeenLastCalledWith("Offsite ideas", "Spring offsite");
+    expect(document.activeElement).toBe(root.querySelector(".title-button"));
+  });
+
+  it("a session renamed on its row gets its title back, unless someone has renamed it since", async () => {
+    const session = (title: string): Row => ({ id: "s1", value: { title, kind: "meeting", by, at: 1_700_000_000_000 } satisfies SessionInfo });
+    const rows = [session("Planning")], room = patching(rows);
+    const show = () => act(() => render(<Home room={room as unknown as Room<SessionInfo>} state={{ entries: [...rows], peers: [], status: "live", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>} error={null} now={Date.now()} onOpen={() => {}} />, root));
+    room.changed = () => { void show(); };
+    const title = () => root.querySelector('[data-session="s1"] .t')?.textContent;
+    const renameTo = async (v: string) => { await inRowMenu(title() ?? "", "Rename"); await type(root.querySelector<HTMLInputElement>(".title-input"), v); };
+    await show();
+    await renameTo("Spring planning");
+    expect(title()).toBe("Spring planning");
+    expect(undoNotice()?.textContent).toContain(RENAMED);
+    const button = named("Undo");
+    button?.focus();
+    await click(button);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(title()).toBe("Planning");
+    expect(document.activeElement).toBe(root.querySelector('[data-session="s1"] .session-open'));
+    await renameTo("Spring planning");
+    rows[0] = session("Amy's planning");
+    await show();
+    await undo();
+    expect(title()).toBe("Amy's planning");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(RENAME_PASSED);
+  });
+});
+
+describe("a pasted list", () => {
+  const amy = { id: "amy", name: "Amy" };
+  const field = () => {
+    const el = root.querySelector<HTMLTextAreaElement>('section.lane[aria-label="Ideas"] .lane-add textarea');
+    if (!el) throw new Error("Missing add field");
+    return el;
+  };
+  const cardTexts = () => [...root.querySelectorAll(".card[data-card] .card-text")].map(c => c.textContent);
+  const typed = (v: string) => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); };
+  async function open(rows: Row[]) {
+    const room = fakeRoom(rows);
+    fx.room = room;
+    await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+    await flush();
+    return room;
+  }
+  const addList = async (text: string, press: string) => {
+    await act(() => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+      field().dispatchEvent(e);
+      typed(text);
+    });
+    await click(named(press));
+    await flush();
+  };
+  const undo = async () => { await click(named("Undo")); await flush(); };
+
+  it("is taken back in one step, and is in the field again with its offer", async () => {
+    const room = await open([{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by: amy, at: 1 } }]);
+    await addList("- One\n- Two\n- Three", "Add 3 cards");
+    expect(cardTexts()).toHaveLength(4);
+    expect(undoNotice()?.textContent).toContain("3 cards added");
+    await undo();
+    expect(room.batch).toHaveBeenCalledTimes(1);
+    expect(cardTexts()).toEqual(["Hack week"]);
+    expect(field().value).toBe("- One\n- Two\n- Three");
+    expect(document.activeElement).toBe(field());
+    expect(named("Add 3 cards")).toBeTruthy();
+  });
+
+  it("does not write over what has been typed since", async () => {
+    await open([]);
+    await addList("One\nTwo", "Add 2 cards");
+    await act(() => { typed("Three"); });
+    await undo();
+    expect(cardTexts()).toEqual([]);
+    expect(field().value).toBe("Three");
+  });
+
+  it("leaves a card of it that someone voted on or changed, and says so", async () => {
+    const rows: Row[] = [];
+    const room = await open(rows);
+    await addList("One\nTwo\nThree", "Add 3 cards");
+    const [one, two] = rows;
+    if (!one || !two) throw new Error("Missing cards");
+    rows.push({ id: voteId(one.id, "amy"), value: { t: "vote", card: one.id, by: amy, at: 2 } });
+    rows[1] = { id: two.id, value: { ...(two.value as object), text: "Two, in May" } };
+    await act(() => room.changed());
+    await undo();
+    expect(cardTexts().sort()).toEqual(["One", "Two, in May"]);
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(listKept(2));
+    expect(field().value).toBe("");
+  });
+
+  it("offers nothing to take back when no card got to the board", async () => {
+    const room = await open([]);
+    room.update.mockImplementation(async () => { throw new Error("No network"); });
+    await addList("One\nTwo", "Add 2 cards");
+    expect(undoNotice()).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("One");
   });
 });
 

@@ -6,6 +6,7 @@ import type { ShellApp } from "../../api/client";
 import { labLibRollBack } from "../../state/labSignals";
 import { probation, probationLine, probationOf, rollBack } from "../../state/probation";
 import { failToast } from "../../state/store";
+import { refreshUpdates } from "../../state/updates";
 
 export function ProbationNotes({ apps, onChanged, toast, now = Date.now() }: {
   apps: readonly ShellApp[]; onChanged: () => void; toast: (text: string, action?: { label: string; run: () => void }, tone?: "error") => void; now?: number;
@@ -23,11 +24,13 @@ export function ProbationNotes({ apps, onChanged, toast, now = Date.now() }: {
     setBusy(true);
     try {
       const back = await rollBack(a);
-      if (back) toast(`${a.manifest.name} is back on ${back}.`);
-      else toast(`${a.manifest.name} could not be rolled back: its probation has ended or it changed since. Nothing was changed.`, undefined, "error");
-      onChanged();
-    } catch (e) { failToast(e, { lead: `${a.manifest.name} was not rolled back` }); }
-    finally { setBusy(false); setAsking(undefined); }
+      if ("version" in back) toast(`${a.manifest.name} is back on ${back.version}.`);
+      else toast(`Rolling back needs a newer Mini. ${a.manifest.name} was not changed. Update Mini, then try again.`, undefined, "error");
+    } catch (e) {
+      failToast(e, { lead: `${a.manifest.name} was not rolled back: ` });
+      void refreshUpdates(); // its probation may have ended since the note was drawn
+    }
+    finally { setBusy(false); setAsking(undefined); onChanged(); }
   };
   return (
     <>
@@ -43,7 +46,7 @@ export function ProbationNotes({ apps, onChanged, toast, now = Date.now() }: {
           <Button kind="primary" disabled={busy} onClick={() => void go(asking)}>Roll back</Button>
         </>}>
         <p>Mini puts the version before {asking.version} back, with the access it had then. The app's saved data stays as it is. If {asking.version} moved that data to a new shape and has changed it since, Mini can't go back, says so and keeps {asking.version}.</p>
-        <p class="muted">Mini records this as {asking.version} failing to start.</p>
+        <p class="muted">The app's update history will say you rolled it back. Mini won't install {asking.version} again unless you ask.</p>
       </Dialog>}
     </>
   );

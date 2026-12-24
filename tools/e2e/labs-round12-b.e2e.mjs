@@ -430,7 +430,7 @@ try {
   const lastSaid = () => phone.locator(".rh-last").textContent();
   const centre = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 
-  await check("remote hand, off: a paired phone's Remote has no Hand tab, and the Mac draws no second cursor", async () => {
+  await check("remote hand, off: a paired phone's Remote has no Hand tab, and your computer draws no second cursor", async () => {
     await openShell();
     remote = await openApp(REMOTE, "Remote");
     await remote.getByRole("button", { name: "Pair a phone" }).first().click();
@@ -452,7 +452,7 @@ try {
     await snap(phone, "r12b-remotehand-phone-off");
   });
 
-  await check("remote hand, on: the phone gets a Hand tab; dragging its pad moves a second cursor on the Mac, labelled with the phone", async () => {
+  await check("remote hand, on: the phone gets a Hand tab; dragging its pad moves a second cursor on your computer, labelled with the phone", async () => {
     await setLab("remotehand", true);
     const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" });
     await tab.waitFor({ timeout: 30000 });
@@ -486,7 +486,7 @@ try {
   await check("remote hand: a tap clicks what the cursor is over; inside a question that holds the window it presses nothing and says why", async () => {
     await tap();
     await page.getByRole("dialog").first().waitFor();
-    await until("the phone hears the click", async () => /Clicked on the Mac/.test(await lastSaid()));
+    await until("the phone hears the click", async () => /Clicked on your computer/.test(await lastSaid()));
     const inDialog = page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first();
     const modal = await inDialog.evaluate((el) => !!el.closest('[role="alertdialog"], [aria-modal="true"]'));
     await delay(700); // the launcher's entrance has finished, so the button is where it will stay
@@ -495,13 +495,13 @@ try {
     assert.equal(over, true, "the cursor is over the launcher's button");
     await tap();
     if (modal) {
-      const heard = await until("the phone hears the refusal", async () => /needs your hand on the Mac/.test(await lastSaid()), 12000).catch(() => false);
-      assert.ok(heard, `the phone hears the refusal; it heard ${JSON.stringify(await lastSaid())}, the Mac's cursor says ${JSON.stringify(await hand.locator(".rhand-tip").textContent().catch(() => null))}`);
+      const heard = await until("the phone hears the refusal", async () => /needs your hand on your computer/.test(await lastSaid()), 12000).catch(() => false);
+      assert.ok(heard, `the phone hears the refusal; it heard ${JSON.stringify(await lastSaid())}, your computer's cursor says ${JSON.stringify(await hand.locator(".rhand-tip").textContent().catch(() => null))}`);
       assert.equal(await page.getByRole("dialog").count() > 0, true, "the dialog was answered by the phone");
       await snap(phone, "r12b-remotehand-phone-refused");
       await page.keyboard.press("Escape");
     } else {
-      await until("the phone hears the click", async () => /Clicked on the Mac/.test(await lastSaid()));
+      await until("the phone hears the click", async () => /Clicked on your computer/.test(await lastSaid()));
     }
     console.log(`       the launcher ${modal ? "holds the window, so the phone's tap was refused" : "is not modal, so the phone's tap opened the app"}`);
   });
@@ -515,7 +515,7 @@ try {
     await pointAt(...(await centre(stop)));
     await tap();
     await delay(1500);
-    assert.match(await lastSaid(), /needs your hand on the Mac/, "the phone hears the refusal");
+    assert.match(await lastSaid(), /needs your hand on your computer/, "the phone hears the refusal");
     assert.match(await phone.locator(".conn-pill").textContent(), /Live/, "the phone ended its own pairing");
     const before = await hand.boundingBox();
     await pad().focus();
@@ -544,7 +544,7 @@ try {
     await pad().waitFor();
   });
 
-  await check("remote hand: the Remote pane on this Mac cannot move the cursor, and ending the pairing takes the cursor away at once", async () => {
+  await check("remote hand: the Remote pane on this computer cannot move the cursor, and ending the pairing takes the cursor away at once", async () => {
     await pointAt(600, 400);
     const at = await hand.boundingBox();
     // The same command, sent with the shell's own token and claiming to be a paired phone: the host does not say so.

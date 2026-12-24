@@ -54,10 +54,10 @@ describe("Settings › Browser engine", () => {
     expect(row.getAttribute("data-status")).toBe("not-downloaded");
     expect(row.textContent).toContain("Version 157.0.8103.38");
     expect(row.textContent).toContain("Extensions: Chrome extensions");
-    expect(row.textContent).toContain("DevTools: Supported");
+    expect(row.textContent).toContain("DevTools: yes");
     expect(row.textContent).toContain("Chromium · developer preview");
     expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
-    expect(row.textContent).toContain("DRM video: No result reported");
+    expect(row.textContent).toContain("DRM video: not known");
     expect(row.textContent).toContain("Download 203 MB");
     expect(must(root.querySelector('[data-engine="system"]')).getAttribute("data-status")).toBe("current");
     expect(must(root.querySelector('[role="switch"]')).getAttribute("aria-checked")).toBe("true");
@@ -504,11 +504,11 @@ describe("first-run step: How should Mini browse?", () => {
 });
 
 it.each([
-  { case: "a new unprobed pack", features: { drm: [], drmProbed: false }, copy: "Not checked" },
-  { case: "a probe found no keys", features: { drm: [], drmProbed: true }, copy: "No key systems reported" },
+  { case: "a new unprobed pack", features: { drm: [], drmProbed: false }, copy: "not checked yet" },
+  { case: "a probe found no keys", features: { drm: [], drmProbed: true }, copy: "no" },
   { case: "a probe reported one key", features: { drm: ["com.widevine.alpha"], drmProbed: true }, copy: "com.widevine.alpha" },
-  { case: "the older host did not report DRM", features: {}, copy: "No result reported" },
-  { case: "the pack says it is not checked", features: { drm: ["com.widevine.alpha"], drmProbed: false }, copy: "Not checked" },
+  { case: "the older host did not report DRM", features: {}, copy: "not known" },
+  { case: "the pack says it is not checked", features: { drm: ["com.widevine.alpha"], drmProbed: false }, copy: "not checked yet" },
 ])("labels DRM reports without promising protected playback when $case", async ({ features, copy }) => {
   vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (X11; Linux x86_64)" });
   const rows = normalizeEngines({ current: "system", engines: [
@@ -525,7 +525,7 @@ it.each([
   const pack = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
   expect(builtIn.textContent).toContain("Built-in · WebKit (GTK)");
   expect(pack.textContent).toContain(`DRM video: ${copy}`);
-  expect(builtIn.textContent).toContain("DRM video: No key systems reported");
+  expect(builtIn.textContent).toContain("DRM video: no");
   expect(text()).not.toContain("Protected video plays in Built-in");
   expect(pack.getAttribute("data-status")).toBe("ready");
   expect(onPress).not.toHaveBeenCalled();

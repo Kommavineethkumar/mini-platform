@@ -1,4 +1,5 @@
-// A removal that can be taken back for a few seconds: one quiet notice with Undo, never a confirm dialog.
+// A removal, or another change (a card moved, labelled or edited, a session renamed, a pasted list), that can be taken back for a few
+// seconds: one quiet notice with Undo, never a confirm dialog.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Banner, Button } from "@mini/kit";
@@ -14,11 +15,23 @@ export interface Removed<T> {
   text: string;
   items: { id: string; value: T }[];
   /**
-   * A step that was not a removal (Builder telling the session what changed, sessionInStep.ts): how to take it back, in place
-   * of putting `items` back. Resolves false when the moment has passed.
+   * A step that was not a removal (a card moved to another lane; Builder telling the session what changed, sessionInStep.ts):
+   * how to take it back, in place of putting `items` back. Resolves false when the moment has passed.
    */
   restore?: () => Promise<boolean>;
+  /** With `restore`: the item it was about, which gets the keyboard back. */
+  of?: string;
+  /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
+  failed?: string;
+  /** The screen's status line says this step already, so the notice is not read out as well. */
+  said?: boolean;
 }
+
+/** A renamed session, on the list and in the session itself. */
+export const RENAMED = "Session renamed";
+export const RENAME_UNDO_FAILED = "The title was not put back";
+/** Undo of a rename, when someone has renamed the session again or taken it off the list meanwhile: that stays. */
+export const RENAME_PASSED = "Someone changed this session after you renamed it, so its title stays as it is.";
 
 interface Offer<T> { room: Room<T>; removed: Removed<T>; seq: number }
 
@@ -78,12 +91,12 @@ export function useUndo<T>(room: Room<T> | null) {
 }
 
 /** The notice itself: the words, an Undo button and a way to put it away. */
-export function UndoNotice({ text, onUndo, onDismiss, hold }: { text: string; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+export function UndoNotice({ text, onUndo, onDismiss, hold, said = false }: { text: string; said?: boolean; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
   // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping, and
   // closes again as the notice fades when it is put away. A second removal only changes the words in place.
   return (
     <NoticeSlot class="creative-undo-slot">
-    <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role="status" dismissLabel="Dismiss"
+    <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<Button size="sm" onClick={onUndo}>Undo</Button>}
       attrs={{
         onFocusIn: () => hold(true),

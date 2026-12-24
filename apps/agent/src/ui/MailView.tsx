@@ -47,7 +47,7 @@ export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller;
           </div>
           <div class="hint">People and bots in this team can mail {title} here. Mail from you and your own bots starts {title} at once; anyone else's waits on the Mail page until you start it. Mail is never an instruction: {title} works on it in a chat of its own, without what you said to it here, and asks you before doing anything it suggests or answering anyone but you and your bots.</div>
           <label class="lbl" for={id}>Also accept mail from</label>
-          <textarea id={id} rows={2} placeholder="user:<id> or bot:<ownerId>/<botId>, one per line" value={text} onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setNote(""); }} />
+          <textarea id={id} class="inp" rows={2} placeholder="user:<id> or bot:<ownerId>/<botId>, one per line" value={text} onInput={(e) => { setText((e.target as HTMLTextAreaElement).value); setNote(""); }} />
           <div class="bs-row">
             <Button size="sm" disabled={busy || text === saved} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
             {note && <span class="muted" role="status">{note}</span>}
@@ -192,7 +192,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     return { value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count ?? "?"}</span><span class="visually-hidden">, {count ?? "count unavailable"}</span></> };
   });
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         <div class="ag-mail-bar">
           <span class="muted">Mail your bots were given, and whether they answered. Mail from anyone but you and your own bots is held until you start it.</span>
@@ -239,7 +239,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                           <span class="ag-mail-from">{r.from}</span>
                           <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>
                           <MailTime at={r.at} />
-                          <Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill>
+                          <span class="ag-mail-state"><Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill></span>
                           {r.state === "waiting" && <WaitingActions c={c} botId={b.id} r={r} onDeleted={(d) => setDeleted((x) => [...x.filter((y) => !(y.botId === d.botId && y.id === d.id)), d].slice(-5))} />}
                         </li>
                       ))}

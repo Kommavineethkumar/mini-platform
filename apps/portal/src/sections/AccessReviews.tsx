@@ -24,7 +24,7 @@ export function AccessReviews({ org }: { org: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the activity log.</span>
-        {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
+        {scopes.length > 0 && !(res.data && list.length === 0) && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
       </div>
       <Async res={res} rows={3} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="shield" title="No access reviews yet" sub="Start one to go through who has access, person by person." action={scopes.length ? <Button kind="primary" onClick={() => setStarting(true)}>Start access review</Button> : undefined} />}>
@@ -90,8 +90,8 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
     <Dialog title="Start an access review" sub="Everyone with access is listed. Nothing changes until you close the review." width={460} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
       <Select label="Review access to" value={scope} options={scopes} disabled={busy} onChange={setScope} />
-      <Field label="Name" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
-      <DateField label="Finish by" disabled={busy} value={due} onInput={setDue} hint="Optional." />
+      <Field label="Name (optional)" disabled={busy} value={title} onInput={setTitle} placeholder="For example Q4 review" />
+      <DateField label="Finish by (optional)" disabled={busy} value={due} onInput={setDue} />
     </Dialog>
   );
 }
@@ -168,7 +168,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
           {r.dueAt && open && <KV keyWidth={100} rows={[["Finish by", fmtDate(r.dueAt)]]} />}
           {open && items.length > 0 && (
             <div class="portal-toolbar">
-              <Select<"all" | "left"> label="" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
+              <Select<"all" | "left"> ariaLabel="People shown" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
             </div>
           )}
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (

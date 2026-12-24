@@ -14,13 +14,13 @@ import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
 import { activeContext, apps } from "../../state/store";
 import { contextKey } from "../library/savedCatalog";
-import { updateFailures, updateReview } from "../../state/updates";
+import { recentUpdates, updateFailures, updateReview } from "../../state/updates";
 import { labTouch, resetLabsForTest } from "../../state/labs";
 import type { RichEntry } from "../library/logic";
 
 let root: HTMLElement;
 beforeEach(() => {
-  root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest();
+  root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest(); recentUpdates.value = {};
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
 });
 afterEach(() => {

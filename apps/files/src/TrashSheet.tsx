@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Icon, Sheet, useListMotion } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
 import { api, explain } from "./api";
 import { formatBytes, type TrashItem } from "./core";
+import { focusFell } from "./focus";
 
 const readable = (value: unknown): value is TrashItem => {
   const item = value as Partial<TrashItem> | null;
@@ -66,22 +67,30 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   });
 
   const count = items?.length ?? 0;
-  const rows = useRef<HTMLElement>(null);
+  // A row put back takes its button with it: focus goes to the row that took its place, and to the list once Trash is empty.
+  const list = useRef<HTMLElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
+  const pressed = useRef(0);
+  useLayoutEffect(() => {
+    if (busy || items === undefined || !focusFell()) return;
+    const buttons = list.current?.querySelectorAll<HTMLElement>("[data-flip-key] button") ?? [];
+    (buttons[Math.min(pressed.current, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: true });
+  }, [busy, count]);
   useListMotion(rows, (items ?? []).map((item) => item.id));
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
-      <section ref={rows} class="checkpoint-list" aria-label="Items in Trash">
-        {items?.map((item) => <article key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
+      <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
+        <ul ref={rows} class="checkpoint-rows">{items?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
             <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>
           </span></span>
-          <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => void putBack(item)}>Put back</Button>
-        </article>)}
-        {items !== undefined && !count && !error && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="trash" size={20} /></span><strong>Trash is empty</strong><span>Files and folders you move to Trash wait here until you empty it.</span></div>}
+          <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => { pressed.current = index; void putBack(item); }}>Put back</Button>
+        </li>)}</ul>
+        {items !== undefined && !count && !error && <EmptyPanel size="compact" icon="trash" title="Trash is empty" body="Files and folders you move to Trash wait here until you empty it." />}
       </section>
     </Sheet>
     {asking && <Dialog title="Empty Trash?" sub={`${count === 1 ? "1 item" : `${count} items`} will be deleted for good. This cannot be undone.`} onClose={() => setAsking(false)}

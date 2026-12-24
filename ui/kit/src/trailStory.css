@@ -20,6 +20,7 @@
   background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer;
 }
 .mini-trail-story-toggle:hover { background: var(--hover); color: var(--ink); }
+.mini-trail-story-toggle:active { background: var(--press); }
 .mini-trail-story-chev { display: inline-flex; flex: none; transition: transform var(--dur-fast) var(--ease); }
 .mini-trail-story[data-open] .mini-trail-story-chev { transform: rotate(90deg); }
 
@@ -43,6 +44,12 @@
   outline: 3px solid color-mix(in srgb, var(--trail-story-tint) 22%, transparent);
 }
 .mini-trail-story-step[data-current] .mini-trail-story-line { top: 14px; }
+/* Below a 2x screen the rail is an odd number of pixels wide, so the nodes and the one pixel line share a whole-pixel middle; at 1.5 px on a
+   half pixel the line was a blur beside the node's centre. */
+@media (max-resolution: 1.99dppx) {
+  .mini-trail-story-rail { width: 15px; }
+  .mini-trail-story-line { left: 7px; width: 1px; }
+}
 .mini-trail-story-words { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
 .mini-trail-story-text { color: var(--muted); font-size: var(--fs-sm); }
 .mini-trail-story-step[data-current] .mini-trail-story-text { color: var(--ink); }

@@ -2,10 +2,11 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.3.0",
+  "version": "1.6.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
+  "skills": "skills/",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
@@ -14,10 +15,10 @@
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
-    { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates." },
+    { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file." },
     { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
     { "id": "model", "reason": "Write and change your app from what you describe." },
-    { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from." },
+    { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
   ],
   "actions": [
@@ -31,9 +32,50 @@
       "handler": "worker"
     },
     {
+      "id": "builder.drawing.look.v1",
+      "title": "Look at a drawing",
+      "description": "See a drawing you made for the person before you offer it: an app icon, a picture for inside an app, or a colour theme for Mini. Follow the skill for its kind first (draw-app-icon, draw-picture, design-theme). It answers with what is measurably wrong and a picture of the drawing on light and dark, for you to look at. It keeps nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["icon", "picture", "theme"] },
+          "hue": { "type": "number", "minimum": 0, "maximum": 360, "description": "For an icon: its colour, as a hue." },
+          "hue2": { "type": "number", "minimum": 0, "maximum": 360, "description": "For an icon: a second hue for one small accent, only when the idea needs it." },
+          "layers": {
+            "type": "array", "minItems": 2, "maxItems": 6,
+            "description": "The layers of an icon, back to front.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": { "type": "string", "enum": ["back", "body", "detail", "accent"] },
+                "shapes": { "type": "string", "maxLength": 6000, "description": "SVG shape elements on a 64 by 64 canvas, filled with tone names (light, mid, strong, deep, shade, white, lit). No colours, text, links or scripts." }
+              },
+              "required": ["role", "shapes"]
+            }
+          },
+          "shapes": { "type": "string", "maxLength": 6000, "description": "For a picture: SVG shape elements on a 240 by 160 canvas, filled with the tone names of the skill." },
+          "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "For a picture: the app's colour." },
+          "theme": { "type": "object", "description": "For a theme: name, radius, and the colours of light and dark, as the skill lists them." }
+        },
+        "required": ["kind"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sound": { "type": "boolean" },
+          "problems": { "type": "array", "items": { "type": "string" } },
+          "image": { "type": "string", "description": "The drawing on light and on dark." },
+          "next": { "type": "string" }
+        },
+        "required": ["sound", "problems", "next"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "builder.draft.create.v1",
       "title": "Start an app draft",
-      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. Do not use it to change an app that already exists. The answer also says which words a plain template made something from, for a Mini with no AI model.",
+      "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. To change an app that is made already, use builder.app.change.v1. The answer also says which words a plain template made something from, for a Mini with no AI model.",
       "input": {
         "type": "object",
         "properties": {
@@ -51,6 +93,27 @@
               },
               "required": ["kind"]
             }
+          },
+          "icon": {
+            "type": "object",
+            "description": "An icon you drew for this app with the draw-app-icon skill and looked at with builder.drawing.look.v1. Left out, Builder gives the app one.",
+            "properties": {
+              "hue": { "type": "number", "minimum": 0, "maximum": 360 },
+              "hue2": { "type": "number", "minimum": 0, "maximum": 360 },
+              "layers": {
+                "type": "array", "minItems": 2, "maxItems": 6,
+                "description": "The layers of an icon, back to front.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": { "type": "string", "enum": ["back", "body", "detail", "accent"] },
+                    "shapes": { "type": "string", "maxLength": 6000, "description": "SVG shape elements on a 64 by 64 canvas, filled with tone names (light, mid, strong, deep, shade, white, lit). No colours, text, links or scripts." }
+                  },
+                  "required": ["role", "shapes"]
+                }
+              }
+            },
+            "required": ["hue", "layers"]
           }
         }
       },
@@ -75,13 +138,75 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "builder.apps.list.v1",
+      "title": "List the apps made in Builder",
+      "description": "The apps the person makes in Builder in this workspace, last changed first: which version each is on, whether it is published (in their Mini, shared or given as a file), whether it has changes people do not have yet, and a change that already waits for them. Use it to find the app before builder.app.change.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "find": { "type": "string", "maxLength": 100, "description": "Words from the app's name. Left out: every app." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "draftId": { "type": "string" },
+                "name": { "type": "string" },
+                "about": { "type": "string" },
+                "version": { "type": "number", "description": "The version on screen in Builder. 0: nothing is made yet." },
+                "published": { "type": "boolean" },
+                "unpublishedChanges": { "type": "boolean" },
+                "waitingChange": { "type": "string" }
+              },
+              "required": ["draftId", "name", "version", "published", "unpublishedChanges"]
+            }
+          },
+          "more": { "type": "number", "description": "How many more there are. Narrow them with find." }
+        },
+        "required": ["apps", "more"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.change.v1",
+      "title": "Ask for a change to an app",
+      "description": "Use this when the person asks to change, fix or add something to an app they made in Builder, also when it is published and people use it. It leaves the change with the app and changes nothing yet: when the person opens the app in Builder, the words are in the box, and sending them makes the change. Everyone goes on using the published version until the person publishes the new one, and what they put in the app is kept. Say what should be different, as fully as the person said it, and name what must stay. It cannot publish, share or go back to an earlier version: the person does those in Builder, under Publish and Share. A second change for the same app goes under one that still waits.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The app: its draftId from builder.apps.list.v1, or its name when only one app has it." },
+          "change": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "What should change, in the person's own words." }
+        },
+        "required": ["app", "change"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "published": { "type": "boolean" },
+          "waitingChange": { "type": "string", "description": "Everything that waits for the person to send." },
+          "next": { "type": "string", "description": "What the person does next. Pass it on in your own words." }
+        },
+        "required": ["draftId", "name", "published", "waitingChange", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "widgets": [
     {
       "id": "drafts",
       "title": "Drafts",
-      "description": "The apps you are building, newest first. App names stay hidden when Mini is locked.",
+      "description": "The apps you are building and what is next for each, with a box to describe a new one. App names stay hidden when Mini is locked.",
       "action": "builder.widget.drafts.v1",
       "sizes": ["s", "m", "l"],
       "defaultSize": "m",
@@ -92,14 +217,71 @@
       "preview": {
         "kind": "list",
         "title": "Drafts",
+        "value": 3,
+        "subtitle": "drafts",
         "private": true,
-        "glance": { "text": "3 drafts", "icon": "puzzle" },
+        "glance": {
+          "text": "3 drafts",
+          "icon": "puzzle"
+        },
         "items": [
-          { "id": "p1", "title": "Release tracker", "subtitle": "view, widget, actions · 2 permissions · v0.3.0", "time": 1700000000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
-          { "id": "p2", "title": "Standup notes", "subtitle": "view · 1 permission · v1.0.0", "time": 1699900000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } },
-          { "id": "p3", "title": "Link saver", "subtitle": "view, skill · no permissions · v0.1.0", "time": 1699800000000, "icon": "puzzle", "private": true, "open": { "app": "dev.mini.builder", "view": "main" } }
+          {
+            "id": "p1",
+            "title": "Release tracker",
+            "subtitle": "Built. Add it to Mini",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p1"
+              }
+            }
+          },
+          {
+            "id": "p2",
+            "title": "Standup notes",
+            "subtitle": "Ready: press Make it",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p2"
+              }
+            }
+          },
+          {
+            "id": "p3",
+            "title": "Link saver",
+            "subtitle": "Changed since you added it",
+            "icon": "puzzle",
+            "private": true,
+            "open": {
+              "app": "dev.mini.builder",
+              "view": "main",
+              "params": {
+                "project": "p3"
+              }
+            }
+          }
         ],
-        "footer": { "text": "Open Builder", "open": { "app": "dev.mini.builder", "view": "main" } }
+        "footer": {
+          "text": "Open Builder",
+          "open": {
+            "app": "dev.mini.builder",
+            "view": "main"
+          }
+        },
+        "add": {
+          "id": "builder.draft.create.v1",
+          "label": "Describe an app",
+          "field": "sentence",
+          "placeholder": "Describe an app",
+          "done": "Draft kept. Open it and press Make it"
+        }
       }
     }
   ],
@@ -116,7 +298,7 @@
       "type": "boolean",
       "title": "Labs: No-code view",
       "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
-      "default": false
+      "default": true
     },
     {
       "key": "labsFirstLook",
@@ -143,15 +325,13 @@
       "key": "labsPointAt",
       "type": "boolean",
       "title": "Labs: Point at your app",
-      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Before and now",
-      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsFanOut",
@@ -164,8 +344,7 @@
       "key": "labsWords",
       "type": "boolean",
       "title": "Labs: Edit text in place",
-      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsPour",
@@ -178,15 +357,13 @@
       "key": "labsLook",
       "type": "boolean",
       "title": "Labs: Quick style",
-      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from your app",
-      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs.",
-      "default": false
+      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs."
     },
     {
       "key": "labsTrail",
@@ -234,8 +411,7 @@
       "key": "labsAskAbout",
       "type": "boolean",
       "title": "Labs: Ask without changing",
-      "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes.",
-      "default": false
+      "description": "Beside Send in the chat, Ask sends your words as a question about the app. The answer is short and plain, and nothing in the app changes."
     },
     {
       "key": "labsAllSizes",
@@ -248,8 +424,7 @@
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up changes",
-      "description": "While a change is being made, press Enter to line up the next ones. They start by themselves, one step each; if one does not work, the rest wait until you say Go on.",
-      "default": false
+      "description": "While a change is being made, press Enter to line up the next ones. They start by themselves, one step each; if one does not work, the rest wait until you say Go on."
     },
     {
       "key": "labsWhereChanged",
@@ -277,6 +452,13 @@
       "type": "boolean",
       "title": "Labs: Build together from Creative",
       "description": "A build session in Creative on this device can ask Builder to make what the group chose, after you press Build it there. Everyone in the session watches the steps, the part being changed and a sketch of the app's screen. When you press Finish there, the app keeps who made it together. Only words are shared, never the app's code or your other apps.",
+      "default": false
+    },
+    {
+      "key": "labsBoardKits",
+      "type": "boolean",
+      "title": "Labs: Board kits",
+      "description": "New offers Board kit: your own colours, words, small objects and starting boards for the boards the Agent draws in Canvas. Describe an object or a scene and your model draws it. Use a kit on your boards on this device, save it as a file, or, when Builder is open in a team workspace or project, press Share to put it there for everyone with this switch on. Turning this off keeps the kits you made; while one is in use, New still offers Board kit so that you can stop using it.",
       "default": false
     }
   ],

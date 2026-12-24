@@ -340,7 +340,7 @@ describe("One surface on the Team board", () => {
     await open("acct/ws_team");
     await state({ on: true, objects: [] });
     const answer = await need(sdk.handlers.get("surface.take"), "take")({ id: "obj_new01", text: "Plan" });
-    expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one." });
+    expect(answer).toEqual({ refused: "This is your team's board, and a linked card stays on this device. Only your personal board, in a personal workspace, can hold one." });
     expect(document.body.textContent).not.toContain("Put this note on your board?");
   });
 

@@ -12,7 +12,9 @@ const CSS = [
   "@page{margin:16mm}",
   "@media print{",
   // The theme bridge sets these on :root for the app's theme; paper is always light.
+  // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
   ":root,:root.dark,:root[data-theme]{--page:#fff!important;--card:#fff!important;--text:#18181b!important;--muted:#52525b!important;--border:#d4d4d8!important;color-scheme:light!important}",
+  // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
   "html,body{background:#fff!important;color:#18181b!important}",
   "[data-mini-print-off],[data-mini-print] button,[data-mini-print] .button,[data-mini-print] [data-no-print]{display:none!important}",
   // What the part sits in keeps its place in the page's styles, and takes no room.
@@ -90,6 +92,7 @@ function printBoot(win: Window & { __mb?: unknown }, css: string) {
     const plain = doc.createElement("title");
     plain.textContent = name;
     done();
+    // style-ok: ink on paper. A printed or saved app is black on white whatever theme it is shown in
     const page = `<!doctype html><html lang="${doc.documentElement.lang || "en"}"><head><meta charset="utf-8">${plain.outerHTML}<style>${styles}</style><style>:root{--page:#fff;--card:#fff;--text:#18181b;--muted:#52525b;--border:#d4d4d8;color-scheme:light}body{background:#fff;color:#18181b;max-width:800px;margin:0 auto;padding:32px}</style></head><body>${copy.outerHTML}</body></html>`;
     const link = doc.createElement("a");
     link.href = URL.createObjectURL(new Blob([page], { type: "text/html" }));

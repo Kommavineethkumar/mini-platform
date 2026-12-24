@@ -18,7 +18,7 @@
   font: 600 calc(11px * var(--text-scale, 1))/1 var(--sans, system-ui); }
 /* A pin whose picture came back: a second ring in the ink colour, the pin's quiet "Captured". */
 .tp-mark.pin.pic .tp-n { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--danger); /* style-ok: rings in the page's colour, then the ink's */ }
-.tp-tag { height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--badge-red); color: var(--on-badge);
+.tp-tag { min-height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--badge-red); color: var(--on-badge);
   font: 600 calc(11px * var(--text-scale, 1))/calc(18px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
 .tp-tag.quiet { background: var(--raised); color: var(--muted); box-shadow: var(--mat-rim); }
 .tp-hint { position: absolute; left: 50%; top: var(--sp-2); transform: translateX(-50%); max-width: calc(100% - 24px); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md);

@@ -38,7 +38,7 @@ export function inviteCard(invite: { portalUrl?: string; token: string } | undef
   return {
     rows,
     note: host
-      ? "An invite link carries the portal and a one-time code, not the organisation, your role or who invited you. Mini shows those once you join; nothing changes on this Mac before you press Join."
+      ? "An invite link carries the portal and a one-time code, not the organisation, your role or who invited you. Mini shows those once you join; nothing changes on this computer before you press Join."
       : "Enter the portal address from your invite. Mini shows the organisation and your role once you join.",
   };
 }
@@ -77,6 +77,13 @@ export const sameWorkspace = (a: string | undefined, b: string | undefined): boo
 export function resultFor(results: Record<string, TemplateResult>, workspace: string | undefined): TemplateResult | undefined {
   if (!workspace) return undefined;
   return results[workspace] ?? Object.values(results).find((r) => sameWorkspace(r.workspace, workspace));
+}
+
+/** A readable name for an app whose real one has not been read yet: "dev.mini.teamboard" is Board, "dev.acme.time-sheet" is Time sheet. */
+export function appIdName(id: string): string {
+  if (id === "dev.mini.teamboard") return "Board";
+  const last = (id.split(".").pop() || id).replace(/[-_]/g, " ");
+  return last.charAt(0).toUpperCase() + last.slice(1);
 }
 
 const listWords = (xs: string[]): string => xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;

@@ -284,7 +284,7 @@ describe("Mini Relay controls", () => {
     expect(api.revokeRelaySession).toHaveBeenCalledWith("phone");
     expect(button("Revoke Phone")).toBeUndefined();
     expect(button("Revoke Tablet")).toBeDefined();
-    expect(root.textContent).toContain("1 paired remote sessions");
+    expect(root.textContent).toContain("1 paired remote session. Stopping Relay signs it out.");
     vi.mocked(api.revokeRelaySession).mockRejectedValue(new Error("Could not revoke session"));
     await click("Revoke Tablet"); await confirm();
     expect(root.textContent).toContain("Could not revoke session"); expect(button("Revoke Tablet")).toBeDefined();

@@ -51,10 +51,6 @@ In Mini: **Activity** lists every call with the actor, the result and any rule o
 
 `mini app install` prints the publisher from the review, which is a display-name string, and the current build shows `?` for it. The Library shows the name from your manifest's `publisher.name`; set it anyway.
 
-## Why does the review say "Run programs on this Mac" on Linux or Windows?
-
-The review labels are fixed text for now. They describe the capability and are not tied to the platform.
-
 ## Which platforms does my app run on?
 
 All three desktop platforms, plus `mini serve` in a browser. List them in `roles` (`desktop`, `server`); the default is `["desktop"]`. Mini records `roles` but does not enforce it yet, so `mini serve` still loads an app that lists only `desktop`. Anything that needs a native window (`host.webview`, `host.pty` UI niceties, windows) works only on the desktop; in `mini serve` the SDK falls back where it can. Do not hard-code paths or shells.

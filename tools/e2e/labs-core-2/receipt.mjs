@@ -49,14 +49,14 @@ await run("receipt", s, [
     await page.locator("[data-line]").first().waitFor();
   }],
   ["turn Journal on, then a Cairn line appears or Journal line appears after visiting rooms (receipt count)", async () => {
-    await setLab(page, "Journal", true);
+    await setLab(page, "A diary of your day", true);
     await openPrivacy();
     await page.locator("[data-line]").first().waitFor();
     const ls = await lines();
     console.log("      lines now:", JSON.stringify(ls.map((l) => [l.id, l.amt])));
   }],
   ["turn the receipt off: section, palette command and nothing else broken", async () => {
-    await setLab(page, "The data receipt", false);
+    await setLab(page, "What Mini keeps on this device", false);
     await openPrivacy();
     assert((await page.locator("[data-line]").count()) === 0, "receipt lines still shown");
     assert((await page.getByText("Today's data receipt").count()) === 0, "receipt heading still shown");
@@ -66,5 +66,5 @@ await run("receipt", s, [
     await shot(page, "receipt-off");
   }],
   ["off stays off after reload", async () => { await reload(page); await openLabs(page); assert(!(await labIsOn(page, "The data receipt")), "receipt back on after reload"); }],
-  ["turn it on again", async () => { await setLab(page, "The data receipt", true); await openPrivacy(); await page.locator("[data-line]").first().waitFor(); }],
+  ["turn it on again", async () => { await setLab(page, "What Mini keeps on this device", true); await openPrivacy(); await page.locator("[data-line]").first().waitFor(); }],
 ]);

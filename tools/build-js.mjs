@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, normalize, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { checkCase } from "./check-case.mjs";
 import { packAll } from "./pack-apps.mjs";
 import { getSharedCacheRoot } from "./worktree-pool.mjs";
@@ -47,6 +47,7 @@ const GLOBAL_INPUTS = [
   ".npmrc",
   "node_modules/.pnpm/lock.yaml",
   "tools/build-js.mjs",
+  "tools/build-esbuild.mjs",
 ];
 const REQUIRED_OUTPUT = { "sdk/js": "layout-edit.iife.js", "ui/shell": "index.html" };
 
@@ -161,6 +162,7 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
         buildScript: json.scripts?.build ?? null,
         hasBuild: Boolean(json.scripts?.build),
         rawDeps: { ...json.dependencies, ...json.devDependencies },
+        runtime: json.mini?.runtime ?? null,
       });
     }
   }
@@ -186,6 +188,13 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
     const extra = assets.size ? hashFiles(root, [...assets].sort(), {}, {}) : "";
     ownHashes.set(pkg.relDir, tree + extra);
     pkg.deps = [...deps].sort();
+  }
+
+  // Apps that share a runtime (build-esbuild.mjs) are built from what all of them import, so each depends on the others' sources.
+  for (const group of new Set(pkgs.map((p) => p.runtime).filter(Boolean))) {
+    const members = pkgs.filter((p) => p.runtime === group);
+    const together = createHash("sha256").update(members.map((p) => `${p.relDir}\0${ownHashes.get(p.relDir)}`).join("\0")).digest("hex");
+    for (const p of members) ownHashes.set(p.relDir, ownHashes.get(p.relDir) + together);
   }
 
   // Release builds set VITE_MINI_RELEASE_REPO, which is embedded in About.
@@ -324,33 +333,6 @@ function storePkgDist(root, pkg, inputHash) {
     renameSync(tmp, dir);
   } catch {
     rmSync(tmp, { recursive: true, force: true });
-  }
-}
-
-/** Run a single `vite build` package in-process via Vite's JS API (eliminates ~400ms Node+Vite CLI cold boot). */
-let _viteModule;
-async function runViteInProcess(root, pkg, configFileOpt, verbose) {
-  if (!_viteModule) {
-    const viteEntry = join(root, "node_modules", "vite", "dist", "node", "index.js");
-    _viteModule = await import(pathToFileURL(viteEntry).href);
-  }
-  const configFile = configFileOpt
-    ? join(pkg.dir, configFileOpt)
-    : ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"]
-        .map((f) => join(pkg.dir, f))
-        .find(existsSync);
-  if (!configFile || !existsSync(configFile)) return false;
-  const prevCwd = process.cwd();
-  try {
-    process.chdir(pkg.dir);
-    await _viteModule.build({
-      root: pkg.dir,
-      configFile,
-      logLevel: verbose ? "info" : "error",
-    });
-    return true;
-  } finally {
-    try { process.chdir(prevCwd); } catch {}
   }
 }
 

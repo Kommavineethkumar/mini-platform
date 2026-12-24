@@ -1,5 +1,5 @@
 import { Inspector } from "./Inspector";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
 import { Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import { CopyButton } from "./CopyButton";
@@ -78,12 +78,28 @@ export function VisualStudio({
     change({ blocks: [...visual.blocks, next] });
     select(next.id);
   };
+  // Moving a block takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was.
+  // A removed block hands it to the block that took its place.
+  const moved = useRef<Element | null>(null);
+  const removed = useRef(-1);
+  const order = visual.blocks.map((b) => b.id).join("\n");
+  useLayoutEffect(() => {
+    const at = moved.current;
+    moved.current = null;
+    if (at instanceof HTMLElement && at !== document.body && at.isConnected) at.focus({ preventScroll: true });
+    const gone = removed.current;
+    removed.current = -1;
+    if (gone < 0) return;
+    const left = center.current?.querySelectorAll<HTMLElement>(".canvas-block") ?? [];
+    (left[Math.min(gone, left.length - 1)] ?? document.querySelector<HTMLElement>(".block-grid button"))?.focus();
+  }, [order]);
   const move = (id: string, to: number) => {
     const next = [...visual.blocks];
     const from = next.findIndex((b) => b.id === id);
     if (from < 0) return;
     const [item] = next.splice(from, 1);
     next.splice(Math.max(0, to), 0, item!);
+    moved.current = document.activeElement;
     change({ blocks: next });
   };
   const start = (intent: VisualProject["intent"]) => {
@@ -388,6 +404,7 @@ export function VisualStudio({
                       {i + 1} / {title}
                     </span>
                     <textarea
+                      class="inp"
                       aria-label={title}
                       placeholder={hint}
                       value={visual[key]}
@@ -524,6 +541,7 @@ export function VisualStudio({
           update={update}
           change={change}
           onRemove={() => {
+            removed.current = visual.blocks.findIndex((b) => b.id === selected);
             change({ blocks: visual.blocks.filter((b) => b.id !== selected) });
             select(null);
           }}

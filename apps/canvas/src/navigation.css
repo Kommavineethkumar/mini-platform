@@ -9,12 +9,12 @@
 .canvas-app .canvas-cmd-row[data-first-other] { margin-top: var(--sp-1); border-top: 1px solid var(--hair); border-top-left-radius: 0; border-top-right-radius: 0; }
 .canvas-app .canvas-cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .canvas-cmd-recent { color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .canvas-cmd-list:empty { display: none; } /* no match: the message sits under the field, not under an empty list */
 .canvas-app .canvas-cmd-none { margin: var(--sp-2) 0 0; color: var(--muted); }
 
 /* Presenting: the editing chrome goes, the board stays, and a slim bar sits over its bottom edge. */
 .canvas-app[data-presenting] > .bar,
-.canvas-app[data-presenting] > .surface-strip,
-.canvas-app[data-presenting] > .cap-note,
+.canvas-app[data-presenting] > .canvas-notes:not(:has(> .mini-error-note)),
 .canvas-app[data-presenting] .main > :not(.stage),
 .canvas-app[data-presenting] .stage > :not(canvas) { display: none; }
 .canvas-app .canvas-present { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; outline: none; } /* style-ok: above the stage's layers (3), below the toast (10) */

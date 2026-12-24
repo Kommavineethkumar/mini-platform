@@ -1,10 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who, textPx } from "@mini/kit";
+import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
-import { bare, fmtTime, whenOptions } from "../util";
+import { bare, fmtDate, fmtTime, whenOptions } from "../util";
 import type { Member } from "../types";
 import { offboardDoneNote, offboardPreview } from "../offboardPreview";
 import { TableRows } from "../moves";
@@ -30,22 +30,22 @@ export function Offboarding() {
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
-              {scheduled.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nobody is being offboarded.</div> : (
-                <TableRows keys={scheduled.map((m) => m.userId)}><Table rows={scheduled} columns={[
+              {scheduled.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nobody is being offboarded.</div> : (
+                <TableRows keys={scheduled.map((m) => m.userId)}><Table label="Scheduled offboarding" rows={scheduled} columns={[
                   { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
                   { key: "at", title: "Access ends", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },
                   { key: "to", title: "Work moves to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
-                  { key: "st", title: "", width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
+                  { key: "st", title: <span class="sr-only">Status</span>, width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
                 ]} /></TableRows>
               )}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Members</div>
               {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
-                <TableRows keys={eligible.map((m) => m.userId)}><Table rows={eligible} columns={[
+                <TableRows keys={eligible.map((m) => m.userId)}><Table label="Members who can be offboarded" rows={eligible} columns={[
                   { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
                   { key: "role", title: "Role", width: 130, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
-                  { key: "act", title: "", width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
+                  { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
                 ]} /></TableRows>
               )}
             </div>
@@ -127,7 +127,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <Who name={member.name} sub={member.email} size={36} />
       </div>
-      <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—"]]} keyWidth={80} />
+      <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", fmtDate(member.joinedAt) || "—"]]} keyWidth={80} />
       {roster.error && !s.people.length && <Note icon="info">{roster.error.message} <Button size="sm" onClick={roster.reload}>Try again</Button></Note>}
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What happens</div>

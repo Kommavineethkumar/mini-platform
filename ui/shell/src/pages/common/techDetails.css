@@ -1,0 +1,10 @@
+/* The small disclosures on Requests and Activity ("Technical details", "Limits if you allow", "5 more permissions"): the same
+   thin chevron Settings draws, in place of the browser's black triangle, a full-height row to press and the kit's focus ring. */
+.tech-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; color: var(--ink2); font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.tech-disc > summary::-webkit-details-marker { display: none; }
+.tech-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.tech-disc[open] > summary::before { transform: rotate(45deg); }
+.tech-disc > summary:hover { color: var(--ink); }
+.tech-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tech-disc > summary::before { transition: none; } }
+:root[data-motion="reduced"] .tech-disc > summary::before { transition: none; }

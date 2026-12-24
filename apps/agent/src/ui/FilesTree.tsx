@@ -1,12 +1,13 @@
 // Files tab of the inspector: the workspace's folders and files, read through the Files app's listing action (so the
 // person's agent mode and rules apply, as for any action the Agent calls). A folder opens in place; a file opens in Editor.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton } from "@mini/kit";
-import { openInEditor } from "./common";
+import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
+import { openInEditor, openView } from "./common";
 import type { Controller } from "./controller";
+import { useRovingRows } from "./keyFocus";
 
 export interface TreeEntry { name: string; dir: boolean }
-type Listing = { state: "loading" } | { state: "ok"; entries: TreeEntry[] } | { state: "error"; error: string };
+type Listing = { state: "loading" } | { state: "ok"; entries: TreeEntry[] } | { state: "error"; error: string } | { state: "missing" };
 type Lister = Pick<Controller, "mini">;
 
 const rec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -28,6 +29,8 @@ async function list(c: Lister, path: string): Promise<Listing> {
     const entries = treeEntries(res.output);
     return entries ? { state: "ok", entries } : { state: "error", error: "The Files app returned no listing." };
   } catch (e) {
+    // No app answers the listing: the host's sentence names the action, which means nothing to a person.
+    if ((e as { code?: string } | null)?.code === "not_found" && !path) return { state: "missing" };
     return { state: "error", error: e instanceof Error && e.message ? e.message : "Could not list files." };
   }
 }
@@ -46,18 +49,22 @@ function Folder({ c, path, depth, current, fold }: { c: Lister; path: string; de
   }, [c, path, again]);
   const pad = { paddingLeft: `calc(var(--sp-2) + ${depth} * var(--sp-3))` };
   if (listing.state === "loading") return <div class="ag-tree-note muted" style={pad}>Loading…</div>;
+  if (listing.state === "missing") return (
+    <EmptyPanel size="compact" icon="folder" title="Files is not installed" body="Add the Files app to see this workspace's folders and files here."
+      secondary={{ label: "Open Library", onClick: () => openView(c as Controller, { app: "core", view: "library" }) }} />
+  );
   if (listing.state === "error") return (
     <div class="ag-tree-note" style={pad} role="alert">
-      {listing.error} <button type="button" class="ag-look-reset" onClick={(e) => {
+      {listing.error}{" "}<Button size="sm" onClick={(e) => {
         if (!current()) return;
-        const button = e.currentTarget;
+        const button = e.currentTarget as HTMLElement | null;
         // This button disappears during the read. Leave keyboard focus at the folder it belongs to.
-        if (document.activeElement === button) {
+        if (button && document.activeElement === button) {
           const folder = button.closest("[data-ag-tree-folder]")?.querySelector<HTMLButtonElement>(":scope > .ag-tree-row");
           (folder ?? button.closest<HTMLElement>(".ag-tree"))?.focus({ preventScroll: true });
         }
         setAgain((n) => n + 1);
-      }}>Retry</button>
+      }}>Retry</Button>
     </div>
   );
   if (!listing.entries.length) return <div class="ag-tree-note muted" style={pad}>Empty folder.</div>;
@@ -134,6 +141,8 @@ export function FilesTree({ c }: { c: Lister }) {
   const current = () => owner.active && generation.current === stamp && scopeOf(c) === scope;
   const [fold, setFold] = useState(0);
   const [reread, setReread] = useState(0);
+  // One Tab stop, however many folders are open; `treeKeys` moves between the rows.
+  const tree = useRovingRows(".ag-tree-row", { keys: false });
   return (
     <>
       <div class="ag-tree-tools">
@@ -142,7 +151,7 @@ export function FilesTree({ c }: { c: Lister }) {
         <IconButton icon="refresh" size={12} label="Refresh files" onClick={() => setReread((n) => n + 1)} />
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a list of folder and file buttons, not a form; a fieldset brings a form's box and disabled semantics */}
-      <div class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
+      <div ref={tree} class="ag-tree" role="group" aria-label="Workspace files" tabIndex={-1} onKeyDown={treeKeys}><Folder key={JSON.stringify([owner.id, scope, stamp, reread])} c={c} path="" depth={0} current={current} fold={fold} /></div>
     </>
   );
 }

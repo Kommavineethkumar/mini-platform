@@ -2,18 +2,20 @@
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
+import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { useChoice } from "../choice";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
+import { NewMark, useProjectNews } from "./SinceLooked";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -32,14 +34,15 @@ export function openBoard(s: Session, where: { workspaceId: string; projectId?: 
   }
 }
 
-const SCOPES: { value: RowScope; label: string }[] = [{ value: "all", label: "All" }, { value: "mine", label: "Yours" }, { value: "attention", label: "Needs attention" }];
-const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
+const SCOPES: { value: RowScope; label: string }[] = [{ value: "all", label: "All" }, { value: "mine", label: "Yours" }, { value: "attention", label: "Needs attention" }, { value: "overdue", label: "With overdue tasks" }];
+const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "date", label: "Next date first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
 type View = "cards" | "roadmap";
+const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
-  const { project, workspace, view } = s.nav.params;
-  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view])} session={s} />;
+  const { project, workspace, view, at } = s.nav.params;
+  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view, at])} session={s} />;
 }
 
 function ScopedProjects({ session: s }: { session: Session }) {
@@ -75,14 +78,22 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
-  const [sort, setSort] = useState<RowSort>("attention");
-  const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
+  // The page comes back the way it was left: cards or roadmap, and the order of the cards.
+  const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
+  const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
+  const counts = useMemo(() => scopeCounts(all, { q: typed, workspace: ws }), [all, typed, ws]);
+  // A chip that would show nothing, or "Yours" when everything here is yours, is not a choice.
+  const chips = SCOPES.filter(({ value }) => value === "all" || value === scope || (counts[value] > 0 && !(value === "mine" && counts.mine === counts.all)));
+  const manyWorkspaces = s.org.workspaces.length > 1;
+  const ordered = view === "cards";
+  const filterSet = !!ws || (ordered && sort !== "attention");
   const sum = totals(all);
+  const news = useProjectNews(all, tasks.data);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
   const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
@@ -94,7 +105,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
-  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today}
+  const card = (r: ProjectRow) => <li key={r.key}><ProjectCard row={r} today={today} news={news.get(r.key)}
     countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
     onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>;
 
@@ -107,10 +118,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
-        {/* The other counts show only when they say something: a zero is not news. */}
+        {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
-        {!unknownTotals && sum.attention > 0 && <StatCard n={sum.attention} label="Need attention" loading={false} tone="warn" />}
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
@@ -120,15 +130,17 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
-        <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
+        <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
       </div>
-      <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
-        <div class="portal-toolbar">
-          <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
-        </div>
-      </Fold>
+      {chips.length > 1 && <ChipGroup label="Show">
+        {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
+      </ChipGroup>}
+      {/* The place and the order as one sentence. They start out plain, and only a changed one offers the way back. */}
+      {(manyWorkspaces || ordered) && (all.length > 1 || filterSet) && <fieldset class="portal-sentence" aria-label="Where and in what order">
+        {manyWorkspaces && <span>In <QuietSelect label="Workspace" value={ws} set={!!ws} words={(name, id) => `${id ? name : "every workspace"}${ordered ? "," : ""}`} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} /></span>}
+        {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
+        {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
+      </fieldset>}
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
@@ -170,7 +182,7 @@ export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
   return t ? list.filter((n) => n.scopeName.toLowerCase().includes(t)) : list;
 }
 
-function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" | "warn" }) {
+function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" }) {
   return (
     <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}>
       <Stat n={<span class="num" style={{ color: tone ? `var(--${tone}-ink)` : undefined }}>{loading ? "–" : n}</span>} label={label} size={22} />
@@ -194,34 +206,45 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   );
 }
 
-function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
+function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
+  const showsHealth = !isClosed(row) && (row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0));
+  // "At risk" is a health and a status: once on a card is enough.
+  const saidByHealth = showsHealth && !!row.status && STATUS_LABEL[row.status] === HEALTH_LABEL[row.health];
+  // Work left in a closed project is a fact about it, not something late.
+  const closed = isClosed(row), shown = closed ? { ...row, overdue: 0 } : row;
   return (
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
-          <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
+          {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
+          <span class="muted portal-parts">
+            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]
+              .filter(Boolean).map((part, i, all) => <span key={part}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
+          </span>
         </button>
         {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}
-        {(row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0)) && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {showsHealth && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
-      {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
+      {countsStatus === "known" ? <Progress row={shown} /> : <span class="muted">
         {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
       </span>}
       {/* At most three pills, the most pressing first. The rest, and the person's role, are in the project's sheet. */}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {[
-          row.status && row.status !== "active" && <Pill key="status" kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>,
-          row.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
-          row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
+          row.status && row.status !== "active" && !saidByHealth && <Pill key="status" kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>,
+          closed && countsStatus === "known" && row.open > 0 && <Pill key="left" kind="neutral">{plural(row.open, "task")} left open</Pill>,
+          shown.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
+          !closed && row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
           row.mineOpen > 0 && <Pill key="yours" kind="progress">{row.mineOpen} yours</Pill>,
-          row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
-          !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
+          !closed && row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
+          !closed && !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
         ].filter(Boolean).slice(0, 3)}
       </div>
-      <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginTop: "auto", flexWrap: "wrap" }}>
         <Button size="sm" icon="kanban" onClick={onBoard}>Open board</Button>
+        <NewMark n={news} />
       </div>
     </article>
   );

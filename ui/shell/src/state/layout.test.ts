@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyWidths, clampDock, closeView, columns, columnSlots, DEFAULT_DOCK, dockOf, emptyLayout, fromLayout, maxPanesFor, moveView, openView, prune, resetWidths, resizePair, setMode, sidePanelOf, toLayout, weights, type ShellLayout } from "./layout";
+import { applyWidths, clampDock, closeView, columns, columnSlots, DEFAULT_DOCK, dockOf, emptyLayout, fromLayout, maxPanesFor, MIN_DOCK, moveView, openView, prune, resetWidths, resizePair, setDockHeight, setMode, sidePanelOf, toLayout, weights, type ShellLayout } from "./layout";
 
 const open = (l: ShellLayout, appId: string, extra: object = {}, opts = {}) => openView(l, { appId, viewId: "main", id: `${appId}1`, ...extra }, opts);
 const ids = (l: ShellLayout) => columns(l).map((c) => c.appId);
@@ -72,6 +72,14 @@ describe("closeView / setMode", () => {
   it("keeps the mode when the last column closes", () => {
     const l = open(emptyLayout(2), "a").layout;
     expect(closeView(l, "a1").layout.mode).toBe(2);
+  });
+  it("the dock is low for a bar of controls, and a height the person set stays", () => {
+    let l = open(emptyLayout(2), "dev.mini.remote", { slot: "dock" }).layout;
+    expect(dockOf(l)!.size).toBe(MIN_DOCK);
+    l = open(l, "t", { slot: "dock" }).layout;
+    expect(dockOf(l)!.size).toBe(DEFAULT_DOCK);
+    l = open(setDockHeight(l, 300), "dev.mini.remote", { slot: "dock" }).layout;
+    expect(dockOf(l)!.size).toBe(300);
   });
   it("closing the dock leaves columns alone", () => {
     let l = open(open(emptyLayout(2), "a").layout, "t", { slot: "dock" }).layout;

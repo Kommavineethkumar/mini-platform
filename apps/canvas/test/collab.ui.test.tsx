@@ -128,6 +128,8 @@ const drag = async (from: [number, number], to: [number, number]) => {
   await tick();
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null;
+/** A row of Layers by its visible words; for a screen reader it goes on with the frame it is in. */
+const layerRow = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find((b) => b.querySelector(".layer-name")?.textContent === label) ?? null;
 const tab = (label: string) => [...host.querySelectorAll('button[role="tab"]')].find((b) => b.textContent === label) ?? null;
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
 /** A toolbar control as a person reaches it: on the bar, or a row of the shape picker or the More menu. */
@@ -838,8 +840,8 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 130, 130);
     await pointer("pointermove", 160, 140);
     await pointer("pointermove", 180, 150);
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } });
+    // The last move goes out when the throttle allows, later on a busy machine.
+    await vi.waitFor(async () => { await tick(50); expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } }); }, { timeout: 3000 });
     await pointer("pointerup", 180, 150);
     await tick(150);
     expect(net.log.slice(sent).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
@@ -5870,7 +5872,7 @@ describe("Comments on frames", () => {
     await asha.update(id, shared);
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Text: Original shared text");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Text: Original shared text");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5920,8 +5922,8 @@ describe("Comments on frames", () => {
     await asha.update(id, shape);
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    await waitFor(() => expect(button("Text: Original shared text")).toBeTruthy());
-    await click(button("Text: Original shared text"));
+    await waitFor(() => expect(layerRow("Text: Original shared text")).toBeTruthy());
+    await click(layerRow("Text: Original shared text"));
     await click(await reachButton("Inspect"));
     const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
     await waitFor(() => expect(editor()?.value).toBe("Original shared text"));
@@ -5995,7 +5997,7 @@ describe("Comments on frames", () => {
     await relabel("Original sticky label");
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note: Original sticky label");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Sticky note: Original sticky label");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6030,7 +6032,7 @@ describe("Comments on frames", () => {
       fill: "none", stroke: "none", parent: { id: "asha1:1", pos: "V" } }));
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => button("Text: Standalone wording");
+    const row = () => layerRow("Text: Standalone wording");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(row());
     await click(await reachButton("Inspect"));
@@ -6059,7 +6061,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6105,7 +6107,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6165,7 +6167,7 @@ describe("Comments on frames", () => {
     });
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));

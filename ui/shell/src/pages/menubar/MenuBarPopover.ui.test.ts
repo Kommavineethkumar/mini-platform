@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { PARTS } from "./unfoldShape";
 import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
@@ -69,6 +70,42 @@ describe("the menu bar popover", () => {
     expect(root.querySelector(".mb-line")?.textContent).toBe("3 waiting for you");
     expect(root.querySelector("textarea")).toBeNull();
     expect(named("Control panel")).toBeNull();
+  });
+
+  it("keeps the keyboard when what had it goes away", async () => {
+    await show(model({ ...ASK, requests: [req("a"), req("b")], counts: { requests: 2, urgent: 0, activities: 0 } }));
+    must(button("Don't allow")).focus();
+    await show(model({ ...ASK, requests: [req("b")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(document.activeElement).toBe(box());
+    const grid = must(named("Control panel"));
+    grid.focus();
+    await tap(grid);
+    expect(view()).toBe("panel");
+    expect(document.activeElement).toBe(named("Back"));
+    expect(root.querySelector("[role=dialog]")?.getAttribute("aria-label")).toBe("Mini, control panel");
+  });
+
+  it("says how a chat ended, and says it again the next time", async () => {
+    const said = () => root.querySelector("[aria-live=polite]")?.textContent;
+    const ended = (state: "error" | "stopped" | "done") => { const c = must(turns()); return { ...c, turns: c.turns.map((t) => (t.who === "mini" ? { ...t, state } : t)) }; };
+    for (const [state, words] of [["error", "Mini could not answer"], ["stopped", "Mini stopped"], ["done", "Mini answered"]] as const) {
+      await show(model({ ...ASK, chat: turns(true) }));
+      expect(said()).toBe("");
+      await show(model({ ...ASK, chat: ended(state) }));
+      expect(said()).toBe(words);
+    }
+  });
+
+  it("reads on with Page Down from the box", async () => {
+    await show(model({ ...ASK, chat: turns() }));
+    const body = must(root.querySelector<HTMLElement>(".mb-body"));
+    Object.defineProperties(body, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    body.scrollTop = 0;
+    box().focus();
+    await key("PageDown");
+    expect(body.scrollTop).toBe(260);
+    await key("PageUp");
+    expect(body.scrollTop).toBe(0);
   });
 
   it("without a model, shows a count only above 0", async () => {
@@ -281,6 +318,33 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
+  it("offers a widget's one button on its row, works while it is answered, and says why it did not", async () => {
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+    await show(model({ widgets: [row] }));
+    await tap(named("Pause: Focus"));
+    expect(send).toHaveBeenCalledExactlyOnceWith({ kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.pause.v1", label: "Pause" });
+    expect(must(named("Pause: Focus")).disabled).toBe(true);
+    await act(async () => { answer({ ok: false, message: "No session is running." }); });
+    expect(root.querySelector("[aria-label='Status'] [role=alert]")?.textContent).toBe("No session is running.");
+    expect(must(named("Pause: Focus")).disabled).toBe(false);
+    // The row itself still opens the app.
+    await tap(root.querySelector<HTMLElement>("[aria-label='Status'] .mini-lr-main"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.focus" } });
+  });
+
+  it("lets go of the second click of a double click once the button has become another one", async () => {
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+    await show(model({ widgets: [row] }));
+    await tap(named("Pause: Focus"));
+    await show(model({ widgets: [{ ...row, text: "Paused", button: { id: "focus.resume.v1", label: "Resume" } }] }));
+    await act(async () => { answer({ ok: true }); });
+    await tap(named("Resume: Focus"));
+    expect(send).toHaveBeenCalledTimes(1);
+    await armed();
+    await tap(named("Resume: Focus"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.resume.v1", label: "Resume" });
+  });
+
   it("says a running focus session once: its row on home, its line where there is no row", async () => {
     const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
     const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };
@@ -327,11 +391,11 @@ describe("the menu bar popover", () => {
   it("says in one line under the name what Mini is doing", async () => {
     const at = { locked: false, pausedUntil: null, now: 1000, waiting: 0, running: 0 };
     expect(headLine(at)).toBe("All quiet");
-    expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting for you · 1 running");
+    expect(headLine({ ...at, waiting: 2, running: 1 })).toBe("2 waiting · 1 running");
     expect(headLine({ ...at, pausedUntil: 1000 + 40 * 60_000 })).toBe("Paused · 40 min left");
     expect(headLine({ ...at, locked: true, waiting: 2 })).toBe("Locked");
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 2 } }));
-    expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting for you · 2 running");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("1 waiting · 2 running");
     expect(root.querySelector(".mb-face")?.getAttribute("data-mood")).toBe("needs-you");
   });
 
@@ -468,7 +532,7 @@ describe("the menu bar popover", () => {
     expect(tile("Presenting")?.getAttribute("aria-pressed")).toBe("true");
     await tap(tile("Do Not Disturb"));
     expect(send).toHaveBeenLastCalledWith({ kind: "switch", name: "dnd", on: true });
-    expect(tile("Do Not Disturb")?.disabled).toBe(true);
+    expect(tile("Do Not Disturb")?.getAttribute("aria-disabled")).toBe("true");
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     await show({ ...on, audience: "dnd", switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } });
     expect(tile("Do Not Disturb")?.querySelector(".s")?.textContent).toBe("until 6:00 PM");
@@ -522,6 +586,21 @@ describe("the menu bar popover", () => {
     expect(asks()).toEqual([{ kind: "ask", to: "agent", text: "And tomorrow?" }]);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     expect(box().value).toBe("");
+  });
+
+  it("holds a message sent from home while Mini works, in the conversation it is about", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await tap(named("Back"));
+    expect(view()).toBe("home");
+    await type("And tomorrow?");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    expect(view()).toBe("chat");
+    expect(box().value).toBe("And tomorrow?");
+    expect(text()).toContain("Sends when Mini is done");
+    await show(model({ ...ASK, chat: turns() }));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "And tomorrow?" });
   });
 
   it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
@@ -595,6 +674,37 @@ describe("the menu bar popover", () => {
     expect(view()).toBe("panel");
     await key("Escape");
     expect(box().value).toBe("Buy oat milk");
+  });
+
+  it("asks for the closed window to be held while a picture waits in it, and says so when it is gone all the same", async () => {
+    const posted: { type?: string; on?: boolean }[] = [];
+    vi.stubGlobal("__MINI__", { desktop: true });
+    vi.stubGlobal("ipc", { postMessage: (raw: string) => { posted.push(JSON.parse(raw)); } });
+    const holds = () => posted.filter((m) => m.type === "menubar.hold").map((m) => m.on);
+    const add = () => act(async () => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.assign(e, { clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" })], getData: () => "" } });
+      box().dispatchEvent(e);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await show(model(ASK));
+    expect(holds()).toEqual([]);
+    await add();
+    expect(holds()).toEqual([true]);
+    await tap(named("Remove Copied picture"));
+    expect(holds()).toEqual([true, false]);
+    await add();
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; });
+    expect(send).toHaveBeenLastCalledWith({ kind: "keep", keep: { files: true } });
+    await show(model({ ...ASK, keep: { files: true } }));
+    expect(root.querySelector(".mb-file")).not.toBeNull();
+    expect(root.querySelector(".mb-ask .mb-err")).toBeNull();
+    await act(() => { render(null, root); presenter.glance.value = null; });
+    await act(() => { render(h(MenuBarPopover, {}), root); });
+    await show(model({ ...ASK, keep: { text: "What is this?", to: "agent", files: true } }));
+    expect(box().value).toBe("What is this?");
+    expect(root.querySelector(".mb-ask .mb-err")?.textContent).toBe("What you added to this message is gone. Add it again.");
+    vi.unstubAllGlobals();
   });
 
   it("talks to one of your bots, picked from the name on top", async () => {
@@ -750,5 +860,108 @@ describe("dragged off the menu bar", () => {
     expect(posted.filter((m) => m.type === "menubar.close")).toHaveLength(1);
     await kept(false);
     expect(named("Close")).toBeNull();
+  });
+});
+
+describe("the window comes out of Mini's icon (labs.unfold)", () => {
+  const session = (over: Record<string, unknown>) => act(() => { bridge.receiveMenubarShown({ shown: true, snapshot: snapshot(), ...over }); });
+  const phase = () => root.querySelector(".mb-pop")?.getAttribute("data-unfold");
+  const layer = () => root.querySelector<HTMLElement>(".mb-unfold");
+  const reopen = async (over: Record<string, unknown>) => { await session({ shown: false }); await session(over); };
+  let covered: ReturnType<typeof vi.spyOn>, drawn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    covered = vi.spyOn(bridge, "menubarUnfolded").mockImplementation(() => {});
+    drawn = vi.spyOn(bridge, "menubarUnfolding").mockImplementation(() => {});
+  });
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); localStorage.clear(); });
+
+  it("plays from where the desktop says the icon is, over a window that can already be used", async () => {
+    await show(model(ASK));
+    await reopen({ unfold: { x: 180, below: false } });
+    expect(phase()).toBe("play");
+    expect([...(layer()?.querySelectorAll("[data-p]") ?? [])].map((p) => p.getAttribute("data-p"))).toEqual(["drop", ...PARTS, "light", "face"]);
+    expect(layer()?.getAttribute("aria-hidden")).toBe("true");
+    await type("hello");
+    expect(box().value).toBe("hello");
+  });
+
+  it("tells the desktop when its first frames are drawn, once each time, and not when nothing plays", async () => {
+    const frames = () => act(() => new Promise<void>((r) => setTimeout(r, 80)));
+    await reopen({});
+    await frames();
+    expect(drawn).not.toHaveBeenCalled();
+    await reopen({ unfold: { x: 180, below: false } });
+    await frames();
+    expect(drawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves every part of its shape on one clock, and starts it once", async () => {
+    const calls: { part: string | null; timing: KeyframeAnimationOptions }[] = [];
+    const proto = HTMLElement.prototype as { animate?: unknown }, was = proto.animate;
+    proto.animate = function (this: HTMLElement, _: Keyframe[], timing: KeyframeAnimationOptions) { calls.push({ part: this.getAttribute("data-p"), timing }); return { cancel() {}, currentTime: 0 }; };
+    try {
+      await reopen({ unfold: { x: 180, below: false } });
+      expect(calls.map((c) => c.part).sort()).toEqual(["drop", "face", "light", ...PARTS].sort());
+      expect(new Set(calls.map((c) => JSON.stringify(c.timing))).size).toBe(1);
+      await session({ kept: true, unfold: { x: 180, below: false } });
+      expect(calls).toHaveLength(PARTS.length + 3);
+    } finally { proto.animate = was; }
+  });
+
+  it("keeps its height while it is seen to open, and takes the new one after", async () => {
+    const sized = vi.spyOn(bridge, "sizeMenubarPopover").mockImplementation(() => {});
+    let tall = 300;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => tall);
+    // The length of the motion comes from the styles, which are not there in a test.
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-p") ? { animationDuration: "0.56s", animationDelay: "0.05s" } as CSSStyleDeclaration : real(el, pseudo)));
+    try {
+      await reopen({ unfold: { x: 180, below: false } });
+      await act(() => new Promise<void>((r) => setTimeout(r, 120)));
+      expect(drawn).toHaveBeenCalled();
+      sized.mockClear();
+      tall = 420;
+      await show(model(ASK));
+      expect(sized).not.toHaveBeenCalled();
+      await key("a");
+      expect(sized).toHaveBeenCalled();
+    } finally { height.mockRestore(); sized.mockRestore(); styles.mockRestore(); }
+  });
+
+  it("opens as before when the desktop names no icon, and when it is only told more about an open window", async () => {
+    await reopen({});
+    expect([phase(), layer()]).toEqual([null, null]);
+    await session({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("news about the open window does not start it again or cut it short, and closing ends it", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    const el = layer();
+    await session({ kept: true });
+    expect(layer()).toBe(el);
+    await session({ shown: false });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("a key ends it at once and tells the desktop that the window is there", async () => {
+    await reopen({ unfold: { x: 180, below: false } });
+    await key("a");
+    expect(phase()).toBe("skip");
+    expect(covered).toHaveBeenCalled();
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    expect([phase(), layer()]).toEqual(["done", null]);
+  });
+
+  it("does not play with reduced motion, whatever the desktop says", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await reopen({ unfold: { x: 180, below: false } });
+    expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  it("refuses a place that is not a number", async () => {
+    await reopen({ unfold: { x: "left" } });
+    expect(bridge.menubarSession.peek().unfold).toBeUndefined();
+    expect(phase()).toBeNull();
   });
 });

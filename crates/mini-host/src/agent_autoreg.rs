@@ -242,7 +242,7 @@ pub(crate) async fn restore(s: &S, detected_id: &str) -> MiniResult<Value> {
     let agent = agents
         .iter()
         .find(|a| a.id == detected_id)
-        .ok_or_else(|| MiniError::not_found("That agent is not on this Mac any more."))?;
+        .ok_or_else(|| MiniError::not_found("That agent is not on this computer any more."))?;
     restore_with(s, agent, &agents)
 }
 

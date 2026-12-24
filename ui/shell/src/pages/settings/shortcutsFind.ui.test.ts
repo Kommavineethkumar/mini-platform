@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings › Shortcuts: "/" jumps to Find an action, Esc clears it, and the count under it.
+// Settings › Shortcuts: "/" jumps to Find an action, Esc clears it, and the count under it. Find by key: press a key to see what it does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -17,21 +17,17 @@ vi.mock("../../state/shortcuts", async (orig) => {
 });
 
 import { labHyper } from "../../state/labs";
-import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
+import { mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
-import { Shortcuts, cheatSheet, countShowOnly, countText, isTyping, keepFor } from "./Shortcuts";
+import { Shortcuts, cheatSheet, countShowOnly, countText, isTyping, keepFor, keysMatch, lookText } from "./Shortcuts";
 
 const nav = vi.fn();
 const toast = vi.fn();
-const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
 let root: HTMLElement;
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const mount = async () => { act(() => render(h(Shortcuts, { navigate: nav, toast, openApp: () => {} } as never), root)); await flush(); };
 const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent === label) as HTMLButtonElement | undefined;
 const click = (label: string) => act(() => { const b = btn(label); if (!b) throw new Error(`no button ${label}`); b.click(); });
-const recBox = () => root.querySelector<HTMLElement>(".sc-rec-box");
-const press = (code: string, key: string, m: KeyboardEventInit = {}) => act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code, key, bubbles: true, cancelable: true, ...m })); });
-const rowOf = (cmd: string) => root.querySelector<HTMLElement>(`[data-cmd="${cmd}"]`)!;
 
 beforeEach(async () => {
   vi.mocked(saveShortcutPrefs).mockClear(); toast.mockClear(); nav.mockClear();
@@ -80,6 +76,86 @@ describe("find an action", () => {
   });
 });
 
+describe("find by key", () => {
+  const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
+  const box = () => root.querySelector<HTMLElement>(".sc-look-box");
+  const press = (code: string, key: string, m: KeyboardEventInit = {}) => act(() => { box()?.dispatchEvent(new KeyboardEvent("keydown", { code, key, bubbles: true, cancelable: true, ...m })); });
+  const cmds = () => [...root.querySelectorAll("[data-cmd]")].map((r) => r.getAttribute("data-cmd"));
+  const said = () => root.querySelector(".sc-look")?.textContent ?? "";
+  const k = formatChord("Mod+K", shortcutOs);
+
+  it("shows the action a pressed key runs, runs nothing meanwhile, and goes back to every action", () => {
+    click("Find by key");
+    expect(document.activeElement).toBe(box());
+    expect(recordingChord.value).toBe(true);
+    press(shortcutOs === "mac" ? "MetaLeft" : "ControlLeft", shortcutOs === "mac" ? "Meta" : "Control", mod); // the modifier alone waits for its key
+    expect(box()).not.toBeNull();
+    press("KeyK", "k", mod);
+    expect(box()).toBeNull();
+    expect(recordingChord.value).toBe(false);
+    expect(cmds()).toEqual(["togglePalette"]);
+    expect(said()).toContain(`${k} is the key for Open the bar.`);
+    click("Show every action");
+    expect(cmds().length).toBeGreaterThan(2);
+  });
+
+  it("says when a key is free, or who has it", () => {
+    click("Find by key");
+    press("KeyJ", "J", { ...mod, shiftKey: true });
+    expect(cmds()).toEqual([]);
+    expect(said()).toContain(`No action uses ${formatChord("Mod+Shift+J", shortcutOs)}. It is free.`);
+    expect(root.textContent).not.toContain("No action matches");
+    click("Find by key");
+    press("KeyC", "c", mod);
+    expect(said()).toContain("belongs to Copy, paste and undo");
+  });
+
+  it("Esc and Cancel stop it, leaving the page stops it, and typing words goes back to finding by name", () => {
+    click("Find by key");
+    press("Escape", "Escape");
+    expect(box()).toBeNull();
+    expect(said()).toBe("");
+    click("Find by key");
+    click("Cancel");
+    expect(box()).toBeNull();
+    click("Find by key");
+    act(() => { box()?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })); });
+    expect(box()).toBeNull();
+    expect(recordingChord.value).toBe(false);
+    click("Find by key");
+    press("KeyK", "k", mod);
+    act(() => { findInput().value = "inbox"; findInput().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(said()).toBe("");
+    expect(cmds()).toEqual(["openInbox"]);
+  });
+
+  it("finds a key typed in Find, by its names or its signs", () => {
+    expect(keysMatch("cmd k", ["Mod+K"], "mac")).toBe(true);
+    expect(keysMatch("⌘K", ["Mod+K"], "mac")).toBe(true);
+    expect(keysMatch("ctrl+shift+a", ["Mod+Shift+A"], "windows")).toBe(true);
+    expect(keysMatch("ctrl+k", ["Mod+J"], "windows")).toBe(false);
+    expect(keysMatch("k", ["Mod+K"], "mac")).toBe(false);
+    act(() => { findInput().value = shortcutOs === "mac" ? "cmd k" : "ctrl k"; findInput().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(cmds()).toContain("togglePalette");
+  });
+
+  it("words each answer plainly", () => {
+    const title = () => "Open the bar";
+    expect(lookText("Mod+J", ["One", "Two"], { kind: "ok", chord: "Mod+J" }, title, "windows")).toBe("Ctrl+J is the key for One and Two.");
+    expect(lookText("Mod+K", [], { kind: "taken", chord: "Mod+K", by: { cmd: "togglePalette", slot: "key" } }, title, "windows")).toBe("Ctrl+K is the key for Open the bar.");
+    expect(lookText("J", [], { kind: "invalid", reason: "Add Ctrl or Hyper, so typing never sets it off." }, title, "windows")).toBe("No action uses J. Add Ctrl or Hyper, so typing never sets it off.");
+  });
+
+  it("recording from Conflicts shows its row, whatever the list was narrowed to", async () => {
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { openInbox: { key: "Mod+W" } } };
+    await flush();
+    act(() => [...root.querySelectorAll<HTMLButtonElement>(".sc-chips button")].find((b) => b.textContent?.startsWith("No key"))!.click());
+    expect(root.querySelector('[data-cmd="closeView"]')).toBeNull();
+    click("Record a new key for Close view");
+    expect(root.querySelector('[data-cmd="closeView"][data-recording]')).not.toBeNull();
+  });
+});
+
 describe("show only", () => {
   const chip = (t: string) => [...root.querySelectorAll<HTMLButtonElement>(".sc-chips button")].find((b) => b.textContent?.startsWith(t));
   const cmds = () => [...root.querySelectorAll("[data-cmd]")].map((r) => r.getAttribute("data-cmd"));
@@ -94,7 +170,7 @@ describe("show only", () => {
     expect(cmds()).toContain("togglePalette");
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { closeView: { key: "Mod+Shift+J" } } };
     await flush();
-    act(() => chip("Changed")!.click());
+    act(() => chip("Changed")?.click());
     expect(cmds()).toEqual(["closeView"]);
     expect(root.querySelector(".sc-count")?.textContent).toMatch(/^1 of \d+ actions match$/);
   });

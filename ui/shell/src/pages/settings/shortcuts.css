@@ -1,11 +1,15 @@
 /* Settings › Shortcuts (Shortcuts.tsx). The card gives the side inset, so the search, group titles and notes add none. */
-.sc-find { padding: var(--sp-2) 0; }
+.sc-find { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.sc-find-f { flex: 1; min-width: 0; }
+/* Find by key: the chord that was pressed, and what it does. */
+.sc-look { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--row); font-size: var(--fs-body); }
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
 .sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.sc-head { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
+.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
 .sc-head > span:first-child { flex: 1; }
-.sc-head .sc-col { margin-right: 150px; /* style-ok: column width for the Hyper column header */ }
+/* An unseen Record button and More's place end the head as they end each row, so Chord and Hyper stand over their own keys. */
+.sc-head .btn.sc-head-rec { visibility: hidden; flex: none; height: 0; min-height: 0; }
 .sc-ctl, .sc-rec { display: flex; align-items: center; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .sc-col { min-width: 96px; display: inline-flex; justify-content: flex-end; }
 .sc-keys { display: inline-flex; gap: var(--sp-05); }
@@ -17,12 +21,18 @@
 .sc-msg { color: var(--accent-text); }
 .sc-taken { display: flex; gap: var(--sp-15); margin-top: var(--sp-15); }
 .sc-rec-box { display: inline-flex; align-items: center; min-width: 170px; outline: 2px solid var(--sys-accent); outline-offset: 1px; cursor: text; color: var(--muted); }
+.sc-find-f > .sc-rec-box { width: 100%; box-sizing: border-box; }
 .sc-notes { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
 .sc-notes p { margin: var(--sp-1) 0 0; }
 .sc-row[data-recording] { background: color-mix(in srgb, var(--sys-accent) 6%, transparent); }
 /* Find an action: a field like Search settings beside it, with a "/" key hint and a quiet count under it. */
 .sc-slash { display: inline-flex; padding-right: var(--sp-05); color: var(--faint); pointer-events: none; }
-.sc-count { padding: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-micro); min-height: calc(var(--fs-micro) * 1.4); }
-.sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 0 var(--sp-15); }
-.sc-count-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.sc-count-row .btn { margin-top: var(--sp-05); }
+.sc-count { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* The filters, how many are listed and Copy share one line, from the list's left edge to its right edge. */
+.sc-count-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--row); }
+.sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 auto; }
+.set-group > .sc-where { border-top: 0; }
+.sc-where > ul { margin: 0; padding: 0 0 var(--sp-2) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+/* In a narrow Settings a row's keys go under its words, at the left: the headings would name nothing. */
+@container (max-width: 620px) { .sc-head { display: none; } }

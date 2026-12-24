@@ -30,14 +30,14 @@ pub enum TrayMark {
     Urgent,
 }
 
-/// What Mini's face on the tray icon says. It is the face of the menu bar window (ui/shell MiniFace.tsx), still: a menu bar is no
-/// place for motion.
+/// What Mini's face on the tray icon says. It is the face of the menu bar window (ui/shell MiniFace.tsx). How the icon gets from
+/// one to the next, and how it moves at work, is `crate::tray_motion`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrayFace {
     /// Two open eyes.
     #[default]
     Idle,
-    /// Three dots in place of the eyes: something is at work.
+    /// The same two eyes, and the petals turn behind them: something is at work. A still picture of it is the mark, on macOS with paler petals.
     Working,
     /// Eyes closed and the whole mark at half strength: the person paused background work.
     Paused,

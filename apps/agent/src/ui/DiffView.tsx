@@ -150,7 +150,7 @@ const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", colo
  * excerpts, the hunk a Stage hunk names and the diff itself are unchanged. Round two hundred and twenty-four: also a step's
  * diff in the thread once it ran (parts.tsx `EditView`) and the Changes pane (ChangesPane.tsx).
  */
-export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk", maskNumbers }: { hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void; maskNumbers?: boolean }) {
+export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk", maskNumbers, openFromHead = true }: { /** False where the row above the diff already opens the file. */ openFromHead?: boolean; hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void; maskNumbers?: boolean }) {
   type CommentDraft = Omit<LineComment, "text">;
   const [draft, showComment] = useState<CommentDraft>();
   const activeComment = useRef<CommentDraft>();
@@ -205,7 +205,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {diff.isNew && <Pill kind="ok">New</Pill>}
         <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
         <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
-        {canOpen && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
+        {canOpen && openFromHead && <IconButton icon="popout" size={13} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
         {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
@@ -220,9 +220,9 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
               {shown.map((r, i) =>
                 r.kind === "hunk" || r.kind === "meta" ? (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre" }}>
+                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre", textAlign: "left" /* not the line numbers' side: in a wide diff that is out of sight */ }}>
                       {r.text}
-                      {r.kind === "hunk" && onStageHunk && <button type="button" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
+                      {r.kind === "hunk" && onStageHunk && <button type="button" class="diff-hunk-act" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
                         <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor!(diff.path, hunkLine(r.text))}>
                           <Icon name="popout" size={11} />
@@ -232,8 +232,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   </tr>
                 ) : (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, rows[i]?.text ?? r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
-                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, rows[i]?.text ?? r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
+                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" class="diff-no" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, rows[i]?.text ?? r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" class="diff-no" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, rows[i]?.text ?? r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
@@ -246,7 +246,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
           </table>
         </div>
       )}
-      {comment && onComment && <form onSubmit={(e) => {
+      {comment && onComment && <form class="diff-comment" onSubmit={(e) => {
         e.preventDefault();
         if (activeComment.current !== comment) return;
         const value = String(new FormData(e.currentTarget).get("line-comment") ?? "").trim();
@@ -254,11 +254,11 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         setComment();
         onComment({ ...comment, text: value });
       }}>
-        <textarea ref={commentBox} aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)}
+        <textarea ref={commentBox} class="inp" aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)}
           onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
         {kept && <div class="muted" role="status">Finish or cancel this line comment before choosing a line.</div>}
-        <button type="button" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
-        <button type="submit" disabled={!text.trim()}>Add comment</button>
+        <button type="button" class="btn sm ghost" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
+        <button type="submit" class="btn sm primary" disabled={!text.trim()}>Add comment</button>
       </form>}
       {long && (
         <button type="button" class="lnk diff-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}

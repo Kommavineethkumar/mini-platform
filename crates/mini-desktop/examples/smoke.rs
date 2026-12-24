@@ -31,6 +31,8 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
   } else {
     document.getElementById('o').textContent += '\nwindow.ipc is NOT defined';
   }
+  // Settings › Appearance › Dark cross-fades the window with a view transition: it must never close Mini.
+  setTimeout(function () { if (document.startViewTransition) document.startViewTransition(function () { document.body.style.background = '#16203a'; }); }, 1000);
 </script>
 <!-- an app iframe (sandboxed, like the shell's) must not reach the desktop's IPC -->
 <iframe sandbox="allow-scripts" style="width:10px;height:10px;border:0" srcdoc="<script>
@@ -41,6 +43,7 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
 </script>"></iframe>"#;
 
 const CHILD_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Child page</title>
+<style>@view-transition { navigation: auto }</style>
 <body style="margin:0;font:15px sans-serif;background:#f4f1e8;color:#222">
 <div style="padding:16px"><h2 style="margin:0 0 8px">Child webview (host.webview)</h2><pre id="o"></pre>
 <form><input id="u" type="text" name="username" autocomplete="username"><input id="p" type="password" name="password"></form></div>
@@ -383,6 +386,16 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     step!("navigate", call(&ready, app, "navigate", json!({"id": id, "url": format!("{}/child.html?second", ready.host_url)})).await);
     tokio::time::sleep(Duration::from_millis(1200)).await;
     step!("list (url/title/loading from the page events)", call(&ready, app, "list", json!({})).await);
+
+    // Without accelerated compositing (WEBKIT_DISABLE_COMPOSITING_MODE=1, as this test runs under Xvfb) a view transition
+    // ended the whole app: in a page's script, and in a page that asks for one between two documents.
+    step!("a page's view transition", call(&ready, app, "eval", json!({"id": id, "script": "document.startViewTransition ? (document.startViewTransition(() => {}), 'ran') : 'not offered'"})).await);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    step!("a page's view transition between documents", call(&ready, app, "eval", json!({"id": id, "script": "(location.href = '/child.html?third', 'going')"})).await);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    step!("the page answers after them", call(&ready, app, "eval", json!({"id": id, "script": "location.search"})).await.and_then(|v| {
+        if v["result"] == "?third" { Ok(v) } else { Err(format!("expected ?third, got {v}")) }
+    }));
 
     if !cookie_round_trip(&ready, app, &id).await {
         failed = true;

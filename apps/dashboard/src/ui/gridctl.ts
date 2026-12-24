@@ -1,12 +1,17 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
+import { reducedMotion } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
+export const SHOWN_MS = 1600;
 const PHANTOM = "\u0000drop";
+/** The Greeting is a hello and one box: across the whole grid it needs one row, not two. */
+const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
 export function cellAtPoint(px: number, py: number, size: Size, m: Metrics): Cell {
@@ -78,7 +83,26 @@ export class GridCtl {
     // Outside edit mode a tile has no tabindex (a click on its blank space must not focus it and then ring the whole
     // tile at the next key press), so make it focusable just for this programmatic move.
     if (fid) { const el = this.els.get(fid); if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; el?.focus({ preventScroll: true }); this.store.focusId = null; }
+    const show = this.store.showId;
+    if (show) { this.store.showId = null; this.reveal(show); }
   }
+
+  /**
+   * Bring a tile into view and mark it for a moment, so the person sees which one it is. It scrolls to where the tile is going,
+   * not to where it is on its way there. False when the tile is not on the grid (kept for another part of the day).
+   */
+  reveal(id: string): boolean {
+    const r = this.rects.get(id), el = this.els.get(id), s = this.scroller, box = this.box;
+    if (!r || !el || !s || !box) return false;
+    const top = box.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop + r.y - GAP;
+    const h = r.h + 2 * GAP, view = s.clientHeight;
+    if (top < s.scrollTop || top + h > s.scrollTop + view) s.scrollTo?.({ top: Math.max(0, h > view ? top : top - (view - h) / 2), behavior: reducedMotion() ? "auto" : "smooth" });
+    el.removeAttribute("data-shown"); void el.offsetWidth; el.setAttribute("data-shown", "");
+    window.clearTimeout(this.shown.get(id));
+    this.shown.set(id, window.setTimeout(() => { el.removeAttribute("data-shown"); this.shown.delete(id); }, SHOWN_MS));
+    return true;
+  }
+  private shown = new Map<string, number>();
 
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
@@ -88,7 +112,7 @@ export class GridCtl {
     const by = new Map(this.items.map((i) => [i.id, i]));
     const ids = (order ?? this.items.map((i) => i.id)).filter((id) => by.has(id));
     const m = this.metrics();
-    const list = ids.map((id) => ({ id, size: this.sizeOf(by.get(id)!) }));
+    const list: Parameters<typeof pack>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i) }] : []; });
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
     const { placed, rows } = pack(list, this.cols);
     for (const p of placed) {
@@ -135,7 +159,7 @@ export class GridCtl {
     const m = this.metrics();
     if (px < -24 || px > br.width + 24 || py < -24 || py > Math.max(br.height, m.rowH) + 2 * (m.rowH + m.gap)) return null;
     const cell = cellAtPoint(px, py, size, m);
-    return { cell, index: insertIndexForCell(this.items.map((i) => ({ id: i.id, size: this.sizeOf(i) })), size, cell, this.cols) };
+    return { cell, index: insertIndexForCell(this.items.map((i) => ({ id: i.id, size: this.sizeOf(i), low: isLow(i) })), size, cell, this.cols) };
   }
 
   // ---------------------------------------------------------------- drag from the catalog
@@ -229,7 +253,7 @@ export class GridCtl {
       if (live) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
         const changed = order.some((x, i) => x !== this.items[i]?.id);
-        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order); this.store.say(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
+        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
         else this.layout();
       }
     };
@@ -266,9 +290,19 @@ export class GridCtl {
       handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", end); handle.removeEventListener("pointercancel", end);
       el.classList.remove("resizing");
       const final = this.sizes.get(id); this.sizes.delete(id);
-      if (final && final !== inst.size) { this.store.resize(id, final); this.store.say(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
+      if (final && final !== inst.size) { this.store.resize(id, final); this.store.did(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
     };
     handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
+  }
+
+  /** Remove a tile and keep the keyboard on the dashboard: on the tile that takes its place, or the one before. */
+  remove(id: string): void {
+    const at = this.items.findIndex((i) => i.id === id);
+    const inst = this.items[at]; if (!inst) return;
+    const title = this.store.titleOf(inst);
+    this.store.focusId = (this.items[at + 1] ?? this.items[at - 1])?.id ?? null;
+    this.store.remove(id);
+    this.store.did(`${title} removed.`);
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -282,17 +316,17 @@ export class GridCtl {
       if (e.shiftKey) {
         const next = stepSize(inst.size, dir === "right" || dir === "down" ? 1 : -1, this.store.sizesOf(inst));
         if (next === inst.size) { this.store.say(`${title} is already the ${dir === "right" || dir === "down" ? "largest" : "smallest"} size.`); return true; }
-        this.store.focusId = id; this.store.resize(id, next); this.store.say(`${title}, size ${next.toUpperCase()}.`);
+        this.store.focusId = id; this.store.resize(id, next); this.store.did(`${title}, size ${next.toUpperCase()}.`);
         return true;
       }
       const ids = this.items.map((i) => i.id);
       const from = ids.indexOf(id);
       const to = keyboardTarget(this.rectList(ids), from, dir, GAP);
       if (to === from) { this.store.say(`${title} can't move ${dir}.`); return true; }
-      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to)); this.store.say(`${title}, moved to position ${to + 1} of ${ids.length}.`);
+      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to), id); this.store.did(`${title}, moved to position ${to + 1} of ${ids.length}.`);
       return true;
     }
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.store.remove(id); this.store.say(`${title} removed.`); return true; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.remove(id); return true; }
     return false;
   }
 }

@@ -296,6 +296,14 @@ describe("snap targets", () => {
 });
 
 describe("a gesture's snapper", () => {
+  it("snaps a straight move only the way it goes", () => {
+    const layout = board({ "a:1": { x: 3, y: 3 }, "a:2": { x: 300, y: 0 } });
+    // Across: the left edge meets the grid or a line; the height it started at stays, off the grid as it was.
+    const across = createSnapper().bind(layout, 1, "all").move(["a:1"], 294, 0, false, "x");
+    expect(across).toEqual({ dx: 297, dy: 0 });
+    expect(createSnapper().bind(layout, 1, "all").move(["a:1"], 0, 50, false, "y").dx).toBe(0);
+  });
+
   it("collects targets on the gesture's first move and keeps them until it ends", () => {
     const snapper = createSnapper();
     const before = pair(), after = board({ "a:1": { x: 50 } });

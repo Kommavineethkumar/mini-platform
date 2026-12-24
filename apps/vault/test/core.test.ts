@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Item } from "../src/core";
+import { alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
+import { WORDS } from "../src/wordlist";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
 const items: Item[] = [
@@ -43,10 +44,48 @@ describe("generator", () => {
     expect(generatePassword(12, [])).toBe("");
     expect(new Set(groups.digits).size).toBe(10);
   });
+  it("always holds one of each chosen kind, so a site that asks for a number and a symbol takes it", () => {
+    for (let i = 0; i < 200; i++) {
+      const password = generatePassword(8, ["lower", "upper", "digits", "symbols"]);
+      expect(password).toHaveLength(8);
+      for (const kind of alphabets(["lower", "upper", "digits", "symbols"])) expect([...password].some(c => kind.includes(c)), password).toBe(true);
+    }
+    expect(generatePassword(2, ["lower", "upper", "digits"])).toHaveLength(2);
+  });
+  it("can leave out characters that look alike", () => {
+    expect(alphabets(["lower", "upper", "digits"], true).map(a => a.length)).toEqual([24, 24, 8]);
+    expect(generatePassword(400, ["lower", "upper", "digits"], true)).not.toMatch(/[lI1Oo0]/);
+  });
+  it("can add capitals and a number to a passphrase", () => {
+    expect(generatePassphrase(4, true)).toMatch(/^([A-Z][a-z]+-){4}\d$/);
+    expect(generatePassphrase(0, true)).toBe("");
+  });
   it("generates the requested number of independent words", () => {
     expect(generatePassphrase(6).split("-")).toHaveLength(6);
     expect(generatePassphrase(0)).toBe("");
-    expect(passphraseEntropy(6)).toBeGreaterThan(35);
+  });
+  it("draws from 2,048 different words, so each is worth 11 bits and six words are strong", () => {
+    expect(WORDS).toHaveLength(2048);
+    expect(new Set(WORDS).size).toBe(2048);
+    expect(WORDS.filter(word => !/^[a-z]{3,7}$/.test(word))).toEqual([]);
+    expect(passphraseEntropy(6)).toBe(66);
+    expect(strength(passphraseEntropy(6))).toBe("Strong");
+    expect(strength(passphraseEntropy(3))).toBe("Weak");
+  });
+  it("draws evenly from the whole list, its far end too", () => {
+    const seen = new Map<string, number>();
+    for (let i = 0; i < 2048; i++) for (const word of generatePassphrase(10).split("-")) seen.set(word, (seen.get(word) ?? 0) + 1);
+    // 20,480 draws, ten a word: a word never drawn, or drawn four times as often as its share, would be a broken draw.
+    expect(seen.size).toBeGreaterThan(2030);
+    expect(Math.max(...seen.values())).toBeLessThan(40);
+    const late = [...seen].reduce((sum, [word, n]) => sum + (WORDS.indexOf(word) >= 1024 ? n : 0), 0);
+    expect(late / 20_480).toBeGreaterThan(0.47);
+    expect(late / 20_480).toBeLessThan(0.53);
+  });
+  it("says what a passphrase is worth without rounding it up, and when it is too short", () => {
+    expect(passphraseWorth(6)).toBe("Each word is picked at random from 2,048, so this is as hard to guess as 10 random characters.");
+    expect(passphraseWorth(3)).toBe("Each word is picked at random from 2,048, so this is as hard to guess as 5 random characters. Use 6 words or more for anything that matters.");
+    expect(passphraseWorth(5, true)).toContain("9 random characters. Use 6 words");
   });
   it("calculates entropy and labels its strength", () => {
     expect(entropy(10, 2)).toBe(10);
@@ -66,6 +105,17 @@ describe("noMatchTitle", () => {
     expect(noMatchTitle("bank", "Logins")).toBe("No logins match “bank”");
     expect(noMatchTitle("", "2FA")).toBe("No 2FA items here");
     expect(noMatchTitle("", "")).toBe("No matches found");
+  });
+});
+
+describe("siteUrl", () => {
+  it("is the web page a site opens, with https for a bare domain", () => {
+    expect(siteUrl("https://github.com/login")).toBe("https://github.com/login");
+    expect(siteUrl(" github.com ")).toBe("https://github.com/");
+    expect(siteUrl("localhost:3000")).toBe("https://localhost:3000/");
+  });
+  it("is nothing for what is not a web page, or an address that carries a sign-in", () => {
+    for (const site of [undefined, "", "My bank", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "https://ana:secret@example.com"]) expect(siteUrl(site), String(site)).toBeNull();
   });
 });
 

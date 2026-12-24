@@ -1,10 +1,10 @@
 // Everyone in the organisation, as a list, as an org chart (who reports to whom) or as the network of people and their
 // bots (who hands work to whom), and a sheet per person.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Segmented, Select, Table, Who } from "@mini/kit";
+import { Button, Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, StatusPill, toast, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, SearchBox, StatusPill, copyText, toast, useDebounced, useResource, useWidth, PageHead } from "../kitx";
 import { fetchNetwork } from "../network";
 import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
@@ -47,6 +47,13 @@ export function coalesce(run: () => Promise<unknown>): () => Promise<void> {
   return trigger;
 }
 
+/** Every team someone is in, by name, for the Team filter. */
+export function teamsOf(people: readonly Person[]): { value: string; label: string }[] {
+  const teams = new Map<string, string>();
+  for (const p of people) for (const t of p.teams ?? []) teams.set(t.workspaceId, t.name);
+  return [...teams].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
 /** The workspace whose board holds a task the network shows: the bot that worked it, or the bot a link handed it to. */
 export function taskWorkspace(data: NetworkData, taskId: string): string | null {
   const bot = data.bots.find((b) => b.workspaceId && b.recent.some((t) => t.taskId === taskId))
@@ -61,6 +68,7 @@ export function People() {
   const [view, setView] = useState<View>(initialView(s.nav.params.view, guest));
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
+  const [team, setTeam] = useState("");
   const dq = useDebounced(q);
   // Both lists follow member and workspace changes live (the Portal announces them to whoever may read the list).
   const filterKey = JSON.stringify([s.account, org, dq, role]);
@@ -77,13 +85,21 @@ export function People() {
   const [openId, setOpenId] = useState<string | null>(null);
   const people = useMemo(() => dir.data ?? [], [dir.data]);
   const chart = useMemo(() => buildChart(people), [people]);
-  const visible = (res.data ?? []).filter((m) => m.status !== "removed");
+  // The directory says who is in which team, so picking one asks the portal nothing.
+  const teams = useMemo(() => teamsOf(people), [people]);
+  const inTeam = useMemo(() => new Set(people.filter((p) => p.teams?.some((t) => t.workspaceId === team)).map((p) => p.userId)), [people, team]);
+  const visible = (res.data ?? []).filter((m) => m.status !== "removed" && (!team || inTeam.has(m.userId)));
   // No matches from an earlier read do not settle a pending or failed check.
   const visibleList = !visible.length && (res.loading || res.error) ? { ...res, data: undefined } : res;
   const hasChart = !guest && dir.data !== null;
   const listCount = (view === "list" || !hasChart) && res.data && !res.loading && !res.error
-    ? plural(visible.length, dq || role ? "matching person shown" : "person shown", dq || role ? "matching people shown" : "people shown")
+    ? plural(visible.length, dq || role || team ? "matching person shown" : "person shown", dq || role || team ? "matching people shown" : "people shown")
     : undefined;
+  const emails = listCount ? visible.map((m) => m.email).filter(Boolean) : [];
+  const copyAddresses = async () => {
+    const ok = await copyText(emails.join(", "));
+    toast(ok ? `Copied ${plural(emails.length, "email address", "email addresses")}` : "Could not copy. Select the addresses and copy them by hand.", ok ? "ok" : "error");
+  };
   const open = people.find((p) => p.userId === openId) ?? null;
   const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople(), view === "network" ? netReload() : undefined]); };
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
@@ -154,7 +170,8 @@ export function People() {
   return (
     <Page>
       <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
-        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined} />
+        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined}
+        more={emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : undefined} />
       <Panel shows={view}>
       {view === "network" && hasChart ? (
         <Async res={visibleNet} rows={6} isEmpty={netEmpty}
@@ -165,8 +182,9 @@ export function People() {
         </Async>
       ) : (<>
       <div class="portal-toolbar" role="search">
-        <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} />
-        {view === "list" && <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
+        <SearchBox value={q} onInput={setQ} placeholder={view === "chart" ? "Search by name, title or team" : "Search by name or email"} page />
+        {view === "list" && <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />}
+        {view === "list" && teams.length > 1 && <Select ariaLabel="Team" width={160} value={team} options={[{ value: "", label: "All teams" }, ...teams]} onChange={setTeam} />}
       </div>
       {guest && <Note>Guests see who is in the organisation. Titles, teams and reporting lines are for members.</Note>}
       <div ref={boxRef} style={{ minWidth: 0 }}>
@@ -182,7 +200,8 @@ export function People() {
           )}
         </Async>
       ) : (
-        <Async res={visibleList} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No people yet"} sub={q || role ? "Try a different search or role." : "People appear here once they join."} />}>
+        <Async res={visibleList} isEmpty={() => visible.length === 0} empty={<EmptyState icon="users" title={q || role || team ? "Nobody matches" : "No people yet"} sub={q || role || team ? "Try a different search, role or team." : "People appear here once they join."}
+          action={q || role || team ? <Button onClick={() => { setQ(""); setRole(""); setTeam(""); }}>Show everyone</Button> : undefined} />}>
           {() => (
             <Table rows={visible} label="People" onRowClick={hasChart ? (m) => setOpenId(m.userId) : undefined} columns={[
               { key: "who", title: "Person", render: (m) => {

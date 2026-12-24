@@ -11,12 +11,12 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditConfirmation } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
-import { lossWords, type PlaceResult } from "./graphBoard";
+import { insideFrame, lossWords, type PlaceResult } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
 import { MermaidImport } from "./MermaidImport";
 import { boardMermaid, copyWords, costWords, placeMermaid, readMermaid, type MermaidRead } from "./mermaidBoard";
-import { frameAt, toLocal, type DocOp, type ShapeId, type World } from "./model";
+import { frameAt, toLocal, type DocOp, type ParentId, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Pt, Viewport } from "./tools";
 
@@ -97,7 +97,8 @@ export function useMermaid(host: MermaidHost): Mermaid {
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
-    const placed = placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+    const placeIn = (parent: ParentId) => placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+    const inFrame = placeIn(parent), placed = inFrame.ok && !insideFrame(world.doc, parent, inFrame.bounds) ? placeIn("root") : inFrame;
     if (!placed.ok) { h.say(placed.message, false); return; }
     return placed;
   };

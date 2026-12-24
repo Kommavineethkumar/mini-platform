@@ -1,0 +1,242 @@
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import {
+  addGift, addNote, addTalk, byHello, byName, changeTalk, circlesOf, COMING_DAYS, comingAll, findByName, fold, fromFile, gone, matches, newPerson, notNowUntil, parseIdea, parseNote, parsePast, parseSaid,
+  cardOf, problem, reminderText, removeEntry, rowOf, summaryText, withFields, wordsOf,
+  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Person, type PersonFields, type PersonRow, type Talk,
+} from "./core";
+import { dateText, localDay, weekday } from "./days";
+import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
+import { APP, remind } from "./remind";
+import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
+
+/** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+export interface Contact { phone?: string; email?: string; address?: string }
+/** One person whole. `contact` only when it was asked for; `has` always says what there is. */
+export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
+export interface Changed { person: PersonRow; undo?: Undo }
+export interface Home { today: string; summary: string; coming: Coming[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
+export interface Found extends PersonRow { /** The note or gift idea the words were found in. */ found?: string }
+interface Which { id?: string; name?: string }
+interface Many { ids?: string[] }
+interface Named { id: string; name: string }
+export type Whole = Omit<Person, "id" | "since" | "later">;
+
+export type Actions = {
+  "keepintouch.home.v1": { input: Record<string, never>; output: Home };
+  "keepintouch.coming.v1": { input: { days?: number }; output: { today: string; days: number; coming: Coming[]; hello: PersonRow[] } };
+  "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number }; output: { people: Found[]; total: number } };
+  "keepintouch.person.get.v1": { input: Which & { contact?: boolean; talks?: number }; output: { person: PersonOut } };
+  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
+  "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
+  "keepintouch.person.update.v1": { input: PersonFields & { id: string }; output: Changed };
+  "keepintouch.notnow.v1": { input: Which & { for?: NotNow; clear?: boolean }; output: Changed };
+  "keepintouch.note.add.v1": { input: Which & { text: string }; output: Changed };
+  "keepintouch.note.update.v1": { input: { id: string; note: string; text: string }; output: Changed };
+  "keepintouch.gift.add.v1": { input: Which & { idea: string; given?: string }; output: Changed };
+  "keepintouch.gift.update.v1": { input: { id: string; gift: string; idea?: string; given?: string }; output: Changed };
+  "keepintouch.talk.update.v1": { input: { id: string; talk: string; date?: string; note?: string }; output: Changed };
+  "keepintouch.entry.remove.v1": { input: { id: string; entry: string }; output: Changed };
+  "keepintouch.undo.v1": { input: { id: string; change: string }; output: { person: PersonRow } };
+  "keepintouch.person.delete.v1": { input: Which & Many; output: { deleted: Named[]; undo: Undo } };
+  "keepintouch.person.restore.v1": { input: Which & Many; output: { restored: Named[]; undo: Undo } };
+  "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
+  "keepintouch.people.import.v1": { input: { people: Incoming[] }; output: { added: Named[]; undo: Undo } };
+  "keepintouch.people.export.v1": { input: { after?: number }; output: { people: Whole[]; next?: number } };
+  "keepintouch.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "keepintouch.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
+  "keepintouch.launcher.find.v1": { input: { query?: string; cursor?: string }; output: LauncherAnswer };
+};
+
+const SEARCH_MAX = 200;
+const IMPORT_MAX = 200;
+
+const today = () => localDay(Date.now());
+/** The person themselves, in the launcher, or in this app's own view. */
+const isTheirs = ({ actor }: WorkerCtx): boolean => actor.kind === "user" || (actor.kind === "app" && actor.appId === APP);
+
+async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
+  if (typeof i?.id === "string" && i.id) return i.id;
+  if (typeof i?.name !== "string") throw problem("Say who, by their name.");
+  return findByName(await readCards(ctx), i.name).id;
+}
+async function idsOf(i: Which & Many, among: () => Promise<readonly Named[]>): Promise<string[]> {
+  if (i?.ids !== undefined) {
+    if (!Array.isArray(i.ids) || !i.ids.length || i.ids.some((x) => typeof x !== "string")) throw problem("Say who, as a list of ids.");
+    return i.ids;
+  }
+  return [i?.id || findByName(await among(), i?.name ?? "").id];
+}
+
+/** Runs one change on one person and answers with their row and the way back. */
+async function change(ctx: WorkerCtx, id: string, make: (p: Person) => Person, title: (p: Person) => string): Promise<Changed> {
+  const r = await changePerson(ctx, id, make);
+  return { person: rowOf(cardOf(r.person), today()), ...(r.change ? { undo: { action: "keepintouch.undo.v1", input: { id, change: r.change }, title: title(r.person) } } : {}) };
+}
+const named = (people: readonly Named[]): Named[] => people.map(({ id, name }) => ({ id, name }));
+const who = (people: readonly Named[]): string => (people.length === 1 && people[0] ? people[0].name : `${people.length} people`);
+const undoAdd = (people: readonly Named[]): Undo => ({ action: "keepintouch.person.delete.v1", input: { ids: people.map((p) => p.id) }, title: `Remove ${who(people)} again` });
+
+function wholeNumber(v: unknown, or: number, max: number, what: string): number {
+  if (v === undefined) return or;
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > max) throw problem(`${what} is a whole number from 1 to ${max}.`);
+  return v as number;
+}
+
+function outOf(p: Person, day: string, contact: boolean, talks: number): PersonOut {
+  const { phone, email, address } = p;
+  return {
+    ...rowOf(cardOf(p), day), dates: p.dates ?? [], notes: p.notes, gifts: p.gifts, talks: p.talks.slice(-talks).reverse(), talksInAll: p.talks.length,
+    has: [...(phone ? ["phone" as const] : []), ...(email ? ["email" as const] : []), ...(address ? ["address" as const] : [])],
+    ...(contact ? { contact: { ...(phone ? { phone } : {}), ...(email ? { email } : {}), ...(address ? { address } : {}) } } : {}),
+  };
+}
+
+/** Everyone who fits, by name: their row, else a note or a gift idea. Contact details are never looked through. */
+async function search(ctx: WorkerCtx, query: string, circle = ""): Promise<Found[]> {
+  const day = today(), words = wordsOf(query), wanted = fold(circle.trim());
+  const rows = (await readCards(ctx)).filter((c) => !wanted || c.circles?.some((x) => fold(x) === wanted)).map((c) => rowOf(c, day)).sort(byName);
+  if (!words.length) return rows;
+  const hits = rows.filter((r) => matches(r, words)), rest = rows.filter((r) => !matches(r, words));
+  const pages = await readPages(ctx, rest.map((r) => r.id));
+  const inside = rest.flatMap((r): Found[] => {
+    const page = pages.get(r.id), found = [...(page?.notes ?? []).map((n) => n.text), ...(page?.gifts ?? []).map((g) => g.idea)].find((t) => { const f = fold(t); return words.every((w) => f.includes(w)); });
+    return found ? [{ ...r, found }] : [];
+  });
+  return [...hits, ...inside];
+}
+
+export default defineWorker<Actions>({
+  async "keepintouch.home.v1"(_input, ctx) {
+    const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
+    const coming = comingAll(cards, day, COMING_DAYS);
+    return { today: day, summary: summaryText(coming, cards.length), coming, people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
+  },
+
+  async "keepintouch.coming.v1"(input, ctx) {
+    const day = today(), days = wholeNumber(input?.days, COMING_DAYS, 366, "How many days to look ahead"), cards = await readCards(ctx);
+    return { today: day, days, coming: comingAll(cards, day, days), hello: cards.map((c) => rowOf(c, day)).filter((r) => r.hello).sort(byHello) };
+  },
+
+  async "keepintouch.people.search.v1"(input, ctx) {
+    const limit = wholeNumber(input?.limit, 50, SEARCH_MAX, "How many people to give"), all = await search(ctx, String(input?.query ?? ""), String(input?.circle ?? ""));
+    return { people: all.slice(0, limit), total: all.length };
+  },
+
+  async "keepintouch.person.get.v1"(input, ctx) {
+    const talks = wholeNumber(input?.talks, 10, 1000, "How many talks to give");
+    return { person: outOf(await readPerson(ctx, await idOf(ctx, input)), today(), input?.contact === true, talks) };
+  },
+
+  async "keepintouch.talked.v1"(input, ctx) {
+    const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseSaid(input?.note), id = await idOf(ctx, input);
+    let already = false;
+    const r = await change(ctx, id, (p) => { const t = addTalk(p, newId(), date, note); already = t.already; return t.person; }, (p) => `Take back that you talked to ${p.name} ${date === day ? "today" : `on ${dateText(date, day)}`}`);
+    return { ...r, date, already };
+  },
+
+  async "keepintouch.person.add.v1"(input, ctx) {
+    const day = today(), cards = await readCards(ctx), { sameName, ...fields } = input ?? {};
+    const p = newPerson(newId(), fields, day, circlesOf(cards).map((c) => c.name));
+    if (!sameName && cards.some((c) => fold(c.name) === fold(p.name))) throw problem(`${p.name} is here already. If this is someone else with the same name, set sameName, or add what tells them apart to the name.`, "conflict");
+    full(cards.length, 1);
+    await addPeople(ctx, [{ person: p }]);
+    return { person: rowOf(cardOf(p), day), undo: undoAdd([p]) };
+  },
+
+  async "keepintouch.person.update.v1"(input, ctx) {
+    const day = today(), { id, ...fields } = input ?? {};
+    if (typeof id !== "string") throw problem("Say who to change.");
+    const known = fields.circles === undefined ? [] : circlesOf(await readCards(ctx)).map((c) => c.name);
+    return change(ctx, id, (p) => withFields(p, fields, day, known), (p) => `Change ${p.name} back`);
+  },
+
+  async "keepintouch.notnow.v1"(input, ctx) {
+    const day = today(), by = input?.for;
+    if (!input?.clear && by !== "week" && by !== "month") throw problem("Say for how long: week or month.");
+    return change(ctx, await idOf(ctx, input), ({ later: _was, ...p }) => (input.clear || !by ? p : { ...p, later: notNowUntil(by, day) }), (p) => `Show ${p.name} under “Say hello” as before`);
+  },
+
+  async "keepintouch.note.add.v1"(input, ctx) {
+    const text = parseNote(input?.text);
+    return change(ctx, await idOf(ctx, input), (p) => addNote(p, newId(), text), (p) => `Remove this note about ${p.name} again`);
+  },
+  async "keepintouch.note.update.v1"(input, ctx) {
+    const text = parseNote(input?.text);
+    return change(ctx, input.id, (p) => { if (!p.notes.some((n) => n.id === input.note)) throw gone("note"); return { ...p, notes: p.notes.map((n) => (n.id === input.note ? { ...n, text } : n)) }; }, () => "Change the note back");
+  },
+  async "keepintouch.gift.add.v1"(input, ctx) {
+    const idea = parseIdea(input?.idea), given = input?.given ? parsePast(input.given, today()) : undefined;
+    return change(ctx, await idOf(ctx, input), (p) => addGift(p, newId(), idea, given), (p) => `Remove this gift idea for ${p.name} again`);
+  },
+  async "keepintouch.gift.update.v1"(input, ctx) {
+    const { idea, given } = input ?? {}, day = today();
+    const set = { ...(idea === undefined ? {} : { idea: parseIdea(idea) }), ...(given ? { given: parsePast(given, day) } : {}) };
+    return change(ctx, input.id, (p) => {
+      if (!p.gifts.some((g) => g.id === input.gift)) throw gone("gift idea");
+      return { ...p, gifts: p.gifts.map((g) => { if (g.id !== input.gift) return g; const { given: was, ...rest } = g; return { ...rest, ...(was && given !== "" ? { given: was } : {}), ...set }; }) };
+    }, () => "Change the gift idea back");
+  },
+  async "keepintouch.talk.update.v1"(input, ctx) {
+    const date = input?.date === undefined ? undefined : parsePast(input.date, today()), note = input?.note === undefined ? undefined : parseSaid(input.note);
+    return change(ctx, input.id, (p) => { const t = p.talks.find((x) => x.id === input.talk); if (!t) throw gone("talk"); return changeTalk(p, t.id, date ?? t.date, note ?? t.note ?? ""); }, () => "Change that talk back");
+  },
+  "keepintouch.entry.remove.v1": (input, ctx) => change(ctx, input?.id, (p) => removeEntry(p, input.entry), () => "Put it back"),
+
+  async "keepintouch.undo.v1"(input, ctx) {
+    const { person } = await changePerson(ctx, input?.id, (p, changes) => {
+      const c = changes.find((x) => x.id === input.change);
+      if (!c) throw problem("That change is too long ago to take back.", "not_found");
+      return takeBack(p, c.steps);
+    });
+    return { person: rowOf(cardOf(person), today()) };
+  },
+
+  async "keepintouch.person.delete.v1"(input, ctx) {
+    const people = await deletePeople(ctx, await idsOf(input, () => readCards(ctx)), today());
+    return { deleted: named(people), undo: { action: "keepintouch.person.restore.v1", input: { ids: people.map((p) => p.id) }, title: `Bring back ${who(people)}` } };
+  },
+  async "keepintouch.person.restore.v1"(input, ctx) {
+    const day = today(), people = await restorePeople(ctx, await idsOf(input, async () => (await deletedPeople(ctx, day)).map((d) => d.person)), day);
+    return { restored: named(people), undo: undoAdd(people) };
+  },
+  async "keepintouch.deleted.v1"(_input, ctx) {
+    const day = today();
+    return { people: (await deletedPeople(ctx, day)).map(({ at, person }) => ({ id: person.id, name: person.name, when: at.day === day ? "deleted today" : `deleted ${dateText(at.day, day)}` })) };
+  },
+
+  async "keepintouch.people.import.v1"(input, ctx) {
+    const wanted = input?.people, day = today();
+    if (!Array.isArray(wanted) || !wanted.length || wanted.length > IMPORT_MAX) throw problem(`Give from 1 to ${IMPORT_MAX} people at a time.`);
+    const cards = await readCards(ctx);
+    full(cards.length, wanted.length);
+    const known = circlesOf(cards).map((c) => c.name), people = wanted.map((f, i) => fromFile(newId(i), f ?? { name: "" }, day, known));
+    await addPeople(ctx, people.map((person) => ({ person })));
+    return { added: named(people), undo: undoAdd(people) };
+  },
+  async "keepintouch.people.export.v1"(input, ctx) {
+    if (!isTheirs(ctx)) throw problem("Everyone's details at once are only for the person, from Keep in touch itself: More, then Export.", "forbidden");
+    const from = Math.max(0, Math.floor(input?.after ?? 0)), cards: Card[] = (await readCards(ctx)).sort(byName), some = cards.slice(from, from + IMPORT_MAX), pages = await readPages(ctx, some.map((c) => c.id));
+    const people = some.map(({ id, last: _l, since: _s, later: _w, ...card }): Whole => { const { changes: _c, ...page } = pages.get(id) ?? { notes: [], gifts: [], talks: [], changes: [] }; return { ...card, ...page }; });
+    return { people, ...(from + some.length < cards.length ? { next: from + some.length } : {}) };
+  },
+
+  async "keepintouch.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day, hello) => {
+      const cards = await readCards(ctx);
+      return reminderText(comingAll(cards, day, 1), hello && weekday(day) === "Monday" ? cards.filter((c) => rowOf(c, day).hello).length : 0);
+    });
+  },
+
+  async "keepintouch.widget.coming.v1"(_input, ctx) {
+    const day = today(), { cards, total } = await readCardsNear(ctx, day);
+    return comingWidget(cards, day, total);
+  },
+  async "keepintouch.launcher.find.v1"(input, ctx) {
+    const day = today(), from = Math.max(0, Number.parseInt(input?.cursor ?? "0", 10) || 0), all = await search(ctx, String(input?.query ?? "")), some = all.slice(from, from + PAGE_ROWS), pages = await readPages(ctx, some.map((r) => r.id));
+    // Copying a phone number or an email is for the person at the launcher. An agent asks for one person instead.
+    const theirs = isTheirs(ctx), people = some.map((row) => { const p = pages.get(row.id); return { row, notes: p?.notes ?? [], ...(theirs ? { phone: p?.phone, email: p?.email } : {}) }; });
+    return findScreen(people, day, from + some.length < all.length ? String(from + some.length) : undefined);
+  },
+});

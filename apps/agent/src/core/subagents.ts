@@ -79,17 +79,25 @@ export class Mutex {
 export class Slots {
   private busy = 0;
   private queue: (() => void)[] = [];
-  constructor(readonly size: number) {}
+  /** A size that is asked for each time may change while tasks run: `pump` lets in those that a larger one has room for. */
+  constructor(readonly size: number | (() => number)) {}
 
+  private get room(): boolean {
+    return this.busy < (typeof this.size === "number" ? this.size : this.size());
+  }
   async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.busy >= this.size) await new Promise<void>((resolve) => this.queue.push(resolve));
-    this.busy++;
+    if (this.room) this.busy++;
+    else await new Promise<void>((resolve) => this.queue.push(resolve));
     try {
       return await fn();
     } finally {
       this.busy--;
-      this.queue.shift()?.();
+      this.pump();
     }
+  }
+  /** A task that is let in takes its place here, so two cannot take the same one. */
+  pump(): void {
+    while (this.room && this.queue.length) { this.busy++; this.queue.shift()!(); }
   }
 }
 
@@ -98,6 +106,8 @@ export interface SubAgentSpec {
   isolation?: "shared" | "worktree";
   base?: string;
   virtual: "delegate" | "handoff";
+  /** It works beside the agent: what the agent is writing goes on where it was. */
+  beside?: boolean;
   action: string;
   title: string;
   /** What the sub-agent is told (its whole context). */

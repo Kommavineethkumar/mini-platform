@@ -10,9 +10,7 @@
 //
 // A browser never runs a block of that type. Builder puts the same text in two places:
 //   * the package's worker.js, as one worker action per job, with a `background` trigger at the times its attributes name
-//     (the host's own background work: off until the person turns it on, paused after failures, listed in Settings). A job
-//     that reads another app's data has no trigger: Mini keeps a background run to the app's own permissions all the way
-//     through (CONTRACT § 3.14, "the claim travels with the call"), so the other app could not read its own data for it;
+//     (the host's own background work: off until the person turns it on, paused after failures, listed in Settings);
 //   * the page, as a function behind `mini.runJob(id)`, so the person can press a button to run it now, and see it work in
 //     Builder's preview. An open app also does a job that is due and that Mini has not done.
 // Both run it through `jobKit`, over the same `localStorage` and `mini` calls the page has, in strict mode and without a
@@ -53,7 +51,7 @@ export const JOB_LIMITS = {
   memoryMb: 32,
   /** How often an open app looks whether a job ran meanwhile (ms). */
   pollMs: 20_000,
-  /** An open app does a job itself once it is this late: Mini has not, because background work is off or cannot do it. */
+  /** An open app does a job itself once it is this late: Mini has not, because background work is off. */
   lateMs: 2 * 60_000,
 } as const;
 
@@ -135,7 +133,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -261,13 +259,8 @@ export function jobWords(when: JobWhen): string {
 export function jobNotes(html: string): string[] {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return [];
-  const list = (some: AppJob[]) => some.map((j) => `${j.title} (${jobWords(j.when).toLowerCase()})`).join("; ");
-  const closed = jobs.filter((j) => runsClosed(j.body));
-  const open = jobs.filter((j) => !runsClosed(j.body));
-  return [
-    ...(closed.length ? [`It works by itself, also while it is closed: ${list(closed)}. That starts once you turn on its background work, which Mini offers right after the app is added.`] : []),
-    ...(open.length ? [`It works by itself while it is open, or the next time you open it: ${list(open)}.`] : []),
-  ];
+  const list = jobs.map((j) => `${j.title} (${jobWords(j.when).toLowerCase()})`).join("; ");
+  return [`It works by itself, also while it is closed: ${list}. That starts once you turn on its background work, which Mini offers right after the app is added.`];
 }
 
 // ---- the manifest --------------------------------------------------------------------------------------------------
@@ -275,8 +268,6 @@ export function jobNotes(html: string): string[] {
 export const jobActionId = (ns: string, id: string): string => `${ns}.job-${id}.v1`;
 
 const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.\\s*${call}(?![\\w$])`).test(body);
-/** Whether Mini can run the job while the app is closed: not when it reads from another app (see the top of this file). */
-export const runsClosed = (body: string): boolean => !uses(body, "use");
 const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
@@ -307,9 +298,9 @@ export interface JobManifest {
 export function jobManifest(ns: string, name: string, html: string, caps: readonly string[]): JobManifest | null {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
-  const closed = jobs.filter((j) => runsClosed(j.body));
   const wanted = new Set(["storage.kv"]);
-  for (const j of closed) {
+  for (const j of jobs) {
+    if (uses(j.body, "use")) wanted.add("actions.invoke");
     if (uses(j.body, "notify")) wanted.add("notify");
     if (uses(j.body, "fetch")) wanted.add("net.fetch");
     if (uses(j.body, "ask")) wanted.add("model");
@@ -331,7 +322,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
       timeoutMs: timeOf(j),
     })),
     // One trigger at the job's times, and one when Mini starts, which catches up a run Mini was closed for.
-    triggers: closed.flatMap((j) => {
+    triggers: jobs.flatMap((j) => {
       const action = jobActionId(ns, j.id);
       const schedule = j.when.between ? { cron: hoursCron(j.when) } : j.when.every ? { every: j.when.every } : j.when.date ? { cron: monthlyCron(j.when) } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
       return [
@@ -340,7 +331,8 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
       ];
     }),
     budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: JOB_LIMITS.memoryMb },
-    capabilities: ["storage.kv", "notify", "net.fetch", "model"].filter((c) => wanted.has(c) && caps.includes(c)),
+    // `caps` leaves out `actions.invoke`, which the manifest gains from the actions the code names (crossApp.ts).
+    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke"].filter((c) => wanted.has(c) && (c === "actions.invoke" || caps.includes(c))),
   };
 }
 
@@ -680,7 +672,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
       const box = kit.noteBox();
-      const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
+      // "Run now" in Mini's Settings looks like the clock from here: with no time waiting to be done, the run is for now.
+      const due = missed ?? (why && when.daily ? kit.dueSince(when, state, now) : null) ?? now;
       let held = false;
       try {
         const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));
@@ -728,8 +721,7 @@ interface JobBootConfig {
   pollMs: number;
   lateMs: number;
   stuckMs: number;
-  /** `closed`: Mini can run it while the app is closed. */
-  jobs: Array<{ id: string; title: string; when: JobWhen; words: string; closed: boolean }>;
+  jobs: Array<{ id: string; title: string; when: JobWhen; words: string }>;
   tables: TableSpec[];
   rows: number;
 }
@@ -748,7 +740,7 @@ export function jobBootSource(html: string): string {
     pollMs: JOB_LIMITS.pollMs,
     lateMs: JOB_LIMITS.lateMs,
     stuckMs: JOB_LIMITS.slowMs + 30_000,
-    jobs: jobs.map((j) => ({ id: j.id, title: j.title, when: j.when, words: jobWords(j.when), closed: runsClosed(j.body) })),
+    jobs: jobs.map((j) => ({ id: j.id, title: j.title, when: j.when, words: jobWords(j.when) })),
   };
   return `\n(${bootJobs.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${tableKitSource(tables)});`;
 }
@@ -836,7 +828,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       if (!preview) await catchUp();
     };
 
-    /** Does what is due and was not done: the app was closed and Mini could not do it, or its background work is off. */
+    /** Does what is due and was not done: the background work is off. */
     const catchUp = async () => {
       const now = Date.now();
       for (const job of cfg.jobs) {
@@ -849,7 +841,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         }
         if (off.has(job.id) || busy.has(job.id) || (state.started && now - state.started < cfg.stuckMs)) continue;
         const due = kit.dueSince(whenOf(job), { ...state, started: undefined }, now);
-        if (due !== null && now - due > (job.closed ? cfg.lateMs : 0)) await runJob(job.id, { due });
+        if (due !== null && now - due > cfg.lateMs) await runJob(job.id, { due });
       }
     };
 
@@ -963,7 +955,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const open = panel.querySelector("details")?.open ?? false;
       const all = cfg.jobs.map((job) => ({ job, now: status(job) }));
       const bad = all.find((x) => x.now.bad);
-      const waiting = !preview && cfg.jobs.some((j) => j.closed && !off.has(j.id) && kit.asleep(states.get(j.id) ?? { runs: [] }));
+      const waiting = !preview && cfg.jobs.some((j) => !off.has(j.id) && kit.asleep(states.get(j.id) ?? { runs: [] }));
       // Drawn again only when something it says changed, so a look every few seconds never takes the focus off a button.
       const sign = JSON.stringify([all.map((x) => [x.now, off.has(x.job.id), busy.has(x.job.id), whenOf(x.job).daily, refused.get(x.job.id)]), waiting]);
       if (sign === drawn) return;
@@ -988,7 +980,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const about = make("div", "grow");
         const state = make("div", "sub", now.text);
         if (now.bad) state.style.color = "var(--danger)";
-        about.append(make("div", "", job.title), make("div", "sub", `${words(job)}${off.has(job.id) ? ". Off." : job.closed ? "." : ", while this app is open or the next time you open it."}`), state);
+        about.append(make("div", "", job.title), make("div", "sub", `${words(job)}.${off.has(job.id) ? " Off." : ""}`), state);
         const why = refused.get(job.id);
         if (why) {
           const line = make("div", "sub", why);

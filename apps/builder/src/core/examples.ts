@@ -13,20 +13,21 @@ export const EXAMPLES: readonly { label: string; text: string }[] = [
  * screens (what it keeps, its screens, search and filter, editing, and a widget or a reminder where one helps). `gives` is the
  * card's one line of what you get. Every one works for one person alone. An app's records can be shared with a workspace
  * (docs/design/builder-team-data.md), so a starter may be for a team, but never needs others to be of use. Kept apart from EXAMPLES, which the describe bar and From sentence to
- * app share with the hub.
+ * app share with the hub. `picture` names the drawing of that app on its card (ui/StarterPictures.tsx).
  */
-export const WORK_STARTERS: readonly { label: string; icon: string; gives: string; text: string }[] = [
-  { label: "Project tracker", icon: "kanban", gives: "Projects and what is due",
+export type StarterPictureName = "tracker" | "desk" | "leave" | "follow" | "customers" | "decisions";
+export const WORK_STARTERS: readonly { label: string; icon: string; picture: StarterPictureName; gives: string; text: string }[] = [
+  { label: "Project tracker", icon: "kanban", picture: "tracker", gives: "Projects and what is due",
     text: "A project tracker for the work I look after. Keep each project with its owner, status, due date and notes, and a list of tasks inside it. Give me a board by status, a list I can search and filter by owner, and a page for each project where I can edit everything. Show how many tasks are due this week in a widget." },
-  { label: "Request desk", icon: "list", gives: "Requests and who has them",
+  { label: "Request desk", icon: "list", picture: "desk", gives: "Requests and who has them",
     text: "A request desk my team can use together. Keep each request with who asked, what they need, how urgent it is, who is on it, its status and a due date. Show open requests with the most urgent first, a view of mine, search and filters by person or status, and open one to edit it and add notes. Keep finished requests on their own page, and remind me when one is due." },
-  { label: "Team leave", icon: "cal", gives: "Who is away and when",
+  { label: "Team leave", icon: "cal", picture: "leave", gives: "Who is away and when",
     text: "A team leave calendar we keep up to date together. Keep each person with their days for the year, and each time off with its dates and whether it is agreed. Show who is away this week, a month calendar, and a page for each person with the days they have left. Let me filter by person and edit or remove a booking, and show who is away today in a widget." },
-  { label: "Meeting follow-ups", icon: "check", gives: "Who does what by when",
+  { label: "Meeting follow-ups", icon: "check", picture: "follow", gives: "Who does what by when",
     text: "A place for meeting follow-ups. Keep each meeting with its date, people and notes, and what was agreed with who does it and by when. Show everything still open across all meetings with late ones first, and a page for each meeting. Let me search the notes, edit a follow-up and tick it off, and remind me on the day one is due." },
-  { label: "Customer list", icon: "users", gives: "Contacts and next steps",
+  { label: "Customer list", icon: "users", picture: "customers", gives: "Contacts and next steps",
     text: "A customer list for the people I work with. Keep each customer with their company, contact details, stage and the date to contact them next. Give me a list I can search and filter by stage, a page for each customer with dated notes I can add to and edit, and a view of who to contact this week. Remind me on the day of each contact." },
-  { label: "Decision log", icon: "book", gives: "Decisions and reasons",
+  { label: "Decision log", icon: "book", picture: "decisions", gives: "Decisions and reasons",
     text: "A decision log for my work. Keep each decision with its date, topic, reason, the options I looked at, who decided and its status. Show the newest first, let me search every word and filter by topic or status, and open one to read or edit it. Let me set a date to look at a decision again, show the ones that are due, and remind me on that day." },
 ];
 

@@ -17,7 +17,7 @@ A new person is inside a working Mini, with every built-in app installed and a m
 | Join my organisation | `welcome` → `account` → `managed` → `engine` → `apps` → `model` → `done` | 7 |
 | Set up a team portal | `welcome` → `portal` → `account` → `managed` → `engine` → `apps` → `model` → `done` | 8 |
 
-> **Current Welcome screen.** The shipped Welcome shows two buttons: **Quick start** (the primary action, and what Enter runs) and **Get started**, which opens the guided steps below. The bento description that follows is the earlier design.
+> **Current look (D153, 2026-12-24).** Every step has its choices on the left and a drawing of Mini's window on the right (`Preview.tsx`, `stage.css`); below 820 px the drawing is a band above the words. Welcome lists the three ways to use Mini as plain rows. The chosen row opens to show its buttons: for `For me`, **Quick start** (the primary action, and what Enter runs) and **Get started**, which opens the guided steps below. The bento description that follows is the earlier design.
 
 Welcome is a three-card bento radio group (`For me` is the large lead card). When `For me` is selected the card expands in place with a workspace name field, pre-filled `Personal`, and two actions:
 

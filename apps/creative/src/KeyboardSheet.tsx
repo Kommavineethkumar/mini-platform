@@ -3,7 +3,7 @@
 import { Fragment } from "preact";
 import { useEffect } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
-import { isHelpKey, shortcutsFor, type ShortcutGroup } from "./shortcuts";
+import { isHelpKey, keyLabel, shortcutsFor, type ShortcutGroup } from "./shortcuts";
 
 export const SHORTCUTS_TITLE = "Keyboard shortcuts";
 
@@ -20,7 +20,7 @@ export function KeyboardSheet({ groups, readonly = false, onClose }: { groups: r
               {g.rows.map((r) => (
                 <div key={`${r.keys.join("+")}-${r.what}`} class="keys-row">
                   <dt>{r.keys.map((k, i) => (
-                    <Fragment key={k}>{i > 0 && " "}<kbd class="kbd">{k}</kbd></Fragment>
+                    <Fragment key={k}>{i > 0 && " "}<kbd class="kbd">{keyLabel(k)}</kbd></Fragment>
                   ))}</dt>
                   <dd>{r.what}</dd>
                 </div>

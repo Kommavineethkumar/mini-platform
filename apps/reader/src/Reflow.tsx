@@ -1,10 +1,16 @@
 // The reflow reading view: the document model rendered as a single readable column that fits any width, with the
 // person's text size and line height. Pure Preact elements (PDF text is never parsed as markup). It is a real
 // <article> with headings, lists and tables, so a screen reader gets the document's structure, not a pile of canvases.
-import type { ComponentChildren, JSX } from "preact";
+import { Fragment, type ComponentChildren, type JSX } from "preact";
+import { Button } from "@mini/kit";
 import { memo } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { TermSpans } from "./labs/TermSpans";
+import { Marker } from "./reviewMarks/Marker";
+import type { NoteMark } from "./reviewMarks/marks";
+import { noteRanges, NoteSpans } from "./reviewMarks/NoteSpans";
+import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
+import type { TableBlock } from "./labs/useTables";
 import type { TermIndex, TermUse } from "./labs/terms";
 import { normalizeText, type Block, type ReadingModel, type Span } from "./reading/model";
 import { fold } from "./reading/queries";
@@ -47,27 +53,39 @@ export function Spans({ spans, query }: { spans: Span[]; query?: string }): JSX.
 
 const HEADING = { 1: "h2", 2: "h3", 3: "h4" } as const;
 
-/** A run of text with find's matches marked, or else (Terms explained) its terms' first uses. */
-const Run = ({ spans, query, uses }: { spans: Span[]; query: string; uses?: TermUse[] }) => (!query && uses?.length ? <TermSpans spans={spans} uses={uses} /> : <Spans spans={spans} query={query} />);
+/** The review notes on a block (Labs), and the one looked at. */
+interface BlockNotes { marks: readonly NoteMark[]; current: string | null }
 
-function BlockView({ block, query, lit, uses }: { block: Block; query: string; lit?: boolean; uses?: TermUse[][] }): JSX.Element | null {
-  const common = { "data-block-id": block.id, "data-lit": lit ? "" : undefined };
+/** A run of text with find's matches marked, or else (Terms explained) its terms' first uses, or else the passages with
+ *  review notes underlined. */
+function Run({ spans, query, uses, notes }: { spans: Span[]; query: string; uses?: TermUse[]; notes?: BlockNotes }) {
+  if (!query && uses?.length) return <TermSpans spans={spans} uses={uses} />;
+  const ranges = !query && notes ? noteRanges(spans, notes.marks, notes.current) : [];
+  return ranges.length ? <NoteSpans spans={spans} ranges={ranges} /> : <Spans spans={spans} query={query} />;
+}
+
+function BlockView({ block, query, lit, uses, notes, onTable }: { block: Block; query: string; lit?: boolean; notes?: BlockNotes; uses?: TermUse[][]; onTable?: (b: TableBlock) => void }): JSX.Element | null {
+  const common = { "data-block-id": block.id, "data-lit": lit ? "" : undefined,
+    // A line beside the block, for what cannot be underlined (code, a table, or words that Find or a term marks already).
+    "data-noted": notes ? (notes.marks.some((m) => m.key === notes.current) ? "current" : "") : undefined };
   switch (block.type) {
     case "heading": {
       const Tag = HEADING[block.level];
-      return <Tag class={`rh rh${block.level}`} {...common} style={{ fontSize: `${block.scale}em` }}><Spans spans={block.spans} query={query} /></Tag>;
+      return <Tag class={`rh rh${block.level}`} {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} notes={notes} /></Tag>;
     }
-    case "paragraph": return <p {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} /></p>;
-    case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} /></p>;
-    case "quote": return <blockquote {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} /></blockquote>;
+    case "paragraph": return <p {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} /></p>;
+    case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} /></p>;
+    case "quote": return <blockquote {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} /></blockquote>;
     case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}><Spans spans={[{ t: block.text }]} query={query} /></div>;
     case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
-      return <Tag {...common}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} /></li>)}</Tag>;
+      return <Tag {...common}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} /></li>)}</Tag>;
     }
-    case "table":
-      return <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
+    case "table": {
+      const table = <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
+      return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="grid" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
+    }
   }
 }
 
@@ -82,19 +100,32 @@ export interface ReflowProps {
   lit?: string | null;
   /** Terms explained: marks the first use of each defined term on a page. */
   terms?: TermIndex | null;
+  /** Copy a table as cells: puts a button under each table. */
+  onTable?: (b: TableBlock) => void;
+  /** Review notes on the page (Labs): the passages with comments, and their markers. */
+  notes?: ReviewMarks | null;
 }
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null }) {
+const Markers = ({ marks, current, onPick }: { marks: readonly NoteMark[]; current: string | null; onPick: ReviewMarks["pick"] }) => (
+  <div class="note-side">{marks.map((m) => <Marker key={m.key} mark={m} current={m.key === current} onPick={onPick} />)}</div>
+);
+
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick }: { notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
   const first = terms?.first(page);
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
       <div class="pagemark" aria-hidden="true">Page {page.label}</div>
-      {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} lit={b.id === lit} uses={first?.get(b.id)} />)}
+      {notes && notes.top.length > 0 && onPick && <Markers marks={notes.top} current={current} onPick={onPick} />}
+      {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => {
+        const marks = notes?.blocks.get(b.id);
+        const block = <BlockView key={b.id} block={b} query={query} lit={b.id === lit} uses={first?.get(b.id)} notes={marks && { marks, current }} onTable={onTable} />;
+        return marks && onPick ? <Fragment key={b.id}><Markers marks={marks} current={current} onPick={onPick} />{block}</Fragment> : block;
+      })}
     </section>
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
@@ -102,7 +133,8 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page, i) => (
-        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} />
+        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}
+          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} />
       ))}
     </article>
   );

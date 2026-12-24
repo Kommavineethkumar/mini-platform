@@ -16,6 +16,8 @@ export interface NotesPanelProps {
   notes: string;
   /** What the whole deck comes to (`deckWords`). */
   deck: string;
+  /** Whether any slide has notes, so there is something to copy. */
+  copyable: boolean;
   readOnly: boolean;
   /** Keep these notes for `frame`: the owner writes one undo step, or nothing when they are unchanged. */
   onSave(frame: string, text: string): void;
@@ -25,7 +27,7 @@ export interface NotesPanelProps {
   ask: number;
 }
 
-export function NotesPanel({ frame, frameName, notes, deck, readOnly, onSave, onCopy, onClose, ask }: NotesPanelProps) {
+export function NotesPanel({ frame, frameName, notes, deck, copyable, readOnly, onSave, onCopy, onClose, ask }: NotesPanelProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   // What is typed, for the slide it was typed for: a teammate's change to the notes shows only while this person is
   // not mid-sentence in them.
@@ -73,7 +75,7 @@ export function NotesPanel({ frame, frameName, notes, deck, readOnly, onSave, on
       ) : <p class="notes-panel-empty">Select a frame to write what to say over it.</p>}
       <footer class="notes-panel-foot">
         <span id="canvas-notes-said" class="notes-panel-said" role="status">{frame ? (said ? `${aboutWords(said).replace(/^a/, "A")} to say` : "No notes yet") : deck}</span>
-        <button type="button" class="notes-panel-copy" title="Copy every slide's notes, in order" onClick={onCopy}>Copy all</button>
+        <button type="button" class="notes-panel-copy" disabled={!copyable && !draft.text.trim()} title={copyable || draft.text.trim() ? "Copy every slide's notes, in order" : "No slide has notes to copy yet"} onClick={onCopy}>Copy all</button>
       </footer>
       {frame && <p class="notes-panel-deck">{deck}</p>}
     </aside>

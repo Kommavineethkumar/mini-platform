@@ -56,9 +56,9 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
           <span data-backdrop-mark aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 1, padding: "10px 16px", borderRadius: "var(--r-md)", background: p.raised, color: p.ink, fontWeight: 650 }}>{pack.name}</span>{/* style-ok: preview label drawn over the canvas */}
         </div>
         <div style={row}><span>Particles</span>
-          <Segmented<BackdropParticles> label="Particles" value={spec.particles} onChange={(v) => set({ particles: v })} items={BACKDROP_PARTICLES.map((v) => ({ value: v, label: PARTICLE_LABEL[v] }))} /></div>
+          <Segmented<BackdropParticles> kind="choice" label="Particles" value={spec.particles} onChange={(v) => set({ particles: v })} items={BACKDROP_PARTICLES.map((v) => ({ value: v, label: PARTICLE_LABEL[v] }))} /></div>
         <div style={row}><span>Movement</span>
-          <Segmented<BackdropFlow> label="Movement" value={spec.flow} onChange={(v) => set({ flow: v })} items={BACKDROP_FLOWS.map((v) => ({ value: v, label: FLOW_LABEL[v] }))} /></div>
+          <Segmented<BackdropFlow> kind="choice" label="Movement" value={spec.flow} onChange={(v) => set({ flow: v })} items={BACKDROP_FLOWS.map((v) => ({ value: v, label: FLOW_LABEL[v] }))} /></div>
         <div style={row}><span>Light from</span>
           <Select<BackdropLight> ariaLabel="Light from" width={180} value={spec.light} onChange={(v) => set({ light: v })} options={BACKDROP_LIGHTS.map((v) => ({ value: v, label: LIGHT_LABEL[v] }))} /></div>
         {SLIDERS.map((s) => {
@@ -72,7 +72,7 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
           );
         })}
         <div style={row}><span>Move away from the pointer</span>
-          <Segmented<"pointer" | "none"> label="Move away from the pointer" value={spec.react} onChange={(v) => set({ react: v })} items={[{ value: "pointer", label: "On" }, { value: "none", label: "Off" }]} /></div>
+          <Segmented<"pointer" | "none"> kind="choice" label="Move away from the pointer" value={spec.react} onChange={(v) => set({ react: v })} items={[{ value: "pointer", label: "On" }, { value: "none", label: "Off" }]} /></div>
         {(["glow", "particle"] as const).map((k) => {
           const given = draft.colors?.[mode]?.[k];
           const shown = k === "glow" ? spec.glowColor : spec.particleColor;

@@ -2,11 +2,12 @@
 // Narrow pane (PTL-46, under 640 px): the side nav becomes a drill-down: the list of nav items with a › on each row;
 // opening one shows it full width under a bar with a Back button that returns to the list. Admin is one row there that
 // drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
-import { Field, Icon, Kbd, ListRow } from "@mini/kit";
+import { Field, Icon, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NavId, NavItem } from "./nav";
 import { findPages, type FindHit } from "./navFind";
+import { SlashHint, useHasPageSearch } from "./pageSearch";
 import type { SectionId } from "./perms";
 
 export interface NarrowItem { id: NavId; label: string; icon: string }
@@ -60,6 +61,27 @@ export function NarrowSectionBar({ title, onBack, children }: { title: string; o
       {children}
     </header>
   );
+}
+
+/** Moving between the list and a page replaces the control that was pressed, so focus goes on with the person: into the
+ *  list, on the row they came from (the open page, or Admin), and into a page, on its Back button. Left alone when
+ *  something else has focus, or when nothing of the drill-down had it. `level` is what the pane shows; null when wide. */
+export function useDrillFocus(level: "page" | "list" | "admin" | null): void {
+  const was = useRef(level);
+  const had = useRef(false);
+  // Read before the change is drawn: whether the control about to go has focus.
+  if (was.current !== level && typeof document !== "undefined") had.current = !!document.activeElement?.closest(".portal-topbar, .portal-drill");
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = level;
+    if (from === level || !from || !level || !had.current) return;
+    had.current = false;
+    const a = document.activeElement;
+    if ((a && a !== document.body) || !document.hasFocus()) return;
+    const rows = [...document.querySelectorAll<HTMLElement>(".portal-drill .portal-drill-list button")];
+    const row = level === "list" && from === "admin" ? rows[rows.length - 1] : rows.find((r) => r.matches("[aria-current]")) ?? rows[0];
+    (level === "page" ? document.querySelector<HTMLElement>(".portal-drill-back") : row)?.focus();
+  }, [level]);
 }
 
 const rowStyle = (on: boolean) => ({
@@ -116,16 +138,9 @@ export function markMatch(label: string, query: string): ComponentChildren {
   return <>{label.slice(0, at)}<mark class="portal-find-hit">{label.slice(at, at + q.length)}</mark>{label.slice(at + q.length)}</>;
 }
 
-/** True when a key press lands where typing goes (a field, an editable area), so a bare-key shortcut must leave it alone. */
-export function typingIn(t: EventTarget | null): boolean {
-  const el = t as HTMLElement | null;
-  if (!el || typeof el.tagName !== "string") return false;
-  return el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true;
-}
-
 /** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Up and Down walk
  *  the rows, Esc clears.
- *  "/" anywhere outside a text field or a dialog jumps to the field; the key hint shows while it is empty. */
+ *  "/" comes here from a page without a search of its own (pageSearch.tsx); the key hint shows then, while it is empty. */
 export function FindPage({ items, groupLabel, onOpen }: {
   items: readonly NavItem[]; groupLabel: (g: NavItem["group"]) => string; onOpen: (section: SectionId) => void;
 }) {
@@ -134,20 +149,7 @@ export function FindPage({ items, groupLabel, onOpen }: {
   const hits = useMemo(() => findPages(items, q, groupLabel), [items, q, groupLabel]);
   const asked = q.trim() !== "";
   const open = (h: FindHit) => { setQ(""); onOpen(h.section); };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typingIn(e.target)) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('[role="dialog"], [role="alertdialog"], dialog')) return;
-      const input = box.current?.querySelector<HTMLInputElement>("input");
-      if (!input || input.closest("[hidden]")) return;
-      e.preventDefault();
-      input.focus();
-      input.select();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  const elsewhere = useHasPageSearch();
   return (
     <search ref={box} class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
       onKeyDown={(e) => {
@@ -162,7 +164,7 @@ export function FindPage({ items, groupLabel, onOpen }: {
         stops[next].focus();
       }}>
       <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }}
-        trailing={q ? undefined : <span class="portal-find-key" aria-hidden="true" title="Press / to find a page"><Kbd>/</Kbd></span>} />
+        trailing={q || elsewhere ? undefined : <SlashHint what="find a page" />} />
       {asked && (hits.length ? (<>
         <p class="muted" style={{ margin: 0, padding: "var(--sp-1) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{hits.length > 1 ? `${hits.length} pages found, Enter opens the first` : "1 page found, Enter opens it"}</p>
         <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>

@@ -23,15 +23,15 @@
   color: var(--ink, inherit);
   text-wrap: balance;
 }
-.term .chatview .md h3 { font-size: 1.25em; }
-.term .chatview .md h4 { font-size: 1.12em; }
-.term .chatview .md h5 { font-size: 1em; }
-.term .chatview .md h6 { font-size: 1em; color: var(--ink2, inherit); }
+.term .chatview .md h3 { font-size: 125%; }
+.term .chatview .md h4 { font-size: 112%; }
+.term .chatview .md h5 { font-size: 100%; }
+.term .chatview .md h6 { font-size: 100%; color: var(--ink2, inherit); }
 
 .term .chatview .md ul,
 .term .chatview .md ol {
   margin: 0 0 var(--sp-3, 12px);
-  padding-left: 1.5em;
+  padding-left: var(--sp-5);
 }
 .term .chatview .md li { margin: var(--sp-1, 4px) 0; }
 .term .chatview .md li > ul,
@@ -56,8 +56,8 @@
 
 .term .chatview .md code {
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 0.9em;
-  padding: 0.1em 0.35em;
+  font-size: 90%;
+  padding: 1px var(--sp-1);
   border-radius: calc(var(--r-md, 8px) / 2);
   background: var(--fill2, rgba(127, 127, 127, 0.14));
 }
@@ -95,7 +95,7 @@
   display: block;
   margin-bottom: var(--sp-2, 8px);
   color: var(--ink2, inherit);
-  font-size: 0.85em;
+  font-size: 85%;
   user-select: none;
 }
 
@@ -107,6 +107,11 @@
 }
 .term .chatview .md blockquote > :first-child { margin-top: 0; }
 .term .chatview .md blockquote > :last-child { margin-bottom: 0; }
+
+/* A reply that ends in code or a table ends there: their own space under them outweighed the rule at the top. */
+.term .chatview .md > .md-codewrap:last-child > .md-code,
+.term .chatview .md blockquote > .md-codewrap:last-child > .md-code,
+.term .chatview .md > .md-tablewrap:last-child { margin-bottom: 0; }
 
 .term .chatview .md hr {
   margin: calc(var(--sp-3, 12px) * 1.5) 0;
@@ -150,7 +155,7 @@
 .term .chatview .md a:focus-visible {
   outline: 2px solid var(--focus-ring, currentColor);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: var(--r-2xs);
 }
 
 .term .chatview .md del { color: var(--ink2, inherit); }

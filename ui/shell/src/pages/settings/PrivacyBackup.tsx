@@ -53,7 +53,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
       footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !!problem} onClick={() => void go()}>{act.busy ? "Working…" : "Make backup"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-        <Segmented<SecretKind> label="Seal the backup with" value={kind} onChange={setKind} items={[{ value: "passphrase", label: "A passphrase" }, { value: "recovery", label: "My recovery key" }]} />
+        <Segmented<SecretKind> kind="choice" label="Seal the backup with" value={kind} onChange={setKind} items={[{ value: "passphrase", label: "A passphrase" }, { value: "recovery", label: "My recovery key" }]} />
         {kind === "passphrase" ? (
           <>
             <Field label="Backup passphrase" type="password" value={p} onInput={setP} autoFocus />

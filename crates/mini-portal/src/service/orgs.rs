@@ -1349,7 +1349,8 @@ pub fn scope_members(
         Perm::ViewProject
     };
     perm::require(tx, user, view, &target)?;
-    Ok(json!({"members": tx.scope_members(scope, id)?}))
+    let kind = if scope == MemberScope::Workspace { ScopeKind::Workspace } else { ScopeKind::Project };
+    Ok(json!({"members": tx.scope_members(scope, id)?, "mayShareAlone": perm::may_share_alone(tx, user, kind, id)?}))
 }
 
 /// A workspace or project whose members are being changed, after checking the caller may change them.

@@ -563,13 +563,13 @@ describe("5 · Command palette and shortcuts", () => {
     expect(labels()).toEqual([]);
     expect(dlg.textContent).toContain("Nothing matches “zzzz”.");
     await type(box, "switch");
-    expect(labels().slice(0, 6)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels().slice(0, 5)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Plan", "Switch to Review"]);
     await type(box, "interaction");
-    expect(labels()).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels()).toEqual(["Switch to Plan", "Switch to Review"]);
     await key(box, "ArrowDown");
-    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Plan");
+    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Review");
     await key(box, "Enter");
-    expect(c.state.interactionMode).toBe("plan");
+    expect(c.state.interactionMode).toBe("review");
     expect(c.state.paletteOpen).toBe(false);
     expect(root.querySelector(".ag-palette")).toBeNull();
   });
@@ -595,7 +595,6 @@ describe("5 · Command palette and shortcuts", () => {
     await type(box, "interaction");
     const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review")) as HTMLButtonElement;
     await act(() => {
-      fire("ArrowDown");
       fire("ArrowDown", true);
       fire("Enter", true);
       fire("Enter");
@@ -766,8 +765,8 @@ describe("6 · Inspector", () => {
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
-    expect(body.textContent).toContain("Act · ask");
-    await click(btn("Open trace", body));
+    expect(body.textContent).toContain("Mode" + "Work");
+    await click(btn("See steps", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
     expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
@@ -994,7 +993,7 @@ describe("6 · Inspector", () => {
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
     expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Changes", "Files", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
-    await click(btn("Open Bot Studio", root));
+    await click(btn("Open bot settings", root));
     expect(c.state.studioOpen).toBe(true);
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     await act(() => { c.toggleInspector(false); render(<Inspector c={c} s={c.state} />, root); });
@@ -1124,7 +1123,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running"]); // nothing needs you and nothing is unread
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
@@ -1134,7 +1133,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await click(btn("Running", bar));
     expect(titles()).toEqual(["Long task"]);
     expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
-    await click(btn("Unread", bar));
+    // One chosen earlier stays while it is chosen, though nothing passes it any more.
+    await act(async () => { c.setChatFilter("unread"); });
+    expect(pressed()).toEqual(["Unread"]);
     expect(titles()).toEqual([]);
     expect(root.querySelector(".ag-list")!.textContent).toContain("Nothing unread.");
     await click(btn("Show all chats", root));
@@ -1229,7 +1230,7 @@ describe("8 · Tasks and the side panel", () => {
     await settle(20);
     expect(open).toHaveBeenCalledExactlyOnceWith(bot.id, expect.any(Function));
     expect(onOpenChat).toHaveBeenCalled();
-    expect(btn("Trace", row)).toBeTruthy();
+    expect(btn("See steps", row)).toBeTruthy();
   });
 
   it("the panel's switcher shows the mode, moves with Home and End, and opens the full view", async () => {

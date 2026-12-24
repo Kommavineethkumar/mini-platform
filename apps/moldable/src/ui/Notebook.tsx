@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Empty, Spinner } from "@mini/kit";
-import { findPage, newPage, type Page } from "../core/notebook";
+import { findPage, newPage, untitled, type Page } from "../core/notebook";
 import { PageBook } from "../pageBook";
 import type { SurfaceProps } from "../services";
+import { useFocusAfter } from "./hooks";
 import { useNav } from "./nav";
 import { NotebookPage } from "./NotebookPage";
 import { PageList } from "./PageList";
+import { Panel } from "./Panel";
 import "./surfaces.css";
 
 /** The page asked for. `id` null: none, the person closed it. `chosen`: the person picked, made or edited it in this view. */
@@ -19,6 +21,9 @@ export function Notebook(p: SurfaceProps) {
   const [missing, setMissing] = useState<string>();
   const [markdown, setMarkdown] = useState("");
   const root = useRef<HTMLDivElement>(null);
+  const focusAfter = useFocusAfter();
+  const asked = useRef<HTMLElement | null>(null);
+  const titleField = () => root.current?.querySelector<HTMLElement>(".sf-page .sf-toolbar input");
   const [book] = useState(() => new PageBook(store, setPages));
   const loaded = useRef<Promise<void>>();
   /** The page on screen, as its row was last told. */
@@ -32,7 +37,7 @@ export function Notebook(p: SurfaceProps) {
   useEffect(() => {
     const unfollow = onStored?.((key) => book.changed(key));
     loaded.current = load();
-    const detach = openPages?.attach({ flush: () => book.flush(), closePage: (id) => { if (shown.current === id) setPick({ id: null, chosen: false }); } });
+    const detach = openPages?.attach("page", { flush: () => book.flush(), close: (id) => { if (shown.current === id) setPick({ id: null, chosen: false }); } });
     return () => { unfollow?.(); detach?.(); void book.flush(); };
   }, []);
   useNav("notebook", (r) => {
@@ -47,10 +52,10 @@ export function Notebook(p: SurfaceProps) {
   // The page's row in Mini's sidebar follows what is shown here, and goes when the page is deleted, here or in another view.
   useEffect(() => {
     if (!pages || !pick) return;
-    if (shown.current && !pages.some((x) => x.id === shown.current)) openPages?.forget(shown.current);
+    if (shown.current && !pages.some((x) => x.id === shown.current)) openPages?.forgetPage(shown.current);
     shown.current = page?.id;
     if (openPages) openPages.last = page?.id ?? pick.id;
-    openPages?.show(page ?? null, chosen);
+    openPages?.showPage(page ?? null, chosen);
   }, [pages, page, chosen, pick]);
 
   if (!pages || !pick) return <div class="sf sf-center"><Spinner /></div>;
@@ -69,33 +74,36 @@ export function Notebook(p: SurfaceProps) {
   };
   const openTitle = (title: string) => {
     const found = findPage(pages, title);
-    if (found) select(found.id); else setMissing(title);
+    if (found) { select(found.id); focusAfter(titleField); return; }
+    // The link that asked: "Not now" gives the keyboard back to it.
+    asked.current = document.activeElement as HTMLElement | null;
+    setMissing(title);
   };
 
   if (!pages.length) {
     return (
       <div class="sf sf-center">
         <Empty icon="book" title="No pages yet. Create one or load the sample."
-          action={<><Button kind="primary" icon="plus" onClick={() => add(newPage("Untitled"))}>New page</Button><Button onClick={async () => { await loadSample(); await load(); }}>Load sample notebook</Button></>} />
+          action={<><Button kind="primary" icon="plus" onClick={() => add(newPage(untitled(pages)))}>New page</Button><Button onClick={async () => { await loadSample(); await load(); }}>Load sample notebook</Button></>} />
       </div>
     );
   }
   return (
     <div ref={root} class="sf sf-nb">
-      <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage("Untitled"))} />
-      <main class="sf-main">
+      <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage(untitled(pages)))} />
+      <Panel id={page?.id}>
         {missing && (
           <Banner tone="warn" layout="bleed" role="alert" action={<>
             <Button size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
-            <Button size="sm" onClick={() => setMissing(undefined)}>Not now</Button>
+            <Button size="sm" onClick={() => { focusAfter(() => (asked.current?.isConnected ? asked.current : titleField())); setMissing(undefined); }}>Not now</Button>
           </>}>Page '{missing}' does not exist. Create it?</Banner>
         )}
         {!page && <div class="sf-center"><Empty icon="book" title="No page open. Choose one from the list, or make a new one." /></div>}
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} markdown={markdown} onMarkdown={setMarkdown} onChange={change}
-            onOpenTitle={openTitle} onOpenPage={select} onImport={add} onDelete={() => remove(page)} />
+            onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }} onAdd={add} onDelete={() => remove(page)} />
         )}
-      </main>
+      </Panel>
     </div>
   );
 }

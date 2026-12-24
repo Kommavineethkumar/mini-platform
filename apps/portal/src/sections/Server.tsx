@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table, textPx } from "@mini/kit";
+import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
+import { Reveal } from "../moves";
 import { PortalSettings } from "./PortalSettings";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
@@ -166,8 +167,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
     }
   };
   return <section aria-label="Record restore receipt">
+    <Reveal shows={opened ? "form" : notice ?? "closed"}>
     {notice && <p role="status">{notice}</p>}
-    {error && !recordedInHealth && <p role="alert">{error}</p>}
+    <Reveal shows={error && !recordedInHealth ? error : ""}>{error && !recordedInHealth && <p role="alert">{error}</p>}</Reveal>
     {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing || waitingForNewReport} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
       <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
       <label>Restore receipt JSON
@@ -176,7 +178,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
       </label>
       <Button size="sm" disabled={!text.trim() || saving} onClick={preview}>Preview receipt</Button>
       <Button size="sm" kind="ghost" disabled={saving} onClick={() => { if (!inFlight.current) { reset(); setOpened(false); } }}>Cancel receipt</Button>
-      {review && <section aria-label="Restore receipt preview">
+      <Reveal shows={review ? "review" : ""}>{review && <section aria-label="Restore receipt preview">
         <p>{review.outcome === "passed" ? "Passed" : "Failed"} on {new Date(review.checkedAt).toLocaleString()}</p>
         <p>Backup: <code>{review.backupId}</code></p>
         <p style={{ overflowWrap: "anywhere" }}>Backup digest: <code>{review.contentSha256}</code></p>
@@ -187,8 +189,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
           : (stale || waitingForNewReport) && <p role="status">Refresh health to check the current backup before recording.</p>}
         {recordedInHealth && <p role="status">Portal reports this exact restore receipt was recorded.</p>}
         <Button disabled={!!wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
-      </section>}
+      </section>}</Reveal>
     </>}
+    </Reveal>
   </section>;
 }
 
@@ -268,7 +271,7 @@ function Health({ account }: { account: string }) {
       </div>
       {error && <div role="alert">{error}</div>}
       {!report && loading && <LoadingRows rows={4} />}
-      {report && <Table rows={report.components} columns={[
+      {report && <Table label="Parts of this server" rows={report.components} columns={[
         { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
         { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
           ? <Pill kind="warn" dot>Out of date</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{healthWords(c.status)}</Pill> },
@@ -316,11 +319,11 @@ function DiagnosticExport({ account }: { account: string }) {
     } finally { exporting.current = false; if (current()) setBusy(false); }
   };
   return <div>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-      <div style={{ fontWeight: 650, fontSize: textPx(13.5) }}>Service health</div>
-      <Button disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
+    <div class="adm-sub-head">
+      <div class="adm-sub-title">Diagnostic report</div>
+      <Button size="sm" disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
     </div>
-    {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+    <Reveal shows={status?.message ?? ""}>{status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}</Reveal>
   </div>;
 }
 
@@ -371,11 +374,11 @@ export function VersionBlock() {
     }
   };
   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-    <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>
-    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+    <div class="adm-sub-title">Block a package version</div>
+    <div class="adm-block-fields">
       <Field label="Package" value={pkg} onInput={(value) => editDraft("pkg", value)} placeholder="com.example.app" mono disabled={busy} />
       <Field label="Version" value={version} onInput={(value) => editDraft("version", value)} placeholder="1.0.0" mono disabled={busy} />
-      <Field label="Reason" value={note} onInput={(value) => editDraft("note", value)} placeholder="Optional, kept in the activity log" disabled={busy} />
+      <Field label="Reason (optional)" value={note} onInput={(value) => editDraft("note", value)} placeholder="Kept in the activity log" disabled={busy} />
     </div>
     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
       <Button kind="danger" disabled={!ready || busy} onClick={() => void act(true)}>Block version</Button>
@@ -400,12 +403,12 @@ export function PrivateCatalog({ status, email, check }: { status?: BundleStatus
   const imported = Object.keys(status?.origins ?? {}).length;
   return <section aria-label="Private catalog" class="pt-bundle">
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
-      <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Private catalog</div>
+      <div class="adm-sub-title">Private catalog</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
         {check && <Button size="sm" disabled={check.loading} onClick={check.retry}>
           {check.loading ? "Checking bundle status…" : "Check bundle status"}
         </Button>}
-        {(!check || check.canImport) && <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>}
+        {(!check || check.canImport) && <Button size="sm" onClick={() => setOpen(true)}>Import signed bundle…</Button>}
       </div>
     </div>
     {check?.loading && <p role="status">Checking the last signed-bundle import…</p>}
@@ -471,7 +474,7 @@ function OrganisationDirectory({ account }: { account: string }) {
     {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
       <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
       orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
-      orgs.data && <Table rows={orgs.data} columns={[
+      orgs.data && <Table label="Organisations on this server" rows={orgs.data} columns={[
         { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
         { key: "s", title: "Short name", render: o => <span class="mono">{o.slug}</span> },
         { key: "m", title: "Members", width: 100, render: o => o.memberCount ?? o.members ?? "—" },
@@ -512,9 +515,11 @@ function OperatorServer({ session: s }: { session: Session }) {
       </Async>
       <OrganisationDirectory account={s.account} />
       <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
-        <DiagnosticExport account={s.account} />
-        <VersionBlock />
-        <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+        <div class="portal-fold-stack">
+          <DiagnosticExport account={s.account} />
+          <VersionBlock />
+          <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+        </div>
       </Fold>
     </Page>
   );

@@ -50,7 +50,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
         const l = labelOf(c, profiles.value);
         return (
           <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => { if (stillOffered(c)) onChose(c); }}
-            lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
+            lead={<Icon name={ICON[l.kind]} size={14} />} title={l.label} meta={i < 9 && choices.length > 1 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
       })}

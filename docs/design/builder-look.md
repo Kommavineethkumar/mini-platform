@@ -1,7 +1,6 @@
 # Quick style (Builder, Labs)
 
-**Switch:** Builder setting `labsLook`, also in Settings › Labs as "Quick style". Off by default. The no-code view
-(`labsNoCode`) brings it too.
+**Switch:** Builder setting `labsLook`, also in Settings › Labs as "Quick style". On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 

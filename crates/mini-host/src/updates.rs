@@ -8,7 +8,8 @@
 //!   only after it has been on offer for 12 hours, and never for packs with engines (big artifacts stay click-only).
 //! * **An update that adds a permission installs nothing until the review is accepted** (Chrome's rule).
 //! * A new version stays on probation for 24 hours with the old version kept on disk: if it fails to start (the host's own
-//!   check, or the shell reporting through `POST /apps/{id}/started`), the old version is restored with its grants.
+//!   check, or the shell reporting through `POST /apps/{id}/started`), the old version is restored with its grants. The person
+//!   can ask for the same thing in that time (`POST /apps/{id}/rollback`), and it is recorded as their choice.
 
 use crate::apps;
 use crate::state::{HostState, PendingReview, S};
@@ -464,7 +465,9 @@ fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[Installe
         v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
     }
     let failed = known.error(state, &pid).filter(|e| e["version"] == v["version"]);
-    v["updateError"] = failed.map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
+    // The person went back from this very version: still on offer, never by itself (`auto_tick`).
+    v["updateDeclined"] = json!(failed.as_ref().is_some_and(|e| !is_failure(e)));
+    v["updateError"] = failed.filter(is_failure).map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
     v
 }
 
@@ -505,6 +508,7 @@ fn offers_seen(entries: &[Value], seen: &Value) -> Vec<Value> {
                 "policy": e["updatePolicy"],
                 "pinned": e["pinned"],
                 "error": e["updateError"],
+                "declined": e["updateDeclined"],
                 "firstSeenAt": seen[pid]["at"],
             })
         })
@@ -689,12 +693,12 @@ async fn apply_rollout_rollbacks(state: &S, ctx: &Context, entries: &mut [Value]
                 serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|previous| previous.version == from && previous.id == id && previous.scope == app.scope && previous.source == source && previous.dir.is_dir()).unwrap_or(false)
             });
             let result = match rec {
-                Some(rec) => rollback_record(state, id, &app.scope, "the Portal rolled back the rollout", rec, Some(app)).map(|_| ()),
+                Some(rec) => rollback_record(state, id, &app.scope, Because::Portal, rec, Some(app)).map(|_| ()),
                 None => match recover_rollout_version(state, account, app, from).await {
                     Ok(rec) => {
                         let fresh = rec["fresh"].as_bool().unwrap_or(false);
                         let dir = serde_json::from_value::<InstalledApp>(rec["previous"].clone()).ok().map(|app| app.dir);
-                        let result = rollback_record(state, id, &app.scope, "the Portal rolled back the rollout", rec, Some(app)).map(|_| ());
+                        let result = rollback_record(state, id, &app.scope, Because::Portal, rec, Some(app)).map(|_| ());
                         if result.is_err() && fresh {
                             if let Some(dir) = dir { apps::remove_unused_dir(state, &dir); }
                         }
@@ -975,7 +979,7 @@ pub async fn update_now(
 // ---------------------------------------------------------------- the 12-hour auto-safe pass
 
 /// Apply every `auto-safe` update that is ready: on offer for 12 hours, adds no permission, not pinned away, not a pack with
-/// an engine, not a version that already failed. Returns the ids updated. `now` is a parameter so tests can move the clock.
+/// an engine, not a version that already failed or that the person rolled back. Returns the ids updated. `now` is a parameter so tests can move the clock.
 pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
     let Ok(ctx) = state.current_context() else { return Vec::new() };
     let Ok(entries) = prepared(state, &ctx, None, Want::Installed, CatalogFetch::Live).await else { return Vec::new() };
@@ -990,7 +994,7 @@ pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
         let ready = seen[&pid]["at"].as_i64().map(|at| now - at >= AUTO_SAFE_DELAY_MS).unwrap_or(false);
         let policy_ok = o["policy"]["value"] == json!("auto-safe");
         let no_new = o["permissionsAdded"].as_array().map(|a| a.is_empty()).unwrap_or(false);
-        let failed = o["error"].is_object();
+        let failed = o["error"].is_object() || o["declined"] == json!(true);
         let Ok(Some(app)) = apps::visible_app(state, &ctx, &pid) else { continue };
         let big = app.manifest.engine.is_some() || o["kind"] == json!("pack");
         if off || !(ready && policy_ok && no_new && !failed && !big) || app.source == "dev" {
@@ -1037,7 +1041,8 @@ fn history_push(state: &HostState, app_id: &str, entry: Value) {
     let _ = state.store.kv_set(HISTORY_NS, app_id, &Value::Array(list));
 }
 
-/// Newest first: `[{at, from, to, via: click|auto|review, result: updated|rolled-back, added: [id], error?}]`.
+/// Newest first: `[{at, from, to, via: click|auto|review, result: updated|failed|rolled-back, added: [id], error?, by?}]`. `by` is
+/// on a rolled-back line: who went back (`person`, `portal`, or `mini` when the new version failed to start).
 pub fn history(state: &HostState, app_id: &str) -> Vec<Value> {
     state.store.kv_get(HISTORY_NS, app_id).ok().flatten().and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
@@ -1057,6 +1062,30 @@ pub(crate) fn record_failure(state: &HostState, app_id: &str, version: &str, mes
 fn last_error(state: &HostState, app_id: &str) -> Option<Value> {
     kv_read(state, ERROR_NS, app_id).ok().flatten()
 }
+
+/// The person rolled this version back: kept beside the failed ones so `auto-safe` does not put it in again, but it is no
+/// failure, so nothing shows it as one ([`is_failure`]).
+fn note_declined(state: &HostState, app_id: &str, version: &str, message: &str) {
+    let _ = state.store.kv_set(ERROR_NS, app_id, &json!({ "version": version, "message": message, "at": now_ms(), "by": "person" }));
+}
+
+/// Whether a record in `ERROR_NS` is an update that did not work, rather than one the person rolled back.
+fn is_failure(e: &Value) -> bool {
+    e["by"] != json!("person")
+}
+
+/// Why the previous version is put back: it decides the words in the history and the activity log, and nothing else.
+#[derive(Clone, Copy)]
+enum Because<'a> {
+    /// The new version did not start.
+    Failed(&'a str),
+    /// The Portal rolled back the rollout.
+    Portal,
+    /// The person asked for it (`POST /apps/{id}/rollback`).
+    Person,
+}
+
+const PORTAL_REASON: &str = "the Portal rolled back the rollout";
 
 pub(crate) fn probation_key(app_id: &str, scope: &Scope) -> String {
     format!("{app_id}|{}", apps::scope_label(scope))
@@ -1236,10 +1265,10 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     let key = probation_key(app_id, scope);
     let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
     let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
-    rollback_locked(state, &failed, &key, &rec, reason)
+    rollback_locked(state, &failed, &key, &rec, Because::Failed(reason))
 }
 
-fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str, rec: Value, expected: Option<&InstalledApp>) -> MiniResult<InstalledApp> {
+fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, because: Because, rec: Value, expected: Option<&InstalledApp>) -> MiniResult<InstalledApp> {
     let lock = apps::app_lock(app_id);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "The app was removed before rollback."))?;
@@ -1248,11 +1277,11 @@ fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str,
             return Err(MiniError::new(ErrorCode::Conflict, "The app changed before rollback."));
         }
     }
-    rollback_locked(state, &failed, &probation_key(app_id, scope), &rec, reason)
+    rollback_locked(state, &failed, &probation_key(app_id, scope), &rec, because)
 }
 
 /// [`rollback`] of exactly `failed`, against the probation record `rec` read from `key`. The caller holds `apps::app_lock(&failed.id)`.
-fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, reason: &str) -> MiniResult<InstalledApp> {
+fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, because: Because) -> MiniResult<InstalledApp> {
     let (app_id, scope) = (failed.id.as_str(), &failed.scope);
     let mut prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
     prev.enabled = failed.enabled;
@@ -1383,14 +1412,29 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     if failed.dir != prev.dir {
         apps::remove_unused_dir(state, &failed.dir);
     }
-    let msg = if reason == "the Portal rolled back the rollout" {
-        format!("The Portal rolled back {} {to}, so {} is back.", prev.manifest.name, prev.version)
-    } else {
-        format!("{} {to} could not start ({reason}), so {} is back.", prev.manifest.name, prev.version)
+    let name = &prev.manifest.name;
+    // The person's own choice is no failure: no error is kept or announced, and the log names them.
+    let (by, error, msg) = match because {
+        Because::Failed(reason) => ("mini", Some(reason), format!("{name} {to} could not start ({reason}), so {} is back.", prev.version)),
+        Because::Portal => ("portal", Some(PORTAL_REASON), format!("The Portal rolled back {name} {to}, so {} is back.", prev.version)),
+        Because::Person => ("person", None, format!("You rolled back {name} {to}, so {} is back.", prev.version)),
     };
-    history_push(state, app_id, json!({ "at": now_ms(), "from": to, "to": prev.version, "via": rec["via"], "result": "rolled-back", "added": [], "error": reason }));
-    note_error(state, app_id, &to, &msg);
-    state.log(&Actor::System, Some(app_id), "app.update.rolledback", None, msg.clone(), "error", json!({ "from": to, "to": prev.version, "reason": reason }), None, None);
+    let mut line = json!({ "at": now_ms(), "from": to, "to": prev.version, "via": rec["via"], "result": "rolled-back", "added": [], "by": by });
+    let mut data = json!({ "from": to, "to": prev.version, "by": by });
+    let (actor, result) = match error {
+        Some(reason) => {
+            line["error"] = json!(reason);
+            data["reason"] = json!(reason);
+            note_error(state, app_id, &to, &msg);
+            (Actor::System, "error")
+        }
+        None => {
+            note_declined(state, app_id, &to, &msg);
+            (Actor::User, "ok")
+        }
+    };
+    history_push(state, app_id, line);
+    state.log(&actor, Some(app_id), "app.update.rolledback", None, msg, result, data, None, None);
     state.emit(Event::new("apps.changed", json!({ "appId": app_id, "change": "installed" })));
     Ok(prev)
 }
@@ -1412,8 +1456,36 @@ pub fn report_started(state: &HostState, app_id: &str, scope: &Scope, sha256: &s
         // An iframe handshake does not exercise the app's UI or worker, so keep the rollback window.
         return Ok(json!({ "probation": true, "kept": rec["to"] }));
     }
-    let prev = rollback_locked(state, &failed, &key, &rec, error.unwrap_or("it did not start"))?;
+    let prev = rollback_locked(state, &failed, &key, &rec, Because::Failed(error.unwrap_or("it did not start")))?;
     Ok(json!({ "probation": false, "rolledBack": true, "version": prev.version }))
+}
+
+/// The person asked for the version before (`POST /apps/{id}/rollback`): the same rollback a failed start does, of exactly the
+/// installation they were looking at and only while it is on probation, recorded as their choice.
+/// Blocks while it waits for the new version's terminals to exit: call it off the async runtime.
+pub fn rollback_by_person(state: &HostState, app_id: &str, scope: &Scope, sha256: &str, installed_at: i64) -> MiniResult<Value> {
+    let lock = apps::app_lock(app_id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let app = state.store.app_get(app_id, scope)?.ok_or_else(|| {
+        // The reason tells this from a host that has no such route (both are 404).
+        MiniError::not_found("That app is not installed.").with_detail(json!({ "reason": "not_installed" }))
+    })?;
+    if app.sha256 != sha256 || app.installed_at != installed_at {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{} changed since this page was read, so nothing was rolled back. Look at it again first.", app.manifest.name))
+            .with_detail(json!({ "reason": "changed", "version": app.version })));
+    }
+    let key = probation_key(app_id, scope);
+    let rec = state.store.kv_get(PROBATION_NS, &key)?.filter(|r| {
+        r["sha256"].as_str() == Some(sha256) && r["installedAt"].as_i64() == Some(installed_at)
+            // The sweep that ends probations runs now and then; a day is a day also before it has.
+            && now_ms() - r["at"].as_i64().unwrap_or(0) < PROBATION_MS
+    });
+    let Some(rec) = rec else {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("Mini no longer keeps a version of {} to go back to: it does so for 24 hours after an update.", app.manifest.name))
+            .with_detail(json!({ "reason": "no_probation", "version": app.version })));
+    };
+    let prev = rollback_locked(state, &app, &key, &rec, Because::Person)?;
+    Ok(json!({ "rolledBack": true, "from": app.version, "version": prev.version }))
 }
 
 // ---------------------------------------------------------------- per-app extras for GET /apps/{id}
@@ -1439,7 +1511,7 @@ pub fn app_extras(state: &HostState, ctx: &Context, app: &InstalledApp) -> Value
         "updatePolicy": effective_policy(state, &eff, &app.id).to_json(),
         "updateHistory": history(state, &app.id),
         "updatePinned": pin_of(&eff, &app.id),
-        "updateError": last_error(state, &app.id).filter(|e| e["version"] != json!(app.version)).map(|e| json!({ "message": e["message"], "at": e["at"], "version": e["version"] })),
+        "updateError": last_error(state, &app.id).filter(|e| is_failure(e) && e["version"] != json!(app.version)).map(|e| json!({ "message": e["message"], "at": e["at"], "version": e["version"] })),
     })
 }
 
@@ -1942,6 +2014,13 @@ mod tests {
         state.store.grant_insert(&grant).unwrap();
         on_updated(state, &prev, &current, std::slice::from_ref(&grant), std::slice::from_ref(&grant), &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None).unwrap();
         state.store.grants_delete_for_app("example", Some(&scope)).unwrap();
+        // A day is a day for the person's rollback too, also before the sweep has ended the probation.
+        let key = probation_key("example", &scope);
+        let mut late = state.store.kv_get(PROBATION_NS, &key).unwrap().unwrap();
+        late["at"] = json!(now_ms() - PROBATION_MS);
+        state.store.kv_set(PROBATION_NS, &key, &late).unwrap();
+        let refused = rollback_by_person(state, "example", &scope, &current.sha256, current.installed_at).unwrap_err();
+        assert_eq!((refused.code, refused.detail.unwrap()["reason"].clone()), (ErrorCode::Conflict, json!("no_probation")));
         let mut stale = current.clone();
         stale.version = "different".into();
         assert!(!state.store.app_rollback_if_unchanged(&stale, &prev, &[], &[], None).unwrap());
@@ -1951,7 +2030,7 @@ mod tests {
         assert!(old_dir.is_dir());
         assert_eq!(report_started(state, "example", &scope, &current.sha256, current.installed_at, false, None).unwrap()["probation"], false);
         let rec = rollout_records(state, &probation_key("example", &scope)).unwrap().remove(0);
-        let restored = rollback_record(state, "example", &scope, "the Portal rolled back the rollout", rec, Some(&current)).unwrap();
+        let restored = rollback_record(state, "example", &scope, Because::Portal, rec, Some(&current)).unwrap();
         assert_eq!(restored.version, "1");
         assert!(!restored.enabled);
         assert!(restored.required);

@@ -7,6 +7,9 @@ import { shortcutMatches } from "@mini/types/topbar";
 export const onMac = (): boolean => platformKind() === "mac";
 export const keyIs = (chord: string, e: KeyboardEvent): boolean => shortcutMatches(chord, e, onMac());
 
+/** An input method is choosing text with this press. WebKit ends one with a Return that only `keyCode` 229 gives away. */
+export const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
+
 /** What Escape closes first: the last layer that opened (the Actions menu, a form, a place) before the launcher itself. */
 export type Layers = (() => void)[];
 export const LayersContext = createContext<{ current: Layers }>({ current: [] });

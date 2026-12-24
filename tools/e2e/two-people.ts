@@ -1,0 +1,206 @@
+// Test-only: two or more people in one team workspace, with nothing pretended between them. One `mini portal`, one headless
+// Mini host for each person, and for each person the real SDK, joined to their host the way the shell joins an app's frame.
+// An app's own page can run on it (happy-dom), so a test can press a button as Asha and read what Ben's page then says.
+//
+//   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.checkin"], project: "Launch" });
+//   const asha = await t.of("Asha").mini("dev.mini.checkin");     // a `Mini`, ready, in the team's project
+//   const room = await asha.collab.room("replies");
+//   await t.end();
+//
+// Needs `pnpm build` (the packages in packages/.local) and a binary in MINI_E2E_BINARY:
+//   cargo build -p mini --no-default-features && MINI_E2E_BINARY=$PWD/target/debug/mini pnpm --filter @mini-app/checkin test
+// A test that uses this skips itself when that variable is missing. Profiles, ports and passwords are new for each run; nothing
+// secret is printed.
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { capabilitiesFor, collabScopeKey, effectiveRole, type CollabScope, type ContextsTree } from "../../sdk/types";
+import { createMini, type Mini } from "../../sdk/js/src/mini";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+type Person = string | { name: string; /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */ role?: "viewer" | "guest" | "member" | "admin"; /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */ window?: boolean };
+// biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
+type Json = any;
+
+const freePort = () => new Promise<number>((ok, no) => {
+  const s = createServer();
+  s.once("error", no);
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address() as { port: number }; s.close(() => ok(port)); });
+});
+/** Waits until `read` answers something true. An error while waiting goes into the message. */
+export async function until<T>(what: string, read: () => T | Promise<T>, ms = 15000): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    let value: T | undefined, problem = "";
+    try { value = await read(); } catch (e) { problem = `: ${(e as Error).message}`; }
+    if (value) return value as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}${problem}`);
+    await new Promise(r => setTimeout(r, 40));
+  }
+}
+/**
+ * `fetch` over plain HTTP. In happy-dom the global one is a browser's: it sends the test page's origin, which a host refuses,
+ * as it should. An app in Mini is served by its own host, so here the calls carry no origin instead.
+ */
+const plainFetch = (url: string, init: RequestInit = {}) => new Promise<Response>((ok, no) => {
+  const req = request(url, { method: init.method ?? "GET", headers: init.headers as Record<string, string> }, res => {
+    const parts: Buffer[] = [];
+    res.on("data", (d: Buffer) => parts.push(d));
+    res.on("error", no);
+    res.on("end", () => {
+      const status = res.statusCode ?? 500, empty = status === 204 || status === 304;
+      ok(new Response(empty ? null : new Uint8Array(Buffer.concat(parts)), { status, headers: { "content-type": String(res.headers["content-type"] ?? "application/json") } }));
+    });
+  });
+  req.on("error", no);
+  init.signal?.addEventListener("abort", () => req.destroy(new DOMException("Aborted", "AbortError")), { once: true });
+  if (init.body) req.write(init.body as string | Uint8Array);
+  req.end();
+});
+const json = async (method: string, url: string, token: string | null, body?: unknown, headers: Record<string, string> = {}): Promise<Json> => {
+  const r = await plainFetch(url, { method, headers: { ...headers, ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${new URL(url).pathname}: ${r.status} ${text.slice(0, 400)}`);
+  return text ? JSON.parse(text) : null;
+};
+
+export async function team({ people, apps, project }: { people: Person[]; apps: string[]; project?: string }) {
+  const binary = process.env.MINI_E2E_BINARY;
+  if (!binary) throw new Error("Set MINI_E2E_BINARY to a mini binary.");
+  const tmp = mkdtempSync(join(tmpdir(), "mini-two-people-"));
+  const procs: ChildProcess[] = [];
+  const mini = (args: string[], home: string, env: Record<string, string> = {}) => {
+    mkdirSync(home, { recursive: true });
+    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, ...env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+    const said = { text: "", p };
+    for (const s of [p.stdout, p.stderr]) s.on("data", d => { said.text += d; });
+    procs.push(p);
+    return said;
+  };
+  const stop = (p: ChildProcess) => new Promise<void>(done => {
+    if (p.exitCode !== null || p.signalCode) return done();
+    p.once("exit", () => done());
+    p.kill("SIGTERM");
+    setTimeout(() => p.kill("SIGKILL"), 4000).unref();
+  });
+  const end = async () => {
+    await Promise.all(procs.map(stop));
+    rmSync(tmp, { recursive: true, force: true });
+  };
+
+  try {
+    const portal = `http://127.0.0.1:${await freePort()}`;
+    const startPortal = async () => {
+      const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
+      await until("the Portal", () => /Mini portal running at/.test(it.text));
+      return it;
+    };
+    let ran = await startPortal();
+    const setupCode = /Setup code:\s*([A-Z0-9-]{20,})/.exec(ran.text)?.[1];
+    const password = () => randomBytes(12).toString("base64url");
+    const operator: string = (await json("POST", `${portal}/portal/v1/auth/register`, null, { email: "op@e2e.test", name: "Operator", password: password(), setupCode })).token;
+    /** A Portal call as the person who set it up. */
+    const admin = (method: string, path: string, body?: unknown) => json(method, `${portal}/portal/v1${path}`, operator, body);
+    const org: string = (await admin("POST", "/orgs", { name: "Acme", slug: "acme" })).org.id;
+    const workspace: string = (await admin("POST", `/orgs/${org}/workspaces`, { name: "Studio" })).workspace.id;
+    const projectId: string | undefined = project ? (await admin("POST", `/workspaces/${workspace}/projects`, { name: project })).project.id : undefined;
+
+    const join1 = async (who: Person) => {
+      const { name, role, window } = typeof who === "string" ? { name: who, role: undefined, window: false } : who;
+      const email = `${name.toLowerCase()}@e2e.test`, secret = password();
+      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [workspace] })).token;
+      const home = join(tmp, name), profile = join(home, "profile");
+      let url: string, shell: string;
+      if (window) {
+        // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
+        const ran = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" });
+        const run = await until(`${name}'s window`, async () => {
+          if (ran.p.exitCode !== null) throw new Error(ran.text.slice(-800));
+          const r = JSON.parse(readFileSync(join(profile, "runtime.json"), "utf8")) as { port: number; shellToken: string };
+          await json("GET", `http://127.0.0.1:${r.port}/api/v1/contexts`, r.shellToken);
+          return r;
+        }, 30000);
+        url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
+      } else {
+        const port = await freePort();
+        url = `http://127.0.0.1:${port}`;
+        const host = mini(["serve", "--dev", "--port", String(port), "--profile", profile], home);
+        await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
+        shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+      }
+      const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
+      const account: string = (await call("POST", "/accounts", { portalUrl: portal, email, name, password: secret, inviteToken })).id;
+      const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
+      const id: string = member.userId ?? member.user?.id ?? member.id;
+      if (role) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role });
+      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : role ?? "member" });
+      const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
+      /** The tree the shell reads, with the role just given in it. */
+      const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
+      await until(`${name}'s workspace`, async () => {
+        const ws = (await tree()).accounts.find(a => a.id === account)?.orgs.find(o => o.id === org)?.workspaces.find(w => w.id === context.workspace);
+        return ws && (!role || ws.role === role) && (!projectId || ws.projects.some(p => p.id === projectId));
+      }, 30000);
+      await call("PUT", "/contexts/active", context);
+      for (const app of apps) {
+        const r = await call("POST", "/apps/install", { source: { kind: "file", path: join(ROOT, "packages/.local", `${app}.minipkg`) } });
+        if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c: Json) => !c.autoGranted).map((c: Json) => c.id) });
+      }
+      /** The scope the shell would send an app opened in this context (ui/shell/src/state/collabScope.ts `scopeFor`). */
+      const scope = async (): Promise<CollabScope> => {
+        const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org);
+        const ws = o?.workspaces.find(w => w.id === context.workspace);
+        if (!o || !ws) throw new Error(`${name} is no longer in this workspace.`);
+        const prj = ws.projects.find(p => p.id === projectId);
+        const kind = projectId ? "project" : "workspace", mine = effectiveRole({ org: o.role, workspace: ws.role, project: prj?.role }, kind);
+        return {
+          kind, key: collabScopeKey(kind, { account, orgId: org, workspaceId: context.workspace, projectId }), account, orgId: org, workspaceId: context.workspace,
+          ...(projectId ? { projectId } : {}), label: { workspace: ws.name, org: o.name, ...(prj ? { project: prj.name } : {}) },
+          role: mine, capabilities: capabilitiesFor(mine, kind), self: { id, name },
+        };
+      };
+      let views = 0;
+      return {
+        name, id, url, account, context, call, home,
+        /** Runs an action of an installed app as this person, the way another app or the Agent would. */
+        action: async (action: string, input: unknown = {}): Promise<Json> => { const r = await call("POST", "/actions/invoke", { action, input }); return r.output ?? r.result ?? r; },
+        /**
+         * The same, asked for by an agent working for this person, as `mini call --as-agent` does it: the whole answer, so
+         * `{ status: "pending", request }` when the person has to decide first (`call("POST", `/requests/${id}/decide`, …)`).
+         */
+        asAgent: async (agent: string, action: string, input: unknown = {}): Promise<Json> => {
+          const { cliToken } = JSON.parse(readFileSync(join(home, "profile/runtime.json"), "utf8"));
+          return json("POST", `${url}/api/v1/actions/invoke`, cliToken, { action, input, context }, { "x-mini-as-agent": agent });
+        },
+        /** `mini` for a new view of `app`, connected to this person's host. `settings`: what the app's settings say. */
+        mini: async (app: string, settings: Record<string, unknown> = {}): Promise<Mini> => {
+          const instance = `view-${++views}`;
+          const [{ token }, collab, installed] = await Promise.all([call("POST", `/apps/${app}/token`, { instance, context }), scope(), call("GET", "/apps")]);
+          const version = ((installed.apps ?? installed) as Json[]).find(a => a.id === app)?.version ?? "0.0.0";
+          let hear: ((data: unknown, fromParent: boolean) => void) | undefined;
+          const say = (m: Record<string, unknown>) => queueMicrotask(() => hear?.({ mini: 1, ...m }, true));
+          const m = createMini({
+            fetch: plainFetch, WebSocket: globalThis.WebSocket as never, root: null as never,
+            bridge: {
+              isTop: false, listen: (cb: (data: unknown, fromParent: boolean) => void) => { hear = cb; return () => { hear = undefined; }; },
+              parent: { postMessage: (raw: unknown) => {
+                const msg = raw as { type?: string; id?: string };
+                if (msg.type === "hello") say({ type: "init", hostUrl: url, token, app: { id: app, version }, view: { id: "main", instance, slot: "pane", params: {} }, context, theme: "light", settings, collab, ...(msg.id ? { re: msg.id } : {}) });
+              } },
+            },
+          } as never);
+          await m.ready();
+          return m;
+        },
+      };
+    };
+    const all = await Promise.all(people.map(join1));
+    return { people: all, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace, project: projectId, admin, end,
+      /** The Portal goes away for everyone, as when the network does, and comes back with all it had. */
+      portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } } };
+  } catch (e) { await end(); throw e; }
+}

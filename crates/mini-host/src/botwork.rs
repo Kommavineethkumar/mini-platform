@@ -490,7 +490,7 @@ fn personal_change(e: &Event) -> Option<String> {
     }
     let key = e.payload.get("key")?.as_str()?;
     let ws = e.payload.get("workspace")?.as_str()?;
-    (key.starts_with(PERSONAL_PREFIX) && ws.starts_with("local:")).then(|| ws.to_string())
+    (key.starts_with(PERSONAL_PREFIX) && mini_contract::is_personal_workspace_id(ws)).then(|| ws.to_string())
 }
 
 /// Local workspaces whose personal board had bot work still open (queued, or claimed by a driver) at Team board's last look:

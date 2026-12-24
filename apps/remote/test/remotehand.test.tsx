@@ -30,8 +30,8 @@ describe("the wire", () => {
     expect(handCommand(w)).toEqual({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, target: "host", params: w });
   });
 
-  it("reads the Mac's answer out of its status items, so the top bar never shows it", () => {
-    const d: HandDigest = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow” needs your hand on the Mac." } };
+  it("reads your computer's answer out of its status items, so the top bar never shows it", () => {
+    const d: HandDigest = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow” needs your hand on your computer." } };
     const other = { appId: "dev.mini.notes", text: "2" };
     expect(takeHandDigest([other, handItem(d)])).toEqual({ digest: d, rest: [other] });
     expect(parseHandDigest({ v: 1, last: { pad: "p1", seq: 2, state: "approved", say: "" } })).toEqual({ v: 1, last: null });
@@ -55,7 +55,7 @@ describe("the wire", () => {
     expect(isTap(30, 120)).toBe(false);
     expect(isTap(3, 900)).toBe(false);
     expect(phoneLabel("Android Chrome")).toBe("Your phone · Android Chrome");
-    expect(lastLine({ pad: "p", seq: 1, state: "clicked", say: "" })).toBe("Clicked on the Mac.");
+    expect(lastLine({ pad: "p", seq: 1, state: "clicked", say: "" })).toBe("Clicked on your computer.");
   });
 });
 
@@ -84,7 +84,7 @@ describe("the pad", () => {
     await show({ v: 1, last: null });
     expect(sent.map((w) => w.kind)).toEqual(["move"]);
     expect(sent[0]).toMatchObject({ x: 0.5, y: 0.5, phone: "Your phone · Android Chrome" });
-    expect(root.querySelector(".rh-state")?.textContent).toBe("Your phone · Android Chrome · cursor on the Mac");
+    expect(root.querySelector(".rh-state")?.textContent).toBe("Your phone · Android Chrome · cursor on your computer");
     key("ArrowRight"); key("ArrowRight"); key("ArrowDown", true);
     expect(sent).toHaveLength(1);
     await act(async () => { vi.advanceTimersByTime(MOVE_MS); });
@@ -108,24 +108,24 @@ describe("the pad", () => {
     expect(sent.at(-1)?.kind).toBe("click");
   });
 
-  it("shows the Mac's answer to its own last click only", async () => {
+  it("shows your computer's answer to its own last click only", async () => {
     await show({ v: 1, last: null });
     key("Enter");
     const c = sent.at(-1) as HandWire;
     await show({ v: 1, last: { pad: "someone-else", seq: c.seq, state: "clicked", say: "" } });
     expect(root.querySelector(".rh-last")?.textContent).toBe("");
-    await show({ v: 1, last: { pad: c.pad, seq: c.seq, state: "refused", say: "“Allow once” needs your hand on the Mac." } });
-    expect(root.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on the Mac.");
+    await show({ v: 1, last: { pad: c.pad, seq: c.seq, state: "refused", say: "“Allow once” needs your hand on your computer." } });
+    expect(root.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on your computer.");
     expect(root.querySelector(".rh-last")?.className).toContain("st-refused");
   });
 
-  it("sends nothing while the Mac is locked or the link is down, and says why", async () => {
-    await show({ v: 1, last: null, paused: "Mini is locked on the Mac." });
+  it("sends nothing while your computer is locked or the link is down, and says why", async () => {
+    await show({ v: 1, last: null, paused: "Mini is locked on your computer." });
     const before = sent.length;
     key("Enter"); key("ArrowLeft");
     await act(async () => { vi.advanceTimersByTime(MOVE_MS); });
     expect(sent.length).toBe(before);
-    expect(root.textContent).toContain("Mini is locked on the Mac.");
+    expect(root.textContent).toContain("Mini is locked on your computer.");
     expect(root.querySelector(".rh-state")?.textContent).toBe("Paused");
     expect(pad().getAttribute("aria-disabled")).toBe("true");
     await act(async () => { render(null, root); });

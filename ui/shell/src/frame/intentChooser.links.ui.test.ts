@@ -90,3 +90,17 @@ it("asks which app when two can open it, and Always use this is remembered for w
   await third;
   expect(settings.value["intents.defaults"]).toEqual({ "open.url:web": preview.id });
 });
+
+it("with choose: true it asks even when one app can open it, shows the whole address, and Cancel opens nothing", async () => {
+  installed = [browser];
+  settings.value = { "intents.defaults": { "open.url:web": browser.id } };
+  const url = "https://harbourline.example/tickets?note=dentist%20at%203";
+  const asked = onIntentSend(notes, { id: "r1", intent: "open.url", choose: true, data: { url } });
+  await vi.waitFor(() => expect(root.querySelector(".ic-url")?.textContent).toBe(url));
+  expect(root.querySelector(".ic-what")?.textContent).toBe("harbourline.example");
+  expect(delivered).toEqual([]);
+  act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click(); });
+  await asked;
+  expect(delivered).toEqual([]);
+  expect(reply).toHaveBeenCalledWith(expect.objectContaining({ type: "intent.result", re: "r1", ok: false, status: "cancelled" }), "*");
+});

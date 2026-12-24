@@ -142,7 +142,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
     const first = app.turns[0]?.id ?? "";
     const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: [{ version: "1.0.2", turn: "not accepted" }, { version: "1.0.1", turn: first }] };
-    expect(installedTurn(d, { id: d.id, version: "1.0.1" })).toEqual({ n: 1, same: false });
+    expect(installedTurn(d, { id: d.id, version: "1.0.1" })).toEqual({ n: 1, same: false, renamed: false });
     expect(installedTurn(d, { id: d.id, version: "1.0.0" })).toBeNull();
     expect(installedTurn({ ...d, sent: [{ version: "1.0.1", turn: "gone" }] }, { id: d.id, version: "1.0.1" })).toBeNull();
     await mount({ openView: vi.fn(), installed: async () => [{ id: d.id, version: "1.0.1" }] }, d);
@@ -182,6 +182,9 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(more).toBeTruthy();
     await act(async () => { more?.click(); });
     expect(lines()).toBeGreaterThan(3);
+    // The same button stays, so the keyboard keeps its place.
+    expect(more?.isConnected).toBe(true);
+    expect(more?.textContent).toBe("Show less");
   });
 
   it("an app that only keeps its own data gets the plain note", async () => {
@@ -190,13 +193,17 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(panel()?.textContent).toContain("Install it here so it opens like any other app.");
   });
 
-  it("the version goes 1.0.0 → 1.0.1 and the app id is stable across 2 publishes", async () => {
+  it("the version goes 1.0.0 → 1.0.1, a new one once that is added, and the app id is stable across 2 publishes", async () => {
     const smoke = vi.fn(async () => passed());
-    await mount({ smoke });
+    let accepted: InstalledApp[] = [];
+    await mount({ smoke, installed: async () => accepted });
     await addToMini();
     await until(() => sent.length === 1, "the first package");
     expect(page$()).toContain("Sent to Mini's install review.");
-    await addToMini();
+    accepted = sent.map((s) => s.manifest);
+    await act(async () => { publishButton()?.click(); });
+    await until(() => page$().includes("This version is in your Mini"), "the panel to say so");
+    await press("Add again");
     await until(() => sent.length === 2, "the second package");
     const [first, second] = sent;
     expect(first?.manifest.version).toBe("1.0.1");

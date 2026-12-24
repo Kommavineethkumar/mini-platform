@@ -36,7 +36,7 @@ describe("the verdict", () => {
   it("never presses an approval card's Allow, Allow for this task or its text, but presses Don't allow", () => {
     html(CARD);
     const once = verdictOf('[data-decision="once"]');
-    expect(once).toEqual({ ok: false, why: "approval", say: "“Allow once” needs your hand on the Mac." });
+    expect(once).toEqual({ ok: false, why: "approval", say: "“Allow once” needs your hand on your computer." });
     expect(verdictOf('[data-decision="task"]').ok).toBe(false);
     expect(verdictOf(".mini-approval h3").ok).toBe(false);
     expect(verdictOf('[data-decision="deny"]')).toEqual({ ok: true, act: "click" });
@@ -54,7 +54,7 @@ describe("the verdict", () => {
       expect(verdictOf("button"), name).toMatchObject({ ok: false, why: "words" });
     }
     html('<button type="button" aria-label="Send to Priya"><svg></svg></button>');
-    expect(verdictOf("button")).toMatchObject({ ok: false, say: "“Send to Priya” needs your hand on the Mac." });
+    expect(verdictOf("button")).toMatchObject({ ok: false, say: "“Send to Priya” needs your hand on your computer." });
   });
 
   it("presses a control that only says no, and ordinary ones", () => {
@@ -97,7 +97,7 @@ describe("the verdict", () => {
 
   it("refuses Connect and lets Don't connect go", () => {
     html('<button type="button">Connect</button>');
-    expect(verdictOf("button")).toEqual({ ok: false, why: "words", say: "“Connect” needs your hand on the Mac." });
+    expect(verdictOf("button")).toEqual({ ok: false, why: "words", say: "“Connect” needs your hand on your computer." });
     html('<button type="button">Don\'t connect</button>');
     expect(verdictOf("button")).toEqual({ ok: true, act: "click" });
   });
@@ -106,8 +106,8 @@ describe("the verdict", () => {
     html(`<div class="row"><span id="del">Delete</span></div><div aria-label="Send to Priya" id="icon"><svg><path></path></svg></div>
       <div class="danger" id="red">Tidy</div><p id="prose">${"A long note that mentions how to delete and send things, but is only prose. ".repeat(2)}</p>
       <div id="no">Cancel</div>`);
-    expect(verdictOf("#del")).toEqual({ ok: false, why: "words", say: "“Delete” needs your hand on the Mac." });
-    expect(verdictOf("#icon path")).toMatchObject({ ok: false, why: "words", say: "“Send to Priya” needs your hand on the Mac." });
+    expect(verdictOf("#del")).toEqual({ ok: false, why: "words", say: "“Delete” needs your hand on your computer." });
+    expect(verdictOf("#icon path")).toMatchObject({ ok: false, why: "words", say: "“Send to Priya” needs your hand on your computer." });
     expect(verdictOf("#red")).toMatchObject({ ok: false, why: "danger" });
     expect(verdictOf("#prose")).toEqual({ ok: true, act: "click" });
     expect(verdictOf("#no")).toEqual({ ok: true, act: "click" });
@@ -148,7 +148,7 @@ describe("the press", () => {
     allow.addEventListener("click", click);
     allow.addEventListener("mousedown", click);
     at(allow);
-    expect(pressAt(document, 10, 10)).toEqual({ done: false, why: "refused", say: "“Allow once” needs your hand on the Mac." });
+    expect(pressAt(document, 10, 10)).toEqual({ done: false, why: "refused", say: "“Allow once” needs your hand on your computer." });
     expect(click).not.toHaveBeenCalled();
   });
 
@@ -241,7 +241,7 @@ describe("the bridge", () => {
     allow.addEventListener("click", click);
     at(allow);
     must(subs.get("hand.press"))({ x: 3, y: 4, seq: 8, expect: handSignature(describeTarget(allow)) });
-    expect(posted.at(-1)).toEqual(["hand.done", { seq: 8, done: false, why: "refused", say: "“Allow once” needs your hand on the Mac." }]);
+    expect(posted.at(-1)).toEqual(["hand.done", { seq: 8, done: false, why: "refused", say: "“Allow once” needs your hand on your computer." }]);
     expect(click).not.toHaveBeenCalled();
     expect(describeAt(document, 1, 1)?.approval).toBe(true);
   });

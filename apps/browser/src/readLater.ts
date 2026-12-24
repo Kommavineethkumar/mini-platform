@@ -1,0 +1,268 @@
+// Read later: the store (`browser.readLater`, per workspace as bookmarks are) and what a press does. The pure list is in
+// core/readLater.ts, the page in ui/ReadLater.tsx, the new tab's few rows in ui/StartLater.tsx.
+//
+// One press puts the page in front on the list and leaves its tab open: the toast offers "Close tab" beside the good news, so the
+// person decides with the page still there. Who always wants the tab gone ticks "Close the tab when I save a page" once on the Read
+// later page; then the press closes it too, and "Reopen tab" brings the tab back as it was and takes the page off the list.
+//
+// Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list, no other app is
+// told of it, and a private tab is refused in words: its address would outlive it.
+import { signal } from "@preact/signals";
+import { addLater, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, readLaterList, readLaterPrefs, setLaterMinutes, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
+import { knownTitle } from "./core/knownTitle";
+import { isReadable } from "./core/reader";
+import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { KV, type Tab } from "./core/types";
+import { isWebUrl, pageTitle } from "./core/url";
+import { mini } from "./mini";
+import { fetchArticle, pages } from "./pages";
+import { allHistory, bookmarks, tabs, uid } from "./state";
+import { closeTabWithUndo } from "./closeUndo";
+import { closeTabOutcome, undoCloseTab } from "./tabActions";
+
+export const readLater = signal<LaterList>(emptyLater());
+/** "loading" until the list was read in this workspace; "unavailable" when it could not be, and then nothing is written over it. */
+export const readLaterStatus = signal<"loading" | "unavailable" | "ready">("loading");
+/** The person's own choices on the Read later page: whether saving a page closes its tab (off until they turn it on), and the order. */
+export const laterPrefs = signal<LaterPrefs>(readLaterPrefs(undefined));
+
+export const PRIVATE_REFUSED = "Pages in private tabs are not saved to Read later.";
+const NO_PAGE = "Open a web page first.";
+const FULL = `Read later is full (${LATER_MAX} pages). Mark some as read, or remove some, then save this one.`;
+const UNCONFIRMED = "Couldn’t save that to Read later. Check the list before trying again.";
+/** The longest a close waits for the page's own text, to say how long it takes to read. */
+const COUNT_MS = 800;
+
+// ---------------------------------------------------------------- store
+
+let queue: Promise<unknown> = Promise.resolve();
+const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+};
+const workspaceNow = () => mini.context?.workspace;
+
+export function loadReadLater(): Promise<void> {
+  const ws = workspaceNow();
+  return serial(async () => {
+    if (workspaceNow() !== ws) return;
+    let list: LaterList | undefined;
+    try { list = readLaterList(await mini.kv.get<unknown>(KV.readLater, ws)); } catch { /* said below */ }
+    if (workspaceNow() !== ws) return;
+    if (list) readLater.value = list;
+    readLaterStatus.value = list ? "ready" : "unavailable";
+  });
+}
+
+/** Change the stored list, on top of what is stored now: another Browser view may have changed it since this one looked. */
+export function changeReadLater(fn: (s: LaterList) => LaterList): Promise<LaterList> {
+  const ws = workspaceNow();
+  return serial(async () => {
+    const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, { ...args, expectedWorkspace: ws }), (key, value) => mini.kv.set(key, value, ws));
+    const same = () => { if (workspaceNow() !== ws) throw new Error("The workspace changed."); };
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      same();
+      const raw = await mini.kv.get<unknown>(KV.readLater, ws);
+      same();
+      const cur = readLaterList(raw);
+      if (!cur) throw new Error("The saved Read later list could not be read.");
+      const next = fn(cur);
+      if (next !== cur && !await write(KV.readLater, raw, next)) continue;
+      same();
+      readLater.value = next;
+      readLaterStatus.value = "ready";
+      return next;
+    }
+    throw new Error("Read later kept changing while saving.");
+  });
+}
+
+async function loadPrefs() {
+  const ws = workspaceNow();
+  try {
+    const prefs = readLaterPrefs(await mini.kv.get<unknown>(KV.readLaterPrefs, ws));
+    if (workspaceNow() === ws) laterPrefs.value = prefs;
+  } catch { /* a tab never closes on a choice that could not be read */ }
+}
+export function setLaterPrefs(patch: Partial<LaterPrefs>): void {
+  const next = { ...laterPrefs.peek(), ...patch };
+  laterPrefs.value = next;
+  const ws = workspaceNow();
+  void serial(() => mini.kv.set(KV.readLaterPrefs, next, ws)).catch(() => { fail("Couldn’t keep that choice. It holds until you close Mini."); });
+}
+
+/** Read the list now, and again when another view changes it or the workspace switches. */
+export function startReadLater(): () => void {
+  const load = () => { void loadReadLater(); };
+  const stops = [
+    mini.on?.("context", () => {
+      readLater.value = emptyLater(); readLaterStatus.value = "loading"; laterPrefs.value = readLaterPrefs(undefined);
+      load(); void loadPrefs();
+    }),
+    mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
+      if (e.appId !== mini.app?.id || e.workspace !== workspaceNow()) return;
+      if (e.key === KV.readLater) load();
+      else if (e.key === KV.readLaterPrefs) void loadPrefs();
+    }),
+    mini.on?.("command", (c: { name: string; args?: unknown }) => {
+      if (c?.name === "toast.action") pressed((c.args as { action?: unknown } | undefined)?.action);
+    }),
+  ];
+  load();
+  void loadPrefs();
+  return () => { for (const stop of stops) stop?.(); offers = []; };
+}
+
+// ---------------------------------------------------------------- saying it
+
+/**
+ * A toast's button sends back only its words, to every listener there is. So each thing that can be taken back here has words of its
+ * own ("Undo" belongs to the toasts of pinned places), and while another toast with the same button may still be up the new one
+ * names its page: `Reopen “Tide tables”`. A press then always means the page on the toast that was pressed.
+ */
+export const BUTTONS = {
+  close: (page?: string) => (page ? `Close “${page}”` : "Close tab"),
+  reopen: (page?: string) => (page ? `Reopen “${page}”` : "Reopen tab"),
+  unsave: (page?: string) => (page ? `Take off “${page}”` : "Take it off the list"),
+  unread: (page?: string) => (page ? `Keep “${page}” unread` : "Mark as unread"),
+} as const;
+interface Offer { label: string; at: number; run(): void }
+let offers: Offer[] = [];
+/** Longer than a toast stays up by itself (seven seconds), with room for one the pointer rests on. */
+const OFFER_MS = 60_000;
+/** Room for the words beside the toast's own. */
+const PAGE_WORDS_MAX = 9;
+const short = (name: string) => (name.length > PAGE_WORDS_MAX ? `${name.slice(0, PAGE_WORDS_MAX - 1).trimEnd()}…` : name);
+/** Said by the shell, not in the page's own corner: a native page would cover that, and the sidebar's row works with the Browser out of sight. */
+function say(text: string, button?: { words: (page?: string) => string; page: string; run(): void }) {
+  if (!button) { mini.ui.toast(text); return; }
+  const at = Date.now();
+  offers = offers.filter((o) => at - o.at < OFFER_MS);
+  const taken = (l: string) => offers.some((o) => o.label === l);
+  let label = button.words();
+  // Two pages can begin alike, so a name already up gets a number.
+  for (let n = 1; taken(label); n++) label = button.words(short(button.page)) + (n > 1 ? ` (${n})` : "");
+  offers = [...offers, { label, at, run: button.run }];
+  mini.ui.toast(text, label);
+}
+function pressed(label: unknown) {
+  const offer = offers.find((o) => o.label === label);
+  if (!offer) return;
+  offers = offers.filter((o) => o !== offer);
+  offer.run();
+}
+const fail = (text: string) => { mini.ui.toastError(text); };
+/** Close a tab as ⌘W does, with the way back on a toast that can be seen. */
+const closeSaid = (id: string, page: string) => closeTabWithUndo(id, { toast: (text, action) => { say(text, action && { words: BUTTONS.reopen, page, run: action.run }); return 0; } });
+
+// ---------------------------------------------------------------- saving
+
+/** A tab whose page can go on the list: a web page that is not in a private tab. */
+export const canReadLater = (t: Pick<Tab, "private" | "url"> | null | undefined): boolean => !!t && !t.private && isWebUrl(t.url);
+/** What a row is called on screen: its own title, else the one this computer learned from a visit since, else its address. */
+export const shownName = (x: LaterItem): string =>
+  x.title || laterTitle(knownTitle(x.url, { history: allHistory.value, bookmarks: bookmarks.value, profile: x.profile }), x.url) || laterName(x);
+
+/** The page's own row while it waits to be read: the menus then offer "Mark as read" in place of saving it again. */
+export const waitingRow = (t: Pick<Tab, "private" | "url"> | null | undefined): LaterItem | undefined => {
+  const row = t && canReadLater(t) ? findLater(readLater.value, t.url) : undefined;
+  return row && isWaiting(row) ? row : undefined;
+};
+/** Closing goes with saving only for the person's ordinary tab: a pinned tab was kept on purpose, and an agent's tab is the agent's. */
+const mayClose = (t: Tab | undefined): t is Tab => !!t && !t.private && !t.agent && !t.pinned && !t.peek;
+
+/** About how long the tab's page takes, from its own text, on this device. Only the number leaves this function. */
+async function countMinutes(tabId: string, url: string): Promise<number | undefined> {
+  const p = pages.peek()[tabId];
+  if (!p?.wvId || p.loading) return undefined;
+  try {
+    const article = await fetchArticle(tabId);
+    return laterKey(article.url) === laterKey(url) && isReadable(article) ? article.minutes : undefined;
+  } catch { return undefined; }
+}
+
+/** The person read `url` in Reader, which counted its words: remember how long it takes, if it is on the list without a time. */
+export function learnMinutes(t: Pick<Tab, "private" | "url">, minutes: number): void {
+  const row = waitingRow(t);
+  if (row && !row.minutes) void changeReadLater((s) => setLaterMinutes(s, t.url, minutes)).catch(() => {});
+}
+
+async function put(url: string, title: string, profile: string | undefined): Promise<Exclude<LaterAdded, { kind: "full" }> | null> {
+  const clean = laterUrl(url);
+  if (!clean) { fail("That address is too long to save."); return null; }
+  const id = uid("l"), at = Date.now();
+  let done: LaterAdded | undefined;
+  try {
+    await changeReadLater((s) => { done = addLater(s, { id, url: clean, title, at, profile }); return done.list; });
+  } catch { fail(UNCONFIRMED); return null; }
+  if (!done || done.kind === "full") { fail(FULL); return null; }
+  return done;
+}
+
+/** The page was waiting there already, so nothing new was saved: say what did change. */
+const wasWaiting = (done: LaterAdded) => done.kind === "moved" && isWaiting(done.before.item);
+const savedText = (done: LaterAdded) => (wasWaiting(done) ? "Already on Read later, so it moved to the top." : "Saved to Read later.");
+
+/** One save per tab at a time: a held key or a double press is one press. */
+const saving = new Set<string>();
+
+/** Save the page of tab `id` for later, and close its tab when the person chose that. Says what happened. Answers whether it was saved. */
+export async function saveTabForLater(id: string | null | undefined): Promise<boolean> {
+  const t = tabs.peek().tabs.find((x) => x.id === id);
+  if (t?.private) { say(PRIVATE_REFUSED); return false; }
+  if (!t || !canReadLater(t)) { say(NO_PAGE); return false; }
+  if (saving.has(t.id)) return false;
+  saving.add(t.id);
+  try {
+    const { url } = t, page = pageTitle(t);
+    // A page an agent is working in is left alone: its text is not asked for.
+    const count = t.agent ? Promise.resolve(undefined) : countMinutes(t.id, url);
+    const done = await put(url, t.title, t.profile);
+    if (!done) return false;
+    const learned = count.then((minutes) => (minutes ? changeReadLater((s) => setLaterMinutes(s, url, minutes)) : undefined)).catch(() => {});
+    const still = () => tabs.peek().tabs.find((x) => x.id === t.id && x.url === url);
+    if (!mayClose(still())) { say(savedText(done)); return true; }
+    if (!laterPrefs.peek().closeTab) {
+      say(savedText(done), { words: BUTTONS.close, page, run: () => { if (mayClose(still())) void closeSaid(t.id, page); else say("That tab shows another page now, so it stays open."); } });
+      return true;
+    }
+    await Promise.race([learned, new Promise((go) => setTimeout(go, COUNT_MS))]);
+    if (!mayClose(still())) { say(savedText(done)); return true; }
+    const closed = await closeTabOutcome(t.id);
+    const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
+    if (closed !== "remembered") { say(words); return true; }
+    say(words, { words: BUTTONS.reopen, page, run: () => { void undoSaveAndClose(t.id, done); } });
+    return true;
+  } finally { saving.delete(t.id); }
+}
+
+async function undoSaveAndClose(tabId: string, done: Exclude<LaterAdded, { kind: "full" }>) {
+  // The tab first: were it not to come back, the page must stay on the list, or nothing would be left of it.
+  const back = await undoCloseTab(tabId).catch(() => null);
+  if (!back) { fail("That tab can’t be brought back now. Its page is still on Read later."); return; }
+  await changeReadLater((s) => undoAddLater(s, done)).catch(() => { fail("The tab is back. Its page is still on Read later."); });
+}
+
+/** Save a link of the page in tab `from` without opening it. */
+export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> | undefined): Promise<boolean> {
+  if (!from || from.private) { say(PRIVATE_REFUSED); return false; }
+  if (!isWebUrl(url)) { say("Only links to web pages can be saved."); return false; }
+  const done = await put(url, "", from.agent ? undefined : from.profile);
+  if (!done) return false;
+  if (wasWaiting(done)) { say(savedText(done)); return true; }
+  say("Saved the link to Read later.", {
+    words: BUTTONS.unsave, page: laterName(done.item),
+    run: () => { void changeReadLater((s) => undoAddLater(s, done)).then(() => say("Taken off Read later."), () => fail("Couldn’t take that link off Read later. Check the list.")); },
+  });
+  return true;
+}
+
+/** "Mark as read" on the page in front, once the person is through with it. */
+export async function markTabRead(t: Pick<Tab, "private" | "url"> | null | undefined): Promise<void> {
+  const row = waitingRow(t);
+  if (!row) return;
+  const mark = (at: number | null) => changeReadLater((s) => setLaterRead(s, row.id, at));
+  try { await mark(Date.now()); } catch { fail("Couldn’t mark that as read. Check Read later before trying again."); return; }
+  say(`Marked “${shownName(row).slice(0, 50)}” as read.`, { words: BUTTONS.unread, page: shownName(row), run: () => { void mark(null).then(() => say("It waits on Read later again."), () => fail("Couldn’t undo that. Check Read later.")); } });
+}

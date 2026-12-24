@@ -12,6 +12,7 @@ import {
 } from "../src/model";
 import { ICONS } from "@mini/kit";
 import { AGENT, NOTES, TERMINAL, snapshot } from "./fixtures";
+import { splitScrub } from "../src/ui/TouchBar";
 
 function ctx(store = new Map<string, unknown>()) {
   const c: WorkerCtx = {
@@ -31,7 +32,7 @@ describe("manifest", () => {
   it("is valid and declares the Remote contract", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(validateSurfaces(manifest as never, manifest.capabilities.map((c) => c.id))).toBeNull();
-    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.0.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
+    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.3.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
     expect(manifest.views[0]).toMatchObject({ id: "main", keepAlive: true, default: "dock", slots: ["dock", "pane", "full-page", "sidebar-panel", "window"] });
     expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "notify", "shell.views", "storage.kv"]);
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, [a.handler, a.sideEffect]]));
@@ -119,6 +120,25 @@ describe("action layout", () => {
     const l = categorizeActions(TERMINAL, {});
     expect(l.topbar.map((t) => [t.topbar.id, !!t.topbar.hidden])).toEqual([["tab", false], ["clear", true]]);
     expect(l.quick).toEqual([]);
+  });
+
+  it("asks first for an action made for an agent, and runs one the app describes at once", () => {
+    const act = (id: string, previewed?: boolean) => ({ id, title: id, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { triggerId: { type: "string" } } }, ...(previewed === undefined ? {} : { previewed }) });
+    const l = categorizeActions({ ...NOTES, topbarActions: [], actions: [act("fire", false), act("stop", true), act("older.host")] }, {});
+    expect(l.inputs.map((a) => a.id)).toEqual(["fire"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["stop", "older.host"]);
+  });
+
+  it("sets actions that only read apart, unless they are pinned", () => {
+    const read = (id: string, title: string, handler: "worker" | "ui") => ({ id, title, sideEffect: "none" as const, handler });
+    const app = { ...NOTES, actions: [...NOTES.actions, read("notes.list.v1", "List notes", "worker"), read("notes.open.v1", "Read the open note", "ui"), read("notes.search.open.v1", "Open search", "ui")] };
+    const l = categorizeActions(app, {});
+    expect(l.readers.map((a) => a.id)).toEqual(["notes.list.v1", "notes.open.v1"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["notes.sync.v1", "notes.purge.v1", "notes.search.open.v1"]);
+    const { shown, more } = splitScrub(l);
+    expect(shown.some((x) => x.kind === "quick" && x.action.id === "notes.list.v1")).toBe(false);
+    expect(more.map((x) => x.kind !== "topbar" && x.action.id).slice(-2)).toEqual(["notes.list.v1", "notes.open.v1"]);
+    expect(categorizeActions(app, { [app.id]: ["notes.list.v1"] }).pinned.map((a) => a.id)).toEqual(["notes.list.v1"]);
   });
 
   it("asks before destructive, external and confirm actions", () => {

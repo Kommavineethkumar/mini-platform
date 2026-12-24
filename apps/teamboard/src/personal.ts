@@ -3,7 +3,7 @@
 // portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
-import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
+import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
@@ -49,6 +49,9 @@ export const PERSONAL_FIELDS: FieldDef[] = [{
 export interface PersonalDep { taskId: string; dependsOn: string }
 export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[] }
 
+/** A task as it was when it was deleted, with what went with it: enough to put it back. */
+export interface DeletedTask { task: Task; /** Where it was in its column. */ index: number; comments: Comment[]; deps: PersonalDep[] }
+
 const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
 const fixedSetup = () => new Error("A personal board keeps a simple To do, Doing, Done setup. Board settings and templates belong to organisation boards.");
@@ -82,6 +85,9 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
   // the board's own starting points, written for its owner when it is first opened: theirs
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
+
+/** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
+export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
 
 const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
@@ -320,6 +326,19 @@ export const MAX_PERSONAL_REPORT = 4000;
 export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
 
 /**
+ * As the portal does: a change sent with what the task was (`base`) is turned down when that part has changed since, so an agent
+ * or another window that got there first keeps what it did. A change without a base is made as before.
+ */
+function unlessChanged(cur: Task, p: TaskPatch): void {
+  const { base } = p;
+  if (!base) return;
+  for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
+    if (p[field] === undefined || !(field in base) || base[field] === cur[field]) continue;
+    throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
+  }
+}
+
+/**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
  * overwrite each other; each one reads the latest board, changes it and saves it. `writer`: who writes through it, the owner
  * (`me`, the board view) or the app or agent whose action does (Team board's worker).
@@ -402,6 +421,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     }),
     updateTask: (id: string, p: TaskPatch) => change((s, now) => {
       const cur = find(s, id);
+      unlessChanged(cur, p);
       const column = columnOf(p.column);
       if (column) gateMove(s, cur, column, p.force);
       const milestoneId = milestoneRef(s, p.milestoneId);
@@ -439,11 +459,33 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return out(s, id);
     }),
     deleteTask: (id: string) => change((s) => {
-      find(s, id);
+      const task = find(s, id);
+      const index = groupByColumn(PERSONAL_COLUMNS, s.tasks)[task.column]?.indexOf(task) ?? 0;
+      const deleted: DeletedTask = {
+        task, index, comments: s.comments.filter((c) => c.taskId === id), deps: (s.deps ?? []).filter((d) => d.taskId === id || d.dependsOn === id),
+      };
       s.tasks = s.tasks.filter((x) => x.id !== id);
       s.comments = s.comments.filter((c) => c.taskId !== id);
       if (s.deps) s.deps = s.deps.filter((d) => d.taskId !== id && d.dependsOn !== id);
-      return { deleted: true };
+      return { deleted: true, was: deleted };
+    }),
+    restoreTask: (d: DeletedTask) => change((s) => {
+      const id = d.task.id;
+      if (s.tasks.some((t) => t.id === id)) return out(s, id);
+      const task: Task = { ...d.task };
+      // what it pointed at may have gone since, or would now go round in a circle
+      if (task.milestoneId && !(s.milestones ?? []).some((m) => m.id === task.milestoneId)) delete task.milestoneId;
+      // deleting it stopped its bot: the bot starts again only when the owner says so
+      if (task.work && (task.work.state === "queued" || task.work.state === "claimed" || task.work.state === "running")) task.work = { state: "waiting_owner", wait: "start" };
+      s.tasks.push(task);
+      place(s, id, columnOf(task.column) ?? FIRST_COLUMN, d.index);
+      const said = new Set(s.comments.map((c) => c.id));
+      s.comments.push(...d.comments.filter((c) => !said.has(c.id)));
+      for (const link of d.deps) {
+        if (!s.tasks.some((t) => t.id === link.taskId) || !s.tasks.some((t) => t.id === link.dependsOn) || reaches(s.deps ?? [], link.dependsOn, link.taskId)) continue;
+        s.deps = [...(s.deps ?? []), link];
+      }
+      return out(s, id);
     }),
     task: async (id: string) => { const s = await queue.then(read); return { task: out(s, id), comments: s.comments.filter((c) => c.taskId === id) }; },
     milestones: async () => { const s = await queue.then(read); return (s.milestones ?? []).map((m) => withProgress(s, m)); },

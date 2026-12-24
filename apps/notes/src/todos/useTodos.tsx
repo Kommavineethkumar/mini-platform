@@ -7,17 +7,17 @@ import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import { api, explain } from "../api";
 import type { NotesRoom } from "../collab";
-import { CHANGED_SINCE, view, type Note, type NoteView } from "../core";
+import { CHANGED_SINCE, LISTED, view, type Note, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
-import { lineStart, showSpot } from "../placeView";
 import type { NotesRefs, Ref, Sel } from "../ui/types";
-import { countTodos, findTodo, setTodo, type Todo } from "./model";
+import { countTodos, setTodo, type Todo } from "./model";
+import { showTodo } from "./showTodo";
 import { TodoPage } from "./TodoPage";
 import "./todos.css";
 
 export const TODOS_LAB = "labsTodos";
 /** The notes list holds the newest 200; a larger library is read once more, up to the most the action gives. */
-const LISTED = 200, MOST = 500;
+const MOST = 500;
 
 export interface Todos {
   /** The page is in the editor's place. */
@@ -25,6 +25,8 @@ export interface Todos {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
+  /** Tick (or untick) one to-do through Notes' own save; answers why not in words, or null. Works with the switch off too. */
+  tick: (todo: Todo, done: boolean) => Promise<string | null>;
 }
 
 export function useTodos(
@@ -122,15 +124,7 @@ export function useTodos(
     await queue.current;
     setOpen({ from: todo.noteId, todo: todo.key });
     if (!await openNote(todo.noteId, true)) return;
-    setTimeout(() => {
-      const s = selRef.current;
-      if (s.kind !== "note" || s.id !== todo.noteId) return;
-      const text = draftRef.current, line = Math.max(findTodo(text, todo, false), findTodo(text, todo, true));
-      if (line < 0) return;
-      const at = lineStart(text, line), end = text.indexOf("\n", at);
-      const to = (end < 0 ? text.length : end) - (text[(end < 0 ? text.length : end) - 1] === "\r" ? 1 : 0);
-      showSpot(text, to, to, taRef.current, previewRef.current);
-    }, 0);
+    showTodo({ selRef, draftRef, taRef, previewRef }, todo.noteId, todo);
   };
 
   const toggle = async () => {
@@ -138,10 +132,10 @@ export function useTodos(
     if (selRef.current.kind !== "none" && !await leaveNote()) return;
     setQuery(""); setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null };
+  if (!on) return { shown: false, row: null, page: null, tick };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;
   return {
-    shown,
+    shown, tick,
     row: notes && (
       <div class="todo-way" data-mini-region="note-list/todos" data-mini-region-label="To-dos">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

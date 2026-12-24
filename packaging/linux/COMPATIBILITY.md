@@ -3,7 +3,8 @@
 ## Desktop checks
 
 Run `packaging/linux/mini-check` in the affected graphical session with Python 3.
-Use `--json` for a machine-readable report. It loads GTK 3 and WebKitGTK 4.1 in
+It says in words whether the window can open and what to install when it cannot. Use
+`--json` for a machine-readable report. It loads GTK 3 and WebKitGTK 4.1 in
 isolated processes and asks GTK to open the current display. It never reads the
 Mini profile. The result excludes environment values and child output.
 

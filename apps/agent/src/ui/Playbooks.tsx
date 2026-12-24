@@ -5,8 +5,9 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, textPx, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useActedSettle } from "./motion";
 import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -124,6 +125,11 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<"newest" | "name">("newest");
   useSlashFind("Find a playbook");
+  const shownList = useRef<HTMLUListElement>(null);
+  useListMotion(shownList, shownPlaybooks(list ?? [], query, order).map((p) => p.id), { view: query });
+  // A playbook picked, and back to the list.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useActedSettle(pageRef, picked?.id);
   useEffect(() => {
     let live = true;
     setList(undefined);
@@ -135,9 +141,9 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   }, [c, attempt]);
 
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
-  if (picked) return <div class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
+  if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
-    <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
+    <div ref={pageRef} class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
         {error ? <>
           <ErrorNote error={error} />
@@ -154,9 +160,9 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
           {shownPlaybooks(list, query, order).length === 0 ? (
             <div class="muted">No playbooks match “{query.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setQuery("")}>Clear the search</button></div>
           ) : (
-          <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <ul ref={shownList} class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             {shownPlaybooks(list, query, order).map((p) => (
-              <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
+              <li key={p.id} data-flip-key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: "var(--fw-semibold)" }}>{p.title}</div>
                   <div class="muted" style={{ fontSize: textPx(12.5) }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>
@@ -429,12 +435,12 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {archive ? "Refresh my retired revisions" : "Refresh shared playbooks"}
       </Button>
     </div>}>
-    <form aria-label="Search shared playbooks" onSubmit={(event) => {
+    <form class="pb-search" aria-label="Search shared playbooks" onSubmit={(event) => {
       event.preventDefault();
       if (retiring || composingSearch.current) return;
       setPages([]); setQuery(searchText.current.trim()); refresh((n) => n + 1);
     }}>
-      <label>Playbook title <input value={search} maxLength={120} disabled={retiring}
+      <label>Playbook title <input class="inp" value={search} maxLength={120} disabled={retiring}
         onCompositionStart={() => { composingSearch.current = true; }}
         onCompositionEnd={(event) => { composingSearch.current = false; setSearch(event.currentTarget.value); }}
         onInput={(event) => setSearch(event.currentTarget.value)} /></label>
@@ -446,7 +452,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     {!library && !error && <Spinner />}
     {library && (library.entries.length === 0 ? <p>{cursor ? (archive ? "No more retired revisions on this page." : "No more active revisions on this page.") : archive ? (query ? "No retired revisions match this title." : "You have no retired revisions in this project.")
       : query ? "No active revisions match this title." : "No playbooks have been shared here."}</p> :
-      <ul aria-label="Shared playbook revisions">
+      <ul class="pb-shared" aria-label="Shared playbook revisions">
         {library.entries.map((entry) => {
           const name = `Open ${entry.title}, revision ${entry.revision}`;
           const sameLabel = library.entries.some((other) => other !== entry && other.title === entry.title && other.revision === entry.revision);
@@ -506,11 +512,11 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {!confirmRetire && <Button onClick={() => setChecking(true)}>Check this revision</Button>}
         {canRetire && (confirmRetire ? <fieldset aria-label="Confirm playbook retirement" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <p>Retire revision {selected.revision} of {selected.title}? Teammates will no longer be able to start this revision. Its history and your local copy remain.</p>
-          <form aria-label="Search for a replacement" onSubmit={(e) => {
+          <form class="pb-search" aria-label="Search for a replacement" onSubmit={(e) => {
             e.preventDefault();
             void searchReplacement(String(new FormData(e.currentTarget).get("replacementTitle") ?? ""));
           }}>
-            <label>Replacement title <input aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
+            <label>Replacement title <input class="inp" aria-label="Replacement title" name="replacementTitle" maxLength={120} value={replacementSearch}
               disabled={retiring} onInput={(e) => setReplacementSearch(e.currentTarget.value)} /></label>
             <Button size="sm" type="submit" disabled={retiring || !replacementSearch.trim()}>Find replacement</Button>
             {replacementQuery !== undefined && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => {
@@ -1089,7 +1095,7 @@ function PendingFixtureChecks({ c, showEmpty = false }: { c: Pick<PlaybookUi, "p
   return <Section title="Saved action checks" sub="Check the original result without starting another rehearsal.">
     <ErrorNote error={error} />
     <p role="status">{notice}</p>
-    <ul aria-label="Pending rehearsals">
+    <ul class="pb-shared" aria-label="Pending rehearsals">
       {rows?.map(row => <li key={row.checkId}>
         <span>{row.playbookId} · Revision {row.revision}</span>{" "}
         <Button size="sm" disabled={checking} label={`Check rehearsal for ${row.playbookId}, revision ${row.revision}, publisher ${row.publisherId}`}

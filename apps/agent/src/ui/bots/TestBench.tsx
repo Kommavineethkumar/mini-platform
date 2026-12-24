@@ -22,7 +22,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
   const tokens = out.metrics.tokens.inputTokens + out.metrics.tokens.outputTokens;
   return (
     <div class="bsx-out" data-status={out.status}>
-      <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} role="status" data-matched={String(out.triggerMatched)}>
+      <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} data-matched={String(out.triggerMatched)}>
         <Icon name={out.triggerMatched ? "check" : "filter"} size={13} />
         <span>{out.triggerMatched
           ? <>Trigger matched{out.triggerLabel ? <>: <b>{out.triggerLabel}</b></> : " (ad-hoc firing)"}</>
@@ -97,7 +97,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         </section>
       )}
       {out.trace.length > 0 && (
-        <details class="bsx-sec bsx-trace">
+        <details class="ag-fold bsx-sec bsx-trace">
           <summary>Step trace ({out.trace.length})</summary>
           <ol class="bsx-list">
             {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {preciseDur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}
@@ -342,7 +342,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
           })}
         />
       )}
-      <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
+      <section class="bs-card bsx-bench-out" aria-label="Sandbox result">
+        <div class="visually-hidden" role="status">{busy ? "Running in the sandbox…" : out ? `Sandbox test finished. ${out.triggerMatched ? "Trigger matched" : "Skipped"}, status ${out.status}${out.assertions ? `, expectations ${out.assertions.passed ? "passed" : "failed"}` : ""}.` : ""}</div>
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
         {out && (!resultDraft || resultDraft === draft) ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
       </section>

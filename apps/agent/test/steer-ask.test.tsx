@@ -117,7 +117,7 @@ describe("the choice at the composer", () => {
     expect(t.send).not.toHaveBeenCalled();
     const box = need(t.choiceBox(), "choice");
     expect(box.tagName).toBe("FIELDSET");
-    expect(box.querySelector("legend")?.textContent).toBe("The agent is mid-run. What should your message do?");
+    expect(box.querySelector("legend")?.textContent).toBe("The agent is still working. When should it read this?");
     expect(box.textContent).toContain("“Ignore the cab expenses, they’re reimbursed”");
     const steer = need(t.pickButton("Steer now"), "Steer now");
     const queue = need(t.pickButton("Queue for next"), "Queue for next");

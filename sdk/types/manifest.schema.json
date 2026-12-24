@@ -226,7 +226,7 @@
               "pattern": "^(\\*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.v[0-9]+|[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\.v[0-9]+)$",
               "type": "string"
             },
-            "maxItems": 16,
+            "maxItems": 24,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true
@@ -955,6 +955,14 @@
           "key": {
             "type": "string"
           },
+          "max": {
+            "description": "number: the highest value, itself allowed.",
+            "type": "number"
+          },
+          "min": {
+            "description": "number: the lowest value, itself allowed.",
+            "type": "number"
+          },
           "options": {
             "items": {
               "type": "string"
@@ -970,7 +978,8 @@
               "number",
               "boolean",
               "enum",
-              "secret"
+              "secret",
+              "json"
             ]
           }
         },

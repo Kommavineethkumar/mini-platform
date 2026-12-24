@@ -49,7 +49,7 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf> {
-        if !context.workspace.starts_with("local:") {
+        if !mini_contract::is_personal_workspace_id(&context.workspace) {
             // A team workspace's folder is this computer's own (D104), and only while the person is in that workspace.
             let account = context.account.as_deref()?;
             let accounts = self.state.cached_accounts().ok()?;
@@ -60,6 +60,11 @@ impl HostEnv for HostEnvImpl {
         }
         let ws = self.state.store.workspace_get(&context.workspace).ok().flatten()?;
         ws.folder.map(PathBuf::from)
+    }
+
+    fn personal_workspace_unbound(&self, context: &Context) -> bool {
+        mini_contract::is_personal_workspace_id(&context.workspace)
+            && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
     }
 
     fn emit(&self, event: Event) {

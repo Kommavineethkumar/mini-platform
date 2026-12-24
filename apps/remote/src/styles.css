@@ -45,10 +45,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb.sub { gap: var(--sp-2); }
 .tb-left, .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
 .tb-left { max-width: 46%; }
-.tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x proximity; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+.tb-scrub { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px var(--sp-05); mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
 .tb-scrub::-webkit-scrollbar { display: none; }
 .tb-scrub.empty { justify-content: center; mask-image: none; }
-.tb-scrub > * { scroll-snap-align: start; }
 
 .tb-pill, .tb-btn {
   display: inline-flex; align-items: center; gap: var(--sp-15); height: var(--touch); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--tb-radius));
@@ -77,7 +76,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
 .app-pill { max-width: 256px; padding-left: var(--sp-2); }
-.app-pill .app-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* A long app name gives way to the pills beside it, never the other way round. */
+.tb-left > .app-pill { flex: 0 1 auto; min-width: 72px; }
+.app-pill .app-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .needs-group { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .tb-pill.needs { background: var(--warn-wash); color: var(--warn-ink); font-weight: var(--fw-semibold); box-shadow: inset 0 0 0 1px var(--warn-wash), var(--pill-shadow); }
@@ -132,6 +133,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); color: var(--muted); }
+/* A label that writes its words straight above the field reads like .field-label; the field keeps its own size. */
+label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); color: var(--muted); }
+:where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); }
 .field-err { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 textarea { resize: vertical; min-height: 64px; }
 
@@ -146,6 +150,8 @@ textarea { resize: vertical; min-height: 64px; }
 .modal-head > div { flex: 1; display: flex; flex-direction: column; }
 .modal-body { display: flex; flex-direction: column; gap: var(--sp-35); }
 .modal h3 { margin: var(--sp-1) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.modal p { margin: 0; }
+.devices > p { margin-top: var(--sp-15); }
 .modal h3 .muted { font-weight: var(--fw-regular); font-size: var(--fs-sm); margin-left: var(--sp-1); }
 
 .pair-live { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
@@ -159,6 +165,9 @@ textarea { resize: vertical; min-height: 64px; }
 .soon { color: var(--warn-ink); }
 .pair-start { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .pair-start .copy-row { width: 100%; }
+/* The apps a phone may control: a plain list under its name, not the browser's grooved box. */
+.pair-start fieldset { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-15) var(--sp-3); }
+.pair-start legend { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .pair-more { width: 100%; }
 .pair-more-body { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; padding-top: var(--sp-15); }
 .pair-more-body .copy-row { width: 100%; }
@@ -172,6 +181,10 @@ textarea { resize: vertical; min-height: 64px; }
 /* ---------------------------------------------------------------- deck */
 .deck { flex: 1; overflow: auto; padding: var(--sp-15) var(--sp-25) var(--sp-4); display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-25); align-content: start; }
 .deck-sec { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-xl)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+/* What Send answers, under its buttons; no room is kept while there is nothing to say. */
+.deck-sec > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.deck-sec > p:empty { margin-top: calc(-1 * var(--sp-25)); }
+.deck-sec pre { margin: 0; }
 .deck-sec:has(#needs-h) { grid-column: 1 / -1; box-shadow: inset 0 0 0 1px var(--warn-wash), var(--card-shadow); }
 .sec-head { display: flex; align-items: center; gap: 7px; color: var(--muted); }
 .sec-head h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--ink); letter-spacing: var(--track-title); }
@@ -192,6 +205,16 @@ textarea { resize: vertical; min-height: 64px; }
 .view-text, .run-text, .sess-text, .rout-text, .act-text, .opt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 :is(.view-text, .run-text, .sess-text, .rout-text, .act-text, .opt-text) > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.view-text, .run-text, .sess-text, .rout-text, .act-text, .opt-text) .muted { font-size: var(--fs-sm); }
+/* An action's name is read before it is run, so it wraps beside its badge and buttons instead of ending in dots. */
+.act-text > strong { white-space: normal; overflow-wrap: anywhere; }
+/* On a phone or in a narrow column "Can't be undone" goes under the words: beside them it left the name a few letters a line. */
+.act-list { container-type: inline-size; }
+@container (max-width: 420px) {
+  .act-row:has(> .mini-badge) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; row-gap: var(--sp-1); }
+  .act-row > .mini-badge { grid-area: 2 / 1; justify-self: start; }
+  .act-row:has(> .mini-badge) > .star { grid-area: 1 / 2 / span 2; }
+  .act-row:has(> .mini-badge) > .tb-btn { grid-area: 1 / 3 / span 2; }
+}
 .focused { display: flex; flex-direction: column; gap: var(--sp-25); }
 .focused-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .focused-title { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
@@ -200,11 +223,17 @@ textarea { resize: vertical; min-height: 64px; }
 .run-dot.paused { background: var(--warn-ink); }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
+.actions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+@media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }
+.star:active { background: var(--press); }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--c-seg-r, var(--r-md)); padding: var(--sp-05); }
 .stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
+@media (hover: hover) { .stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); } }
+.stepper button:active { background: var(--press); }
 .stepper .num { min-width: 32px; text-align: center; }
 .opt-row select, .opt-row input { max-width: 180px; }
 
@@ -272,6 +301,8 @@ textarea { resize: vertical; min-height: 64px; }
 .sys.compact { flex-wrap: nowrap; flex: none; }
 .seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
 .seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
+@media (hover: hover) { .seg button:not(.on):hover { background: var(--hover); } }
+.seg button:not(.on):active { background: var(--press); }
 .seg button.on { background: var(--tb-pill); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); font-weight: var(--fw-semibold); }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
@@ -299,6 +330,9 @@ textarea { resize: vertical; min-height: 64px; }
 .mobile { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); --touch: 44px; }
 .mobile .tb-btn, .mobile .tb-pill, .mobile .chip[role="option"] { min-height: 44px; }
 .mobile .tb-btn.sm { min-height: 36px; height: 36px; }
+/* The pin and the plus and minus are as big for a thumb as the Run beside them. */
+.mobile .star { width: 36px; height: 36px; }
+.mobile .stepper button { width: 36px; }
 .mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
 .m-top { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -327,6 +361,8 @@ textarea { resize: vertical; min-height: 64px; }
 .pair-err > :first-child { flex: none; margin-top: var(--sp-05); }
 .pair-logo { align-self: center; width: 48px; height: 48px; border-radius: var(--r-2xl); display: inline-flex; align-items: center; justify-content: center; background: var(--accent-fill); color: var(--on-accent); }
 .big-btn { min-height: 48px; border: 0; border-radius: var(--c-btn-r, var(--r-xl)); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); font-size: var(--fs-lg); }
+@media (hover: hover) { .big-btn:hover:not(:disabled) { filter: brightness(1.07); } }
+.big-btn:active:not(:disabled) { filter: brightness(.92); }
 .big-btn:disabled { opacity: var(--op-disabled); }
 
 @media (max-width: 420px) {
@@ -439,10 +475,14 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-last.st-steered, .rc-last.st-stopping { color: var(--ok-ink); }
 @media (prefers-reduced-motion: reduce) { .rc-bar > i { transition: none; } }
 
+.phone-terminal { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.m-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.m-row > :first-child { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .phone-terminal-screen { border-radius: var(--r-sm); padding: var(--sp-1); overflow: hidden; min-height: 8rem; background: var(--field); }
 .phone-terminal-screen:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .phone-terminal-screen[hidden] { display: none; }
-.phone-term-keys { border: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+.phone-term-keys { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .phone-term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
 
 /* A fold: "App options" on the deck and the phone, "More pairing options" in the pairing dialog (as in Settings). */
@@ -461,13 +501,13 @@ textarea { resize: vertical; min-height: 64px; }
 }
 
 /* Needs you: All / Approvals / Questions chips, shown only when both kinds wait. */
-.req-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.req-filter { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0 0 var(--sp-25); }
 
 /* Progress percent beside a live activity card's title. */
 .actv-pct { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Activity progress moves smoothly between updates instead of jumping. */
-.actv .bar:not(.indet) > span { transition: width .3s ease-out; }
+.actv .bar:not(.indet) > span { transition: width var(--dur-slow) ease-out; }
 @media (prefers-reduced-motion: reduce) { .actv .bar:not(.indet) > span { transition: none; } }
 
 /* An activity its app stopped updating keeps readable words; the "Out of date" badge says so, and the bar goes grey. */

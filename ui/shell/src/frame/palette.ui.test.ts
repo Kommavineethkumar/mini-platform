@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 // The palette's calculator (P3), quicklinks (P5), cross-app results (P6) and combobox semantics (Z1), and the
 // launcher's combobox (Z1).
+import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, paletteOpen } from "../state/store";
 import { clipboardHistory } from "../state/desktopBridge";
+import { SAID_AFTER_MS } from "../pages/common/said";
 import { Palette, optionId } from "./Palette";
 import { Launcher, launcherOptionId } from "./Launcher";
 import { must } from "../testSupport";
@@ -70,6 +73,7 @@ describe("palette", () => {
     key("ArrowDown");
     expect(f.getAttribute("aria-activedescendant")).toBe(options()[1]!.id);
     const live = root.querySelector('[aria-live="polite"]')!;
+    await flush(SAID_AFTER_MS + 60); // said once the list stops changing
     expect(live.textContent).toMatch(/^\d+ results?$/);
   });
 
@@ -80,8 +84,9 @@ describe("palette", () => {
     const first = options()[0]!;
     expect(first.id).toBe(optionId("calc"));
     expect(first.textContent).toContain("558.5333333");
+    await flush(SAID_AFTER_MS + 60);
     expect(root.querySelector('[aria-live="polite"]')!.textContent).toContain("558.5333333.");
-    expect(root.querySelector(".pal-foot")!.textContent).toContain("copy");
+    expect(root.querySelector(".pal-foot-main")!.textContent).toBe(`Copy ${formatShortcut("Enter")}`);
     key("Enter");
     await flush();
     expect(writeText).toHaveBeenCalledWith("558.5333333");
@@ -177,6 +182,6 @@ describe("launcher", () => {
     expect(f.hasAttribute("aria-activedescendant")).toBe(false);
     expect(root.querySelector(`#${CSS.escape(launcherOptionId("dev.mini.terminal"))}`)).not.toBeNull();
     expect(root.querySelector('.lc-row[data-default]')?.getAttribute("data-app")).toBe("dev.mini.terminal");
-    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe("1 app matches. Return opens Terminal.");
+    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe(`1 app matches. ${enterWord()} opens Terminal.`);
   });
 });

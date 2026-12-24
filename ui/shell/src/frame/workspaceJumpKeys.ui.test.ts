@@ -56,7 +56,7 @@ describe("the switcher menu", () => {
 });
 
 describe("the lists of keys", () => {
-  const cells = () => [...root.querySelectorAll(".sc-grid > span")].map((c) => c.textContent);
+  const cells = () => [...root.querySelectorAll(".sc-grid dt, .sc-grid dd")].map((c) => c.textContent);
 
   it("the ⌘/ sheet lists a row only for the workspaces that exist", () => {
     act(() => render(h(ShortcutsSheet, {}), root));

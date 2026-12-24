@@ -40,6 +40,8 @@ export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Personal or team: the one rule for which kind of workspace a context is in (docs/design/workspaces.md).
+export * from "./workspace";
 // Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
 export * from "./condense";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
@@ -55,8 +57,10 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
+import type { ProjectEnv } from "./projectEnv";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -104,7 +108,7 @@ export type FsEncoding = "utf8" | "base64";
 export interface FsReadRangeOptions { offset: number; length: number; encoding?: FsEncoding }
 export interface FsReadRange { size: number; offset: number; length: number; eof: boolean; data: string; encoding: FsEncoding }
 export interface FsByteRange { start: number; end: number }
-export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
+export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret" | "json"; title: string; description?: string; options?: string[]; default?: unknown; min?: number; max?: number }
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
@@ -240,7 +244,20 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
-export interface WidgetAction { id: string; input?: unknown; label: string }
+export interface WidgetAction {
+  id: string; input?: unknown; label: string;
+  /** A kit icon name. On an item, `check` draws the button as a tick box at the start of the row ("Done" for a task). */
+  icon?: string;
+  /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
+  done?: string;
+  /** What takes the press back: another action of the same app. */
+  undo?: { id: string; input?: unknown };
+}
+/**
+ * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
+ * It is the way to capture something without opening the app ("Add a task").
+ */
+export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
@@ -264,7 +281,7 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -277,6 +294,10 @@ export interface WidgetData {
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
   empty?: { text: string; action?: WidgetAction };
+  /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
+  actions?: WidgetAction[];
+  /** A box to type one line into, any kind. */
+  add?: WidgetAdd;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
@@ -922,7 +943,8 @@ export type BridgeMessage =
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean }
+  // `arrive: "glow"`: a pane this adds arrives with a line of light across it; anything else, or a view already open, opens as usual.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow" }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
   // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
@@ -1015,6 +1037,11 @@ export type BridgeMessage =
   // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
+  // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. An older shell ignores the first two.
+  | { mini: 1; type: "shared.show"; item: SharedItem | null }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk }
+  | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1045,6 +1072,9 @@ export type BridgeMessage =
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
   | { mini: 1; type: "kin.open"; tabId: string; ref: string }
+  // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
+  // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
+  | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
@@ -1081,6 +1111,8 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  /** App → shell: where the person types and its buttons, in the app viewport's CSS pixels, so the shell's toasts stay off them (`mini.ui.keepClear`, CONTRACT § 5). At most 4; an empty list lets go. */
+  | { mini: 1; type: "keepClear"; rects: { x: number; y: number; w: number; h: number }[] }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   // App → shell, first-party Browser only (flow BRW-21): its right-click menu ran a Lasso shortcut on the selected text, as a press on the
@@ -1180,12 +1212,12 @@ export type BridgeMessage =
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
-  // answers or cancels a `question` request that same app asked (never anything else), answered with `question.answer.result`.
+  // answers or cancels a `question` request that same app asked (never anything else; Canvas also one the Agent asked, on its Live board), answered with `question.answer.result`.
   | { mini: 1; type: "request.review"; requestId: string }
   | { mini: 1; type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: boolean }
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
-  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
+  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; safeRight?: number; chip?: { right: number; width: number } }
   | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);

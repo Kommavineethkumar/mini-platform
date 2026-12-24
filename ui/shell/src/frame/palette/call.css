@@ -13,6 +13,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The selected row is drawn on the accent (native.css), so its call line takes the ink that goes there, like the words above it. */
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .tl .pal-call { color: var(--on-accent); }
 .pal-call-copy {
   position: absolute;
   right: var(--sp-2);

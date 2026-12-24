@@ -17,16 +17,29 @@
   min-width: 140px;
 }
 
-/* The tabs take their own row under the field: beside it, the last four of the nine were cut off or out of sight at the
-   default size, and the field kept half its width. In a very narrow window they still scroll, with a faded edge. */
+/* The scopes are a quiet line of words under the field, not a control beside it: no tray, small, muted, and a soft pill on the
+   one that is on. In a very narrow window they still scroll, with a faded edge. */
 .pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
 .pal-head .scopes {
   order: 3;
   flex: 1 1 100%;
   max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-05);
+  margin: 0 calc(-1 * var(--sp-2)) calc(-1 * var(--sp-15));
   overflow-x: auto;
   scrollbar-width: none;
 }
+.pal-head .mini-seg { padding: 0; background: none; box-shadow: none; }
+.pal-head .mini-seg .thumb { top: 0; bottom: 0; background: var(--fill2); box-shadow: none; }
+.pal-head .mini-seg [data-fallback] { background: var(--fill2); box-shadow: none; }
+.pal-head .mini-seg > button { padding: 0 var(--sp-2); }
+/* The first five (Palette.tsx, SCOPES_SHOWN), until More or a scope past them. */
+.pal-head .scopes[data-few] [role="tab"]:nth-of-type(n + 6) { display: none; }
+.pal-scopes-more { flex: none; min-height: var(--seg-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.pal-scopes-more:hover { color: var(--ink); background: var(--hover); }
+.pal-scopes-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 
 .pal-head .scopes::-webkit-scrollbar {
   display: none;
@@ -98,9 +111,9 @@
 }
 
 .pal-fill-preview {
-  padding: var(--sp-2);
-  border-radius: var(--r-sm);
-  background: var(--pill);
+  padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--hover);
 }
 
 .pal-fill-text {
@@ -153,9 +166,13 @@
 
 /* Search this workspace (SRC-20): the scope it searches, the way to widen, and each app's heading with its icon and count. */
 .pal-scoped { justify-content: space-between; }
-.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
+.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
 .pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
+
+/* Linux: nothing is blurred behind the floating windows, so their card is solid, and nothing shows around its corners. */
+html.mini-linux:has(.palette.standalone), html.mini-linux:has(.palette.standalone) body { background: transparent; }
+html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--sheet); }
 
 /* The bar is text over whatever the page holds, so its material lets through less than the kit's regular one (4%): without a
    blur behind it (a computer that draws without the graphics card) the page's words showed through the rows. Mixed from the
@@ -176,7 +193,7 @@
 .pal-detail-sub { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* A symbol's own glyph in the place of a row's picture. */
-.pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; font-size: calc(20px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 28px box, the glyph sized to it */
+.pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: calc(18px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 24px box, the glyph sized to it */
 .pal-symbol.big { width: 34px; height: 34px; font-size: calc(28px * var(--text-scale)); } /* style-ok: the detail picture's 34px box */
 
 /* An action's optional fields, folded (palette/MoreFields.tsx). */
@@ -191,5 +208,33 @@
 /* The sum above its answer, so the answer is said once. */
 .pal-calc-of { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .pal-empty-text { overflow-wrap: anywhere; text-wrap: balance; }
+
+/* One size while it is open: the results change under the field, the window does not jump as you type. Over a pane (.anchored)
+   it stays as small as its rows, since what it covers is the thing it acts on. */
+@media (min-width: 761px) { .palette:has(> .pal-root):not(.standalone, .anchored) { height: var(--pal-h); } } /* as tall as .palette may be (styles.css); its max-height still keeps it in the window */
+/* A list with little room (over a narrow pane, a small window, very large text) gives the kind's width to the name. */
+.pal-list { container: pal-list / inline-size; }
+@container pal-list (max-width: 24em) { .pal-kind { display: none; } }
+/* Nothing to list: the words stand in the middle of the room the rows would have. */
+.pal-results > .pal-empty:not(.pal-nomatch) { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); overflow-y: auto; }
+.pal-results > .pal-empty:not(.pal-nomatch) ~ .pal-list { flex: none; padding: 0; }
 .pal-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .pal-empty-acts:empty { display: none; }
+
+/* What an app says about itself or an action (palette/LongText.tsx): the first lines, the rest on a press. */
+.pal-long { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; } /* style-ok: the detail side's own text size, as textPx(12.5) in Palette.tsx */
+.pal-long-text { overflow-wrap: anywhere; }
+.pal-long-text.cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.pal-long-more { appearance: none; border: 0; background: none; margin-inline-start: calc(-1 * var(--sp-1)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); font: inherit; font-weight: var(--fw-medium); color: var(--accent-text); cursor: default; }
+.pal-long-more:hover { background: var(--hover); }
+.pal-long-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* A copied piece of writing reads in the page's own face; code and links keep the mono one. */
+.mono-box.pal-clip-prose { font-family: inherit; font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; } /* style-ok: the detail side's own text size, as textPx(12.5) in Palette.tsx */
+
+/* The floating palette is a window of its own and does not load the main window's native.css, so the row that Return would run
+   was a faint grey there. The same accent row as in the main window. */
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .palette.standalone .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
+

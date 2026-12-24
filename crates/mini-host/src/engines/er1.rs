@@ -44,18 +44,8 @@ pub fn parse_date(s: &str) -> Option<i64> {
     }
     let days = days_from_civil(y, m, d);
     // Reject 2026-02-31 and friends: the date must survive a round trip.
-    let back = |z: i64| {
-        let z = z + 719_468;
-        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        (yoe + era * 400 + i64::from(m <= 2), m, d)
-    };
-    (back(days) == (y, m, d)).then_some(days)
+    let (by, bm, bd) = mini_contract::civil_from_days(days);
+    ((by, i64::from(bm), i64::from(bd)) == (y, m, d)).then_some(days)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -52,6 +52,12 @@
 :root[data-motion="reduced"] .mini-check.touched > .box > svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-check.touched > .box > svg { animation-name: mini-fade; } }
 
+/* ---------------------------------------------------------------- a note that something went wrong (ErrorNote)
+   It rises in the 3 px a Banner does, so an error that appears in a form is seen to arrive. Reduced motion keeps the fade. */
+.mini-error-note { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] .mini-error-note { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-error-note { animation-name: mini-fade; } }
+
 /* ---------------------------------------------------------------- settling into place (settle.ts)
    A keyed element that mounts with .mini-settle grows from --motion-settle around its centre while it fades in;
    .mini-settle-sm is the smaller step for content replaced inside a surface. `backwards` only: once it ends, or is cut

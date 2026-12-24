@@ -2,7 +2,7 @@
 // else is editing, and a panel to compare and recover drafts kept when a write could not land. Everything here is
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom, formatShortcut } from "@mini/kit";
 import { briefSession, briefShareProblem, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, splitSections, BriefShareRefused, type BriefArrangement, type BriefPublisher, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
 export interface BriefPanelProps {
@@ -441,7 +441,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
-                    <Button size="sm" kind="primary" disabled={busy || unfinished} onClick={() => void save()} title="Ctrl/⌘+Enter">{deletedEdit ? "Keep local draft" : "Save"}</Button>
+                    <Button size="sm" kind="primary" disabled={busy || unfinished} onClick={() => void save()} title={formatShortcut("Mod+Enter")}>{deletedEdit ? "Keep local draft" : "Save"}</Button>
                     <Button size="sm" disabled={busy || unfinished} onClick={() => { if (!closed.current && !savingEdit.current && !composition.current) stopEdit(); }} title="Escape">Cancel</Button>
                   </div>
                 </div>

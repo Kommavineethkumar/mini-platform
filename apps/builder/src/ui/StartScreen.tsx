@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, motionLevel } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
-import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
+import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import type { ProjectInfo } from "../core/persist";
-import type { AppMark, AppPicture } from "../core/pictures";
+import { type AppMark, faceFrom } from "../core/appIcon";
+import { type AppsOrder, NO_PREFS, type StartPrefs, withOrder, withPin } from "../core/startPrefs";
+import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
+import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
+import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
+import { useFolds } from "./motion";
+import { useReplace } from "./useReplace";
+import { StarterPicture } from "./StarterPictures";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
@@ -52,7 +60,7 @@ export function editedOn(at: number): string {
   } catch { return "Last edited"; }
 }
 
-const IDEAS: ReadonlySet<string> = new Set([...WORK_STARTERS, ...HOME_STARTERS].map((x) => x.text));
+const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS].map((x) => x.text), ...SURPRISES]);
 
 /** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
 export function startHint(text: string): string {
@@ -66,6 +74,8 @@ export function startHint(text: string): string {
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
+  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. */
+  words?: { get: () => string | undefined; set: (text: string) => void };
   /** The name of the draft to go back to, or undefined when there is none. */
   recent?: string;
   /** The app that is open now, when it is one of `apps`: its card comes first, marked, and pressing it goes on with it. */
@@ -91,14 +101,20 @@ export interface StartScreenProps {
   /** Other ways kept together (Labs): copies made with Try another way sit under the app they came from. */
   ways?: boolean;
   onOpenApp?: (id: string) => void;
-  onRenameApp?: (id: string, name: string) => void;
+  /** Opens Name and icon for an app. */
+  onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
+  /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
+  prefs?: StartPrefs;
+  onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
   notice?: string;
+  /** Said at the top while Builder's storage fails (ui/StorageNote.tsx). The list may then lack apps that are still kept, so it does not say that there are none. */
+  trouble?: ComponentChildren;
   /**
    * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
@@ -114,13 +130,17 @@ export interface StartScreenProps {
 /** The first screen (build plan §2 Start): one question, one box, starters for work, and the apps the person already made. */
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const words = useRef(p.words);
+  words.current = p.words;
+  useEffect(() => { words.current?.set(text); }, [text]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);
   };
   const boxRef = useEnterSend(send);
   const [moreIdeas, setMoreIdeas] = useState(false);
+  const fold = useFolds();
   // The open app is a card under Your apps. Continue is for work that has no card: a draft with no app yet, or one not in the list.
   const openCard = p.openId !== undefined && p.apps?.some((a) => a.id === p.openId) === true;
   const resume = recent !== undefined && !openCard && !(p.openId !== undefined && p.apps === null);
@@ -137,29 +157,36 @@ export function StartScreen(p: StartScreenProps) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  const fill = (example: string) => {
-    setText(example);
-    boxRef.current?.querySelector("textarea")?.focus();
-  };
+  // An idea, Clear and "Make “…”" take the place of what is in the box; the person's own words can be put back.
+  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
 
+  // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
+  // Watched from here, since the list itself goes with the last app.
+  const start = useRef<HTMLElement>(null);
+  useKeepFocus(start, ({ row, at }) => {
+    const rows = start.current?.querySelectorAll<HTMLElement>(".bd-app") ?? [];
+    return (row ?? rows[Math.min(at, rows.length - 1)])?.querySelector<HTMLElement>(".bd-app-open") ?? start.current?.querySelector<HTMLElement>(".bd-start-box textarea");
+  }, { rows: ".bd-app", only: ".bd-app" });
   return (
-    <main class="bd-start" aria-labelledby="bd-start-h">
+    <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
           <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
-          <p class="bd-start-sub muted">Describe the tool you need. Builder makes an app you can try, then you change it by chatting.</p>
+          <p class="bd-start-sub muted">Say it in a sentence. You get an app you can try straight away.</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
             action={p.onDismissProblem && <Button size="sm" onClick={p.onDismissProblem}>Dismiss</Button>} />
         )}
-        {model?.access === "none" && (
+        {/* One of these at a time, the one that can cost the person their work first. */}
+        {p.trouble}
+        {!p.trouble && model?.access === "none" && (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
             action={onChooseModel && <Button size="sm" onClick={onChooseModel}>Choose a model</Button>}>
             Pick one in Settings, then come back here.
           </Banner>
         )}
-        {model?.access === "denied" && (
+        {!p.trouble && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
             action={onOpenPermissions && <Button size="sm" onClick={onOpenPermissions}>Open permissions</Button>}>
             {model.message}
@@ -182,7 +209,8 @@ export function StartScreen(p: StartScreenProps) {
             value={text} onInput={setText} />
           <div class="bd-start-foot">
             <span class="muted small bd-start-hint" aria-live="polite">{model?.access === "none" && text.trim() ? "Choose a model first. Your words stay here." : startHint(text)}</span>
-            {text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
+            {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
+              : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
             <Button kind="primary" size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
@@ -190,14 +218,16 @@ export function StartScreen(p: StartScreenProps) {
           <div class="bd-start-ideas-head">
             <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">Or start from an idea</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
-            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={() => setMoreIdeas(!moreIdeas)}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
+            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
           <ul class="bd-start-cards">
             {WORK_STARTERS.map((ex) => (
               <li key={ex.label}>
-                <button type="button" class="bd-start-card" title={ex.text} onClick={() => fill(ex.text)}>
-                  <span class="bd-start-card-name"><Icon name={ex.icon} size={14} />{ex.label}</span>
-                  <span class="bd-start-card-gives muted small">{ex.gives}</span>
+                <button type="button" class="bd-start-card" data-picture={ex.picture} title={ex.text} onClick={() => fill(ex.text)}
+                  aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
+                  <StarterPicture name={ex.picture} />
+                  <span class="bd-start-card-name"><span class="bd-start-card-icon"><Icon name={ex.icon} size={12} /></span><span id={`bd-start-${ex.picture}`}>{ex.label}</span></span>
+                  <span id={`bd-start-${ex.picture}-gives`} class="bd-start-card-gives muted small">{ex.gives}</span>
                 </button>
               </li>
             ))}
@@ -236,13 +266,6 @@ export function matchApps(apps: readonly ProjectInfo[], query: string): ProjectI
   return apps.filter((a) => { const n = appName(a).toLowerCase(); return words.every((w) => n.includes(w)); });
 }
 
-export type AppsOrder = "recent" | "name";
-const ORDER_KEY = "builder:apps-order";
-/** The order the person last picked for "Your apps", kept on this device; most recent first until they pick. */
-function savedOrder(): AppsOrder {
-  try { return localStorage.getItem(ORDER_KEY) === "name" ? "name" : "recent"; } catch { return "recent"; }
-}
-
 /** The apps in the order the person picked: last changed first, or by name from A to Z. */
 export function orderApps(apps: readonly ProjectInfo[], order: AppsOrder): ProjectInfo[] {
   return order === "name"
@@ -266,11 +289,6 @@ export function highlightParts(name: string, query: string): { text: string; hit
   return parts.length ? parts : [{ text: name, hit: false }];
 }
 
-const PINNED_KEY = "builder:pinned-apps";
-/** The apps the person pinned to the top of "Your apps", kept on this device. */
-function savedPins(): string[] {
-  try { const v: unknown = JSON.parse(localStorage.getItem(PINNED_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; }
-}
 /** Pinned apps first, in the order they already had, then the rest. */
 export function pinnedFirst(apps: readonly ProjectInfo[], pins: readonly string[]): ProjectInfo[] {
   const on = new Set(pins);
@@ -282,18 +300,20 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
   return [...apps.filter((a) => a.id === openId), ...apps.filter((a) => a.id !== openId)];
 }
 
-/** Arrow keys move between the apps in the list, so a keyboard user can walk it without tabbing past every More button. */
+/**
+ * Arrow keys move between the apps the way the cards stand on screen (Down goes to the card below, not to the next one along), so
+ * a keyboard user can walk them without tabbing past every More button. Up from the top row goes to the search.
+ */
 function moveAmongApps(e: KeyboardEvent) {
-  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-  if (!step || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
-  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".bd-app-open")];
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  const list = e.currentTarget as HTMLElement;
+  const all = [...list.querySelectorAll<HTMLElement>(".bd-app-open")];
   const at = all.indexOf(e.target);
-  const next = all[at + step];
-  if (next) { e.preventDefault(); next.focus(); }
-  else if (step < 0 && at === 0) {
-    const search = (e.currentTarget as HTMLElement).closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in");
-    if (search) { e.preventDefault(); search.focus(); }
-  }
+  const to = gridStep(e.key, at, all.length, { rects: all.map((b) => (b.closest(".bd-app") ?? b).getBoundingClientRect()), rtl: getComputedStyle(list).direction === "rtl" });
+  if (to === null) return;
+  const search = to === at && (e.key === "ArrowUp" || (e.key === "ArrowLeft" && at === 0)) ? list.closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in") : null;
+  e.preventDefault();
+  (search ?? all[to])?.focus();
 }
 
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
@@ -334,68 +354,58 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
   );
 }
 
-/** The small tile an app is recognised by: its icon in its own colour, or the first letter of its name. */
-function AppBadge({ name, mark }: { name: string; mark?: AppMark }) {
-  return (
-    <span class={mark?.accent ? "bd-app-mark own" : "bd-app-mark"} aria-hidden="true" style={mark?.accent ? { "--app-accent": mark.accent } : undefined}>
-      {mark?.icon ? <Icon name={mark.icon} size={16} /> : name.charAt(0).toUpperCase()}
-    </span>
-  );
-}
-
-/** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Rename and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onRenameApp, onDuplicateApp, onDeleteApp, notice, marks, inMini, onOpenInMini, pictures, ways }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+/** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
   const [family, setFamily] = useState<string | null | undefined>(undefined);
-  const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProjectInfo | null>(null);
+  // What Copy name did: the menu that was pressed is gone by then, so a small message says it.
+  const [copied, setCopied] = useState<{ at: number; name: string; ok: boolean } | null>(null);
+  const copyName = async (a: ProjectInfo) => { const name = appName(a); const ok = await copyText(name); setCopied({ at: Date.now(), name, ok }); };
   const [query, setQuery] = useState("");
   // The open app goes by the name it has on the working screen, which may be ahead of the kept list by a moment.
   const all = apps?.map((a) => (a.id === openId && recent ? { ...a, name: recent } : a)) ?? null;
   const open = (id: string) => { if (id === openId) onContinue(); else onOpenApp?.(id); };
   const searchable = (all?.length ?? 0) >= APPS_SEARCH_FROM;
-  const [order, setOrderState] = useState<AppsOrder>(savedOrder);
-  const setOrder = (o: AppsOrder) => {
-    setOrderState(o);
-    try { localStorage.setItem(ORDER_KEY, o); } catch { /* the order still holds until Start closes */ }
-  };
-  const [pins, setPinsState] = useState<string[]>(savedPins);
-  const togglePin = (id: string) => {
-    const next = pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id];
-    setPinsState(next);
-    try { localStorage.setItem(PINNED_KEY, JSON.stringify(next)); } catch { /* pinned until Start closes */ }
-  };
+  // The order and the pins are kept by whoever shows Start (ui/useStartPrefs.ts); on its own, Start holds them itself.
+  const [own, setOwn] = useState<StartPrefs>(NO_PREFS);
+  const { order, pins } = prefs ?? own;
+  const change = onPrefs ?? setOwn;
+  const setOrder = (o: AppsOrder) => change((now) => withOrder(now, o));
+  const togglePin = (id: string) => { const on = !pins.includes(id); change((now) => withPin(now, id, on)); };
   const sorted = all && searchable ? orderApps(matchApps(all, query), order) : all;
   const list = sorted && openFirst(pinnedFirst(sorted, pins), openId);
+  // In a project (labs): its apps first, under its name. A search looks through all of them in one list.
+  const project = useProjectHere();
+  const { inside, rest } = inProjectFirst(list ?? [], query.trim() ? null : project, (a) => rowOf(a.id));
+  const grouped = (part: readonly ProjectInfo[]) => (ways ? groupWays(part) : part.map((app) => ({ app, ways: [] as ProjectInfo[] })));
+  const mine = grouped(inside), groups = list && [...mine, ...grouped(rest)];
+  const waysShown = (g: { app: ProjectInfo; ways: readonly ProjectInfo[] }) => g.ways.length > 0 && (family === undefined ? g.ways.some((w) => w.id === openId) : family === g.app.id);
+  // Duplicate, Delete, Undo, a pin and another order are seen to happen: the card comes, goes or travels, and the others follow.
+  const grid = useRef<HTMLUListElement>(null);
+  useListMotion(grid, (groups ?? []).flatMap((g) => (waysShown(g) ? [g.app.id, `${g.app.id}-ways`] : [g.app.id])), { view: query.trim() });
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
-      {renaming === a.id ? (
-        <RenameField name={appName(a)} onDone={(name) => {
-          setRenaming(null);
-          if (name && name !== a.name) onRenameApp?.(a.id, name);
-        }} />
-      ) : (
-        <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
-          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
-          <span class="bd-app-text">
-            <span class="bd-app-title">
-              <span class="bd-app-name">{label ?? (query.trim()
-                ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
-                : appName(a))}</span>
-              {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
-            </span>
-            <span class="bd-app-meta muted small">
-              {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
-              {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
-              <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
-            </span>
+      <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
+        <FaceTile face={faceFrom({ id: a.id, name: appName(a), mark: a.mark ?? marks?.[a.id] })} />
+        <span class="bd-app-text">
+          <span class="bd-app-title">
+            <span class="bd-app-name">{label ?? (query.trim()
+              ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
+              : appName(a))}</span>
+            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
           </span>
-        </button>
-      )}
-      {(onRenameApp || onDuplicateApp || onDeleteApp) && renaming !== a.id && (
+          <span class="bd-app-meta muted small">
+            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
+            <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
+          </span>
+        </span>
+      </button>
+      {(onNameApp || onDuplicateApp || onDeleteApp) && (
         <IconButton icon="more" label={`More for ${appName(a)}`} haspopup="menu" expanded={menu?.id === a.id}
           onClick={(e) => {
             const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -408,8 +418,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
   if (all?.length === 0) {
     return (
       <div class="bd-apps-none">
-        {notice && <Banner tone="warn" role="status" title={notice} />}
-        {recent === undefined && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
+        {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+        {recent === undefined && !trouble && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
       </div>
     );
   }
@@ -432,24 +442,26 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
           </>
         )}
       </div>
-      {notice && <Banner tone="warn" role="status" title={notice} />}
-      {list === null ? (
+      {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+      {groups === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />
           <Skeleton height={56} />
         </div>
-      ) : list.length === 0 ? (
+      ) : groups.length === 0 ? (
         <p class="bd-apps-empty muted" role="status">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : (
-        <ul class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
-          {(ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] }))).map(({ app: a, ways: copies }) => {
+        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
+          {groups.map(({ app: a, ways: copies }, i) => {
             const pic = pictures?.[a.id];
-            const shown = copies.length > 0 && (family === undefined ? copies.some((w) => w.id === openId) : family === a.id);
+            const shown = waysShown({ app: a, ways: copies });
+            const part = !mine.length ? "" : i === 0 && project ? inProjectLabel(project) : i === mine.length ? "Other apps" : "";
             return [
-            <li key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
+            part && <li key={`part-${i}`} class="bd-apps-part"><h3>{i === 0 && <i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" />}{part}</h3></li>,
+            <li key={a.id} data-flip-key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (
                 <span class="bd-app-pic" aria-hidden="true">
@@ -465,7 +477,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
               )}
             </li>,
             shown && (
-              <li key={`${a.id}-ways`} class="bd-app-ways" id={`bd-ways-${a.id}`}>
+              <li key={`${a.id}-ways`} data-flip-key={`${a.id}-ways`} class="bd-app-ways" id={`bd-ways-${a.id}`}>
                 <ul aria-label={`Other ways of ${appName(a)}`}>
                   {copies.map((w) => <li key={w.id} class="bd-app is-way">{appBody(w, wayLabel(w))}</li>)}
                 </ul>
@@ -478,46 +490,32 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="App" onClose={() => setMenu(null)}>
           {onOpenInMini && inMini?.has(menu.id) && <MenuItem icon="popout" onClick={() => { const id = menu.id; setMenu(null); onOpenInMini(id); }}>Open the app</MenuItem>}
-          {onRenameApp && <MenuItem icon="edit" onClick={() => { setRenaming(menu.id); setMenu(null); }}>Rename</MenuItem>}
-          <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyText(appName(a)); }}>Copy name</MenuItem>
+          {onNameApp && <MenuItem icon="edit" onClick={() => { const id = menu.id; setMenu(null); onNameApp(id); }}>Name and icon…</MenuItem>}
+          <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
-          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onDuplicateApp && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}
         </Popover>
+      )}
+      {copied && (
+        <ToastStack label="Copied name" center items={[{
+          id: `copied-${copied.at}`, duration: 4000,
+          ...(copied.ok ? { icon: "check", text: `Copied “${copied.name}”` } : { kind: "warn", icon: "warn", text: "Couldn’t copy the name" }),
+        }]} onDismiss={() => setCopied(null)} pauseOnHover />
       )}
       {deleting && (
         <Dialog title={`Delete ${appName(deleting)}?`} width={420} alert onClose={() => setDeleting(null)}
           footer={(
             <>
               <Button onClick={() => setDeleting(null)}>Cancel</Button>
-              <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); onDeleteApp?.(id); }}>Delete app</Button>
+              <Button kind="danger" onClick={() => { const id = deleting.id; setDeleting(null); setCopied(null); onDeleteApp?.(id); }}>Delete app</Button>
             </>
           )}>
           <p>This deletes the app and every version of it from Builder. You can undo it for a few seconds after. If you added it to your Mini, that copy stays.</p>
         </Dialog>
       )}
     </section>
-  );
-}
-
-/** The name as a field: Enter or leaving it keeps the new name, Escape keeps the old one. */
-function RenameField({ name, onDone }: { name: string; onDone: (name: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
-  const done = useRef(false);
-  useEffect(() => { field.current?.focus(); field.current?.select(); }, []);
-  const close = (keep: boolean) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(keep ? (field.current?.value.trim() ?? "") : "");
-  };
-  return (
-    <input ref={field} class="inp bd-app-rename" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") { e.preventDefault(); close(true); }
-        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); }
-      }}
-      onBlur={() => close(true)} />
   );
 }

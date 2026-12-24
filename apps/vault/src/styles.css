@@ -112,6 +112,11 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 
+/* A deleted item that can still be kept: one quiet line where the list begins. */
+.held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
+
 /* Buttons are the kit's Button (primary, ghost, danger); only the ghost Delete is tinted. */
 .btn.danger-text { color: var(--danger-ink); }
 .btn.danger-text:hover:not(:disabled) { background: var(--danger-wash); color: var(--danger-ink); }
@@ -125,7 +130,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .search {
   flex: 1 1 200px;
-  height: 32px;
+  height: max(32px, var(--field-h));
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -137,7 +142,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .search:focus-within {
   color: var(--ink2);
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .search input {
   border: 0;
@@ -188,21 +193,15 @@ h1, h2, h3, p { margin: 0; }
   align-items: start;
 }
 .item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   overflow: hidden;
-}
-.key-hint {
-  margin: var(--sp-2) 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  color: var(--faint);
-  font-size: var(--fs-sm);
 }
 .item-row + .item-row { border-top: 1px solid var(--hair); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
@@ -220,6 +219,11 @@ h1, h2, h3, p { margin: 0; }
 }
 .item:hover { background: var(--c-row-hov-c, var(--hover)); }
 .item-row.selected .item:hover { background: transparent; }
+.item:active, .item-row.selected .item:active { background: var(--press); }
+/* Inside the row: the list clips what hangs outside it, and the ring lost its sides. */
+.item:focus-visible { outline-offset: -2px; }
+/* Beside the details the list is narrow: the chips give way before the name does. */
+.item > .chip.mini-chip { flex: 0 1 auto; min-width: 0; }
 .item > svg:last-child { color: var(--faint); flex: none; }
 .item-icon {
   width: 28px;
@@ -237,7 +241,7 @@ h1, h2, h3, p { margin: 0; }
   height: 32px;
   border-radius: var(--c-tile-r, var(--r-md));
 }
-.item-text { flex: 1; min-width: 0; }
+.item-text { flex: 1; min-width: min(50%, 12ch); }
 .item-text strong, .item-text small {
   display: block;
   overflow: hidden;
@@ -248,6 +252,7 @@ h1, h2, h3, p { margin: 0; }
 .item-text small { color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); margin-top: 1px; }
 
 /* Detail inspector */
+@media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
 .detail {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
@@ -316,7 +321,9 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink2);
 }
 .masked-lock { color: var(--faint); display: inline-flex; }
-.fields dd.copyable { justify-content: space-between; }
+/* A row with a button in it stays as tall as the others, and the ring is drawn inside, where the field does not clip it. */
+.fields dd.copyable { justify-content: space-between; margin-block: calc(-1 * var(--sp-1)); }
+.fields dd.copyable button:focus-visible { outline-offset: -2px; }
 .fields dd .field-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .detail-close {
@@ -403,7 +410,7 @@ h1, h2, h3, p { margin: 0; }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
   outline: none;
-  box-shadow: 0 0 0 1.5px var(--focus-ring);
+  box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
@@ -423,10 +430,11 @@ h1, h2, h3, p { margin: 0; }
   background: var(--fill2);
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
 }
-.use-generated:hover:not(:disabled) { background: var(--hover); }
+.use-generated:hover:not(:disabled) { background: var(--sel-strong); }
 .use-generated:disabled { cursor: not-allowed; opacity: var(--op-disabled); }
 .form-actions {
   display: flex;
+  flex-wrap: wrap; /* two long buttons go on two lines in a narrow pane, not out of the card */
   justify-content: flex-end;
   align-items: center;
   gap: var(--sp-15);
@@ -493,8 +501,8 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-1);
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
 }
-.inline-btn:hover, .secret-inline-actions .mk-swap:hover {
-  background: var(--hover);
+.inline-btn:hover, .secret-inline-actions .mk-swap:hover:not(:disabled) {
+  background: var(--sel-strong);
   color: var(--ink);
 }
 
@@ -562,6 +570,19 @@ h1, h2, h3, p { margin: 0; }
 .checks input:disabled + span { cursor: not-allowed; opacity: var(--op-disabled); }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
+.gen-option { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); cursor: pointer; }
+.gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
+.gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
+.studio > .gen-option { margin-top: 0; }
+.gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
+
+/* What is plainly weak about a password as it is typed, and the answer to "Check an older passphrase". */
+.easy-note, .check-answer.easy { color: var(--warn-ink); }
+.easy-note, .check-answer { font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.easy-note:empty, .check-answer:empty { display: none; }
+.check-answer { margin-top: var(--sp-2); }
+.easy-note { margin-bottom: var(--sp-25); }
+
 .strength {
   display: inline-flex;
   align-items: center;
@@ -585,18 +606,13 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
+  /* No room for both: an open item takes the place of the list, which is back where it was once the item is closed. */
+  .browse.with-detail .item-list, .library:has(> .browse.with-detail) > .find { display: none; }
   .secret-box { flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
-}
-
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .use-generated:hover:not(:disabled) { background: var(--sel-strong); }
-  :where(:root[data-look]:not([data-contrast="more"])) .inline-btn:hover { background: var(--sel-strong); }
-  :where(:root[data-look]:not([data-contrast="more"])) .secret-inline-actions .mk-swap:hover { background: var(--sel-strong); }
 }
 
 /* Import and export cards (Transfer.tsx) and the reused-password note */
@@ -606,7 +622,11 @@ h1, h2, h3, p { margin: 0; }
 .transfer-note { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; margin: var(--sp-2) 0 0; }
 .transfer-list { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
 .transfer-rows { color: var(--muted); font-size: var(--fs-meta); margin-bottom: var(--sp-2); }
-.transfer-rows summary { cursor: pointer; width: fit-content; border-radius: var(--r-sm, 4px); }
+.transfer-rows summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; min-height: var(--hit-sm); padding-inline-end: var(--sp-1); border-radius: var(--r-sm, 4px); }
+.transfer-rows summary::-webkit-details-marker { display: none; }
+.transfer-rows summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentcolor; border-bottom: 1.5px solid currentcolor; transform: rotate(-45deg); }
+.transfer-rows[open] summary::before { transform: rotate(45deg); }
+.transfer-rows summary:hover { color: var(--ink); }
 .transfer-rows summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .transfer-rows ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
 .transfer-card .field > input[type="file"] { padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
@@ -623,9 +643,54 @@ h1, h2, h3, p { margin: 0; }
 .reuse-note > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink, var(--muted)); }
 .reuse-note small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 
+/* Changing a password (ChangePassword.tsx), and when an item was last changed */
+.changed-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.changed-note small { display: block; color: var(--muted); font-size: var(--fs-meta); text-wrap: pretty; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.change-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.change-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.change-step { display: flex; gap: var(--sp-2); }
+.change-n {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-round);
+  background: var(--fill2);
+  color: var(--ink2);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+.change-step.now .change-n { background: var(--ink); color: var(--ground); }
+.change-body { flex: 1; min-width: 0; }
+.change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
+.change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
+.change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
+.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask p + p { margin-top: var(--sp-15); }
+/* On a login whose new password waits in a note of its own (KeptNote). */
+.kept-note { margin: 0 0 var(--sp-3); overflow-wrap: anywhere; }
+.change-card { overflow-wrap: anywhere; }
+.change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
+.change-body :is(.secret-box, .change-actions) + p { margin-top: var(--sp-15); }
+.change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* The card is narrow, so the generator is part of it rather than a card in a card, and its buttons go under the password. */
+.change-card .studio { padding: 0; margin-top: var(--sp-2); background: none; box-shadow: none; }
+.change-card .secret-box { flex-wrap: wrap; margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); }
+.change-card .secret-box input { height: 28px; flex: 1 1 100%; }
+.change-card .checks { flex-wrap: wrap; }
+/* One generator at a time: the page's own steps aside. In one column (the side panel) so does the list, and the steps are in sight. */
+.shell.changing .layout > :not(.library) { display: none; }
+@media (max-width: 640px) {
+  .shell.changing :is(.find, .item-list) { display: none; }
+}
+.change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
-  .search, .secret-box, .segments, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
+  .search, .secret-box, .segments, .change-n, .change-ask, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
   .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }

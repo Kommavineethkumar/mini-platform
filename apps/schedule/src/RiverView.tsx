@@ -27,7 +27,7 @@ const LABEL_PX_ACROSS = 96;
 const DIRECTIONS: { value: RiverLayout; label: string }[] = [{ value: "vertical", label: "Down" }, { value: "horizontal", label: "Across" }];
 
 /** The width of the frame the app is drawn in, followed as it changes (a pane that is dragged narrower, a window resized). */
-function useFrameWidth(): number {
+export function useFrameWidth(): number {
   const read = () => (typeof window === "undefined" ? 1024 : window.innerWidth);
   const [width, setWidth] = useState(read);
   useEffect(() => {
@@ -61,6 +61,8 @@ export interface RiverProps {
   cannotPlan: string | null;
   /** Whether a planned block goes to the Only me room. False on a local schedule, which has none: there the block is an ordinary event. */
   onlyMe: boolean;
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy?: boolean;
   /** The block just planned, with an undo, until it is undone or dismissed. */
   planned: PlannedNote | null;
   onOpen: (o: Occurrence) => void;
@@ -80,7 +82,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -145,6 +147,12 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
     // Only when the day or the direction changes: following now every 30 seconds would pull the river out from under the person.
   }, [day, across, narrow && !wholeDay]);
 
+  // "Plan here", Undo and Done all go once pressed: focus goes on to the task in the list, so the next one is an arrow or a Tab away.
+  const view = useRef<HTMLElement>(null);
+  const toTask = (id?: string) => {
+    const picks = [...(view.current?.querySelectorAll<HTMLElement>(".river-task-pick") ?? [])];
+    (picks.find((b) => b.dataset.task === id) ?? picks[0])?.focus();
+  };
   const plan = (task: RiverTask, s: Stretch, minute: number) => {
     if (!canPlan) return;
     const span = planSpan(s, minute, nowMinute);
@@ -173,7 +181,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   }, [day, across, compact]);
 
   return (
-    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river" ref={rootRef}>
+    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river" ref={(el) => { view.current = el; if (typeof rootRef === "function") rootRef(el); else if (rootRef) rootRef.current = el; }}>
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />
@@ -195,7 +203,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
           {/* How to plan is said once there is a task to plan; why planning is off is said whenever it is. */}
           {(tasks.length > 0 || cannotPlan) && <p class="river-hint">
             {canPlan
-              ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told.`
+              ? `Drag a task into open water, or pick it and choose Plan here. It becomes ${onlyMe ? "an Only me block" : "a block on this schedule, which stays"} on this device; nobody is invited or told${onlyMe && othersSeeBusy ? " what it is, only that you are busy" : ""}.`
               : cannotPlan}
           </p>}
           {tasks.length === 0
@@ -208,6 +216,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                       <button
                         type="button"
                         class="river-task-pick"
+                        data-task={t.id}
                         draggable={canPlan}
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
@@ -289,7 +298,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
                     {pickedTask && can && (
-                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) plan(pickedTask, s, s.from); }}>
+                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) { plan(pickedTask, s, s.from); toTask(pickedTask.id); } }}>
                         Plan here
                         <span class="sr-only"> : {pickedTask.title}, {when}</span>
                       </button>
@@ -385,9 +394,9 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
       {planned && (
         <div class="river-planned" role="status">
           <Icon name="lock" size={12} />
-          <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.</span>
-          <Button size="sm" disabled={undoPending} onClick={onUndo}>{undoPending ? "Undoing…" : "Undo"}</Button>
-          <Button size="sm" kind="ghost" onClick={onDismissPlanned}>Done</Button>
+          <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.{onlyMe && othersSeeBusy ? " Others here see that you are busy then." : ""}</span>
+          <Button size="sm" disabled={undoPending} onClick={() => { toTask(planned.taskId); onUndo(); }}>{undoPending ? "Undoing…" : "Undo"}</Button>
+          <Button size="sm" kind="ghost" onClick={() => { toTask(planned.taskId); onDismissPlanned(); }}>Done</Button>
         </div>
       )}
     </section>

@@ -62,6 +62,15 @@ it("a menu on a tab that is not picked, or with one tab picked, is about that ta
   expect(pickedRows.value.size).toBe(0);
 });
 
+it("keeps the picks when Ctrl-click lands on a tab that cannot be picked, and lets them go on a plain click", () => {
+  pick("a", "b");
+  pick("t"); // in a group: it opens
+  expect(sent()).toEqual([["t", "activate"]]);
+  expect([...pickedRows.value].map((k) => k.split("\u001f")[1])).toEqual(["a", "b"]);
+  act(() => { must(item("t").querySelector<HTMLElement>(".sb-r")).click(); });
+  expect(pickedRows.value.size).toBe(0);
+});
+
 it("closes them all, the one in front last, with one Undo that brings them all back", async () => {
   pick("a", "b", "c");
   rightClick("c");

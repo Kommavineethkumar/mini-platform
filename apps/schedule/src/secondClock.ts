@@ -139,10 +139,10 @@ function dayIn(ts: number, zone: string): string {
 }
 
 /** "7:30 PM to 8 PM in New York", with the day there when it is not the day here, or when it ends on another one. */
-export function spanIn(s: Span, c: ClockChoice, hour12: boolean): string {
+export function spanIn(s: Span, c: ClockChoice, hour12: boolean, dayWords = dayIn): string {
   const [a, b] = [readIn(s.start, c.zone), readIn(s.end, c.zone)];
-  const from = a.day !== localDay(s.start) || b.day !== a.day ? `${dayIn(s.start, c.zone)}, ` : "";
-  const to = b.day !== a.day ? `${dayIn(s.end, c.zone)}, ` : "";
+  const from = a.day !== localDay(s.start) || b.day !== a.day ? `${dayWords(s.start, c.zone)}, ` : "";
+  const to = b.day !== a.day ? `${dayWords(s.end, c.zone)}, ` : "";
   return `${from}${words(a, hour12)} to ${to}${words(b, hour12)} in ${c.name}`;
 }
 

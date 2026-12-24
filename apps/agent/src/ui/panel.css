@@ -23,7 +23,7 @@
 .ag-panel .ag-switch-list > * { flex: none; }
 .ag-panel .ag-switch-menu .mrow:has(> .s) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; align-content: center; column-gap: var(--sp-15); }
 .ag-panel .ag-switch-menu .mrow:has(> .s) > .l { display: contents; }
-.ag-panel .ag-switch-menu .mrow:has(> .s) > .s { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
+.ag-panel .ag-switch-menu .mrow:has(> .s) > .s { grid-column: 2 / -1; padding-inline-start: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* The foot of the thread leaves room for "Jump to latest", so the last line is never under it. */
 .ag-panel .ag-thread { gap: var(--sp-35); padding-bottom: var(--sp-10); }

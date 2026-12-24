@@ -6,6 +6,43 @@ export const numbers = (v: unknown, fallback: number[]): number[] => (Array.isAr
 
 /** The first number in a few words: "$2,900" is 2900, "Not known" is NaN. */
 export const amount = (v: unknown): number => { const m = /-?\d[\d,]*(\.\d+)?/.exec(String(v ?? "")); return m ? Number(m[0].replace(/,/g, "")) : Number.NaN; };
+
+/** What parts a number's whole from the rest of it. */
+export type Mark = "." | ",";
+/** The first number in a text, as it stands there: "1.234,50" in "1.234,50 €", ".5", "1.5e-7". A space or an apostrophe between thousands is taken out. */
+function numberIn(v: string): { body: string; power: string; spaced: boolean } | null {
+  let spaced = false;
+  const t = v.slice(0, 200).replace(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u2009\u202f'’]\d{3})+(?!\d)/, (all) => { spaced = all.includes(" "); return all.replace(/\D/g, ""); });
+  const m = /((?:(?<![\p{L}\p{N}.,)])[.,])?\d(?:[\d.,]*\d)?)([eE][-+]?\d{1,3}(?![\p{L}\p{N}]))?/u.exec(t);
+  return m && { body: /^[.,]/.test(m[1]) ? `0${m[1]}` : m[1], power: m[2] ?? "", spaced };
+}
+/** "2.000" and "1,234": the mark may part thousands, or the rest of the number. */
+const open = (body: string): boolean => /^[1-9]\d{0,2}[.,]\d{3}$/.test(body);
+/** The mark this number shows for itself, when there is only one way to read it. */
+function shown(body: string): Mark | undefined {
+  const dots = body.split(".").length - 1, commas = body.split(",").length - 1;
+  if (dots && commas) return body.lastIndexOf(".") > body.lastIndexOf(",") ? "." : ",";
+  if (dots + commas !== 1) return dots ? "," : commas ? "." : undefined;
+  return open(body) ? undefined : dots ? "." : ",";
+}
+/** The mark that a list of amounts was written with. Whoever wrote one of them "1.200,50" meant thousands by "2.000" too. */
+export function markOf(values: readonly unknown[]): Mark | undefined {
+  const all = values.flatMap((v) => { const n = typeof v === "string" ? numberIn(v) : null; return n ? [n.body] : []; }), sure = new Set(all.flatMap((b) => shown(b) ?? []));
+  return sure.size === 1 ? [...sure][0] : !sure.size && all.some((b) => open(b) && b.includes(",")) ? "." : undefined;
+}
+/**
+ * The number in a text, with a decimal point or a decimal comma. `mark`: as the others beside it have it. `money`: it is an amount of
+ * money, which nobody writes with three decimals. What could still be either is read as in English, and `unsure` says so.
+ */
+export function written(v: string, how: { mark?: Mark; money?: boolean; big?: boolean } = {}): { n: number; unsure: boolean } {
+  const found = numberIn(v);
+  if (!found) return { n: Number.NaN, unsure: false };
+  const { body, power, spaced } = found, both = open(body), dot = body.includes("."), known = how.mark ?? (how.big || power ? "." : undefined);
+  const mark = shown(body) ?? known ?? (both && dot && how.money ? "," : "."), [whole, rest = "", ...more] = body.split(mark);
+  // Groups of three. India also writes groups of two, with commas.
+  const right = !more.length && (/^\d+$/.test(whole) || (mark === "," ? /^\d{1,3}(\.\d{3})+$/ : /^\d{1,3}(,\d{2,3})*,\d{3}$/).test(whole));
+  return { n: right ? Number(`${whole.replace(/\D/g, "")}.${rest || "0"}${power}`) : Number.NaN, unsure: right && (spaced || (both && (mark === "," || (dot && !known)))) };
+}
 /** The amounts of a split, from the card's facts. */
 export function shares(facts: Record<string, unknown> | undefined): { list: number[]; sum: number } {
   const list = Object.values(facts ?? {}).map(amount).filter((n) => n >= 0);

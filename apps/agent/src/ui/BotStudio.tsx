@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId, useSettle, SETTLE_SM } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -17,6 +17,7 @@ import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
 import { RunBody, StatusPill } from "./parts";
+import { RunAnnouncer } from "./RunAnnouncer";
 import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
 import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
@@ -25,6 +26,7 @@ import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
 import { Confirm } from "./bots/Confirm";
+import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
@@ -98,7 +100,7 @@ function ModelSelect({ label, saved, options, hint, onChange }: { label: string;
 function ModelField({ s, cfg, onChange }: FieldProps) {
   return (
     <ModelSelect label="Model" saved={cfg.model} options={botModelOptions(s)} onChange={(v) => onChange({ model: v })}
-      hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
+      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
   );
 }
 
@@ -161,7 +163,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
             <Button size="sm" kind="ghost" icon="trash" disabled={running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => setAsking(true)}>Clear state</Button>
           </div>
         </>
-      ) : <EmptyPanel size="inline" icon={null} title="No saved check-in state yet." />}
+      ) : <div class="muted">No saved check-in state yet.</div>}
       {asking && (
         <Confirm
           title={`Clear what ${conv.title} keeps between runs?`}
@@ -298,7 +300,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
   const insert = () => onChange({ instructions: `${cfg.instructions.trimEnd()}${cfg.instructions.trim() ? "\n\n" : ""}${snippet}`.slice(0, BOT_LIMITS.instructions) });
   const fallback = botModelOptions(s, "The Agent's fallback (Settings)");
-  const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as the composer" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
+  const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as your chats" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
   const picked = cfg.skills ?? [];
   const skills = [...s.skills.filter((k) => !k.shadowed).map((k) => ({ name: k.name, sub: k.description })), ...picked.filter((n) => !s.skills.some((k) => k.name === n)).map((n) => ({ name: n, sub: "Not installed right now" }))];
   const toggleSkill = (name: string, on: boolean) => onChange({ skills: on ? [...picked.filter((x) => x !== name), name] : picked.filter((x) => x !== name) });
@@ -327,7 +329,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <section class="bs-card" aria-label="Skills">
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
-            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><code>/{k.name}</code></span>} sub={k.sub} />)}</div>
+            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><span>/{k.name}</span></span>} sub={k.sub} />)}</div>
               : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
@@ -363,7 +365,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const SCHEDULE_KINDS: { value: ScheduleDraft["kind"]; label: string }[] = [{ value: "every", label: "Every N" }, { value: "daily", label: "Daily" }, { value: "weekdays", label: "Weekdays" }, { value: "days", label: "Custom days" }];
+const SCHEDULE_KINDS: { value: ScheduleDraft["kind"]; label: string }[] = [{ value: "every", label: "Repeating" }, { value: "daily", label: "Daily" }, { value: "weekdays", label: "Weekdays" }, { value: "days", label: "Custom days" }];
 
 /** A schedule made right here: how often, when, what to say; the words it will read as; one button to turn it on. */
 function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
@@ -454,7 +456,7 @@ type EditHandoffs = (change: (list: BotHandoffRule[]) => BotHandoffRule[]) => vo
 /** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
 function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
   return (
-    <div class="bsx-trigger">
+    <div class="bsx-trigger" data-flip-key={t.id}>
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
         <Chip>{TRIGGER_KIND[t.kind]}</Chip>
         <span class="bd-text">
@@ -479,6 +481,8 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
 
 function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const others = list.filter((t) => t.kind !== "schedule");
+  const card = useRef<HTMLElement>(null);
+  useListMotion(card, [...others.map((t) => t.id), "add"]);
   const [kind, setKind] = useState<NewTriggerKind>("event");
   const [label, setLabel] = useState("");
   const [topic, setTopic] = useState("");
@@ -505,12 +509,12 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
     setLabel(""); setTopic(""); setFilter(""); setPrompt(""); setStop("");
   };
   return (
-    <section class="bs-card" aria-label="Triggers">
+    <section ref={card} class="bs-card" aria-label="Triggers">
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
         <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />
       )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
-      <fieldset class="bs-group bs-add">
+      <fieldset class="bs-group bs-add" data-flip-key="add">
         <legend class="lbl">Add a trigger</legend>
         <div class="bs-fields">
           <Select label="Trigger kind" value={kind} options={NEW_TRIGGER_KINDS} onChange={setKind} />
@@ -532,12 +536,14 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
 /** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
 function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
+  const card = useRef<HTMLElement>(null);
+  useListMotion(card, schedules.map((t) => t.id));
   return (
-    <section class="bs-card" aria-label="Schedules">
+    <section ref={card} class="bs-card" aria-label="Schedules">
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
+        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Create one so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -558,6 +564,8 @@ function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
     );
     return () => { live = false; };
   }, [c, conv.id, reads]);
+  const card = useRef<HTMLElement>(null);
+  useListMotion(card, shown?.list.map((w) => w.id) ?? []);
   if (readError) return (
     <section class="bs-card" aria-label="Wake-ups it set">
       <div class="bs-card-title">Wake-ups it set</div>
@@ -572,10 +580,10 @@ function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
     setReads((n) => n + 1);
   };
   return (
-    <section class="bs-card" aria-label="Wake-ups it set">
+    <section ref={card} class="bs-card" aria-label="Wake-ups it set">
       <div class="bs-card-title">Wake-ups it set</div>
       {shown.list.length ? shown.list.map((w) => (
-        <div class="bs-handoff-row" key={w.id}>
+        <div class="bs-handoff-row" key={w.id} data-flip-key={w.id}>
           <Icon name="clock" size={13} />
           <span class="bd-text">
             <span class="bd-t">{new Date(w.at).toLocaleString()}</span>
@@ -616,12 +624,14 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
     edit((now) => [...now, rule]);
     setKeyword(""); setInstruction(""); setCond(EMPTY_CONDITIONS);
   };
+  const card = useRef<HTMLElement>(null);
+  useListMotion(card, [...list.map((r) => r.id), "add"]);
   const nameOf = (r: BotHandoffRule) => s.convs.find((x) => x.id === r.targetBotId)?.title ?? r.targetBotTitle ?? "a bot that is gone";
   return (
-    <section class="bs-card" aria-label="Handoffs">
+    <section ref={card} class="bs-card" aria-label="Handoffs">
       <div class="bs-card-title">Bot-to-bot handoff chains</div>
       {list.length ? list.map((r) => (
-        <div class="bs-handoff-row" key={r.id}>
+        <div class="bs-handoff-row" key={r.id} data-flip-key={r.id}>
           <Icon name="right" size={13} />
           <span class="bd-text">
             <span class="bd-t">{HANDOFF_ON[r.on]}{r.on === "keyword" && r.keyword ? ` “${r.keyword}”` : ""} → hand off to {nameOf(r)}</span>
@@ -631,7 +641,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
         </div>
       )) : <EmptyPanel size="compact" icon={null} title="No handoffs yet." body={<>{conv.title} keeps its work to itself.</>} />}
       {others.length ? (
-        <fieldset class="bs-group bs-add">
+        <fieldset class="bs-group bs-add" data-flip-key="add">
           <legend class="lbl">Add a handoff</legend>
           <div class="bs-fields">
             <Select label="When" value={on} options={(Object.keys(HANDOFF_ON) as BotHandoffRule["on"][]).map((k) => ({ value: k, label: HANDOFF_ON[k] }))} onChange={setOn} />
@@ -653,6 +663,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
 type AutomationEdit = { triggers?: ListEdit<BotTrigger>; handoffs?: ListEdit<BotHandoffRule> };
 const NO_AUTOMATION: AutomationEdit = {};
 
+const AUTOMATION_ROW = ".bs-trigger-card, .bs-handoff-row";
 function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void; onDirty: (unsaved: boolean) => void }) {
   const open = s.conv?.id === conv.id;
   // Adding, removing or switching a trigger, a schedule or a handoff changes a draft; one Save writes the lists that
@@ -679,8 +690,16 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
   };
   const triggers = shownList(draft.triggers, nowTriggers);
   const handoffs = shownList(draft.handoffs, nowHandoffs);
+  // A trigger, schedule or handoff that is deleted hands the keyboard to the next one, or to the button that adds one.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, ({ gone, at }) => {
+    const rows = [...root.current?.querySelectorAll<HTMLElement>(AUTOMATION_ROW) ?? []];
+    const next = rows[Math.min(at, rows.length - 1)]?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)");
+    const adds = gone.closest(".bs-handoff-row") ? "Add handoff" : "Add trigger";
+    return next ?? [...root.current?.querySelectorAll<HTMLElement>("button") ?? []].find((b) => b.textContent?.trim() === adds);
+  }, { rows: AUTOMATION_ROW, only: AUTOMATION_ROW });
   return (
-    <div class="bot-studio">
+    <div ref={root} class="bot-studio">
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
         <SchedulesCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
@@ -758,7 +777,8 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         </div>
         {error && <div class="bs-error" role="alert">{error}</div>}
       </section>
-      <section class="bs-card bs-play-out" aria-label="Test output" aria-live="polite">
+      <section class="bs-card bs-play-out" aria-label="Test output">
+        <RunAnnouncer s={s} conv={conv} run={mine} name={conv.title} />
         <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <Chip>Dry run</Chip> : null}</div>
         {mine ? <RunBody run={mine} c={c} compact /> : <div class="muted">{going ? "Starting…" : "Run a test to watch every step, simulated write and answer here."}</div>}
       </section>
@@ -1061,7 +1081,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
             )}
           </div>
         );
-      }) : <div class="muted">No keyed firing is waiting. A firing whose run or hold could not settle its duplicate-protection key shows here to recover.</div>}
+      }) : <div class="muted">Nothing is stuck. A trigger that was cut off before its run was recorded shows here, so you can say whether to run it again.</div>}
       {note && <div class="muted" role="status">{note}</div>}
     </section>
   );
@@ -1136,7 +1156,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t, ref: (el: HTMLDivElement | null) => { panels.current[t] = el; } });
   return (
     <>
-      <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={items} value={tab} onChange={onTab} /></div>
+      <div class="bs-tabs"><Tabs label={`${conv.title}: settings sections`} items={items} value={tab} onChange={onTab} /></div>
       <div {...panel("overview")}><ProfileTab c={c} s={s} conv={conv} onDirty={mark("overview")} /></div>
       <div {...panel("builder")}><BuilderTab c={c} s={s} conv={conv} onSaved={reload} onDirty={mark("builder")} /></div>
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
@@ -1208,7 +1228,7 @@ export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: Ui
   const [botId, setBotId] = useState<string | undefined>(conv.id);
   const [tab, setTab] = useState<BotStudioTab>("builder");
   return (
-    <Sheet title="Bot settings" sub={`Bot Studio · ${conv.title}`} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
+    <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />
     </Sheet>
   );
@@ -1236,7 +1256,7 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
   const close = () => c.closeBotStudio();
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title="Bot Studio" sub={title ?? "A new bot"} label="Bot Studio" width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "A new bot"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
       <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
     </Sheet>
   );
@@ -1394,9 +1414,9 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
 /** Follow-up writes recovered runs left undone, and how each was settled when the hold was released. */
 function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
   return (
-    <details class="br-log">
+    <details class="ag-fold br-log">
       <summary>Follow-ups settled on release ({log.length})</summary>
-      <ul>
+      <ul class="br-log-list">
         {log.map((r) => (
           <li key={`${r.at}:${r.runId ?? ""}`}>
             {r.resolution?.how === "repaired" ? "Saved on release" : r.resolution?.how === "acknowledged" ? "Settled by hand" : "Kept"}

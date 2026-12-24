@@ -6,13 +6,12 @@ import type { Context, Update } from "./core";
 import { isCapped } from "./checkinBody";
 import { asText, howLong, quietSince, standingBlockers } from "./standing";
 
-const FOLD = 3;
-
-export function BlockersStay({ feed, shared, onOpen, onNotice }: { feed: Update[]; shared: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
+/** `brief`: another card is on the page too, so only the one that has stood longest shows until asked. `cleared`: what its writer took off the shared list since (openBlockers.ts). */
+export function BlockersStay({ feed, cleared, shared, brief, onOpen, onNotice }: { feed: Update[]; cleared: ReadonlySet<string>; shared: boolean; brief: boolean; onOpen(id: string): void; onNotice(text: string): void }) {
   const [all, setAll] = useState(false);
-  const list = useMemo(() => standingBlockers(feed, shared), [feed, shared]);
+  const list = useMemo(() => standingBlockers(feed, shared).filter(s => !cleared.has(s.key)), [feed, shared, cleared]);
   if (!list.length) return null;
-  const now = Date.now(), rest = list.length - FOLD;
+  const now = Date.now(), fold = brief ? 1 : 3, rest = list.length - fold;
   const copy = async () => {
     try { await navigator.clipboard.writeText(asText(list, Date.now())); onNotice("Blockers copied."); }
     catch { onNotice("Could not copy the blockers."); }
@@ -20,7 +19,7 @@ export function BlockersStay({ feed, shared, onOpen, onNotice }: { feed: Update[
   return <section class="lab-card" aria-labelledby="standing-title">
     <div class="lab-head"><h2 id="standing-title">Still in the way</h2><Button size="sm" kind="ghost" onClick={() => void copy()}>Copy list</Button></div>
     <p class="muted lab-small">Blockers from {shared ? "each person’s" : "your"} latest check-in. The same blocker is matched by its words.{isCapped(feed, shared) ? ` Only the ${feed.length} most recent updates are counted.` : ""}</p>
-    <ul class="lab-list">{(all ? list : list.slice(0, FOLD)).map(s => {
+    <ul class="lab-list">{(all ? list : list.slice(0, fold)).map(s => {
       const quiet = quietSince(s, now);
       return <li key={s.key}><button type="button" class="standing-row lab-text" title="Go to the check-in" onClick={() => onOpen(s.update)}>
         <span>{s.text}</span>

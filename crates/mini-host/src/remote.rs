@@ -524,6 +524,7 @@ pub async fn execute_remote_command_for(
             } else {
                 from_cli.then_some(dispatch::CLI_SURFACE)
             };
+            crate::api::confirm_login_yes(state, request_id, decision, via, caller_relay_session).await?;
             let decided =
                 dispatch::decide_from(state, request_id, decision, None, note, answer, "user", via)?;
             state.remote.notify_changed();

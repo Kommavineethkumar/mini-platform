@@ -1,11 +1,14 @@
 // Commands the shell can run by name: the native window's menu bar and shortcuts (`window.__MINI_SHELL__.command(name)`,
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
+import { dockName } from "@mini/kit";
+import { onLinux } from "../state/desktopWords";
 import { toggleSidebar } from "./TopBand";
 import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
@@ -19,6 +22,7 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { SPLIT_ADD_COMMANDS, SPLIT_ADD_PALETTE_COMMANDS } from "./splitAddCommands";
 
@@ -40,6 +44,7 @@ import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands
 import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
 import type { InvokeResponse } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -53,7 +58,7 @@ import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
 import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
-import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
+import { AGENT_APP, CANVAS_APP, questionDecision, requestFrom, type AskPlace, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
 import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
@@ -68,6 +73,7 @@ import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
+import { madeNotice, readQuickMade, type QuickMade } from "./palette/quickAddMade";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
@@ -96,6 +102,8 @@ import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./desk
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
+import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
@@ -212,6 +220,11 @@ export const COMMANDS: Record<string, () => void> = {
     const f = frontBrowserView();
     if (f) notifyView(f.id, "browser.agentStorage");
   },
+  /** Find in all tabs (⌥⌘F): the Browser's search across its loaded tabs. The keyboard goes into the view, for its field to be typed in. Nothing happens when no Browser is in front. */
+  "browser.findInTabs": () => {
+    const f = frontBrowserView();
+    if (f) { void notifyView(f.id, "browser.findInTabs"); focusFrontView(); }
+  },
   /** Reopen closed window (⌥⇧⌘T): the Browser opens a new window on the tab that was in front in the window closed last. Nothing happens when no Browser is in front. */
   "browser.reopenWindow": () => {
     const f = frontBrowserView();
@@ -281,11 +294,15 @@ export const COMMANDS: Record<string, () => void> = {
   // reaches the shell even while a native page has the keyboard. Every window has its own (runtime windows too).
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
+  ...DISCUSSION_COMMANDS,
+  ...SHELF_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
   ...LASSO_COMMANDS,
   ...ROOMS_COMMANDS,
+  // Projects (labs.projects; frame/projectsCommands.ts).
+  ...PROJECTS_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -308,6 +325,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  // Who is here (frame/peopleCommands.ts).
+  ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
   ...SIDEBAR_KEY_COMMANDS,
 
@@ -353,6 +372,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
   // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },
+  // Find in all tabs: listed only while the Browser is in front, since it searches that view's tabs.
+  { name: "browser.findInTabs", title: "Find in all tabs", sub: "Search the pages you have open for a word or phrase", keywords: ["find", "search", "tabs", "pages", "word", "phrase", "text", "all", "every", "open", "browser"], icon: "search", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+F" },
   // Reopen closed window: listed only while the Browser is in front, since the answer needs a Browser view.
   { name: "browser.reopenWindow", title: "Reopen closed window", sub: "Bring back the window you just closed", keywords: ["window", "reopen", "closed", "restore", "undo", "browser"], icon: "window", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+Shift+T" },
   // Print page or save as PDF: listed only while the Browser is in front. The Browser answers in plain words where its engine cannot print (no key is shown: ⌘P only reaches the Browser while its own view has focus).
@@ -369,7 +390,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
   { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
-  { name: "openAsApp", title: "Open focused pane as an app", sub: "Its own window and its own icon in the Dock, taskbar or app launcher", keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
+  { name: "openAsApp", title: "Open focused pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
   { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
   { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
@@ -413,9 +434,12 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
+  ...DISCUSSION_PALETTE_COMMANDS,
+  ...SHELF_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
+  ...PROJECTS_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
@@ -443,6 +467,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...BESIDE_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
 
 
@@ -468,10 +493,14 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // is in front, named by each relative's key; round two hundred and eighty-eight: in one list, nearest relative first, with
     // none that reads the same as a row above.
     ...kinRelativePaletteCommands(kinFound),
+    // Projects (labs.projects; frame/projectsCommands.ts): one row per project.
+    ...projectPaletteCommands(),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
     ...nextThingPaletteCommands(),
+    // Who is here (frame/peopleCommands.ts): go to or follow a teammate who has something open.
+    ...peoplePaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
     ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
@@ -483,10 +512,14 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
     // Keep fork, Back and Close fork while you are in a fork you have not kept.
     ...forkPaletteCommands(),
+    // Shared items (frame/discussionCommands.ts): Discuss and Hand over, for what the pane in front shows.
+    ...discussionPaletteCommands(),
+    // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
+    ...shelfPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
     ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
-      name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
+      name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: isTeamWorkspace(w.context) ? "Team workspace" : "Personal workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
       available: () => !isRuntimeWindow,
     })),
@@ -507,6 +540,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
 /** Run a command by name. Returns false for a name that is not one. */
 export function runCommand(name: string): boolean {
   recordLabCommand(name);
+  if (name.startsWith(PROJECT_OPEN)) return runProjectCommand(name);
   if (name.startsWith(SAVED)) {
     const id = name.slice(SAVED.length);
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
@@ -542,6 +576,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
+  // Who is here (frame/peopleCommands.ts): go to a teammate, follow them, or stop.
+  if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
@@ -552,6 +588,10 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD || name === LANES_PANES || name === LANES_ZIP || name === LANES_PANES_OFF) return runLanesCommand(name);
   // Fork the moment (labs.fork; frame/forkCommands.ts).
   if (FORK_NAMES.includes(name)) return runForkCommand(name);
+  // Shared items (frame/discussionCommands.ts).
+  if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
+  // The team shelf (frame/shelfCommands.ts).
+  if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
@@ -573,21 +613,27 @@ async function pendingRequest(id: string) {
   return r;
 }
 
+/** With Live board on (Labs), a chat's board in Canvas shows what the Agent asks, and a press there is the person's answer to it. */
+async function askPlace(appId: string): Promise<AskPlace> {
+  if (appId !== CANVAS_APP) return {};
+  try { return { forAgent: (await api.settings(AGENT_APP)).labsLiveBoard === true }; } catch { return {}; }
+}
+
 /** "Review" in an app's thread: the review dialog opens over the current pane for that app's own request; otherwise the Requests page. */
 export async function reviewFromApp(ctx: Pick<FrameCtx, "appId">, msg: { requestId: string }): Promise<void> {
   const r = await pendingRequest(msg.requestId);
-  if (r && requestFromApp(r, ctx.appId)) reviewRequestId.value = r.id;
+  if (r && requestFrom(r, ctx.appId, await askPlace(ctx.appId))) reviewRequestId.value = r.id;
   else navigate(`requests/${msg.requestId}`);
 }
 
-/** An app answers (or cancels) a question it asked, right in its thread. Checked by `questionDecision`; refusals say why. */
+/** An app answers (or cancels) a question it asked, right in its thread (Canvas: one the Agent asked, on its board). Checked by `questionDecision`; refusals say why. */
 export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Promise<void> {
   const reply = (ok: boolean, error?: string) => {
     if (msg.id) post(ctx, { type: "question.answer.result", re: msg.id, ok, ...(error ? { error: error.slice(0, 300) } : {}) });
     else if (!ok && error) toast(error, { icon: "warn" }); // nobody to tell in the frame: tell the person
   };
   const r = await pendingRequest(msg.requestId);
-  const d = questionDecision(r, msg, ctx.appId);
+  const d = questionDecision(r, msg, ctx.appId, await askPlace(ctx.appId));
   if (!d.ok) return reply(false, d.reason);
   try {
     await api.decide(r!.id, d.decision, undefined, undefined, d.answer);
@@ -621,7 +667,9 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "route" && typeof payload.route === "string") {
-    navigate(payload.route);
+    // A setting found in the floating bar names its row, as it does in the window's own bar.
+    if (typeof payload.row === "string" && payload.route.startsWith("settings/")) openCore("settings", payload.route.slice("settings/".length), { row: payload.row, rowAt: Date.now() });
+    else navigate(payload.route);
     return;
   }
   if (kind === "view" && typeof payload.appId === "string") {
@@ -641,11 +689,23 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     askAgent(payload.text);
     return;
   }
+  // Something done with a found thing from its Actions menu there (palette/hitActions.ts).
+  if (kind === "hit") {
+    void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
+    return;
+  }
+  // Something new to make (palette/make.ts), picked in the floating launcher.
+  if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // The same for several picked at once (palette/groupActions.ts).
+  if (kind === "hits") {
+    void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);
+    return;
+  }
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
     // `asked`: the standalone bar's confirm step ran it (its second press). It can only make a recorded step ask more, never less.
-    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true });
+    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true, made: readQuickMade(payload.quick) });
   }
 }
 
@@ -655,12 +715,14 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
  * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
  * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
  */
-export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean } = {}): Promise<InvokeResponse | null> {
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean; made?: QuickMade | null } = {}): Promise<InvokeResponse | null> {
   let r: InvokeResponse;
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
-  if (r.status === "ok") {
+  const made = r.status === "ok" && opts.made ? madeNotice(opts.made, r.output) : null;
+  if (made) toast(made.text, made.more);
+  else if (r.status === "ok") {
     const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
       ? (r.output as { message: string }).message
       : `${title} done.`;

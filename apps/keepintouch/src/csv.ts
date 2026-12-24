@@ -1,0 +1,97 @@
+// Tables (.csv): reading one with a column of names, and writing everything as one. Pure.
+import { type Contact, notesOf, tidy } from "./incoming";
+import { everyText, fullDate, isDay, isMonthDay, MONTHS, RHYTHMS } from "./days";
+import type { Whole } from "./worker";
+
+/** Rows of cells. Reads quotes, line breaks inside them, and commas, semicolons or tabs, whichever the first row uses most. */
+export function rowsOf(text: string): string[][] {
+  const s = text.replace(/^\uFEFF/, ""), first = s.slice(0, s.search(/[\r\n]|$/));
+  const mark = [",", ";", "\t"].map((m) => [m, first.split(m).length] as const).sort((a, b) => b[1] - a[1])[0]?.[0] ?? ",";
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false;
+  const endCell = () => { row.push(cell.trim()); cell = ""; };
+  const endRow = () => { endCell(); if (row.some(Boolean)) rows.push(row); row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i] ?? "";
+    if (quoted) { if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += c; i++; } else quoted = false; }
+    else if (c === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    else if (c === mark) endCell();
+    else if (c === "\n" || c === "\r") { if (c === "\r" && s[i + 1] === "\n") i++; endRow(); }
+    else cell += c;
+  }
+  endRow();
+  return rows;
+}
+
+const COLUMNS = {
+  name: ["name", "fullname", "displayname", "contact", "contactname", "person", "who"],
+  first: ["firstname", "givenname", "first", "forename"], middle: ["middlename", "additionalname"], last: ["lastname", "familyname", "surname", "last"],
+  birthday: ["birthday", "birthdate", "dateofbirth", "birthdayanddate", "dob", "bday", "born"],
+  phone: ["phone", "phonenumber", "mobile", "mobilephone", "mobilenumber", "cell", "cellphone", "telephone", "tel", "phone1value", "primaryphone", "homephone"],
+  email: ["email", "emailaddress", "mail", "email1value", "primaryemail"], address: ["address", "homeaddress", "postaladdress", "address1formatted"],
+  circles: ["circles", "circle", "groups", "group", "labels", "label", "groupmembership", "categories", "category"],
+  how: ["howyouknowthem"], every: ["howoftentotalk"], notes: ["worthremembering", "notes", "note", "comments"],
+} as const;
+type Column = keyof typeof COLUMNS;
+const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** `14/03/1986` can be read in two ways; which one a whole file means is settled by the first day past the 12th in it. */
+const NUMBERS = /^(\d{1,2})[/.\- ](\d{1,2})(?:[/.\- ](\d{4}|\d{2}))?\.?$/;
+const pad = (s: string | number): string => String(s).padStart(2, "0");
+function fullYear(y: string, today: string): string { return y.length === 4 ? y : `${Number(y) > Number(today.slice(2, 4)) ? 19 : 20}${y}`; }
+
+/** A date as people write it in a table, as the app keeps it. Undefined when it is not one. */
+export function looseDate(text: string, dayFirst: boolean, today: string): string | undefined {
+  const s = text.trim().replace(/^--/, ""), iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ].*)?$/.exec(s), n = NUMBERS.exec(s);
+  // A name for the month, before or after the day: "14 March 1986", "Mar 14".
+  const words = /^(?:(\d{1,2})(?:st|nd|rd|th)?[\s.-]+)?(\p{L}{3,})\.?(?:[\s-]+(\d{1,2})(?:st|nd|rd|th)?(?=$|[\s,]))?(?:[\s,-]+(\d{4}))?$/u.exec(s);
+  const month = words ? MONTHS.findIndex((m) => m.toLowerCase().startsWith((words[2] ?? "").toLowerCase())) + 1 : 0, day = words?.[1] ?? words?.[3];
+  const [y, md] = iso ? [iso[1], `${pad(iso[2] ?? "")}-${pad(iso[3] ?? "")}`]
+    : /^\d\d-\d\d$/.test(s) && text.trim().startsWith("--") ? [undefined, s]
+    : n ? [n[3] && fullYear(n[3], today), dayFirst ? `${pad(n[2] ?? "")}-${pad(n[1] ?? "")}` : `${pad(n[1] ?? "")}-${pad(n[2] ?? "")}`]
+    : month && day ? [words?.[4], `${pad(month)}-${pad(day)}`] : [undefined, ""];
+  if (!y || y === "1604" || y === "0000") return isMonthDay(md) ? md : undefined;
+  return isDay(`${y}-${md}`) ? `${y}-${md}` : undefined;
+}
+
+export interface Table {
+  people: Contact[]; unnamed: number;
+  /** Set when the file's dates can be read in two ways: one of them, to show how it is read. */
+  unsure?: { text: string; date: string };
+  dayFirst: boolean;
+}
+const NO_NAMES = "This table has no column of names. Its first row should name the columns, like Name and Birthday.";
+
+export function readTable(text: string, today: string, dayFirstChosen?: boolean, dayFirstHere = true): Table {
+  const rows = rowsOf(text), head = (rows[0] ?? []).map(plain);
+  const at = (c: Column): number[] => (COLUMNS[c] as readonly string[]).flatMap((k) => { const i = head.indexOf(k); return i < 0 ? [] : [i]; });
+  if (!at("name").length && !at("first").length && !at("last").length) throw new Error(NO_NAMES);
+  const cell = (row: string[], c: Column): string => at(c).map((i) => (row[i] ?? "").replace(/^'(?=[=+\-@])/, "")).find(Boolean) ?? "";
+  const body = rows.slice(1), numbers = body.map((r) => NUMBERS.exec(cell(r, "birthday"))).filter((m) => m !== null);
+  const first = numbers.some((m) => Number(m[1]) > 12), second = numbers.some((m) => Number(m[2]) > 12);
+  const dayFirst = dayFirstChosen ?? (first === second ? dayFirstHere : first);
+  const people: Contact[] = [];
+  let unnamed = 0;
+  for (const r of body) {
+    const every = cell(r, "every").toLowerCase();
+    const person = tidy({
+      name: cell(r, "name") || [cell(r, "first"), cell(r, "middle"), cell(r, "last")].filter(Boolean).join(" "), birthday: looseDate(cell(r, "birthday"), dayFirst, today), phone: cell(r, "phone"), email: cell(r, "email"), address: cell(r, "address"),
+      circles: cell(r, "circles").split(/\s*(?::::|[;,])\s*/).filter((c) => !/^(\* )?(my ?contacts|starred)$/i.test(c)), how: cell(r, "how"), every: RHYTHMS.find((x) => x.text === every)?.id, notes: notesOf(cell(r, "notes")),
+    }, today);
+    if (person) people.push(person); else unnamed++;
+  }
+  const example = first === second ? numbers.find((m) => m[1] !== m[2]) : undefined, date = example && looseDate(example[0], dayFirst, today);
+  return { people, unnamed, dayFirst, ...(example && date ? { unsure: { text: example[0], date } } : {}) };
+}
+
+/** A cell that a spreadsheet would run as a formula is marked as text. A phone number that starts with + is left as it is. */
+const cellOf = (s: string): string => { const safe = /^[=@]|^[+-](?![\d (]+[\d ()-]*$)/.test(s) ? `'${s}` : s; return /[",;\n\r\t]|^\s|\s$/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
+export function writeTable(people: readonly Whole[]): string {
+  const rows = people.map((p) => [
+    p.name, p.birthday?.length === 5 ? fullDate(p.birthday) : (p.birthday ?? ""), (p.circles ?? []).join(", "), p.how ?? "", p.every ? everyText(p.every) : "", p.talks[p.talks.length - 1]?.date ?? "", p.phone ?? "", p.email ?? "", p.address ?? "",
+    p.notes.map((n) => n.text).join("\n"), (p.dates ?? []).map((d) => `${d.title}: ${d.date}${d.yearly ? "" : " (once)"}`).join("\n"), p.gifts.map((g) => `${g.idea}${g.given ? ` (given ${g.given})` : ""}`).join("\n"),
+    [...p.talks].reverse().map((t) => `${t.date}${t.note ? `: ${t.note}` : ""}`).join("\n"),
+  ]);
+  const head = ["Name", "Birthday", "Circles", "How you know them", "How often to talk", "Last talked", "Phone", "Email", "Address", "Worth remembering", "Other dates", "Gift ideas", "Talks"];
+  return `\uFEFF${[head, ...rows].map((r) => r.map(cellOf).join(",")).join("\r\n")}\r\n`;
+}

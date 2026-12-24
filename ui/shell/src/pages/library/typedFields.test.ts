@@ -1,10 +1,11 @@
 // Flow SET-34 (labs.typedfields): a JSON setting and a number's range in an app's settings form.
 import { describe, expect, it } from "vitest";
 import type { SettingDef } from "@mini/types";
-import { jsonError, numberRange, rangeHint, typedBuildSettings, typedInitialValues, type TypedDef } from "./typedFields";
+import { buildSettings, initialValues } from "./logic";
+import { JSON_MAX_BYTES, jsonError, numberRange, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 
-const autosave = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60, default: 10 } as TypedDef;
-const templates = { key: "templates", type: "json", title: "Templates" } as TypedDef;
+const autosave: SettingDef = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60, default: 10 };
+const templates: SettingDef = { key: "templates", type: "json", title: "Templates" };
 
 describe("the range hint", () => {
   it("says both bounds, or the one there is", () => {
@@ -13,7 +14,7 @@ describe("the range hint", () => {
     expect(rangeHint({ ...autosave, min: undefined })).toBe("60 or less");
   });
   it("is absent without bounds, for bounds the wrong way round, and on other types", () => {
-    expect(rangeHint({ key: "n", type: "number", title: "N" } as SettingDef)).toBeUndefined();
+    expect(rangeHint({ key: "n", type: "number", title: "N" })).toBeUndefined();
     expect(numberRange({ ...autosave, min: 70 })).toBeNull();
     expect(numberRange({ ...autosave, min: "2" as never, max: Number.NaN })).toBeNull();
     expect(rangeHint({ ...autosave, type: "string" })).toBeUndefined();
@@ -36,7 +37,20 @@ describe("a JSON setting", () => {
     const bad = typedBuildSettings([templates], { templates: "{weekly}" });
     expect(bad.payload).toEqual({});
     expect(bad.errors.templates).toMatch(/^Not valid JSON: /);
-    expect(typedBuildSettings([templates], { templates: "" })).toEqual({ payload: {}, errors: {} });
+  });
+  it("goes back to the app's own default when the box is emptied: null is how the host unsets a setting", () => {
+    expect(typedBuildSettings([templates], { templates: "" })).toEqual({ payload: { templates: null }, errors: {} });
+    expect(typedBuildSettings([{ ...templates, default: [1] }], { templates: "  " }).payload).toEqual({ templates: null });
+  });
+  it("is refused over the host's 64 KB, counted without the spaces it was typed with", () => {
+    const fits = JSON.stringify("x".repeat(JSON_MAX_BYTES - 2));
+    expect(jsonError(`   ${fits}\n\n`)).toBeUndefined();
+    expect(typedBuildSettings([templates], { templates: JSON.stringify("x".repeat(JSON_MAX_BYTES - 1)) })).toEqual({ payload: {}, errors: { templates: "Too large: 64 KB at most." } });
+    expect(jsonError(JSON.stringify("é".repeat(JSON_MAX_BYTES / 2)))).toBe("Too large: 64 KB at most.");
+  });
+  it("is never sent by the form without the lab, so Save can't put text over it", () => {
+    const saved = { templates: { weekly: true }, autosave: 10 };
+    expect(buildSettings([templates, autosave], initialValues([templates, autosave], saved))).toEqual({ payload: { autosave: 10 }, errors: {} });
   });
 });
 

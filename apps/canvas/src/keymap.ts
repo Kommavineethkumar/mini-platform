@@ -8,6 +8,7 @@ import type { ToolEntry } from "./kinds";
 import { drawnOrder, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
+import type { OrderSide } from "./stacking";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -19,13 +20,15 @@ export interface KeyActs {
   dispatch(input: Input): void;
   travel(dir: "undo" | "redo"): void;
   removeSelection(): void;
-  reorderSelection(side: "front" | "back"): void;
+  reorderSelection(side: OrderSide): void;
   nudge(dx: number, dy: number): void;
   setTool(tool: Tool): void;
   setSelection(ids: ShapeId[]): void;
   setComposeFor(id: ShapeId | null): void;
   quickAdd(dir: Dir): void;
   duplicateSelection(): void;
+  /** Mod+G puts a new frame round the selection. */
+  frame?(): void;
   /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
@@ -45,6 +48,13 @@ export interface KeyActs {
   /** Frame hop (Labs): after a nudge left the selection over another frame, Enter puts it in (or takes it out) and
    * Escape sets the offer aside; true when the key was the hop's. Any other key sets the offer aside and goes on. */
   hopKey?(e: KeyboardEvent): boolean;
+  /** Arrow keys with nothing selected move the view (a step, or further with Shift): the keyboard's pan. */
+  pan?(dir: Dir, far: boolean): void;
+  /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
+  resize?(dir: Dir): void;
+  /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
+   * the Connector tool. False when the tool is Select. */
+  place?(): boolean;
   /** The mind map's own keys: true when it took this one. */
   mindKey(e: KeyboardEvent): boolean;
 }
@@ -113,6 +123,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (!onCanvas) return;
       const zk = a.zoom ? zoomKeyFor(e) : null;
       if (zk) { e.preventDefault(); a.zoom!(zk); return; }
+      if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
@@ -130,21 +141,26 @@ export function useBoardKeys(host: KeyHost): void {
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
+      if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
       if (mod || e.altKey) return;
-      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after its words.
+      if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
+      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
+      // its words; on a frame it types the frame's name.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
       const arrow = arrows[e.key];
       if (arrow && selRef.current.length) { e.preventDefault(); a.nudge(...arrow); return; }
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
-      if (e.key === "]") { a.reorderSelection("front"); return; }
-      if (e.key === "[") { a.reorderSelection("back"); return; }
+      // With Shift (which types a brace on most layouts) one step, without it all the way.
+      if (e.key === "]" || e.key === "}") { a.reorderSelection(e.shiftKey ? "forward" : "front"); return; }
+      if (e.key === "[" || e.key === "{") { a.reorderSelection(e.shiftKey ? "backward" : "back"); return; }
       // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
       // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
       if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }

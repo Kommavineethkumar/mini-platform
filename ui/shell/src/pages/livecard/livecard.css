@@ -1,0 +1,29 @@
+/* A live card in a window of its own. The window is see-through and has no title bar: this is all of it. */
+html.livecard-root, html.livecard-root body, html.livecard-root #root { background: transparent !important; margin: 0; height: 100%; overflow: hidden; }
+.lcw {
+  position: relative; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden;
+  background: var(--ground-solid); color: var(--ink);
+  border-radius: 12px; /* style-ok: the window's own corner */ cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.lcw:active { cursor: grabbing; }
+.lcw .lcw-body { display: flex; flex-direction: column; height: 100%; overflow-y: auto; scrollbar-width: none; }
+.lcw .lcw-body::-webkit-scrollbar { display: none; }
+.lcw-body[data-plain] { box-sizing: border-box; padding: var(--sp-3); }
+.lcw-body .mini-pagecopy { border-radius: 0; }
+.lcw-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+/* Read earlier, when the tab was last awake. */
+.lcw-body[data-kept] { opacity: .72; }
+.lcw-old, .lcw-bar {
+  position: absolute; background: var(--ground-solid); color: var(--ink);
+  border: var(--bw) solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-meta);
+}
+.lcw-old { left: var(--sp-2); bottom: var(--sp-2); padding: 0 var(--sp-2); color: var(--muted); }
+.lcw-bar { top: var(--sp-2); right: var(--sp-2); max-width: calc(100% - 2 * var(--sp-2)); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); opacity: 0; transition: opacity var(--dur-layout) var(--ease); }
+.lcw:hover .lcw-bar, .lcw-bar:focus-within { opacity: 1; }
+.lcw-site { padding: 0 var(--sp-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.lcw-bar .ib { width: 24px; height: 24px; flex: none; }
+/* No pointer that hovers: the buttons stay in sight. */
+@media (hover: none) { .lcw-bar { opacity: 1; } }
+:root[data-motion="reduced"] .lcw-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lcw-bar { transition: none; } }
+@media (forced-colors: active) { .lcw { border: 1px solid CanvasText; } }

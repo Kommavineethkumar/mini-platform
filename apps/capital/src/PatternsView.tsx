@@ -45,7 +45,7 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
       copyTimer.current = setTimeout(() => setCopied(false), 1500);
     }, () => {});
   };
-  const copyButton = <button type="button" class="pt-copy" onClick={copySummary} aria-live="polite">{copied ? "Copied" : "Copy week summary"}</button>;
+  const copyButton = <><button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -83,12 +83,13 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
   const split = (label: string, value: number, r: string) => value === 0 ? null : <li {...ref(r)}>{label} <b>{value}</b></li>;
   const { human, agent, oversight } = weekly.modes;
   const { morning, afternoon, evening } = weekly.timeBands;
+  const unused = shares.filter(s => s.hours === 0);
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
   const numbers = <>
     <p>{weekly.recommendation}</p>
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
-      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? "—"}</dd></div>
+      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
       <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}</dd></div>
       <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
       {best && <div class="kpi pt-best"><dt class="kpi-l">Best time of day</dt><dd class="kpi-v" style={{ margin: 0 }}>{best}</dd></div>}
@@ -112,19 +113,20 @@ export function PatternsView({weekly, sentences, hours}: {weekly: Weekly; senten
     <ul class="leverage" aria-label="Closed hours per day, and how many compound">
       {weekly.days.map((d) => {
         const name = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={dayMax} value={d.leverage} aria-label={`${name}: ${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"} compound`} /><span class="cat-n">{d.hours} h</span></li>;
+        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={dayMax} value={d.leverage} aria-label={`${name}, hours that compound`} aria-valuetext={`${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`} /><span class="cat-n">{d.hours} h</span></li>;
       })}
     </ul>
     </>}
     {shares.length > 0 && <>
     <h3>Categories</h3>
     <ul class="pt-cats" aria-label="Closed hours by category">
-      {shares.map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
+      {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
         <span>{name}</span>
         <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
         <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
       </li>)}
     </ul>
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => s.name).join(", ")}.</p>}
     </>}
     {human + agent + oversight > 0 && <>
     <h3>Work modes</h3>

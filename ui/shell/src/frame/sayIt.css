@@ -18,6 +18,7 @@
 .si-h { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .06em; }
 .si-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin: 0; color: var(--ink); font-size: var(--fs-lead); line-height: 1.5; }
 .si-slot { font: inherit; color: var(--accent-text); background: var(--sel); border: 1px solid color-mix(in srgb, var(--sys-accent) 45%, transparent); border-radius: var(--r-md); padding: var(--sp-05) var(--sp-2); min-height: var(--hit-sm); max-width: 100%; }
+.si-slot:hover { background: color-mix(in srgb, var(--sel), var(--ink) 8%); }
 .si-slot[data-guess] { text-decoration: underline wavy; text-decoration-color: var(--warn-ink); text-underline-offset: 4px; border-style: dashed; } /* style-ok: the wavy line sits clear of the descenders */
 .si-slot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .si-text { flex: 1 1 16em; min-width: 8em; }

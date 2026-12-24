@@ -132,7 +132,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   return (
     <section class={`reader rw ${prefs.theme} ${prefs.font}`} aria-label="Rewritten for you">
       <div class="rw-bar">
-        <h2 class="rw-h">Rewritten for you</h2>
+        <h2 class="rw-h">{st.status === "ready" ? "Rewritten for you" : "Rewrite for me"}</h2>
         <span class="rw-by">{st.status === "ready" && rw ? (rw.engine === "model" ? "By your model" : "On this device") : ""}</span>
         <span class="rw-grow" />
         <Button size="sm" onClick={() => showOriginal(tabId)}>Show original</Button>

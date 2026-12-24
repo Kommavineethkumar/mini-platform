@@ -3,7 +3,7 @@ import {
   buildDraft, buildPreview, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
   type Member,
 } from "../src/core/debrief";
-import { DebriefSession, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
+import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
 import type { Clip, Recording } from "../src/platform/recorder";
 
 const MEMBERS: Member[] = [
@@ -413,4 +413,9 @@ describe("debrief session", () => {
     f.s.showPreview();
     expect(f.s.state.preview!.items.filter((i) => i.kind === "task").map((i) => i.assignee?.name)).toEqual(["Priya Nair", "Sam Lee"]);
   });
+});
+
+it("names a debrief by the day on the person's own calendar", () => {
+  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime())).toBe("2026-12-24");
+  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime())).toBe("2026-01-05");
 });

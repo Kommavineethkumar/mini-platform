@@ -523,18 +523,19 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
 
   return (
     <div class="ed-pane g">
-      <div class="pane-bar g-bar">
-        {t.rows > 0 && <label class="g-filter"><Icon name="search" size={13} />
+      {/* An empty table has nothing to look through yet, so no bar either. */}
+      {t.rows > 0 && <div class="pane-bar g-bar">
+        <label class="g-filter"><Icon name="search" size={13} />
           <input ref={filterBox} type="text" value={L.filter} placeholder="Show rows with…" aria-label="Show only rows with this text" spellcheck={false}
             onInput={(ev) => { endEdit(true); setLook({ filter: ev.currentTarget.value }); }}
             onKeyDown={(ev) => { if (ev.isComposing) return; if (ev.key === "Escape" && L.filter) { ev.preventDefault(); setLook({ filter: "" }); } else if (ev.key === "Enter" || ev.key === "ArrowDown" || ev.key === "Escape") { ev.preventDefault(); root.current?.focus({ preventScroll: true }); } }} />
-        </label>}
+        </label>
         {viewing ? <span class="what" role="note">{L.sort ? `Sorted by ${sayCol(L.sort.col)}. ` : ""}The file keeps its own order.</span> : null}
         <span class="grow" />
         {viewing ? <Button size="sm" kind="ghost" onClick={() => { endEdit(true); setLook({ sort: null, filter: "" }); }}>Show as in the file</Button> : null}
-        {t.rows > 0 && <IconButton icon="columns" label="Rows and columns" haspopup="menu" expanded={!!menu} size={15}
-          onClick={(ev) => { endEdit(true); const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu((x) => (x ? null : { x: Math.max(8, r.right - 236), y: r.bottom + 6 })); }} />}
-      </div>
+        <IconButton icon="columns" label="Rows and columns" haspopup="menu" expanded={!!menu} size={15}
+          onClick={(ev) => { endEdit(true); const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu((x) => (x ? null : { x: Math.max(8, r.right - 236), y: r.bottom + 6 })); }} />
+      </div>}
       {/* One tab stop with an active cell, as a spreadsheet is: the arrows move it, and the cells themselves are not controls. */}
       <div ref={root} class="g-scroll" role="grid" tabIndex={0} aria-label={`Table of ${name}`} aria-describedby={`${id}-how`} aria-multiselectable="true"
         aria-rowcount={n + (L.header ? 1 : 0)} aria-colcount={nCols} aria-activedescendant={e ? undefined : cellId(a.v, a.c)}
@@ -555,14 +556,14 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
         onCopy={(ev) => { if (e || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", toClipboard(block())); }}
         onCut={(ev) => { if (e || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", toClipboard(block())); clear(); }}
         onPaste={(ev) => { if (e || !ev.clipboardData) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); }}>
-        <div class="g-in" role="presentation" style={{ width: width + (nCols > 0 ? 34 : 0), height: HEAD + n * rowH + 34 }}>
+        <div class="g-in" role="presentation" style={{ width: width + (t.rows > 0 ? 34 : 0), height: HEAD + n * rowH + 34 }}>
           <div class="g-head" role="row" aria-rowindex={1} style={{ height: HEAD }}>
             <span class="g-corner" role="columnheader" aria-label="Row number" style={{ width: gut }} title="Select everything" />
             <span role="presentation" style={{ width: before, flex: "none" }} />
             {shownCols.map((c) => {
               const s = L.sort?.col === c ? L.sort.dir : 0;
               return (
-                <span key={c} id={cellId(-1, c)} class={`${cls(-1, c)}${s ? " sorted" : ""}${sized > 1 && c >= sel.c1 && c <= sel.c2 ? " in" : ""}`} data-c={c} role="columnheader" aria-colindex={c + 1} aria-sort={s === 1 ? "ascending" : s === -1 ? "descending" : "none"} aria-selected={inSel(-1, c)} style={{ width: ws[c] }}>
+                <span key={c} id={cellId(-1, c)} class={`${cls(-1, c)}${s ? " sorted" : ""}${(sized > 1 || a.v >= 0) && c >= sel.c1 && c <= sel.c2 ? " in" : ""}`} data-c={c} role="columnheader" aria-colindex={c + 1} aria-sort={s === 1 ? "ascending" : s === -1 ? "descending" : "none"} aria-selected={inSel(-1, c)} style={{ width: ws[c] }}>
                   <span class="g-tx" title={title(c).length > 12 ? title(c) : undefined}>{text(title(c)) || <span class="g-none">{t.rows ? colLetter(c) : "Column name"}</span>}</span>
                   <button type="button" class="g-sort" tabIndex={-1} aria-label={s === -1 ? "Stop sorting" : `Sort by ${sayCol(c)}, ${way(c, s === 0)}`} title={s === -1 ? "Stop sorting" : `Sort ${way(c, s === 0)}`} onClick={() => { endEdit(true); sortBy(c); root.current?.focus({ preventScroll: true }); }}>
                     <Icon name={s === -1 ? "down" : "up"} size={12} /></button>

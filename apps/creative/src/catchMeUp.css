@@ -37,7 +37,7 @@
 }
 .creative-app .catchme-when {
   position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill);
-  background: var(--k); color: var(--on-k, var(--raised)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap;
+  background: var(--k-ink); color: var(--ground-solid); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap;
 }
 .creative-app .catchme-end { position: absolute; bottom: 0; inset-inline-end: 0; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); }
 .creative-app .catchme-end.start { inset-inline: 0 auto; }

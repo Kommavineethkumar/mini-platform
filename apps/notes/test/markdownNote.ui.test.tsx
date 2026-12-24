@@ -27,6 +27,15 @@ describe("the first line of a note", () => {
   });
 });
 
+describe("a done task", () => {
+  const struck = (md: HTMLElement) => [...md.querySelectorAll(".md-done-words")].map((w) => w.textContent);
+  it("has its line through the words, and none over the space beside a tag", async () => {
+    const md = await draw("- [x] Paint docs- #work\n- [x] #home Paint **the** docs #work and send it\n- [x] #home\n- [ ] Open #work");
+    expect(struck(md)).toEqual(["Paint docs-", "Paint the docs", "and send it"]);
+    expect([...md.querySelectorAll(".md-task-text")].map((t) => t.textContent)).toEqual(["Paint docs- #work", "#home Paint the docs #work and send it", "#home", "Open #work"]);
+  });
+});
+
 describe("inline Markdown", () => {
   it("offers nothing to press where a note link or a tag leads nowhere, as in Trash", async () => {
     const md = await draw("See [[Weekly plan|the plan]] #Home/now-.");

@@ -2,17 +2,20 @@
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
-import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
+import { TodoList, dur, kTokens, openRun, openView } from "./common";
+import { leavesNothing } from "./firstChange";
+import { openFileAt } from "./openPlace";
 import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
 import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
 import { chatKinFrom } from "./sidebar";
@@ -20,6 +23,7 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
@@ -36,9 +40,8 @@ import { NumbersMasked, shownMasked } from "./numbersShown";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
-const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 
-const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
+const empty = (text: string) => <div class="muted ag-insp-empty" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
 
 const inspectorRunId = (s: UiState) =>
@@ -64,7 +67,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   // The footer's own end for a run that is over, so the two never tell different times.
   const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
-    ["Mode", `${IMODE[run.interactionMode ?? "act"]} · ${run.mode}`],
+    ["Mode", runModeWords(run)],
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
@@ -108,7 +111,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
-        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
+        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>See steps</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
       {run.consumedContext && (
@@ -263,9 +266,9 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   if (!plan && !todo.length && !goal && !graph && !unreadable) {
     return (
       <>
-        {empty(graphId ? "Saved plan details aren’t available here."
-          : "No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
-        {!graphId && s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
+        {graphId ? empty("Saved plan details aren’t available here.")
+          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat." body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
+              secondary={s.interactionMode === "plan" ? undefined : { label: "Switch to Plan", onClick: () => c.setInteractionMode("plan") }} />}
         {savedProgress}
       </>
     );
@@ -345,6 +348,8 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
     void refresh();
     return () => { alive = false; };
   }, [c, run?.id, cp?.files]);
+  // A checkpoint also keeps notes and the like, which are no files the Editor could open.
+  const isFile = (path: string) => !!cp?.files.some((f) => f.path === path);
   const kept = (path: string) => !!cp?.files.some((f) => f.path === path || (f.id && `notes/${f.id}` === path));
   const revert = async (path: string, reviewed?: RewindReviewedFile) => {
     const currentCheckpoint = c.state.conv?.checkpoints?.find(x => x.id === cp?.id && x.runId === run?.id);
@@ -385,10 +390,10 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
+      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run)) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
       {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
       {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
-      <details><summary>Individual step diffs</summary>
+      <details class="ag-fold ag-step-diffs"><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
         const diff = st.diff;
@@ -397,7 +402,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => void openInEditor(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
+            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{shownMasked(note.text)}</span>}
@@ -411,7 +416,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         );
       })}
       {others.length > 0 && (
-        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
           {others.map((f) => (
             <li style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
               <Icon name="file" size={12} />
@@ -511,14 +516,19 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       {conv && (
         <div>
           {head("Project instructions")}
-          {(conv.projectContext?.files.length ?? 0) === 0 ? empty("No AGENTS.md or .mini/AGENT.md is loaded for this chat.") : (
+          {(conv.projectContext?.files.length ?? 0) === 0 ? (
+            <>
+              {empty("This chat has no project instructions.")}
+              <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>They come from a file named AGENTS.md or .mini/AGENT.md in the project’s folder.</div>
+            </>
+          ) : (
             <ul aria-label="Project instruction files" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 3 }}>
               {conv.projectContext!.files.map((f) => (
                 <li key={f.path} class="ag-ctx-file">
                   <Icon name="doc" size={12} />
                   <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path}</span>
                   <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
-                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => void openInEditor(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
+                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
             </ul>
@@ -527,7 +537,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       )}
       <div>
         {head("Pinned context")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Stays in front of the model even after older messages are summarized.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarized.</div>
         {pins.length > 0 && (
           <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {pins.map((p) => (
@@ -548,12 +558,12 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       </div>
       <div>
         {head("Permission rules")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Allow, ask or deny actions in this {conv?.bot ? "bot" : "chat"}. Mini's own rules still apply on top.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Which actions this {conv?.bot ? "bot" : "chat"} may do. Mini's own rules still apply on top.</div>
         {rules.length > 0 && (
           <ul class="ag-rule-list" aria-label="Permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {rules.map((r) => (
               <li key={r.id}>
-                <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{DECISION_WORDS[r.decision]}</Pill>
                 <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
                 <IconButton icon="x" size={12} label={`Remove rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removePermissionRule(r.id).catch(fail)} />
               </li>
@@ -566,7 +576,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
             <ul class="ag-rule-list" aria-label="Workspace permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
               {shared.map((r) => (
                 <li key={r.id}>
-                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{DECISION_WORDS[r.decision]}</Pill>
                   <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
                   <IconButton icon="x" size={12} label={`Remove workspace rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removeWorkspaceRule(r.id).catch(fail)} />
                 </li>
@@ -583,9 +593,9 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
             <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>
-              <option value="deny">Deny</option>
+              <option value="deny">Don't allow</option>
             </select>
-            <input class="inp" aria-label="Action pattern" placeholder="notes.* or mail.send.v1" value={pattern} disabled={locked} onInput={(e) => setPattern(e.currentTarget.value)} style={{ flex: 1, minWidth: 80 }} />
+            <input class="inp" aria-label="Action pattern" placeholder="Action, like notes.*" title="One action by its name, such as mail.send.v1, or every action of an app, such as notes.*" value={pattern} disabled={locked} onInput={(e) => setPattern(e.currentTarget.value)} style={{ flex: 1, minWidth: 80 }} />
             <Button size="sm" type="submit" disabled={locked || !pattern.trim()}>Add rule</Button>
           </form>
         )}
@@ -703,7 +713,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
       ) : empty("No runs yet.")}
       {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
+        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}
       </div>
     </>
@@ -747,7 +757,7 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
   }, [run.id, running]);
-  return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
+  return <section class="ag-bgtasks" aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
     {task.state === "running" && <Button size="sm" disabled={stopping.current.has(stopKey(task.taskId))} onClick={() => void stop(task.taskId)}>
@@ -876,6 +886,25 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Another section picked: its content settles into the body (the body stays, so its scroll and the tabs do not move).
   const body = useRef<HTMLDivElement>(null);
   useSettle(body, s.inspectorTab, SETTLE_SM);
+  // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
+  // to where it was, or to the header's Details button.
+  const panel = useRef<HTMLElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const shown = !!s.inspectorOpen;
+  useEffect(() => {
+    const el = panel.current;
+    const from = document.activeElement;
+    if (!shown || !el) return;
+    if (from instanceof HTMLElement && from !== document.body && !el.contains(from)) {
+      cameFrom.current = from;
+      if (sheet && document.hasFocus()) el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (!el.contains(document.activeElement)) return;
+      const back = cameFrom.current;
+      (back?.isConnected ? back : document.querySelector<HTMLElement>('.ag-topbar [aria-label="Details"]') ?? messageBox())?.focus({ preventScroll: true });
+    };
+  }, [shown, sheet]);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
   const runId = inspectorRunId(s);
@@ -923,7 +952,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   return (
     <NumbersMasked.Provider value={true}>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
+      <aside ref={panel} class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div class="ag-insp-head" data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />

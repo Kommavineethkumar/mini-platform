@@ -2,8 +2,8 @@
 // ⌘S in the code editor keeps the draft and rebuilds the preview at once; the preview says how long a reload took.
 import { render, h } from "preact";
 import { act } from "preact/test-utils";
-import { formatShortcut } from "@mini/kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";

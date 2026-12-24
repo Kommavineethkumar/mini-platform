@@ -5,6 +5,8 @@
 // A row is named by its id in the launcher: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`,
 // `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>` for a person's own command.
 
+import { launcherLineOk } from "./launcher";
+
 export const LAUNCHER_ALIAS_MAX = 20;
 export const LAUNCHER_ALIASES_MAX = 200;
 export const LAUNCHER_ROWS_MAX = 500;
@@ -56,11 +58,13 @@ export type LauncherChange =
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const CONTROL = /\p{Cc}/u;
-const lineOk = (v: unknown, max: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !CONTROL.test(v);
+const lineOk = launcherLineOk;
+/** The host writes a maker's name. One it could not show well is still a maker: the command is never read as the person's own. */
+const nameOk = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 80 && !CONTROL.test(v);
 const ROW = /^(launch|action|app|view|page|command|own):[^\s\p{Cc}]+$/u;
 export const launcherRowOk = (v: unknown): v is string => typeof v === "string" && v.length <= LAUNCHER_ROW_MAX && ROW.test(v);
 /** An alias is one word, kept in lower case: typing it finds the row before anything else. */
-export const launcherAliasOk = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= LAUNCHER_ALIAS_MAX && !/[\s\p{Cc}]/u.test(v) && v === v.toLowerCase();
+export const launcherAliasOk = (v: unknown): v is string => lineOk(v, LAUNCHER_ALIAS_MAX) && !/\s/u.test(v) && v === v.toLowerCase();
 
 const OWN_ID = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const ACTION = /^[a-z0-9][A-Za-z0-9._-]{0,119}$/;
@@ -71,8 +75,8 @@ const smallJson = (v: unknown): boolean => v === undefined || (isObj(v) && new T
 export function launcherOwnProblem(v: unknown): string | null {
   if (!isObj(v)) return "a command must be an object";
   if (typeof v.id !== "string" || !OWN_ID.test(v.id)) return "id must be 1 to 40 characters of a-z, 0-9, . - _";
-  if (!lineOk(v.title, 60)) return "title must be one line of 1 to 60 characters";
-  if (v.subtitle !== undefined && !lineOk(v.subtitle, 120)) return "subtitle must be one line of 1 to 120 characters";
+  if (!lineOk(v.title, 60)) return "title must be one line of 1 to 60 visible characters";
+  if (v.subtitle !== undefined && !lineOk(v.subtitle, 120)) return "subtitle must be one line of 1 to 120 visible characters";
   if (v.icon !== undefined && !(typeof v.icon === "string" && /^[a-z0-9-]{1,40}$/.test(v.icon))) return "icon must be a kit icon name such as plus or search (a-z, 0-9, -)";
   if (v.keywords !== undefined && !(Array.isArray(v.keywords) && v.keywords.length <= 12 && v.keywords.every((k) => lineOk(k, 40)))) return "keywords must be at most 12 words of at most 40 characters";
   switch (v.do) {
@@ -92,7 +96,7 @@ export function readOwnCommand(v: unknown): LauncherOwnCommand | null {
   if (launcherOwnProblem(v)) return null;
   const c = v as Json;
   const keep = (...ks: string[]) => Object.fromEntries(ks.filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
-  const by = isObj(c.madeBy) && (c.madeBy.kind === "agent" || c.madeBy.kind === "app") && lineOk(c.madeBy.name, 80) ? { madeBy: { kind: c.madeBy.kind, name: c.madeBy.name } } : {};
+  const by = isObj(c.madeBy) && (c.madeBy.kind === "agent" || c.madeBy.kind === "app") && nameOk(c.madeBy.name) ? { madeBy: { kind: c.madeBy.kind, name: c.madeBy.name } } : {};
   const own = { ask: ["prompt"], run: ["action", "input"], open: ["app", "view", "params"], link: ["url"] }[c.do as "ask"]!;
   return { ...keep("id", "title", "subtitle", "icon", "keywords", "do", ...own), ...by } as unknown as LauncherOwnCommand;
 }

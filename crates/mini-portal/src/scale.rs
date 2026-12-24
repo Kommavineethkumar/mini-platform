@@ -125,7 +125,6 @@ const SUB_SIZE: u64 = 1 << SUB_SHIFT;
 const SUB_MASK: u64 = SUB_SIZE - 1;
 
 const SUPER_SHIFT: u32 = 22; // 4,194,304 (64 sub-cohorts)
-const SUPER_SIZE: u64 = 1 << SUPER_SHIFT;
 
 const MEGA_SHIFT: u32 = 28; // 268,435,456 (64 super-cohorts)
 const MEGA_SIZE: u64 = 1 << MEGA_SHIFT;
@@ -604,393 +603,320 @@ impl SubCohort {
     }
 }
 
-/// Bitmask-accelerated 4,194,304-ID Super-Cohort: `sub_full: u64` tracks all 64 full Sub-Cohorts in 1 register
-/// (zero HashMap insertions for full sub-cohorts!). `subs` holds ONLY partial sub-cohorts.
-struct SuperEntry {
-    sub_full: u64,
-    online_count: u32,
-    subs: FxMap<u8, SubCohort>,
+#[inline(always)]
+fn bit_mask(start_bit: usize, count: usize) -> u64 {
+    if count >= 64 {
+        u64::MAX
+    } else {
+        ((1u64 << count) - 1) << start_bit
+    }
 }
 
-impl SuperEntry {
+trait CohortChild: Sized {
+    type Addr: Copy;
+    fn uniform(full: bool) -> Self;
+    fn test_addr(&self, addr: Self::Addr) -> bool;
+    fn set_addr(&mut self, addr: Self::Addr) -> bool;
+    fn clear_addr(&mut self, addr: Self::Addr) -> bool;
+    fn set_range_u32(&mut self, start: u32, end: u32) -> u32;
+    fn clear_range_u32(&mut self, start: u32, end: u32) -> u32;
+    fn online_ones(&self) -> u32;
+    fn is_full(&self) -> bool;
+    fn is_empty(&self) -> bool;
+    fn child_heap_bytes(&self) -> usize;
+}
+
+impl CohortChild for SubCohort {
+    type Addr = u16;
+    #[inline]
+    fn uniform(full: bool) -> Self {
+        if full { Self::Full } else { Self::Empty }
+    }
+    #[inline(always)]
+    fn test_addr(&self, off: u16) -> bool {
+        self.test(off)
+    }
+    #[inline]
+    fn set_addr(&mut self, off: u16) -> bool {
+        self.set(off)
+    }
+    #[inline]
+    fn clear_addr(&mut self, off: u16) -> bool {
+        self.clear(off)
+    }
+    #[inline]
+    fn set_range_u32(&mut self, start: u32, end: u32) -> u32 {
+        self.set_range(start, end)
+    }
+    #[inline]
+    fn clear_range_u32(&mut self, start: u32, end: u32) -> u32 {
+        self.clear_range(start, end)
+    }
+    #[inline]
+    fn online_ones(&self) -> u32 {
+        self.ones()
+    }
+    #[inline]
+    fn is_full(&self) -> bool {
+        matches!(self, Self::Full)
+    }
+    #[inline]
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Empty)
+    }
+    fn child_heap_bytes(&self) -> usize {
+        self.heap_bytes()
+    }
+}
+
+/// Bitmask-accelerated 64-way cohort level (`SuperEntry` = 4,194,304 IDs, `MegaCohortData` = 268,435,456 IDs):
+/// `full_mask: u64` tracks all 64 full children in 1 register (zero HashMap insertions for full children!).
+/// `partials` holds ONLY partial children.
+struct CohortLevel<C, const CHILD_SHIFT: u32> {
+    full_mask: u64,
+    online_count: u32,
+    partials: FxMap<u8, C>,
+}
+
+impl<C: CohortChild, const CHILD_SHIFT: u32> CohortLevel<C, CHILD_SHIFT> {
+    const CHILD_SIZE: u32 = 1u32 << CHILD_SHIFT;
+    const LEVEL_SIZE: u32 = Self::CHILD_SIZE << 6;
+
     #[inline]
     fn uniform(full: bool) -> Self {
         Self {
-            sub_full: if full { u64::MAX } else { 0 },
-            online_count: if full { SUPER_SIZE as u32 } else { 0 },
-            subs: FxMap::with_hasher(BuildFxHasher),
+            full_mask: if full { u64::MAX } else { 0 },
+            online_count: if full { Self::LEVEL_SIZE } else { 0 },
+            partials: FxMap::with_hasher(BuildFxHasher),
         }
     }
 
     #[inline(always)]
-    fn test(&self, sub_idx: u8, off: u16) -> bool {
-        if (self.sub_full & (1u64 << sub_idx)) != 0 {
+    fn test_child(&self, idx: u8, rest: C::Addr) -> bool {
+        if (self.full_mask & (1u64 << idx)) != 0 {
             return true;
         }
-        self.subs.get(&sub_idx).is_some_and(|sc| sc.test(off))
+        self.partials.get(&idx).is_some_and(|c| c.test_addr(rest))
     }
 
     #[inline]
-    fn set(&mut self, sub_idx: u8, off: u16) -> bool {
-        let bit = 1u64 << sub_idx;
-        if (self.sub_full & bit) != 0 {
+    fn set_child(&mut self, idx: u8, rest: C::Addr) -> bool {
+        let bit = 1u64 << idx;
+        if (self.full_mask & bit) != 0 {
             return false;
         }
-        let entry = self.subs.entry(sub_idx).or_insert(SubCohort::Empty);
-        if !entry.set(off) {
+        let entry = self.partials.entry(idx).or_insert_with(|| C::uniform(false));
+        if !entry.set_addr(rest) {
             return false;
         }
-        if matches!(entry, SubCohort::Full) {
-            self.subs.remove(&sub_idx);
-            self.sub_full |= bit;
+        if entry.is_full() {
+            self.partials.remove(&idx);
+            self.full_mask |= bit;
         }
         self.online_count += 1;
         true
     }
 
     #[inline]
-    fn clear(&mut self, sub_idx: u8, off: u16) -> bool {
-        let bit = 1u64 << sub_idx;
-        let was_full = (self.sub_full & bit) != 0;
+    fn clear_child(&mut self, idx: u8, rest: C::Addr) -> bool {
+        let bit = 1u64 << idx;
+        let was_full = (self.full_mask & bit) != 0;
         let entry = if was_full {
-            self.sub_full &= !bit;
-            self.subs.entry(sub_idx).or_insert(SubCohort::Full)
+            self.full_mask &= !bit;
+            self.partials.entry(idx).or_insert_with(|| C::uniform(true))
         } else {
-            match self.subs.get_mut(&sub_idx) {
+            match self.partials.get_mut(&idx) {
                 Some(e) => e,
                 None => return false,
             }
         };
-        if !entry.clear(off) {
+        if !entry.clear_addr(rest) {
             return false;
         }
-        if matches!(entry, SubCohort::Empty) {
-            self.subs.remove(&sub_idx);
+        if entry.is_empty() {
+            self.partials.remove(&idx);
         }
         self.online_count -= 1;
         true
     }
 
     fn set_range(&mut self, start: u32, end: u32) -> u32 {
-        debug_assert!(start < end && end <= SUPER_SIZE as u32);
-        if start == 0 && end == SUPER_SIZE as u32 {
-            let added = (SUPER_SIZE as u32) - self.online_count;
-            self.sub_full = u64::MAX;
-            self.online_count = SUPER_SIZE as u32;
-            self.subs.clear();
+        debug_assert!(start < end && end <= Self::LEVEL_SIZE);
+        if start == 0 && end == Self::LEVEL_SIZE {
+            let added = Self::LEVEL_SIZE - self.online_count;
+            self.full_mask = u64::MAX;
+            self.online_count = Self::LEVEL_SIZE;
+            self.partials.clear();
             return added;
         }
         let mut cur = start;
         let mut added = 0u32;
         while cur < end {
-            let sub_idx = (cur >> SUB_SHIFT) as u8;
-            let s_start = (sub_idx as u32) << SUB_SHIFT;
-            let s_end = (s_start + SUB_SIZE as u32).min(end);
-            // Word-parallel leap across all consecutive full sub-cohorts in ONE u64 op (0 HashMap inserts!).
-            if cur == s_start && (end - cur) >= SUB_SIZE as u32 {
-                let n = ((end - cur) >> SUB_SHIFT) as u8;
-                let mask = if n == 64 { u64::MAX } else { ((1u64 << n) - 1) << sub_idx };
-                let newly = mask & !self.sub_full;
+            let idx = (cur >> CHILD_SHIFT) as u8;
+            let c_start = (idx as u32) << CHILD_SHIFT;
+            let c_end = (c_start + Self::CHILD_SIZE).min(end);
+            // Word-parallel leap across all consecutive full children in ONE u64 op (0 HashMap inserts!).
+            if cur == c_start && (end - cur) >= Self::CHILD_SIZE {
+                let n = ((end - cur) >> CHILD_SHIFT) as usize;
+                let mask = bit_mask(idx as usize, n);
+                let newly = mask & !self.full_mask;
                 if newly != 0 {
                     let mut m = newly;
                     let mut prev_partial = 0u32;
-                    if !self.subs.is_empty() {
+                    if !self.partials.is_empty() {
                         while m != 0 {
-                            let idx = m.trailing_zeros() as u8;
+                            let i = m.trailing_zeros() as u8;
                             m &= m - 1;
-                            if let Some(sc) = self.subs.remove(&idx) {
-                                prev_partial += sc.ones();
+                            if let Some(c) = self.partials.remove(&i) {
+                                prev_partial += c.online_ones();
                             }
                         }
                     }
-                    self.sub_full |= mask;
-                    added += newly.count_ones() * (SUB_SIZE as u32) - prev_partial;
+                    self.full_mask |= mask;
+                    added += newly.count_ones() * Self::CHILD_SIZE - prev_partial;
                 }
-                cur += (n as u32) << SUB_SHIFT;
+                cur += (n as u32) << CHILD_SHIFT;
                 continue;
             }
-            let bit = 1u64 << sub_idx;
-            if (self.sub_full & bit) == 0 {
-                let lo = cur - s_start;
-                let hi = s_end - s_start;
-                let entry = self.subs.entry(sub_idx).or_insert(SubCohort::Empty);
-                let d = entry.set_range(lo, hi);
-                added += d;
-                if matches!(entry, SubCohort::Full) {
-                    self.subs.remove(&sub_idx);
-                    self.sub_full |= bit;
+            let bit = 1u64 << idx;
+            if (self.full_mask & bit) == 0 {
+                let entry = self.partials.entry(idx).or_insert_with(|| C::uniform(false));
+                added += entry.set_range_u32(cur - c_start, c_end - c_start);
+                if entry.is_full() {
+                    self.partials.remove(&idx);
+                    self.full_mask |= bit;
                 }
             }
-            cur = s_end;
+            cur = c_end;
         }
         self.online_count += added;
-        if self.online_count == SUPER_SIZE as u32 {
-            self.sub_full = u64::MAX;
-            self.subs.clear();
+        if self.online_count == Self::LEVEL_SIZE {
+            self.full_mask = u64::MAX;
+            self.partials.clear();
         }
         added
     }
 
     fn clear_range(&mut self, start: u32, end: u32) -> u32 {
-        debug_assert!(start < end && end <= SUPER_SIZE as u32);
-        if start == 0 && end == SUPER_SIZE as u32 {
+        debug_assert!(start < end && end <= Self::LEVEL_SIZE);
+        if start == 0 && end == Self::LEVEL_SIZE {
             let removed = self.online_count;
-            self.sub_full = 0;
+            self.full_mask = 0;
             self.online_count = 0;
-            self.subs.clear();
+            self.partials.clear();
             return removed;
         }
         let mut cur = start;
         let mut removed = 0u32;
         while cur < end {
-            let sub_idx = (cur >> SUB_SHIFT) as u8;
-            let s_start = (sub_idx as u32) << SUB_SHIFT;
-            let s_end = (s_start + SUB_SIZE as u32).min(end);
-            if cur == s_start && (end - cur) >= SUB_SIZE as u32 {
-                let n = ((end - cur) >> SUB_SHIFT) as u8;
-                let mask = if n == 64 { u64::MAX } else { ((1u64 << n) - 1) << sub_idx };
-                let was_full = mask & self.sub_full;
-                self.sub_full &= !mask;
-                removed += was_full.count_ones() * (SUB_SIZE as u32);
-                if !self.subs.is_empty() {
+            let idx = (cur >> CHILD_SHIFT) as u8;
+            let c_start = (idx as u32) << CHILD_SHIFT;
+            let c_end = (c_start + Self::CHILD_SIZE).min(end);
+            if cur == c_start && (end - cur) >= Self::CHILD_SIZE {
+                let n = ((end - cur) >> CHILD_SHIFT) as usize;
+                let mask = bit_mask(idx as usize, n);
+                let was_full = mask & self.full_mask;
+                self.full_mask &= !mask;
+                removed += was_full.count_ones() * Self::CHILD_SIZE;
+                if !self.partials.is_empty() {
                     let mut m = mask & !was_full;
                     while m != 0 {
-                        let idx = m.trailing_zeros() as u8;
+                        let i = m.trailing_zeros() as u8;
                         m &= m - 1;
-                        if let Some(sc) = self.subs.remove(&idx) {
-                            removed += sc.ones();
+                        if let Some(c) = self.partials.remove(&i) {
+                            removed += c.online_ones();
                         }
                     }
                 }
-                cur += (n as u32) << SUB_SHIFT;
+                cur += (n as u32) << CHILD_SHIFT;
                 continue;
             }
-            let bit = 1u64 << sub_idx;
-            let was_full = (self.sub_full & bit) != 0;
-            if was_full || self.subs.contains_key(&sub_idx) {
-                let lo = cur - s_start;
-                let hi = s_end - s_start;
+            let bit = 1u64 << idx;
+            let was_full = (self.full_mask & bit) != 0;
+            if was_full || self.partials.contains_key(&idx) {
                 if was_full {
-                    self.sub_full &= !bit;
+                    self.full_mask &= !bit;
                 }
-                let entry = self
-                    .subs
-                    .entry(sub_idx)
-                    .or_insert(if was_full { SubCohort::Full } else { SubCohort::Empty });
-                let d = entry.clear_range(lo, hi);
-                removed += d;
-                if matches!(entry, SubCohort::Empty) {
-                    self.subs.remove(&sub_idx);
+                let entry = self.partials.entry(idx).or_insert_with(|| C::uniform(was_full));
+                removed += entry.clear_range_u32(cur - c_start, c_end - c_start);
+                if entry.is_empty() {
+                    self.partials.remove(&idx);
                 }
             }
-            cur = s_end;
+            cur = c_end;
         }
         self.online_count -= removed;
         if self.online_count == 0 {
-            self.sub_full = 0;
-            self.subs.clear();
+            self.full_mask = 0;
+            self.partials.clear();
         }
         removed
     }
 
     fn heap_bytes(&self) -> usize {
-        self.subs.capacity() * (std::mem::size_of::<u8>() + std::mem::size_of::<SubCohort>())
-            + self.subs.values().map(|s| s.heap_bytes()).sum::<usize>()
+        self.partials.capacity() * (std::mem::size_of::<u8>() + std::mem::size_of::<C>())
+            + self.partials.values().map(|c| c.child_heap_bytes()).sum::<usize>()
     }
 }
 
-/// Bitmask-accelerated 268,435,456-ID Mega-Cohort: `super_full: u64` tracks all 64 full Super-Cohorts in 1 register
-/// (zero HashMap insertions for full super-cohorts!). `supers` holds ONLY partial super-cohorts.
-struct MegaCohortData {
-    super_full: u64,
-    online_count: u32,
-    supers: FxMap<u8, SuperEntry>,
+impl<C: CohortChild, const CHILD_SHIFT: u32> CohortChild for CohortLevel<C, CHILD_SHIFT> {
+    type Addr = (u8, C::Addr);
+    #[inline]
+    fn uniform(full: bool) -> Self {
+        Self::uniform(full)
+    }
+    #[inline(always)]
+    fn test_addr(&self, (idx, rest): Self::Addr) -> bool {
+        self.test_child(idx, rest)
+    }
+    #[inline]
+    fn set_addr(&mut self, (idx, rest): Self::Addr) -> bool {
+        self.set_child(idx, rest)
+    }
+    #[inline]
+    fn clear_addr(&mut self, (idx, rest): Self::Addr) -> bool {
+        self.clear_child(idx, rest)
+    }
+    #[inline]
+    fn set_range_u32(&mut self, start: u32, end: u32) -> u32 {
+        self.set_range(start, end)
+    }
+    #[inline]
+    fn clear_range_u32(&mut self, start: u32, end: u32) -> u32 {
+        self.clear_range(start, end)
+    }
+    #[inline]
+    fn online_ones(&self) -> u32 {
+        self.online_count
+    }
+    #[inline]
+    fn is_full(&self) -> bool {
+        self.online_count == Self::LEVEL_SIZE
+    }
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.online_count == 0
+    }
+    fn child_heap_bytes(&self) -> usize {
+        self.heap_bytes()
+    }
 }
+
+type SuperEntry = CohortLevel<SubCohort, SUB_SHIFT>;
+type MegaCohortData = CohortLevel<SuperEntry, SUPER_SHIFT>;
 
 impl MegaCohortData {
-    #[inline]
-    fn uniform(full: bool) -> Self {
-        Self {
-            super_full: if full { u64::MAX } else { 0 },
-            online_count: if full { MEGA_SIZE as u32 } else { 0 },
-            supers: FxMap::with_hasher(BuildFxHasher),
-        }
-    }
-
     #[inline(always)]
     fn test(&self, sup_idx: u8, sub_idx: u8, off: u16) -> bool {
-        if (self.super_full & (1u64 << sup_idx)) != 0 {
-            return true;
-        }
-        self.supers.get(&sup_idx).is_some_and(|se| se.test(sub_idx, off))
+        self.test_child(sup_idx, (sub_idx, off))
     }
-
     #[inline]
     fn set(&mut self, sup_idx: u8, sub_idx: u8, off: u16) -> bool {
-        let bit = 1u64 << sup_idx;
-        if (self.super_full & bit) != 0 {
-            return false;
-        }
-        let entry = self.supers.entry(sup_idx).or_insert_with(|| SuperEntry::uniform(false));
-        if !entry.set(sub_idx, off) {
-            return false;
-        }
-        if entry.online_count == SUPER_SIZE as u32 {
-            self.supers.remove(&sup_idx);
-            self.super_full |= bit;
-        }
-        self.online_count += 1;
-        true
+        self.set_child(sup_idx, (sub_idx, off))
     }
-
     #[inline]
     fn clear(&mut self, sup_idx: u8, sub_idx: u8, off: u16) -> bool {
-        let bit = 1u64 << sup_idx;
-        let was_full = (self.super_full & bit) != 0;
-        let entry = if was_full {
-            self.super_full &= !bit;
-            self.supers.entry(sup_idx).or_insert_with(|| SuperEntry::uniform(true))
-        } else {
-            match self.supers.get_mut(&sup_idx) {
-                Some(e) => e,
-                None => return false,
-            }
-        };
-        if !entry.clear(sub_idx, off) {
-            return false;
-        }
-        if entry.online_count == 0 {
-            self.supers.remove(&sup_idx);
-        }
-        self.online_count -= 1;
-        true
-    }
-
-    fn set_range(&mut self, start: u32, end: u32) -> u32 {
-        debug_assert!(start < end && end <= MEGA_SIZE as u32);
-        if start == 0 && end == MEGA_SIZE as u32 {
-            let added = (MEGA_SIZE as u32) - self.online_count;
-            self.super_full = u64::MAX;
-            self.online_count = MEGA_SIZE as u32;
-            self.supers.clear();
-            return added;
-        }
-        let mut cur = start;
-        let mut added = 0u32;
-        while cur < end {
-            let sup_idx = (cur >> SUPER_SHIFT) as u8;
-            let p_start = (sup_idx as u32) << SUPER_SHIFT;
-            let p_end = (p_start + SUPER_SIZE as u32).min(end);
-            // Word-parallel leap across all consecutive full super-cohorts in ONE u64 op!
-            if cur == p_start && (end - cur) >= SUPER_SIZE as u32 {
-                let n = ((end - cur) >> SUPER_SHIFT) as u8;
-                let mask = if n == 64 { u64::MAX } else { ((1u64 << n) - 1) << sup_idx };
-                let newly = mask & !self.super_full;
-                if newly != 0 {
-                    let mut m = newly;
-                    let mut prev_partial = 0u32;
-                    if !self.supers.is_empty() {
-                        while m != 0 {
-                            let idx = m.trailing_zeros() as u8;
-                            m &= m - 1;
-                            if let Some(se) = self.supers.remove(&idx) {
-                                prev_partial += se.online_count;
-                            }
-                        }
-                    }
-                    self.super_full |= mask;
-                    added += newly.count_ones() * (SUPER_SIZE as u32) - prev_partial;
-                }
-                cur += (n as u32) << SUPER_SHIFT;
-                continue;
-            }
-            let bit = 1u64 << sup_idx;
-            if (self.super_full & bit) == 0 {
-                let lo = cur - p_start;
-                let hi = p_end - p_start;
-                let entry = self.supers.entry(sup_idx).or_insert_with(|| SuperEntry::uniform(false));
-                let d = entry.set_range(lo, hi);
-                added += d;
-                if entry.online_count == SUPER_SIZE as u32 {
-                    self.supers.remove(&sup_idx);
-                    self.super_full |= bit;
-                }
-            }
-            cur = p_end;
-        }
-        self.online_count += added;
-        if self.online_count == MEGA_SIZE as u32 {
-            self.super_full = u64::MAX;
-            self.supers.clear();
-        }
-        added
-    }
-
-    fn clear_range(&mut self, start: u32, end: u32) -> u32 {
-        debug_assert!(start < end && end <= MEGA_SIZE as u32);
-        if start == 0 && end == MEGA_SIZE as u32 {
-            let removed = self.online_count;
-            self.super_full = 0;
-            self.online_count = 0;
-            self.supers.clear();
-            return removed;
-        }
-        let mut cur = start;
-        let mut removed = 0u32;
-        while cur < end {
-            let sup_idx = (cur >> SUPER_SHIFT) as u8;
-            let p_start = (sup_idx as u32) << SUPER_SHIFT;
-            let p_end = (p_start + SUPER_SIZE as u32).min(end);
-            if cur == p_start && (end - cur) >= SUPER_SIZE as u32 {
-                let n = ((end - cur) >> SUPER_SHIFT) as u8;
-                let mask = if n == 64 { u64::MAX } else { ((1u64 << n) - 1) << sup_idx };
-                let was_full = mask & self.super_full;
-                self.super_full &= !mask;
-                removed += was_full.count_ones() * (SUPER_SIZE as u32);
-                if !self.supers.is_empty() {
-                    let mut m = mask & !was_full;
-                    while m != 0 {
-                        let idx = m.trailing_zeros() as u8;
-                        m &= m - 1;
-                        if let Some(se) = self.supers.remove(&idx) {
-                            removed += se.online_count;
-                        }
-                    }
-                }
-                cur += (n as u32) << SUPER_SHIFT;
-                continue;
-            }
-            let bit = 1u64 << sup_idx;
-            let was_full = (self.super_full & bit) != 0;
-            if was_full || self.supers.contains_key(&sup_idx) {
-                let lo = cur - p_start;
-                let hi = p_end - p_start;
-                if was_full {
-                    self.super_full &= !bit;
-                }
-                let entry = self
-                    .supers
-                    .entry(sup_idx)
-                    .or_insert_with(|| SuperEntry::uniform(was_full));
-                let d = entry.clear_range(lo, hi);
-                removed += d;
-                if entry.online_count == 0 {
-                    self.supers.remove(&sup_idx);
-                }
-            }
-            cur = p_end;
-        }
-        self.online_count -= removed;
-        if self.online_count == 0 {
-            self.super_full = 0;
-            self.supers.clear();
-        }
-        removed
-    }
-
-    fn heap_bytes(&self) -> usize {
-        self.supers.capacity() * (std::mem::size_of::<u8>() + std::mem::size_of::<SuperEntry>())
-            + self.supers.values().map(|s| s.heap_bytes()).sum::<usize>()
+        self.clear_child(sup_idx, (sub_idx, off))
     }
 }
 
@@ -1116,11 +1042,7 @@ impl TeraBlock {
                 // Word-aligned bulk leap inside TeraBlock
                 let bit_in_w = (mid as usize) & 63;
                 let rem_megas = ((end - cur) >> MEGA_SHIFT).min((64 - bit_in_w) as u64) as usize;
-                let mask = if rem_megas == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << rem_megas) - 1) << bit_in_w
-                };
+                let mask = bit_mask(bit_in_w, rem_megas);
                 if (self.mega_partial[w] & mask) == 0 {
                     let prev = self.mega_full[w];
                     self.mega_full[w] = prev | mask;
@@ -1176,11 +1098,7 @@ impl TeraBlock {
             if cur == m_start && m_end - cur == MEGA_SIZE {
                 let bit_in_w = (mid as usize) & 63;
                 let rem_megas = ((end - cur) >> MEGA_SHIFT).min((64 - bit_in_w) as u64) as usize;
-                let mask = if rem_megas == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << rem_megas) - 1) << bit_in_w
-                };
+                let mask = bit_mask(bit_in_w, rem_megas);
                 if (self.mega_partial[w] & mask) == 0 {
                     let prev = self.mega_full[w];
                     self.mega_full[w] = prev & !mask;
@@ -1350,11 +1268,7 @@ impl AdaptiveCohortDirectory {
                 // Single-instruction multi-Giga leap (up to 1.0995 TRILLION IDs in ONE atomic fetch_or ~10ns!)
                 if b == 0 && t0_end - cur >= GIGA_SIZE {
                     let avail_gigas = ((t0_end - cur) >> GIGA_SHIFT).min((64 - w) as u64) as usize;
-                    let gmask = if avail_gigas == 64 {
-                        u64::MAX
-                    } else {
-                        ((1u64 << avail_gigas) - 1) << w
-                    };
+                    let gmask = bit_mask(w, avail_gigas);
                     if (self.giga_has_inner.load(Ordering::Acquire) & gmask) == 0 {
                         let prev = self.giga_full.fetch_or(gmask, Ordering::AcqRel);
                         added += (gmask & !prev).count_ones() as u64 * GIGA_SIZE;
@@ -1371,11 +1285,7 @@ impl AdaptiveCohortDirectory {
                 }
                 // Sub-word aligned leap across consecutive Megas in word `w`
                 let avail_megas = ((t0_end - cur) >> MEGA_SHIFT).min((64 - b) as u64) as usize;
-                let mask = if avail_megas == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << avail_megas) - 1) << b
-                };
+                let mask = bit_mask(b, avail_megas);
                 if (self.mega_full[w].load(Ordering::Relaxed) & mask) == mask {
                     cur += (avail_megas as u64) << MEGA_SHIFT;
                     continue;
@@ -1451,11 +1361,7 @@ impl AdaptiveCohortDirectory {
                 let tw = (tid as usize) >> 6;
                 let tb = (tid as usize) & 63;
                 let avail_teras = ((end - cur) >> TERA_SHIFT).min((64 - tb) as u64) as usize;
-                let mask = if avail_teras == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << avail_teras) - 1) << tb
-                };
+                let mask = bit_mask(tb, avail_teras);
                 if (self.tera_partial[tw].load(Ordering::Acquire) & mask) == 0 {
                     let prev = self.tera_full[tw].fetch_or(mask, Ordering::AcqRel);
                     added += (mask & !prev).count_ones() as u64 * TERA_SIZE;
@@ -1542,11 +1448,7 @@ impl AdaptiveCohortDirectory {
                 // Single-instruction multi-Giga clear (up to 1.0995 TRILLION IDs in ONE atomic fetch_and ~10ns!)
                 if b == 0 && t0_end - cur >= GIGA_SIZE {
                     let avail_gigas = ((t0_end - cur) >> GIGA_SHIFT).min((64 - w) as u64) as usize;
-                    let gmask = if avail_gigas == 64 {
-                        u64::MAX
-                    } else {
-                        ((1u64 << avail_gigas) - 1) << w
-                    };
+                    let gmask = bit_mask(w, avail_gigas);
                     if (self.giga_has_inner.load(Ordering::Acquire) & gmask) == 0 {
                         let prev = self.giga_full.fetch_and(!gmask, Ordering::AcqRel);
                         removed += (gmask & prev).count_ones() as u64 * GIGA_SIZE;
@@ -1578,11 +1480,7 @@ impl AdaptiveCohortDirectory {
                     self.demote_giga(w);
                 }
                 let avail_megas = ((t0_end - cur) >> MEGA_SHIFT).min((64 - b) as u64) as usize;
-                let mask = if avail_megas == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << avail_megas) - 1) << b
-                };
+                let mask = bit_mask(b, avail_megas);
                 if (self.mega_partial[w].load(Ordering::Acquire) & mask) == 0 {
                     if (self.mega_full[w].load(Ordering::Relaxed) & mask) == 0 {
                         cur += (avail_megas as u64) << MEGA_SHIFT;
@@ -1669,11 +1567,7 @@ impl AdaptiveCohortDirectory {
                 let tw = (tid as usize) >> 6;
                 let tb = (tid as usize) & 63;
                 let avail_teras = ((end - cur) >> TERA_SHIFT).min((64 - tb) as u64) as usize;
-                let mask = if avail_teras == 64 {
-                    u64::MAX
-                } else {
-                    ((1u64 << avail_teras) - 1) << tb
-                };
+                let mask = bit_mask(tb, avail_teras);
                 if (self.tera_partial[tw].load(Ordering::Acquire) & mask) == 0 {
                     let prev = self.tera_full[tw].fetch_and(!mask, Ordering::AcqRel);
                     removed += (mask & prev).count_ones() as u64 * TERA_SIZE;
@@ -4691,6 +4585,61 @@ const _: () = assert!(std::mem::size_of::<CompactEvent>() == 48);
 
 const DOMAIN_COALESCE_SHARDS: usize = 64;
 
+#[inline(always)]
+fn domain_shard_of(id: u64) -> usize {
+    ((id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58) as usize
+}
+
+/// Shared shard-drain, group-by-scope, and compact wire framing for domain coalescers.
+fn flush_compact_shards<S, K, V, E>(
+    shards: &[S],
+    flushed: &AtomicU64,
+    domain: EventDomain,
+    op: u8,
+    entry_bytes: usize,
+    mut drain: impl FnMut(&S) -> Option<FxMap<K, V>>,
+    mut to_entry: impl FnMut(K, V) -> (u64, E),
+    mut encode: impl FnMut(&E, &mut Vec<u8>),
+) -> Vec<(u64, Bytes)> {
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    let mut entries: Vec<(u64, E)> = Vec::new();
+    for shard in shards {
+        let Some(drained) = drain(shard) else {
+            continue;
+        };
+        entries.clear();
+        entries.reserve(drained.len());
+        for (k, v) in drained {
+            entries.push(to_entry(k, v));
+        }
+        entries.sort_unstable_by_key(|(scope, _)| *scope);
+        let mut i = 0;
+        while i < entries.len() {
+            let scope = entries[i].0;
+            let start = i;
+            while i < entries.len() && entries[i].0 == scope {
+                i += 1;
+            }
+            let slice = &entries[start..i];
+            total += slice.len() as u64;
+            let mut buf = Vec::with_capacity(14 + slice.len() * entry_bytes);
+            buf.push(COMPACT_WIRE_MAGIC);
+            buf.push(COMPACT_WIRE_VERSION);
+            buf.push(domain as u8);
+            buf.push(op);
+            buf.extend_from_slice(&scope.to_le_bytes());
+            put_uvarint(slice.len() as u64, &mut buf);
+            for (_, item) in slice {
+                encode(item, &mut buf);
+            }
+            out.push((scope, Bytes::from(buf)));
+        }
+    }
+    flushed.fetch_add(total, Ordering::Relaxed);
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct ConvUserKey {
     conv_id: u64,
@@ -4730,15 +4679,10 @@ impl MessageEventCoalescer {
         }
     }
 
-    #[inline(always)]
-    fn shard_of(conv_id: u64) -> usize {
-        ((conv_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58) as usize
-    }
-
     /// Records a `mark_read` event in O(1) — keeps only monotonic `max(read_seq)` per `(conv_id, user_id)`.
     #[inline]
     pub fn ingest_read_receipt(&self, conv_id: u64, user_id: u64, read_seq: u64) {
-        let mut inner = self.shards[Self::shard_of(conv_id)]
+        let mut inner = self.shards[domain_shard_of(conv_id)]
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -4756,8 +4700,8 @@ impl MessageEventCoalescer {
         if items.is_empty() {
             return;
         }
-        let first = Self::shard_of(items[0].0);
-        if items.iter().all(|(c, _, _)| Self::shard_of(*c) == first) {
+        let first = domain_shard_of(items[0].0);
+        if items.iter().all(|(c, _, _)| domain_shard_of(*c) == first) {
             let mut inner = self.shards[first].0.lock().unwrap_or_else(|e| e.into_inner());
             for &(conv_id, user_id, read_seq) in items {
                 let entry = inner
@@ -4778,48 +4722,22 @@ impl MessageEventCoalescer {
 
     /// Flushes compact binary read-receipt batches grouped by `conv_id` (`16 B/entry` vs `~240 B JSON`).
     pub fn flush_batches(&self) -> Vec<(u64, Bytes)> {
-        let mut out = Vec::new();
-        let mut total = 0u64;
-        let mut entries: Vec<(u64, u64, u64)> = Vec::new();
-        for shard in &self.shards {
-            let drained = {
-                let mut inner = shard.0.lock().unwrap_or_else(|e| e.into_inner());
-                if inner.map.is_empty() {
-                    continue;
-                }
-                std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher))
-            };
-            entries.clear();
-            entries.reserve(drained.len());
-            for (k, seq) in drained {
-                entries.push((k.conv_id, k.user_id, seq));
-            }
-            entries.sort_unstable_by_key(|(cid, _, _)| *cid);
-            let mut i = 0;
-            while i < entries.len() {
-                let cid = entries[i].0;
-                let start = i;
-                while i < entries.len() && entries[i].0 == cid {
-                    i += 1;
-                }
-                let slice = &entries[start..i];
-                total += slice.len() as u64;
-                let mut buf = Vec::with_capacity(14 + slice.len() * 16);
-                buf.push(COMPACT_WIRE_MAGIC);
-                buf.push(COMPACT_WIRE_VERSION);
-                buf.push(EventDomain::Message as u8);
-                buf.push(event_op::MSG_READ);
-                buf.extend_from_slice(&cid.to_le_bytes());
-                put_uvarint(slice.len() as u64, &mut buf);
-                for &(_, uid, rseq) in slice {
-                    buf.extend_from_slice(&uid.to_le_bytes());
-                    buf.extend_from_slice(&rseq.to_le_bytes());
-                }
-                out.push((cid, Bytes::from(buf)));
-            }
-        }
-        self.flushed_entries.fetch_add(total, Ordering::Relaxed);
-        out
+        flush_compact_shards(
+            &self.shards,
+            &self.flushed_entries,
+            EventDomain::Message,
+            event_op::MSG_READ,
+            16,
+            |s| {
+                let mut inner = s.0.lock().unwrap_or_else(|e| e.into_inner());
+                (!inner.map.is_empty()).then(|| std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher)))
+            },
+            |k, seq| (k.conv_id, (k.user_id, seq)),
+            |&(uid, rseq), buf| {
+                buf.extend_from_slice(&uid.to_le_bytes());
+                buf.extend_from_slice(&rseq.to_le_bytes());
+            },
+        )
     }
 
     pub fn stats(&self) -> (u64, u64) {
@@ -4890,15 +4808,10 @@ impl MailEventCoalescer {
         }
     }
 
-    #[inline(always)]
-    fn shard_of(thread_id: u64) -> usize {
-        ((thread_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58) as usize
-    }
-
     /// Sets the `from_seq` join floor for a recipient added to a mail thread (never sees `mail_seq <= floor`).
     #[inline]
     pub fn set_recipient_floor(&self, thread_id: u64, recipient_id: u64, floor: u64) {
-        let mut inner = self.shards[Self::shard_of(thread_id)]
+        let mut inner = self.shards[domain_shard_of(thread_id)]
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -4908,7 +4821,7 @@ impl MailEventCoalescer {
     /// O(1) floor check: may `recipient_id` see `mail_seq` of `thread_id`?
     #[inline]
     pub fn can_recipient_see(&self, thread_id: u64, recipient_id: u64, mail_seq: u64) -> bool {
-        let inner = self.shards[Self::shard_of(thread_id)]
+        let inner = self.shards[domain_shard_of(thread_id)]
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -4931,7 +4844,7 @@ impl MailEventCoalescer {
         actor_id: u64,
         flags: u16,
     ) -> bool {
-        let mut inner = self.shards[Self::shard_of(thread_id)]
+        let mut inner = self.shards[domain_shard_of(thread_id)]
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -4975,51 +4888,25 @@ impl MailEventCoalescer {
 
     /// Flushes coalesced mail digests grouped by `mailbox_scope` (`30 B/thread` vs `~450 B × N` JSON SSE!).
     pub fn flush_batches(&self) -> Vec<(u64, Bytes)> {
-        let mut out = Vec::new();
-        let mut total = 0u64;
-        let mut entries: Vec<(u64, MailDigestDelta)> = Vec::new();
-        for shard in &self.shards {
-            let drained = {
-                let mut inner = shard.0.lock().unwrap_or_else(|e| e.into_inner());
-                if inner.map.is_empty() {
-                    continue;
-                }
-                std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher))
-            };
-            entries.clear();
-            entries.reserve(drained.len());
-            for (k, d) in drained {
-                entries.push((k.mailbox_scope, d));
-            }
-            entries.sort_unstable_by_key(|(s, _)| *s);
-            let mut i = 0;
-            while i < entries.len() {
-                let scope = entries[i].0;
-                let start = i;
-                while i < entries.len() && entries[i].0 == scope {
-                    i += 1;
-                }
-                let slice = &entries[start..i];
-                total += slice.len() as u64;
-                let mut buf = Vec::with_capacity(14 + slice.len() * 30);
-                buf.push(COMPACT_WIRE_MAGIC);
-                buf.push(COMPACT_WIRE_VERSION);
-                buf.push(EventDomain::Mail as u8);
-                buf.push(event_op::MAIL_DIGEST);
-                buf.extend_from_slice(&scope.to_le_bytes());
-                put_uvarint(slice.len() as u64, &mut buf);
-                for (_, d) in slice {
-                    buf.extend_from_slice(&d.thread_id.to_le_bytes());
-                    buf.extend_from_slice(&d.latest_seq.to_le_bytes());
-                    buf.extend_from_slice(&d.max_mail_seq.to_le_bytes());
-                    buf.extend_from_slice(&d.unread_delta.to_le_bytes());
-                    buf.extend_from_slice(&d.flags.to_le_bytes());
-                }
-                out.push((scope, Bytes::from(buf)));
-            }
-        }
-        self.flushed_digests.fetch_add(total, Ordering::Relaxed);
-        out
+        flush_compact_shards(
+            &self.shards,
+            &self.flushed_digests,
+            EventDomain::Mail,
+            event_op::MAIL_DIGEST,
+            30,
+            |s| {
+                let mut inner = s.0.lock().unwrap_or_else(|e| e.into_inner());
+                (!inner.map.is_empty()).then(|| std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher)))
+            },
+            |k, d| (k.mailbox_scope, d),
+            |d, buf| {
+                buf.extend_from_slice(&d.thread_id.to_le_bytes());
+                buf.extend_from_slice(&d.latest_seq.to_le_bytes());
+                buf.extend_from_slice(&d.max_mail_seq.to_le_bytes());
+                buf.extend_from_slice(&d.unread_delta.to_le_bytes());
+                buf.extend_from_slice(&d.flags.to_le_bytes());
+            },
+        )
     }
 
     pub fn stats(&self) -> (u64, u64, u64) {
@@ -5092,11 +4979,6 @@ impl BoardEventCoalescer {
         }
     }
 
-    #[inline(always)]
-    fn shard_of(board_scope_id: u64) -> usize {
-        ((board_scope_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58) as usize
-    }
-
     #[allow(clippy::too_many_arguments)]
     #[inline]
     pub fn ingest(
@@ -5110,7 +4992,7 @@ impl BoardEventCoalescer {
         position: u32,
         dirty_fields: u32,
     ) {
-        let mut inner = self.shards[Self::shard_of(board_scope_id)]
+        let mut inner = self.shards[domain_shard_of(board_scope_id)]
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -5164,52 +5046,26 @@ impl BoardEventCoalescer {
 
     /// Flushes coalesced team-board deltas grouped by `board_scope_id` (`27 B/task` vs `~650 B × N` JSON SSE!).
     pub fn flush_batches(&self) -> Vec<(u64, Bytes)> {
-        let mut out = Vec::new();
-        let mut total = 0u64;
-        let mut entries: Vec<(u64, CoalescedTaskDelta)> = Vec::new();
-        for shard in &self.shards {
-            let drained = {
-                let mut inner = shard.0.lock().unwrap_or_else(|e| e.into_inner());
-                if inner.map.is_empty() {
-                    continue;
-                }
-                std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher))
-            };
-            entries.clear();
-            entries.reserve(drained.len());
-            for (k, d) in drained {
-                entries.push((k.board_scope_id, d));
-            }
-            entries.sort_unstable_by_key(|(s, _)| *s);
-            let mut i = 0;
-            while i < entries.len() {
-                let scope = entries[i].0;
-                let start = i;
-                while i < entries.len() && entries[i].0 == scope {
-                    i += 1;
-                }
-                let slice = &entries[start..i];
-                total += slice.len() as u64;
-                let mut buf = Vec::with_capacity(14 + slice.len() * 27);
-                buf.push(COMPACT_WIRE_MAGIC);
-                buf.push(COMPACT_WIRE_VERSION);
-                buf.push(EventDomain::TeamBoard as u8);
-                buf.push(event_op::BOARD_TASK_UPDATED);
-                buf.extend_from_slice(&scope.to_le_bytes());
-                put_uvarint(slice.len() as u64, &mut buf);
-                for (_, d) in slice {
-                    buf.push(d.op);
-                    buf.extend_from_slice(&d.task_id.to_le_bytes());
-                    buf.extend_from_slice(&d.latest_seq.to_le_bytes());
-                    buf.extend_from_slice(&d.column_id.to_le_bytes());
-                    buf.extend_from_slice(&d.position.to_le_bytes());
-                    buf.extend_from_slice(&d.dirty_fields.to_le_bytes());
-                }
-                out.push((scope, Bytes::from(buf)));
-            }
-        }
-        self.flushed_deltas.fetch_add(total, Ordering::Relaxed);
-        out
+        flush_compact_shards(
+            &self.shards,
+            &self.flushed_deltas,
+            EventDomain::TeamBoard,
+            event_op::BOARD_TASK_UPDATED,
+            27,
+            |s| {
+                let mut inner = s.0.lock().unwrap_or_else(|e| e.into_inner());
+                (!inner.map.is_empty()).then(|| std::mem::replace(&mut inner.map, FxMap::with_hasher(BuildFxHasher)))
+            },
+            |k, d| (k.board_scope_id, d),
+            |d, buf| {
+                buf.push(d.op);
+                buf.extend_from_slice(&d.task_id.to_le_bytes());
+                buf.extend_from_slice(&d.latest_seq.to_le_bytes());
+                buf.extend_from_slice(&d.column_id.to_le_bytes());
+                buf.extend_from_slice(&d.position.to_le_bytes());
+                buf.extend_from_slice(&d.dirty_fields.to_le_bytes());
+            },
+        )
     }
 
     pub fn stats(&self) -> (u64, u64, u64) {
@@ -5531,6 +5387,35 @@ impl ZeroCloudColumnarWal {
     }
 
     /// Encodes the buffered SoA block into `self.enc_buf` with RLE + delta-of-delta + scope micro-dictionary.
+    #[inline]
+    fn encode_zigzag_deltas(
+        slice: &[CompactEvent],
+        mut prev: u64,
+        out: &mut Vec<u8>,
+        get: impl Fn(&CompactEvent) -> u64,
+    ) {
+        for ev in slice {
+            let v = get(ev);
+            put_uvarint(zigzag_encode(v.wrapping_sub(prev) as i64), out);
+            prev = v;
+        }
+    }
+
+    #[inline]
+    fn decode_zigzag_deltas(
+        raw: &[u8],
+        pos: &mut usize,
+        slice: &mut [CompactEvent],
+        mut prev: u64,
+        mut set: impl FnMut(&mut CompactEvent, u64),
+    ) {
+        for ev in slice {
+            let Some(z) = get_uvarint(raw, pos) else { break };
+            prev = prev.wrapping_add(zigzag_decode(z) as u64);
+            set(ev, prev);
+        }
+    }
+
     fn encode_block_into(block: &[CompactEvent], out: &mut Vec<u8>, cp: &mut EpochCheckpoint) {
         out.clear();
         let n = block.len();
@@ -5576,11 +5461,7 @@ impl ZeroCloudColumnarWal {
             out.push(1);
         } else {
             out.push(0);
-            let mut prev = first.seq;
-            for ev in &block[1..] {
-                put_uvarint(zigzag_encode(ev.seq.wrapping_sub(prev) as i64), out);
-                prev = ev.seq;
-            }
+            Self::encode_zigzag_deltas(&block[1..], first.seq, out, |e| e.seq);
         }
 
         // Column 2: `ts_ms` — constant-delta check (1 byte) or delta-of-delta zigzag varint
@@ -5669,25 +5550,17 @@ impl ZeroCloudColumnarWal {
             }
         } else {
             out.push(0);
-            let mut prev = 0u64;
-            for ev in block {
-                put_uvarint(zigzag_encode(ev.scope_id.wrapping_sub(prev) as i64), out);
-                prev = ev.scope_id;
-            }
+            Self::encode_zigzag_deltas(block, 0, out, |e| e.scope_id);
         }
 
         // Column 5: `actor_id` (constant-delta or zigzag delta)
-        let mut prev_actor = 0u64;
         let all_same_actor = block.iter().all(|e| e.actor_id == first.actor_id);
         if all_same_actor {
             out.push(1);
             put_uvarint(first.actor_id, out);
         } else {
             out.push(0);
-            for ev in block {
-                put_uvarint(zigzag_encode(ev.actor_id.wrapping_sub(prev_actor) as i64), out);
-                prev_actor = ev.actor_id;
-            }
+            Self::encode_zigzag_deltas(block, 0, out, |e| e.actor_id);
         }
 
         // Column 6: `entity_id` (all-zero, mono+1, or zigzag delta)
@@ -5700,11 +5573,7 @@ impl ZeroCloudColumnarWal {
             put_uvarint(first.entity_id, out);
         } else {
             out.push(0);
-            let mut prev = 0u64;
-            for ev in block {
-                put_uvarint(zigzag_encode(ev.entity_id.wrapping_sub(prev) as i64), out);
-                prev = ev.entity_id;
-            }
+            Self::encode_zigzag_deltas(block, 0, out, |e| e.entity_id);
         }
 
         // Column 7: `flags` + `meta` (all-zero fast flag = 1 byte for all 2048 events!)
@@ -5842,12 +5711,7 @@ impl ZeroCloudColumnarWal {
                     ev.seq = seq0.wrapping_add(i as u64);
                 }
             } else {
-                let mut prev = seq0;
-                for ev in &mut slice[1..] {
-                    let Some(z) = get_uvarint(&raw, &mut pos) else { break };
-                    prev = prev.wrapping_add(zigzag_decode(z) as u64);
-                    ev.seq = prev;
-                }
+                Self::decode_zigzag_deltas(&raw, &mut pos, &mut slice[1..], seq0, |ev, v| ev.seq = v);
             }
 
             // Column 2: ts_ms
@@ -5915,12 +5779,7 @@ impl ZeroCloudColumnarWal {
                     idx += 2;
                 }
             } else {
-                let mut prev = 0u64;
-                for ev in slice.iter_mut() {
-                    let Some(z) = get_uvarint(&raw, &mut pos) else { break };
-                    prev = prev.wrapping_add(zigzag_decode(z) as u64);
-                    ev.scope_id = prev;
-                }
+                Self::decode_zigzag_deltas(&raw, &mut pos, slice, 0, |ev, v| ev.scope_id = v);
             }
 
             // Column 5: actor_id
@@ -5933,12 +5792,7 @@ impl ZeroCloudColumnarWal {
                     ev.actor_id = a;
                 }
             } else {
-                let mut prev = 0u64;
-                for ev in slice.iter_mut() {
-                    let Some(z) = get_uvarint(&raw, &mut pos) else { break };
-                    prev = prev.wrapping_add(zigzag_decode(z) as u64);
-                    ev.actor_id = prev;
-                }
+                Self::decode_zigzag_deltas(&raw, &mut pos, slice, 0, |ev, v| ev.actor_id = v);
             }
 
             // Column 6: entity_id
@@ -5951,12 +5805,7 @@ impl ZeroCloudColumnarWal {
                     ev.entity_id = e0.wrapping_add(i as u64);
                 }
             } else if ent_mode == 0 {
-                let mut prev = 0u64;
-                for ev in slice.iter_mut() {
-                    let Some(z) = get_uvarint(&raw, &mut pos) else { break };
-                    prev = prev.wrapping_add(zigzag_decode(z) as u64);
-                    ev.entity_id = prev;
-                }
+                Self::decode_zigzag_deltas(&raw, &mut pos, slice, 0, |ev, v| ev.entity_id = v);
             }
 
             // Column 7: flags + meta

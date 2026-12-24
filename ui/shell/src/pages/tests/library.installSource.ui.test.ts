@@ -29,7 +29,7 @@ const line = () => document.body.querySelector<HTMLElement>('[data-testid="insta
 
 it("names the catalogue Mini ships with", async () => {
   await open(review("local"));
-  expect(line()?.textContent).toBe("Comes from Mini's built-in catalog.");
+  expect(line()?.textContent).toBe("Comes from Mini's built-in catalogue.");
 });
 
 it("names a connected portal", async () => {

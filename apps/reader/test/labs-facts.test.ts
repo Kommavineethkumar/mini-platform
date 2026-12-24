@@ -110,6 +110,8 @@ describe("what only looks like a rule or a day", () => {
     expect(cells("+1-415-555-0133")).toEqual(["'+1-415-555-0133", "'=1+1", "1"]);
     expect(cells("+1+cmd|' /C calc'!A0")[0]).toBe("'+1+cmd|' /C calc'!A0");
     expect(cells("-5.5%")[0]).toBe("-5.5%");
+    expect(cells("＝1+1")[0]).toBe("'＝1+1");
+    expect(cells("-$5")[0]).toBe("-$5");
     expect(cells("+91 98765 43210")[0]).toBe("+91 98765 43210");
   });
 });

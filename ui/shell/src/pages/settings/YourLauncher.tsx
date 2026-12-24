@@ -1,0 +1,131 @@
+// Settings › General › Your launcher: everything the person changed about the launcher (core setting `launcher`, CONTRACT
+// § 3.17), in one place, each with its way back: their own commands, aliases, hidden rows, the pins (PalettePins.tsx) and
+// "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
+// is not drawn. Rows go by the launcher's own names (launcherTitles.ts).
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Toggle, formatShortcut } from "@mini/kit";
+import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
+import { shellAppActions } from "../../state/nativeAppMenu";
+import { changeLauncherSettings, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
+import { keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
+import { pinName } from "../../frame/palette/pins";
+import { ownSentence, plain } from "../../frame/picker/rows";
+import type { PageProps } from "../common/shell";
+import { useLauncherTitles } from "./launcherTitles";
+import { PalettePins } from "./PalettePins";
+import { Setting, SettingGroup } from "./SettingsUi";
+
+const count = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+/** What was changed, in words: "2 commands, 1 alias"; empty when nothing was. */
+export const launcherSummary = (s: LauncherSettings): string => [
+  ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length, "alias", "aliases"),
+  ...count(s.hidden.length, "hidden row"), ...count(s.shown.length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
+].join(", ");
+
+/** The changes that bring a deleted command back as it was, with its alias, its place among the pins and its hiding. */
+export function bringBack(s: LauncherSettings, c: LauncherOwnCommand): LauncherChange[] {
+  const row = `own:${c.id}`, at = s.pins.indexOf(row);
+  return [{ do: "command", command: c }, ...(s.aliases[row] ? [{ do: "alias" as const, row, alias: s.aliases[row]! }] : []),
+    ...(at >= 0 ? [{ do: "pin" as const, row, at }] : []), ...(s.hidden.includes(row) ? [{ do: "hide" as const, row }] : [])];
+}
+
+function AliasRow({ row, name, alias, change }: { row: string; name: string; alias: string; change: (done: string, c: LauncherChange) => Promise<string | null> }) {
+  const [text, setText] = useState(alias);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setText(alias); setError(null); }, [alias]);
+  const errorId = `alias-error-${row.replace(/[^\w-]/g, "-")}`;
+  const save = async () => {
+    const next = text.trim().toLowerCase();
+    // An emptied field is not a way to lose an alias by accident: Remove is.
+    if (!next || next === alias) { setText(alias); setError(null); return; }
+    setError(await change(`${name} is now “${next}”.`, { do: "alias", row, alias: next }));
+  };
+  return (
+    <div class="set-row" data-alias={row}>
+      <div class="tx"><div class="ti">{name}</div>{error && <div class="su" id={errorId} role="alert">{error}</div>}</div>
+      <input class="inp" size={12} maxLength={LAUNCHER_ALIAS_MAX} value={text} aria-label={`Alias for ${name}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} autocomplete="off" spellcheck={false}
+        onInput={(e) => { setText(e.currentTarget.value); setError(null); }} onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void save(); }
+          if (e.key === "Escape" && text !== alias) { e.preventDefault(); e.stopPropagation(); setText(alias); setError(null); }
+        }} />
+      <Button size="sm" label={`Remove the alias of ${name}`} onClick={() => void change(`Removed the alias of ${name}.`, { do: "alias", row, alias: null })}>Remove</Button>
+    </div>
+  );
+}
+
+export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins: boolean }) {
+  const s = launcherSettings.value;
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState("");
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); }, []);
+  useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
+  const aliases = Object.entries(s.aliases);
+  const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
+  const nameOf = (row: string) => pinName(row, titles).name;
+  const change = async (done: string, ...c: LauncherChange[]) => { const no = await changeLauncherSettings(...c); setSaid(no ?? done); return no; };
+  const remove = async (c: LauncherOwnCommand) => {
+    const before = launcherSettings.peek(), done = `Deleted ${c.title}.`;
+    if (await change(done, { do: "remove", id: c.id })) return;
+    // The host takes "made by" only from who made it, so a command nobody agreed to yet cannot be put back from here.
+    toast(done, c.madeBy ? undefined : { label: "Undo", run: () => void change(`${c.title} is back.`, ...bringBack(before, c)) });
+  };
+  const reset = async () => {
+    setAsking(false);
+    const no = await resetLauncherSettings();
+    setSaid(no ?? "The launcher is as it came.");
+    if (!no) toast("The launcher is as it came.");
+  };
+  const summary = launcherSummary(s);
+  return (
+    <>
+      <SettingGroup id="launcher" title="Your launcher" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
+        <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the launcher shows the last few things you opened from it."
+          help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
+          control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
+        {asking ? (
+          <div class="set-row" role="group" aria-label="Reset the launcher" data-ask="">
+            <div class="tx"><div class="ti">Reset the launcher?</div><div class="su">This removes {summary}. It cannot be undone.</div></div>
+            <button type="button" class="btn sm" ref={keep} onClick={() => setAsking(false)}>Keep them</button>
+            <Button size="sm" kind="danger" onClick={() => void reset()}>Reset</Button>
+          </div>
+        ) : (
+          <Setting id="launcher-reset" title="Reset the launcher" sub={summary ? `You have ${summary}.` : "Nothing is changed."}
+            control={<Button disabled={!summary} onClick={() => setAsking(true)}>Reset…</Button>} />
+        )}
+        <span class="sr-only" role="status" aria-live="polite">{said}</span>
+      </SettingGroup>
+      {s.commands.length > 0 && (
+        <SettingGroup id="launcher-commands" title="Your commands">
+          {s.commands.map((c) => (
+            <div class="set-row" key={c.id} data-own={c.id}>
+              <div class="tx">
+                <div class="ti">{c.title}</div>
+                <div class="su">{ownSentence(c, shellAppActions.value)}</div>
+                {c.madeBy && <div class="su">Made by {plain(c.madeBy.name)}. Mini asks you before it runs the first time.</div>}
+              </div>
+              <Button size="sm" icon="trash" label={`Delete ${c.title}`} onClick={() => void remove(c)}>Delete</Button>
+            </div>
+          ))}
+        </SettingGroup>
+      )}
+      {aliases.length > 0 && (
+        <SettingGroup id="launcher-aliases" title="Aliases" sub="Type one in the launcher and its row comes first.">
+          {aliases.map(([row, alias]) => <AliasRow key={row} row={row} name={s.commands.find((c) => `own:${c.id}` === row)?.title ?? nameOf(row)} alias={alias} change={change} />)}
+        </SettingGroup>
+      )}
+      {s.hidden.length > 0 && (
+        <SettingGroup id="launcher-hidden" title="Hidden from the launcher">
+          {s.hidden.map((row) => { const name = nameOf(row); return (
+            <div class="set-row" key={row} data-hidden-row={row}>
+              <div class="tx"><div class="ti">{name}</div></div>
+              <Button size="sm" label={`Show ${name}`} onClick={() => void change(`${name} is in the launcher again.`, { do: "show", row })}>Show</Button>
+            </div>
+          ); })}
+        </SettingGroup>
+      )}
+      {pins && <PalettePins />}
+    </>
+  );
+}

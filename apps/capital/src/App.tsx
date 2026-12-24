@@ -1,13 +1,15 @@
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { useSettle, SETTLE_SM } from "@mini/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ToastStack, useSettle, SETTLE_SM } from "@mini/kit";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, weeklyAnalytics, type Row } from "./core";
+import { categories, closeHourFromParams, explain, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { planDayOn } from "./planDay";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
+import { isTyping } from "./shortcuts";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { TodayView } from "./TodayView";
@@ -27,11 +29,32 @@ function setTitle(title: string): void {
   try { mini.ui?.setTitle?.(title, APP_NAME); } catch { /* not hosted */ }
 }
 
+/** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
+const DONE_WORDS: Record<string, string> = {
+  "hour.plan": "Hour planned.", "hour.close": "Close-out saved.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
+  "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+};
+
+interface Undo { action: string; input: object }
+/** The way back an action answered with (undo.ts), checked: it runs one of Capital's own actions or nothing. */
+function undoFrom(answer: unknown): Undo | undefined {
+  const undo = answer && typeof answer === "object" && "undo" in answer ? answer.undo : undefined;
+  if (!undo || typeof undo !== "object" || !("action" in undo) || !("input" in undo)) return undefined;
+  const { action, input } = undo;
+  return typeof action === "string" && action.startsWith("capital.") && input && typeof input === "object" ? { action, input } : undefined;
+}
+
 export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
+  const [said, setSaid] = useState("");
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
+  // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
+  const [shownRow, setShownRow] = useState<ShownRow | null>(null);
+  const pickTab = useCallback((t: string) => { setShownRow(null); setTab(t); }, []);
   const workspace = useRef(mini.context?.workspace);
+  // Today starts afresh in another workspace: an hour being closed or edited, and a day being planned, belong to the one left.
+  const [place, setPlace] = useState(workspace.current);
   // Bumped on every workspace switch so a read that began for the old workspace never lands on the new one.
   const generation = useRef(0);
   const shell = inShell();
@@ -42,6 +65,8 @@ export function App() {
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
+  // Plan the day in one go (Labs): Capital's own `labsPlanDayHours` setting, followed live. Nothing is read from the Board before its panel opens.
+  const [planDay, setPlanDay] = useState(() => { try { return planDayOn(mini.settings); } catch { return false; } });
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   async function refresh() {
@@ -54,26 +79,65 @@ export function App() {
       setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setLoaded(true); setError("");
     } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
-  async function act(action: string, input: object) {
-    try {
-      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      await call(action, { ...input, expectedWorkspace: workspace.current });
-      await refresh();
-      return true;
-    } catch (e) { setError(explain(e)); return false; }
+  // The last change with a way back: said with Undo for a few seconds, or until the next change. Several made with one press share one.
+  const [undoable, setUndoable] = useState<{ at: number; text: string; undos: Undo[] } | null>(null);
+  /** Take a change back, its newest step first. What changed since is left as it is, and said. */
+  async function takeBack(undos: Undo[]) {
+    setUndoable(null); setSaid("");
+    let back = 0, failed: unknown;
+    for (const undo of [...undos].reverse()) {
+      try {
+        if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+        const done = await mini.call<{ deleted?: boolean; restored?: boolean } | undefined>(undo.action, undo.input);
+        if (done?.deleted !== false && done?.restored !== false) back++;
+      } catch (e) { failed = e; }
+    }
+    if (back > 0) await refresh();
+    if (back === undos.length) setSaid("Put back as it was.");
+    else if (back > 0) setError(`${back} of ${undos.length} were put back. The others changed since, so they were left as they are.`);
+    else setError(failed ? explain(failed) : "That was already gone, so nothing was put back.");
   }
+  async function run(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
+    setSaid(""); setUndoable(null);
+    const undos: Undo[] = [];
+    let saved = 0, failed: unknown;
+    try {
+      for (const { action, input } of steps) {
+        if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+        const undo = undoFrom(await call<unknown>(action, { ...input, expectedWorkspace: workspace.current }));
+        if (undo) undos.push(undo);
+        saved++;
+      }
+    } catch (e) { failed = e ?? new Error(); }
+    if (saved > 0) {
+      await refresh();
+      const { note, said } = words(saved);
+      if (note) setUndoable({ at: Date.now(), text: note, undos });
+      else setSaid(said ?? "");
+    }
+    if (failed) setError(explain(failed));
+    return saved;
+  }
+  const act: Act = async (action, input, note) => (await run([{ action, input }], () => ({ note, said: DONE_WORDS[action] }))) === 1;
+  const actAll: ActAll = (steps, note) => run(steps, saved => ({ note: saved === steps.length ? note : `${saved} of ${steps.length} saved` }));
+  // Ctrl or Command Z presses the Undo that is on offer.
+  const undoNow = useRef<(() => void) | null>(null);
+  undoNow.current = undoable && undoable.undos.length > 0 ? () => void takeBack(undoable.undos) : null;
   useEffect(() => {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
+    const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { setTab(row.list); setShownRow(row); } };
     openCloseOut(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name === "view.params") openCloseOut(args); });
+    openRow(mini.view?.params);
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
     let offSettings = () => {};
-    try { offSettings = mini.on("settings", (settings) => setWords(capitalWordsOn(settings))); } catch { /* a host without settings events */ }
+    try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
       if (workspace.current === mini.context?.workspace) return;
       workspace.current = mini.context?.workspace;
       generation.current += 1;
-      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null);
+      setPlace(workspace.current);
+      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null);
       void refresh();
     });
     // A parked pane or a gap in events can leave the hours and agent tasks stale: read them again.
@@ -81,12 +145,13 @@ export function App() {
     const offLag = mini.on("events.lagged", () => { void refresh(); });
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); setTab("Today"); setTimeout(() => document.getElementById("intention")?.focus(), 0); }
+      else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && undoNow.current && !isTyping(e.target) && !document.querySelector("dialog[open]")) { e.preventDefault(); undoNow.current(); }
     };
     window.addEventListener("keydown", handler);
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
-  const shortcuts = useShortcutKeys(TABS, setTab);
+  const shortcuts = useShortcutKeys(TABS, pickTab);
   // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
   // another workspace never count: until this one is read again, Capital says it can't tell.
   const dryRun = useBarDryRun(() => ({
@@ -99,16 +164,19 @@ export function App() {
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
+    <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}</nav>
+    <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
-    {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
-    {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
+    {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
+    {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
+    {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,
+      ...(undoable.undos.length > 0 ? { actions: [{ label: "Undo", run: () => void takeBack(undoable.undos) }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
     {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { Services } from "../services";
+import { useFocusAfter } from "./hooks";
 
 interface Props { services: Services; /** Successful runs so far, and whether one is in progress. */ ran: number; running: boolean; onAddView(): void; onLoadSample(): void }
 
@@ -27,9 +28,15 @@ export function Coach({ services: { session, store }, ran, running, onAddView, o
     });
   }, [session]);
 
+  const focusAfter = useFocusAfter();
   if (dismissed !== false) return null;
   const done = [ran >= 1, toolAt !== null, toolAt !== null && ran > toolAt];
-  const dismiss = () => { setDismissed(true); void store.set("coach", { dismissed: true }); };
+  const dismiss = (e: MouseEvent) => {
+    // The strip goes with its button: the keyboard goes on to the script below it.
+    const script = (e.currentTarget as HTMLElement).closest(".mo-play")?.querySelector<HTMLElement>(".mo-editor-input");
+    focusAfter(() => script);
+    setDismissed(true); void store.set("coach", { dismissed: true });
+  };
   const steps: [string, string | null][] = [
     ["Run and inspect it. The result opens in the Inspector.", null],
     ["Add a view. A view is a custom tab for a kind of object.", "Add a view"],
@@ -48,7 +55,7 @@ export function Coach({ services: { session, store }, ran, running, onAddView, o
       </ol>
       {done[2] && <p role="status" class="mo-note">That tab is your tool. Find it in Tools.</p>}
       <div class="mo-row-gap">
-        <Button size="sm" kind="ghost" onClick={() => { onLoadSample(); dismiss(); }}>Load sample notebook</Button>
+        <Button size="sm" kind="ghost" onClick={(e) => { onLoadSample(); dismiss(e); }}>Load sample notebook</Button>
         <Button size="sm" kind="ghost" onClick={dismiss}>{done[2] ? "Done" : "Skip"}</Button>
       </div>
     </aside>

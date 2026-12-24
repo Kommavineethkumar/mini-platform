@@ -4,6 +4,7 @@
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this computer for 30 days so it can be made again.
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
+import { onLinux } from "../../state/desktopWords";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, vouchVerb, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 import { clock } from "../common/format";
@@ -755,7 +756,7 @@ export function sessionWords(s: NonNullable<TrustLine["session"]>, now: number, 
 }
 
 const VIA_WORD: Record<string, string> = {
-  main: "from the main window", island: "from the island", menubar: "from the menu bar", phone: "from your phone", portal: "from the portal", settings: "in Settings",
+  main: "from the main window", island: "from the island", menubar: onLinux("from the tray", "from the menu bar"), phone: "from your phone", portal: "from the portal", settings: "in Settings",
 };
 
 // ---------------------------------------------------------------- Export (spec 6.10)

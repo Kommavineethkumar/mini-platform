@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROW_IDS, SECTION_KEYWORDS, searchSettings, stepIndex } from "./search";
+import { sectionEntries } from "./nav";
+import { closeness, markRange, nearSettings, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -85,7 +86,18 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "recovery")[0]).toMatchObject({ value: "privacy", match: "Recovery key", row: "recovery-key" });
     expect(searchSettings(SECTIONS, "api key")[0]).toMatchObject({ value: "models", row: "add-provider" });
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
-    expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
+    for (const w of ["passwords", "password generator", "strong password"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "vault", row: "vault-items" });
+  });
+  it("goes to the apps in Notifications, not only to the page", () => {
+    const here = [{ value: "notifications", label: "General › Notifications", icon: "bell" }];
+    expect(searchSettings(here, "notifications from each app")[0]).toMatchObject({ value: "notifications", row: "notification-apps" });
+  });
+  it("still finds Add an assistant by the words it had before", () => {
+    for (const w of ["add an assistant", "register agent", "register agent provider"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "models", row: "add-acp" });
+  });
+  it("finds Find by key in Shortcuts", () => {
+    const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
+    for (const w of ["find by key", "what a key does"]) expect(searchSettings(keys, w)[0], w).toMatchObject({ value: "shortcuts", row: "find-action" });
   });
   it("finds the Add server row from Slack and Figma", () => {
     const tools = [{ value: "mcp-servers", label: "Tools for the agent", icon: "server" }];
@@ -113,16 +125,16 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins", "LinkApps"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
-  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
-  models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background", "PalettePins", "YourLauncher", "LinkApps"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
+  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
+  models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam"],
 };
 const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
-  accounts: ["account", "account-status", "account-password", "account-sessions", "org-rules", "org-apps", "org-activity"],
+  accounts: ["account", "account-status", "account-password", "account-sessions", "org-sharing", "org-rules", "org-apps", "org-activity"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
@@ -146,6 +158,8 @@ const ROW_ALIASES: Record<string, string[]> = {
   // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
   appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-fog", "glass-contrast", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
   engine: [],
+  // Stands in for the whole group where Agent is not installed.
+  models: ["agent-harness-missing"],
   diagnostics: [],
   agents: [],
   about: [],
@@ -181,5 +195,52 @@ describe("the tips switch covers the first-week steps", () => {
     for (const q of ["first week", "suggested steps", "command bar suggestions"]) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value: "general", row: "tips" });
     }
+  });
+});
+
+describe("close matches", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
+  it("counts typing slips: a letter missing, added, changed or swapped with the next", () => {
+    expect(["passwrd", "passsword", "paszword", "passwrod"].map((w) => slips(w, "password"))).toEqual([1, 1, 1, 1]);
+    expect(slips("", "abc")).toBe(3);
+    expect(closeness("voice", "voice")).toBe(1);
+    expect(closeness("notif", "notifications")).toBeGreaterThan(closeness("micorphone", "microphone"));
+    expect(closeness("cat", "car")).toBe(0); // a short word has to be typed right
+    expect(closeness("bluetooth", "slate")).toBe(0);
+  });
+  it("offers the setting that was meant", () => {
+    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"], ["turn off notifications", "notifications", undefined]] as const) {
+      expect(searchSettings(all, q), q).toEqual([]);
+      const first = nearSettings(all, q)[0];
+      expect([first?.value, first?.row], q).toEqual([value, row]);
+    }
+  });
+  it("offers a few at most, each row once, and nothing for words close to no setting", () => {
+    const near = nearSettings(all, "change the wallpaper color");
+    expect(near.length).toBeLessThanOrEqual(4);
+    expect(new Set(near.map((h) => `${h.value} ${h.row}`)).size).toBe(near.length);
+    for (const q of ["qqqzzz", "bluetooth", "the", "", "?!"]) expect(nearSettings(all, q), q).toEqual([]);
+  });
+  it("puts everyday settings before labs that are as close", () => {
+    const near = nearSettings(all, "passwrod").map((h) => h.value);
+    expect(near.slice(0, 3)).not.toContain("labs");
+  });
+  it("finds everyday words for settings that go by another name", () => {
+    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"]] as const) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
+    }
+  });
+});
+
+describe("what a result shows", () => {
+  it("marks the letters typed, at the start of a word when there is one", () => {
+    expect(markRange("Reopen windows and tabs", "tab")).toEqual([19, 22]);
+    expect(markRange("Tab layout", "TAB ")).toEqual([0, 3]);
+    expect(markRange("Tablet stab", "tab")).toEqual([0, 3]);
+    expect(markRange("Theme", "tmh")).toBeNull();
+    expect(markRange("Theme", " ")).toBeNull();
+  });
+  it("names a layout by the name it has now when an old name found it", () => {
+    expect(searchSettings([{ value: "appearance", label: "Look", icon: "eye" }], "Tab Zero")[0]).toMatchObject({ match: "To do layout", row: "sidebar-layout" });
   });
 });

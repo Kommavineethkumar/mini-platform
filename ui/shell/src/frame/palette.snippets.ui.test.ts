@@ -74,7 +74,7 @@ describe("symbols", () => {
   it("shows only a few strong matches in the All scope", async () => {
     await open();
     await type(field(), "arrow");
-    const symbolRows = options().filter((o) => /Arrows$/.test(o.textContent ?? ""));
+    const symbolRows = options().filter((o) => o.querySelector(".tl .b")?.textContent === "Arrows");
     expect(symbolRows.length).toBeGreaterThan(0);
     expect(symbolRows.length).toBeLessThanOrEqual(5);
   });

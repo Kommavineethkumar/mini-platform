@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry } from "@mini/types";
-import { api, type ShellApp } from "../../api/client";
+import { api, HostError, type ShellApp } from "../../api/client";
 import { CatalogGrid } from "../library";
 import { ProbationNotes } from "../library/ProbationNotes";
 import { CatalogSources } from "../library/CatalogSources";
 import { sourceRows, type WithSaved } from "../library/savedCatalog";
 import { labLibRollBack } from "../../state/labs";
 import { probation, resetProbationForTest } from "../../state/probation";
+import { toasts } from "../../state/store";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const buddy = { id: "dev.buddy", version: "1.0.0", scope: { kind: "user" }, sha256: "s1", installedAt: NOW - 6 * 3_600_000, enabled: true, required: false,
@@ -48,14 +49,18 @@ describe("probation (LIB-10)", () => {
   it("with the lab on, asks first, then puts the earlier version back and says so", async () => {
     labLibRollBack.value = true;
     probation.value = [{ appId: "dev.buddy", version: "1.0.0", at: NOW }];
-    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false, rolledBack: true, version: "0.9.2" });
+    const asked = vi.spyOn(api, "rollBackApp").mockResolvedValue({ rolledBack: true, from: "1.0.0", version: "0.9.2" });
     const { toast, onChanged } = mount();
     await act(async () => { must(button("Roll back")).click(); });
-    expect(started).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Roll back Terminal Buddy?");
+    expect(document.body.textContent).toContain("will say you rolled it back");
+    expect(document.body.textContent).not.toContain("failing to start");
+    const started = vi.spyOn(api, "started");
     const confirm = must([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Roll back").pop());
     await act(async () => { confirm.click(); await Promise.resolve(); });
-    expect(started).toHaveBeenCalledWith(buddy, false, "you chose Roll back in the Library");
+    expect(asked).toHaveBeenCalledWith(buddy);
+    expect(started).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith("Terminal Buddy is back on 0.9.2.");
     expect(onChanged).toHaveBeenCalled();
     expect(root.querySelector("[data-probation]")).toBeNull();
@@ -64,7 +69,7 @@ describe("probation (LIB-10)", () => {
   it("dismisses a pending rollback when the lab turns off and requires a fresh confirmation after re-enabling", async () => {
     labLibRollBack.value = true;
     probation.value = [{ appId: "dev.buddy", version: "1.0.0", at: NOW }];
-    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false });
+    const asked = vi.spyOn(api, "rollBackApp");
     mount();
     await act(async () => { must(button("Roll back")).click(); });
     expect(document.body.textContent).toContain("Roll back Terminal Buddy?");
@@ -81,34 +86,53 @@ describe("probation (LIB-10)", () => {
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
-    expect(started).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("does not submit the focused confirmation if the lab turns off before the next render", async () => {
     labLibRollBack.value = true;
     const rows = [{ appId: "dev.buddy", version: "1.0.0", at: NOW }];
     probation.value = rows;
-    const started = vi.spyOn(api, "started").mockResolvedValue({ probation: false, rolledBack: true, version: "0.9.2" });
+    const asked = vi.spyOn(api, "rollBackApp").mockResolvedValue({ rolledBack: true, from: "1.0.0", version: "0.9.2" });
     const { toast, onChanged } = mount();
     await act(async () => { must(button("Roll back")).click(); });
     const confirm = must([...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === "Roll back"));
     expect(document.activeElement).toBe(confirm);
     await act(async () => { labLibRollBack.value = false; confirm.click(); });
-    expect(started).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
     expect(probation.value).toEqual(rows);
   });
 
-  it("says it with the failure tone when the host had nothing to go back to", async () => {
-    labLibRollBack.value = true;
-    probation.value = [{ appId: "dev.buddy", version: "1.0.0" }];
-    vi.spyOn(api, "started").mockResolvedValue({ probation: false });
-    const { toast } = mount();
+  const pressRollBack = async () => {
     await act(async () => { must(button("Roll back")).click(); });
     const confirm = must([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Roll back").pop());
-    await act(async () => { confirm.click(); await Promise.resolve(); });
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining("could not be rolled back"), undefined, "error");
+    await act(async () => { confirm.click(); await new Promise((r) => setTimeout(r, 0)); });
+  };
+
+  it("on an older Mini, says plainly that it needs a newer one, and reports nothing else", async () => {
+    labLibRollBack.value = true;
+    probation.value = [{ appId: "dev.buddy", version: "1.0.0" }];
+    vi.spyOn(api, "rollBackApp").mockRejectedValue(new HostError(404, { code: "not_found", message: "No such endpoint." }));
+    const started = vi.spyOn(api, "started");
+    const { toast } = mount();
+    await pressRollBack();
+    expect(toast).toHaveBeenCalledWith("Rolling back needs a newer Mini. Terminal Buddy was not changed. Update Mini, then try again.", undefined, "error");
+    expect(started).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Updated, trying it out.");
+  });
+
+  it("says why the host refused, and reads the probation list again", async () => {
+    labLibRollBack.value = true;
+    probation.value = [{ appId: "dev.buddy", version: "1.0.0" }];
+    vi.spyOn(api, "rollBackApp").mockRejectedValue(new HostError(409, { code: "conflict", message: "Mini no longer keeps a version of Terminal Buddy to go back to.", detail: { reason: "no_probation" } }));
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [], probation: [] });
+    const { toast } = mount();
+    await pressRollBack();
+    expect(toast).not.toHaveBeenCalled();
+    expect(toasts.value.at(-1)?.text).toBe("Terminal Buddy was not rolled back: Mini no longer keeps a version of Terminal Buddy to go back to.");
+    expect(root.querySelector("[data-probation]")).toBeNull();
   });
 });
 

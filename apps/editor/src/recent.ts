@@ -5,6 +5,8 @@
 // paths and when each was opened: never a file's text, never a draft tab. At most MAX_RECENT, newest first, one entry per
 // path. Writing is best effort: a refused or failed write is logged and never fails opening the file.
 
+import { movedPath } from "./kinMoves";
+
 /** The slice of the sdk's `mini.kv` used here. */
 export interface RecentKv {
   get(key: string, expectedWorkspace?: string): Promise<unknown>;
@@ -46,6 +48,13 @@ export function withRecent(list: readonly RecentFile[], path: string, at: number
   return [{ path, openedAt: at }, ...kept.filter((e) => e.path !== path)].slice(0, MAX_RECENT);
 }
 
+/** `list` after `from` became `to`. A file that was at `to` before is not there any more, so the moved one wins. */
+export function recentMoved(list: readonly RecentFile[], from: string, to: string): RecentFile[] {
+  const moved = list.flatMap((e) => { const path = movedPath(e.path, from, to); return path === null ? [] : [{ ...e, path }]; });
+  const there = new Set(moved.map((e) => e.path));
+  return readRecent([...moved, ...list.filter((e) => movedPath(e.path, from, to) === null && !there.has(e.path))]);
+}
+
 export interface RecentStoreOptions { now?: () => number; log?: (msg: string, err?: unknown) => void }
 
 /** Records opened files in `kv`, one write at a time per workspace. */
@@ -64,8 +73,18 @@ export class RecentStore {
     const kv = this.kv;
     if (!kv || !isFilePath(path)) return Promise.resolve();
     const at = this.now();
+    return this.queue(kv, workspace, path, (list) => withRecent(list, path, at));
+  }
+
+  /** `from` was renamed to `to`: the list names it, or the files in it, where they are now. Never throws. */
+  moved(workspace: string, from: string, to: string): Promise<void> {
+    const kv = this.kv;
+    return kv ? this.queue(kv, workspace, to, (list) => recentMoved(list, from, to)) : Promise.resolve();
+  }
+
+  private queue(kv: RecentKv, workspace: string, path: string, change: (list: RecentFile[]) => RecentFile[]): Promise<void> {
     const prev = this.chains.get(workspace) ?? Promise.resolve();
-    const next = prev.then(() => this.write(kv, workspace, path, at)).catch((e) => this.log(`could not remember ${path} as a recent file`, e));
+    const next = prev.then(() => this.write(kv, workspace, path, change)).catch((e) => this.log(`could not remember ${path} as a recent file`, e));
     this.chains.set(workspace, next);
     void next.finally(() => { if (this.chains.get(workspace) === next) this.chains.delete(workspace); });
     return next;
@@ -80,11 +99,11 @@ export class RecentStore {
   }
 
   /** A compare-and-swap, so two Editor panes opening files at once both keep theirs; a plain write where the host has none. */
-  private async write(kv: RecentKv, workspace: string, path: string, at: number): Promise<void> {
+  private async write(kv: RecentKv, workspace: string, path: string, change: (list: RecentFile[]) => RecentFile[]): Promise<void> {
     const key = recentKey(workspace);
     for (let i = 0; i < TRIES; i++) {
       const cur = await kv.get(key, workspace);
-      const next = withRecent(readRecent(cur), path, at);
+      const next = change(readRecent(cur));
       if (!kv.compareExchange) { await kv.set(key, next, workspace); return; }
       const swapped = await kv.compareExchange(key, cur ?? undefined, next, workspace);
       if (swapped === undefined) { await kv.set(key, next, workspace); return; }

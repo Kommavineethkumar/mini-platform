@@ -1,9 +1,10 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
+import { hereWords } from "../common/hereWords";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
 import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
@@ -23,6 +24,7 @@ import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
+import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -40,6 +42,7 @@ import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
+import { OWN_FOCUS, focusIsLost } from "../common/keepPlace";
 import { labCountFor } from "../settings/labsGroups";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
@@ -329,14 +332,16 @@ export function AppSettings(props: {
     <Page>
       <Body max={900}>
         <BackLink label="Library" onClick={props.onBack} />
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-35)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-35)" }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
+          {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;
@@ -386,10 +391,10 @@ export function AppSettings(props: {
 
         <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
-            <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
+            <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
               {undrawnSays && (
-                <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
+                <div {...OWN_FOCUS} class="app-areas-note" data-areas-note="" data-testid="areas-note">
                   <p>{undrawnSays}</p>
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
@@ -413,7 +418,7 @@ export function AppSettings(props: {
             columns={[
               // The plain name leads; the exact id stays under it for whoever needs it.
               { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
-              { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
+              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence); return <span title={s}>{s}</span>; } },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
               { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },
@@ -426,19 +431,19 @@ export function AppSettings(props: {
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
-              {m.actions.map((act, i) => {
+              {m.actions.map((act) => {
                 const acc = agentAccess(act.sideEffect);
                 // A standing yes makes "Asks" not the whole truth: say who may run it without asking (lab only).
                 const free = labTouch.value ? agentsFor(act.id, agentYeses) : [];
                 return (
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: textPx(12.5) }}>{act.title}{act.description ? <span class="muted"> · {act.description}</span> : null}</div>
-                      <div class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{act.id}</div>
-                      {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
+                  <div class="lib-act">
+                    <div class="lib-act-t">
+                      <b>{act.title}</b>
+                      {act.description && <span class="muted">{act.description}</span>}
+                      <span class="mono muted">{act.id}</span>
+                      {free.length > 0 && <span data-testid="action-agent-free" class="lib-act-free">{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</span>}
                     </div>
-                    <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
-                    <Pill kind={acc.kind}>{acc.text}</Pill>
+                    <div class="lib-act-r"><Pill kind={acc.kind}>{acc.text}</Pill><span class="muted">{sideEffectText(act.sideEffect)}</span></div>
                   </div>
                 );
               })}
@@ -446,6 +451,7 @@ export function AppSettings(props: {
           )}
         </Section>
           {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
+          {m.capabilities.length > 0 && <Section title="Permission names" sub="As the app's manifest writes them."><Chips items={m.capabilities.map((c) => c.id)} /></Section>}
         </MoreOptions>
 
         {props.openLabs && labCount > 0 && (
@@ -468,16 +474,16 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p></div>}
         </>}
       </Body>
 
       {reviewedInstall && reviewedInstall === installKey && (
-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm={purge ? "Uninstall and delete data" : "Uninstall"} danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
           <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
             <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this computer for 30 days, so reinstalling brings it back." />
-            <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+            <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub={`Everything ${m.name} saved here${a.storageBytes ? ` (${bytes(a.storageBytes)})` : ""} is erased, its settings too. This cannot be undone.`} />
           </fieldset>
           {uninstallNeedsCheck && <Button size="sm" onClick={() => {
             setReviewedInstall(null);
@@ -548,28 +554,35 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
+  // An app writes its keys for every computer ("⇧⌘Space by default"): show the ones this computer has.
+  const about = def.description === undefined ? undefined : localKeys(def.description);
   if (typed && isJsonDef(def)) {
     // Save checks this same parse error; the warning always follows the current draft.
     const shown = jsonError(String(value));
     return (
       <div>
-        <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
+        <SettingRow first={first} title={title} sub={about ?? "JSON"} control={
           <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
   }
+  if (isJsonDef(def)) {
+    // The lab is off: the setting is named, so nothing seems to be missing, but there is no box that could save text over it.
+    return <SettingRow first={first} title={title} sub={def.description} control={
+      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Labs.</span>} />;
+  }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
-    return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+    return <SettingRow first={first} title={title} sub={about} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = def.type === "enum"
     ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
-    : <Field width={220} type={def.type === "secret" ? "password" : def.type === "number" ? "text" : "text"} value={String(value)} onInput={onChange} error={error}
+    : <Field width={def.type === "number" ? 96 : 220} type={def.type === "secret" ? "password" : "text"} value={String(value)} onInput={onChange} error={error}
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
     <div>
-      <SettingRow first={first} title={title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      <SettingRow first={first} title={title} sub={range ? [about, range].filter(Boolean).join(" · ") : about ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
       {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
@@ -646,7 +659,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
  */
 export function landAfterRestore(doc: Document, areas: readonly string[]): HTMLElement | null {
   const active = doc.activeElement;
-  if (active && active !== doc.body && active.isConnected) return null;
+  if (active && !focusIsLost(doc)) return null;
   const sec = doc.querySelector<HTMLElement>('[data-app-section="granted"]');
   if (!sec) return null;
   const clean = (s: string) => s.replace(/["\\]/g, "");

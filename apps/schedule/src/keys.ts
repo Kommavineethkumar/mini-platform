@@ -1,8 +1,9 @@
 // Single-key shortcuts for the Schedule header. They only fire when the person is not typing, no dialog or menu is
-// open, and no modifier is held, so they never steal a letter from a field or a shortcut from Mini itself.
-export type Shortcut = "search" | "today" | "previous" | "next";
+// open, and no modifier is held, so they never steal a letter from a field or a shortcut from Mini itself. Undo is the one
+// with a modifier (Mod+Z), and a field keeps that one for its own text.
+export type Shortcut = "search" | "today" | "previous" | "next" | "undo";
 
-type KeyLike = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "defaultPrevented" | "isComposing"> & { target: EventTarget | null };
+type KeyLike = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "defaultPrevented" | "isComposing"> & { target: EventTarget | null };
 
 const typing = (target: EventTarget | null): boolean => {
   const el = target as HTMLElement | null;
@@ -19,8 +20,8 @@ const resting = (target: EventTarget | null): boolean => {
 };
 
 export function shortcutFor(e: KeyLike): Shortcut | null {
-  if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return null;
-  if (typing(e.target)) return null;
+  if (e.defaultPrevented || e.isComposing || e.altKey || typing(e.target)) return null;
+  if (e.ctrlKey || e.metaKey) return e.ctrlKey !== e.metaKey && !e.shiftKey && e.key.toLowerCase() === "z" ? "undo" : null;
   if (e.key === "/") return "search";
   if (e.key === "t" || e.key === "T") return "today";
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && resting(e.target)) return e.key === "ArrowLeft" ? "previous" : "next";

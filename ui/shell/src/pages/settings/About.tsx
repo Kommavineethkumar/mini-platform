@@ -13,6 +13,7 @@ import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadA
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
 import { MiniMark } from "./MiniMark";
 import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
+import "./settingsPages.css";
 import type { ShellOs } from "./dataLocationModel";
 
 export interface LicenseComponent {
@@ -44,16 +45,27 @@ export function filterComponents(list: LicenseComponent[], q: string): LicenseCo
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return list;
   return list.filter((c) => {
-    const hay = `${c.name} ${c.version} ${c.declaredLicense} ${c.kind}`.toLowerCase();
+    const hay = `${c.name} ${c.version} ${c.declaredLicense} ${licenceWords(c.declaredLicense)} ${c.kind}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   });
+}
+
+/**
+ * One licence line in one spelling: "Apache-2.0 OR MIT" and "MIT OR Apache-2.0" are the same choice, written both ways by
+ * different packages, so the list and its chips say "Apache-2.0 or MIT" for both. An expression with AND, WITH or brackets keeps
+ * its own words.
+ */
+export function licenceWords(declared: string | undefined): string {
+  const l = declared?.trim() ?? "";
+  if (!/ OR |\//.test(l) || /[()]| AND | WITH /.test(l)) return l;
+  return l.split(/ OR |\//).map((x) => x.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b)).join(" or ");
 }
 
 /** The licences most packages use, most used first: the chips above the list. At most `max`, and only licences more than one
  *  package uses, so the row stays short and every chip narrows the list to something. */
 export function topLicences(list: LicenseComponent[], max = 4): [string, number][] {
   const n = new Map<string, number>();
-  for (const c of list) { const l = c.declaredLicense?.trim(); if (l) n.set(l, (n.get(l) ?? 0) + 1); }
+  for (const c of list) { const l = licenceWords(c.declaredLicense); if (l) n.set(l, (n.get(l) ?? 0) + 1); }
   return [...n].filter(([, k]) => k > 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
 }
 
@@ -64,12 +76,11 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
   const [open, setOpen] = useState(false);
   const link = c.repository ?? c.homepage;
   return (
-    <div style={{ borderTop: "1px solid var(--line, rgba(128,128,128,.18))" }} data-name={c.name}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        style={{ display: "flex", width: "100%", gap: "var(--sp-25)", alignItems: "baseline", border: 0, background: "none", padding: "var(--sp-2) 0", textAlign: "left", color: "inherit", font: "inherit" }}>
-        <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
+    <div class="lic-row" data-name={c.name}>
+      <button type="button" class="lic-hit" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
         {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
-        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.declaredLicense}</span>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{licenceWords(c.declaredLicense)}</span>
       </button>
       {open && (
         <div style={{ padding: "0 0 var(--sp-3)", display: "grid", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
@@ -93,7 +104,7 @@ export function Licences({ data }: { data: Licenses }) {
   const findBox = useRef<HTMLDivElement>(null);
   useSlashFind(findBox);
   const found = filterComponents(data.components, q);
-  const hits = lic ? found.filter((c) => c.declaredLicense?.trim() === lic) : found;
+  const hits = lic ? found.filter((c) => licenceWords(c.declaredLicense) === lic) : found;
   const chips = topLicences(data.components);
   const chunk = useAutoChunk(hits.length, { initial: PAGE, step: PAGE, resetKey: `${q}\u0000${lic ?? ""}` });
   const visible = chunk.shown < hits.length ? hits.slice(0, chunk.shown) : hits;
@@ -109,7 +120,7 @@ export function Licences({ data }: { data: Licenses }) {
             <ChipGroup label="Licence" class="lic-chips">
               <Chip pressed={!lic} onClick={() => setLic(null)}>All</Chip>
               {chips.map(([l]) => {
-                const k = found.filter((c) => c.declaredLicense?.trim() === l).length;
+                const k = found.filter((c) => licenceWords(c.declaredLicense) === l).length;
                 return (k > 0 || lic === l) && <Chip key={l} pressed={lic === l} count={k} onClick={() => setLic(lic === l ? null : l)}>{l}</Chip>;
               })}
             </ChipGroup>
@@ -235,7 +246,7 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} right={<MiniMark />} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} right={<span class="about-mark"><MiniMark /></span>} />
       <BuildRows />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."

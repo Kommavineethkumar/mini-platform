@@ -8,8 +8,12 @@ import type { Column, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import { LIST_MAX, LIST_TITLE_MAX, dayWords, parseList, putBack, rowLine } from "./listTasks";
 import type { ListRow } from "./listTasks";
+import { mayHaveSaved } from "./severalTasks";
 
 export interface ListItem { title: string; column: string; person: string | null; due: string | null; notes: string | null; fields: FieldValues }
+
+/** The last task whose adding went unanswered: it may be on the board all the same. `key` is its line in the list. */
+export interface UnsureItem { key: number; item: ListItem; before: ReadonlySet<string> }
 
 export interface TasksFromListProps {
   /** The columns a new task may go into, the usual one first in `column`. */
@@ -20,6 +24,8 @@ export interface TasksFromListProps {
   tasks: Task[];
   /** What is still in the box, kept while the board is open. */
   draft: { current: string };
+  /** Kept as long as the draft, so closing the box and opening it again still never adds a task twice. */
+  unsure: { current: UnsureItem | null };
   /** Adds one task and shows it on the board. Throws when the board did not confirm it. */
   onAdd: (item: ListItem) => Promise<Task>;
   /** The board as it is now, read again. */
@@ -47,8 +53,7 @@ export function TasksFromList(p: TasksFromListProps) {
   const parsed = useRef<ReadonlyMap<number, ListRow>>(new Map());
   const running = useRef(false);
   const stop = useRef(false);
-  /** The task whose adding failed: it may be on the board all the same. */
-  const unsure = useRef<{ key: number; item: ListItem; before: ReadonlySet<string> } | null>(null);
+  const { unsure } = p;
   const live = useRef(true);
   const status = useRef<HTMLParagraphElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -65,6 +70,8 @@ export function TasksFromList(p: TasksFromListProps) {
   const waiting = rows?.filter((r) => r.include && !added.has(r.key)) ?? [];
   const missing = missingRequired(p.required, values);
   const untitled = waiting.some((r) => !r.title.trim());
+  /** The line that may be on the board already: it stays as it was sent until that is known. */
+  const unsureKey = rows && !busy ? unsure.current?.key ?? null : null;
   const columnName = p.columns.find((c) => c.id === column)?.name ?? "this column";
   const taken = new Set(p.tasks.map((t) => t.title.trim().toLowerCase()));
 
@@ -74,8 +81,9 @@ export function TasksFromList(p: TasksFromListProps) {
     if (!list.rows.length) { setNote("There is no line with words in it yet."); box.current?.focus(); return; }
     parsed.current = new Map(list.rows.map((r) => [r.key, r]));
     // A task that may be there already is still looked for when its line comes back.
-    const u = unsure.current, again = u && list.rows.find((r) => r.title === u.item.title);
+    const u = unsure.current, again = u && list.rows.find((r) => r.title === u.item.title.replace(/\s+/g, " "));
     unsure.current = u && again ? { ...u, key: again.key } : null;
+    if (u && again && p.columns.some((c) => c.id === u.item.column)) setColumn(u.item.column);
     setNote(""); setError(null); setAdded(new Set()); setRest({ text: list.rest, count: list.restCount }); setRows(list.rows);
   };
   /** What is not on the board yet, as text. */
@@ -88,11 +96,11 @@ export function TasksFromList(p: TasksFromListProps) {
   };
   const edit = (key: number, change: (r: ListRow) => ListRow) => { if (!running.current) setRows((list) => list?.map((r) => (r.key === key ? change(r) : r)) ?? null); };
 
-  /** Whether the task that failed is on the board after all. Null: the board could not be read. */
-  const arrived = async (u: NonNullable<typeof unsure.current>): Promise<Task | null | undefined> => {
+  /** Whether the task that failed is on the board after all, in any column: someone may have moved it on. Null: the board could not be read. */
+  const arrived = async (u: UnsureItem): Promise<Task | null | undefined> => {
     let now: Task[];
     try { now = await p.onRead(); } catch { return null; }
-    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && t.column === u.item.column && (!p.meId || t.createdBy?.id === p.meId));
+    return now.find((t) => !u.before.has(t.id) && t.title === u.item.title && (!p.meId || t.createdBy?.id === p.meId));
   };
 
   const add = async () => {
@@ -116,12 +124,15 @@ export function TasksFromList(p: TasksFromListProps) {
       if (!u) {
         u = { key: r.key, item: { title: r.title.trim(), column, person: r.who?.id ?? null, due: r.due?.day ?? null, notes: r.notes, fields: values }, before: new Set(known) };
         try { known.add((await p.onAdd(u.item)).id); unsure.current = null; mark(r, u.item.title); continue; }
-        catch (e) { why = explain(e); }
+        catch (e) {
+          why = explain(e);
+          if (!mayHaveSaved(e)) { unsure.current = null; failed = `“${u.item.title}” was not added. ${why}`; break; }
+        }
         there = await arrived(u);
       }
       if (there) { unsure.current = null; known.add(there.id); if (live.current) p.onFound(there); mark(r, u.item.title); continue; }
       unsure.current = u;
-      failed = there === null ? `${why ? `${why} ` : ""}The board could not be read to see whether “${u.item.title}” was added, so it was not sent again.` : `“${u.item.title}” was not added. ${why}`;
+      failed = there === null ? `${why ? `${why} ` : ""}The board could not be read to see whether “${u.item.title}” was added, so it was not sent again.` : `“${u.item.title}” may not have been added. ${why} Mini looks for it on the board first.`;
       break;
     }
     running.current = false;
@@ -137,7 +148,7 @@ export function TasksFromList(p: TasksFromListProps) {
       setRows(null);
       return;
     }
-    p.draft.current = "";
+    p.draft.current = ""; unsure.current = null;
     p.onClose();
   };
 
@@ -170,7 +181,7 @@ export function TasksFromList(p: TasksFromListProps) {
         <p ref={status} class="lst-note" tabIndex={-1} role="status">{note || (added.size ? `${added.size} of ${total} added.` : `${tasksWord(rows.length)} from your list. Change or leave out any of them.`)}
           {!added.size && rest.count > 0 && ` ${rest.count} more ${rest.count === 1 ? "line waits" : "lines wait"} until these are added.`}</p>
         {error && <ErrorNote error={error} />}
-        <Select label="Add them to" value={column} options={p.columns.map((c) => ({ value: c.id, label: c.name }))} onChange={setColumn} disabled={busy || added.size > 0} />
+        <Select label="Add them to" value={column} options={p.columns.map((c) => ({ value: c.id, label: c.name }))} onChange={setColumn} disabled={busy || added.size > 0 || unsureKey !== null} />
         {p.required.length > 0 && <fieldset class="lst-req" disabled={busy}>
           <legend>For every task in this list</legend>
           <p class="lst-hint muted">This board asks for {p.required.length === 1 ? "this" : "these"} on each new task. Set it once here, and change single tasks later on their own page.</p>
@@ -182,19 +193,19 @@ export function TasksFromList(p: TasksFromListProps) {
           ); })}
         </fieldset>}
         <ul class="lst-rows" aria-label="Tasks from your list">{rows.map((r) => {
-          const there = added.has(r.key);
-          const hint = r.done && !r.include ? "Ticked off in your list, so it is left out." : r.include && !there && taken.has(r.title.trim().toLowerCase()) ? "A task with this title is already on the board." : r.hint;
+          const there = added.has(r.key), held = r.key === unsureKey;
+          const hint = held ? "This one may be on the board already." : r.done && !r.include ? "Ticked off in your list, so it is left out." : r.include && !there && taken.has(r.title.trim().toLowerCase()) ? "A task with this title is already on the board." : r.hint;
           return (
             <li key={r.key} class="lst-row" data-off={r.include ? undefined : ""} data-added={there ? "" : undefined}>
               {there ? <span class="lst-ok"><Icon name="check" size={14} /></span>
                 : <Checkbox checked={r.include} disabled={busy} label={<span class="sr-only">Include “{r.title}”</span>} onChange={(v) => edit(r.key, (x) => ({ ...x, include: v }))} />}
               <div class="lst-main">
                 {there ? <span class="lst-t">{r.title}<span class="sr-only"> added</span></span>
-                  : <input class="inp" aria-label={`Title of task ${r.key}`} value={r.title} maxLength={LIST_TITLE_MAX} readOnly={busy} aria-invalid={r.include && !r.title.trim() ? true : undefined}
+                  : <input class="inp" aria-label={`Title of task ${r.key}`} value={r.title} maxLength={LIST_TITLE_MAX} readOnly={busy || held} aria-invalid={r.include && !r.title.trim() ? true : undefined}
                       onInput={(e) => { const title = e.currentTarget.value; edit(r.key, (x) => ({ ...x, title })); }} />}
                 {(r.who || r.due || hint || current === r.key) && <div class="lst-more">
-                  {r.who && <Chip size="sm" icon="user" {...(there || busy ? {} : { onRemove: () => edit(r.key, (x) => putBack(x, "who")), removeLabel: `Do not give it to ${r.who.name}` })}>{r.who.name}</Chip>}
-                  {r.due && <Chip size="sm" icon="cal" {...(there || busy ? {} : { onRemove: () => edit(r.key, (x) => putBack(x, "due")), removeLabel: "No due date" })}>Due {dayWords(r.due.day, p.today)}</Chip>}
+                  {r.who && <Chip size="sm" icon="user" {...(there || busy || held ? {} : { onRemove: () => edit(r.key, (x) => putBack(x, "who")), removeLabel: `Do not give it to ${r.who.name}` })}>{r.who.name}</Chip>}
+                  {r.due && <Chip size="sm" icon="cal" {...(there || busy || held ? {} : { onRemove: () => edit(r.key, (x) => putBack(x, "due")), removeLabel: "No due date" })}>Due {dayWords(r.due.day, p.today)}</Chip>}
                   {hint && <span class="lst-hint muted">{hint}</span>}
                   {current === r.key && <span class="lst-hint">Adding</span>}
                 </div>}

@@ -988,12 +988,9 @@ impl HostState {
     }
 
     pub fn create_local_workspace(&self, name: &str, folder: Option<String>) -> MiniResult<LocalWorkspace> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 80 {
-            return Err(MiniError::invalid("Workspace name must be 1–80 characters."));
-        }
+        let name = mini_contract::workspace_name(name)?;
         let folder = folder.as_deref().map(folder_from).transpose()?;
-        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name: name.into(), folder, created_at: now_ms() };
+        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name, folder, created_at: now_ms() };
         self.store.workspace_insert(&ws)?;
         Ok(ws)
     }
@@ -1160,6 +1157,23 @@ mod tests {
         state.forget_team_folders("acct1").unwrap();
         assert!(state.team_folders().unwrap().is_empty());
         assert!(folder.path().is_dir(), "the files stay");
+    }
+
+    /// Only a personal workspace whose record names no folder is known to have none (project hooks rely on this).
+    #[test]
+    fn a_personal_workspace_is_unbound_only_when_its_record_says_so() {
+        let (_dir, state) = bare_state();
+        let env = crate::env::host_env(&state);
+        let unbound = |id: &str| env.personal_workspace_unbound(&Context { workspace: id.into(), ..Default::default() });
+        let plain = state.create_local_workspace("Plain", None).unwrap();
+        assert!(unbound(&plain.id));
+        let folder = tempfile::tempdir().unwrap();
+        let bound = state.create_local_workspace("Bound", Some(folder.path().to_str().unwrap().into())).unwrap();
+        assert!(!unbound(&bound.id));
+        folder.close().unwrap();
+        assert!(!unbound(&bound.id), "a folder that is set but gone from the disk is not proof");
+        assert!(!unbound("local:unknown"));
+        assert!(!unbound("acct1/w1"), "a team workspace is answered by workspace_folder");
     }
 
     #[test]

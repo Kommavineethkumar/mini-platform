@@ -133,7 +133,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
     );
   }
   return (
-    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data?.length ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every entry in Activity is sent to your security tool as it happens, signed (JSON with HMAC-SHA256) and retried if it fails. Secret values are never included.</div>
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="send" title="No webhooks" sub="Add your security tool's address to send it the activity log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>

@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
+import { Banner, Button, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
 import { PortalError, toPortalError } from "../host";
-import { Async, EmptyState, Page, PageHead, confirmDialog, toast, useResource } from "../kitx";
+import { Async, EmptyState, Page, PageHead, SearchBox, confirmDialog, toast, useResource } from "../kitx";
 import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
+import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
 import { Workspaces } from "./Workspaces";
 import { Rows } from "../moves";
 
@@ -118,6 +119,7 @@ function MemberWorkspaces() {
       return { ws, people, projects };
     }));
   }, [org]);
+  const [q, setQ] = useState("");
   const [sent, setSent] = useState<Record<string, { approvers: string[]; requestId?: string }>>({});
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   // Once the Portal itself no longer lists a withdrawn request as pending, its word is enough again.
@@ -357,17 +359,29 @@ function MemberWorkspaces() {
       <Async res={res} isEmpty={(d) => membershipKnown && d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {
-          const { mine, available } = splitWorkspaces(items);
+          const hits = new Set(findWorkspaces(items.map((r) => r.ws), q, projectNames(s.org.workspaces ?? [])).map((h) => h.ws.id));
+          const all = splitWorkspaces(items);
+          const shown = (list: WorkspaceRow[]) => list.filter((r) => hits.has(r.ws.id));
+          const mine = shown(all.mine), available = shown(all.available);
+          const words = q.trim().toLowerCase();
+          const joinable = askable.filter((o) => o.name.toLowerCase().includes(words));
+          const search = (items.length + askable.length >= FIND_FROM || q !== "") &&
+            <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>;
+          if (words && !mine.length && !available.length && !joinable.length) return <>
+            {search}
+            <EmptyState icon="search" title="No workspaces match" sub="Try its name, what it is for, or a project in it." action={<Button onClick={() => setQ("")}>Show all workspaces</Button>} />
+          </>;
           return (
             <>
-              <Section title="Mine">
-                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(mine))
+              {search}
+              {(mine.length > 0 || !words) && <Section title="Mine">
+                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(all.mine))
                   : membershipKnown ? <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>
                   : <p role="status">{res.loading ? "Checking which workspaces you belong to…" : "Could not confirm which workspaces you belong to."}</p>}
-              </Section>
-              {(available.length > 0 || askable.length > 0) && <Section title="Available">
+              </Section>}
+              {(available.length > 0 || joinable.length > 0) && <Section title="Available">
                 {available.length > 0 && rows(available, "Workspaces you can see but are not in")}
-                {askable.length > 0 && askRows(askable, "Workspaces you can ask to join")}
+                {joinable.length > 0 && askRows(joinable, "Workspaces you can ask to join")}
               </Section>}
             </>
           );

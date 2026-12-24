@@ -16,7 +16,9 @@ export interface Definition {
   /** For a short form, what it stands for. */
   long?: string;
 }
-export interface Term { key: string; term: string; short: boolean; definitions: Definition[] }
+export interface Term { key: string; term: string; short: boolean; definitions: Definition[];
+  /** Not a term but a reference ("Table 3"), and its definition is what it points to (references.ts). */
+  reference?: true }
 
 export const TERM_LIMIT = 800;
 const DEFINITION_MAX = 600;
@@ -174,6 +176,8 @@ export interface TermIndex {
   at(text: string, offset: number): TermUse | null;
   /** The first use of each term on a page, by block and by run of text in it, but not where it is defined. */
   first(page: ModelPage): ReadonlyMap<string, TermUse[][]>;
+  /** This index and another as one (references.ts). */
+  with?(other: TermIndex): TermIndex;
 }
 
 /** First uses marked on one page: past this a page would be all underlines. */
@@ -198,6 +202,11 @@ export function indexTerms(terms: readonly Term[]): TermIndex {
     }
     return out;
   };
+  return indexFrom(terms, uses);
+}
+
+/** An index over any way of finding uses in text: the use at a point, and the first one of each term on a page. */
+export function indexFrom(terms: readonly Term[], uses: (text: string) => TermUse[]): TermIndex {
   const pages = new WeakMap<ModelPage, Map<string, TermUse[][]>>();
   const first = (page: ModelPage) => {
     const kept = pages.get(page);

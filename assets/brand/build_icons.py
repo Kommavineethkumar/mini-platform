@@ -2,6 +2,7 @@
 """Render every Mini brand raster from the mark's SVGs.
 
     python3 assets/brand/build_icons.py            # PNGs, .ico, Linux hicolor, tray, store image, contact sheet
+    python3 assets/brand/build_icons.py --linux    # only what Linux uses: hicolor, the panel icon and its contact sheet
     python3 assets/brand/build_icons.py --windows  # only the flat PNGs that are missing, then mini.ico
 
 The SVGs beside this script are not drawn here. They come from the Mini mark's layers (assets/brand/mini/), written by
@@ -18,7 +19,6 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 SOURCES = dict(tiny="mini-icon-16.svg", mac="mini-icon.svg", flat="mini-icon-flat.svg", small="mini-icon-small.svg", store="mini-icon-store.svg")
 TRAY_BLACK, TRAY_WHITE = "mini-tray-template.svg", "mini-tray-white.svg"
-SYMBOLIC_INK = "#2e3436"                     # what a GNOME or KDE panel expects before it recolours the icon
 CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "google-chrome", "chromium", "chromium-browser")
 CHROME_MIN_WINDOW = 512                      # Chrome will not open a window as small as the smallest icons
 
@@ -87,10 +87,10 @@ def main():
     if missing:
         sys.exit(f"Missing {', '.join(missing)}. Run `node tools/app-icons/build.mjs --brand` first.")
 
-    # symbolic icon for GNOME/KDE panels: the one-colour silhouette on a 16 px canvas (recoloured by the theme)
-    sym = (HERE / TRAY_BLACK).read_text().replace('fill="#000"', f'fill="{SYMBOLIC_INK}"').replace('width="1024" height="1024"', 'width="16" height="16"')
-    if sym.count(SYMBOLIC_INK) != 1 or 'width="16" height="16"' not in sym or "<mask" in sym:
-        sys.exit(f"{TRAY_BLACK} is not the one-colour, mask-free silhouette the symbolic icon is made from.")
+    linux_icons()
+    if "--linux" in sys.argv[1:]:
+        print("ok")
+        return
 
     png = HERE / "png"
     shutil.rmtree(png, ignore_errors=True)
@@ -101,16 +101,6 @@ def main():
 
     # ---- Windows .ico (BMP for small sizes, PNG for the rest), from the optimised small/flat renders
     write_ico(HERE / "mini.ico", [(n, png / "flat" / f"icon_{n}.png") for n in ICO_SIZES])
-
-    # ---- Linux hicolor
-    hi = HERE / "linux" / "hicolor"
-    shutil.rmtree(hi, ignore_errors=True)
-    for n in (16, 22, 24, 32, 48, 64, 128, 256, 512):
-        render(svg[variant_for(n)], hi / f"{n}x{n}" / "apps" / "mini.png", n)
-    (hi / "scalable" / "apps").mkdir(parents=True, exist_ok=True)
-    shutil.copy(svg["flat"], hi / "scalable" / "apps" / "mini.svg")
-    (hi / "symbolic" / "apps").mkdir(parents=True, exist_ok=True)
-    (hi / "symbolic" / "apps" / "mini-symbolic.svg").write_text(sym)
 
     # ---- store image: square, opaque, no alpha (Mac App Store and Microsoft Store both want this)
     st = HERE / "store"
@@ -142,6 +132,45 @@ def main():
 
     contact_sheet(svg)
     print("ok")
+
+LINUX_PIXEL_SIZES = (16, 22, 24, 32, 48)     # each has its own drawing; larger sizes come from the scalable one
+LINUX_TRAY_SIDE = 44                         # the 22 px panel icon at 2x, so a panel halves it without a blur
+
+def linux_icons():
+    """The hicolor theme folder, and the coloured panel icon crates/mini-desktop embeds."""
+    linux = HERE / "linux"
+    missing = [n for n in [*(f"mini-{n}.svg" for n in LINUX_PIXEL_SIZES), "mini-scalable.svg", "mini-symbolic.svg", "mini-tray.svg"] if not (linux / n).is_file()]
+    if missing:
+        sys.exit(f"Missing linux/{', linux/'.join(missing)}. Run `node tools/app-icons/build.mjs --brand` first.")
+
+    hi = linux / "hicolor"
+    shutil.rmtree(hi, ignore_errors=True)
+    for n in (*LINUX_PIXEL_SIZES, 64, 128, 256, 512):
+        render(linux / f"mini-{n if n in LINUX_PIXEL_SIZES else 'scalable'}.svg", hi / f"{n}x{n}" / "apps" / "mini.png", n)
+    (hi / "scalable" / "apps").mkdir(parents=True, exist_ok=True)
+    shutil.copy(linux / "mini-scalable.svg", hi / "scalable" / "apps" / "mini.svg")
+    (hi / "symbolic" / "apps").mkdir(parents=True, exist_ok=True)
+    shutil.copy(linux / "mini-symbolic.svg", hi / "symbolic" / "apps" / "mini-symbolic.svg")   # panels recolour it
+
+    render(linux / "mini-tray.svg", linux / "mini-tray.png", LINUX_TRAY_SIDE)
+    tray = Image.open(linux / "mini-tray.png").convert("RGBA")
+    (linux / "mini-tray-44.rgba").write_bytes(tray.tobytes())
+    linux_sheet(hi, tray, linux / "contact-sheet.png")
+
+def linux_sheet(hi, tray, out):
+    """Every size at 1x and the small ones enlarged, on a light and a dark panel."""
+    sheet = Image.new("RGB", (1500, 900), "#fafafa")
+    sheet.paste("#1e1e1e", (0, 450, 1500, 900))
+    icons = [Image.open(hi / f"{n}x{n}" / "apps" / "mini.png").convert("RGBA") for n in LINUX_PIXEL_SIZES]
+    icons.append(tray.resize((22, 22), Image.BOX))
+    for y in (0, 450):
+        x = 10
+        for im in icons:
+            big = im.resize((im.width * 8, im.height * 8), Image.NEAREST)
+            sheet.paste(im, (x, y + 10), im)
+            sheet.paste(big, (x, y + 60), big)
+            x += big.width + 20
+    sheet.save(out, optimize=True)
 
 def dock_ghost(src, out):
     """The macOS icon with its flower gone out of it, as Unfold's flower is while it flies: the tile keeps an empty,
@@ -220,7 +249,7 @@ def contact_sheet(svg):
             sheet.paste(im, (xx, 76), im); xx += n + 24
         # row 2: flat sizes
         y = 76 + 256 + 24
-        d.text((x, y), "Windows / Linux (flat)  256 / 128 / 64 / 48", fill=fg, font=f)
+        d.text((x, y), "Windows (flat)  256 / 128 / 64 / 48", fill=fg, font=f)
         xx = x; y += 28
         for n in (256, 128, 64, 48):
             im = Image.open(png / "flat" / f"icon_{n}.png").convert("RGBA")

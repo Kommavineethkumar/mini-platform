@@ -1,5 +1,6 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
+import { pathName } from "@mini/kit/src/nativePath";
 import type { Mini, SidebarEntry } from "@mini/sdk";
 import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
@@ -281,7 +282,7 @@ function writtenSpots(run: FoundRun, follow?: FollowPath): FoundSpot[] {
     const path = written && follow ? follow(run, f.at, written) : written;
     // Renamed by a run that may not share: its new name is not shown, and the old one no longer opens anything.
     if (written && !path) return;
-    const name = path && path !== written ? path.split("/").pop()?.trim() : f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
+    const name = path && path !== written ? pathName(path).trim() : f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     const note = path ? undefined : foundNoteId(f);
     if (name) out.push({ run, key: `f${i}`, title: name, rel: f.existed === false ? "made" : "found", opens: path ? "file" : note ? "note" : false, ...(note ? { note } : {}), ...(path ? { path } : {}) });
   });
@@ -330,7 +331,8 @@ function pageSpots(run: FoundRun): FoundSpot[] {
   const out: FoundSpot[] = [];
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
-    const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
+    // A page that was only linked from another was never opened, so it is not something the run found.
+    const p = typeof src?.url === "string" && src.how !== "linked" ? pageOf(src.url) : undefined;
     if (!p || seen.has(p.url)) return;
     seen.add(p.url);
     out.push({ run, key: `p${i}`, title: src.title?.trim() || p.host, url: p.url, rel: "found", opens: false });
@@ -629,7 +631,7 @@ export async function openFoundFile(
     if (to && moved?.path === to) {
       gone?.delete(to);
       const conv = t.convs.find((x) => x.id === moved.chat);
-      const title = to.split("/").pop() ?? to;
+      const title = pathName(to) || to;
       return { done: openInEditor(c, to, undefined, undefined, chatKinFrom(conv, t.runs, moved.run)), title };
     }
     if (to) return { done: false };

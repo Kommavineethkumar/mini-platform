@@ -29,7 +29,7 @@
 // Take back (state/recallTakeBack.ts): Undo right after a Not it shows the thing again with its mark as it was; a thing said
 // Not it in an earlier search has Take back (or T), which takes the mark off this device, with Undo while the sketch is open.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Kbd } from "@mini/kit";
+import { Button, Kbd, formatShortcut } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
 import { forgetRecalledThing, keepRecallTitles, noteThingNotIt, recallAppName, recallRecord, setThingNotItMark, thingNotItMark, thingNotItMarks, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
 import { forgotThingLine, keepsThing } from "../state/recallForgetThing";
@@ -389,7 +389,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
                 {h.notIt ? <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(h); }} aria-label={takeBackLabel(h.label)}>{TAKE_BACK}</button> : null}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(h); }} aria-label={`Not it: ${h.label}`}>Not it</button>
                 {keepsThing(h.view) && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(h); }} aria-label={`Forget this thing: ${h.label}`}>Forget</button>}
-                {selected && <Kbd>↵</Kbd>}
+                {selected && <Kbd silent>{formatShortcut("Enter")}</Kbd>}
               </span>
             </div>
           );
@@ -405,8 +405,8 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
         )}
       </div>
       <div class="rcl-foot">
-        <span><Kbd>←→↓</Kbd> screen</span><span><Kbd>space</Kbd> place</span><span><Kbd>⌫</Kbd> clear</span><span><Kbd>S</Kbd> sure or maybe</span>
-        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>←→↓</Kbd> screen</span><span><Kbd>space</Kbd> place</span><span><Kbd>{formatShortcut("Backspace")}</Kbd> clear</span><span><Kbd>S</Kbd> sure or maybe</span>
+        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open beside</span><span><Kbd>{formatShortcut("Shift+Enter")}</Kbd> open here</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>{formatShortcut("Shift+Backspace")}</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </>
   );

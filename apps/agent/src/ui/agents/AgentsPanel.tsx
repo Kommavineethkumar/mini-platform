@@ -9,7 +9,9 @@ import { Markdown } from "../markdown";
 import { NumbersMasked, agentMasked, shownMasked } from "../numbersShown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
+import { HelperStory } from "./HelperStory";
 import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, roleName, rolePill, sortFamily, type AgentNode } from "./family";
+import { helperStoryOn } from "./story";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
@@ -61,7 +63,7 @@ function AgentRow({ c, s, node: given, onOpen, waitSaid }: RowProps & { waitSaid
       {runId && (
         <span class="ag-agent-acts">
           {going && <IconButton icon="stop" size={13} label={`Stop ${node.name}`} onClick={() => void c.requestStop(runId)} />}
-          <IconButton icon="history" size={13} label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)} />
+          <IconButton icon="history" size={13} label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)} />
         </span>
       )}
     </div>
@@ -146,7 +148,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
       {node.state === "lost" && <div class="ag-agent-note">{LOST}</div>}
       {node.state === "failed" && node.preview && <div class="ag-agent-note" data-tone="danger">{node.preview}</div>}
       {tech.length > 0 && (
-        <details class="ag-agent-tech">
+        <details class="ag-fold ag-agent-tech">
           <summary>Technical details</summary>
           <dl class="ag-agent-facts">
             {tech.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
@@ -156,7 +158,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
       {runId && (
         <div class="ag-agent-detail-acts" data-lead={going ? "stop" : "trace"}>
           {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(runId)}>Stop</Button>}
-          <Button size="sm" kind="ghost" icon="history" label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)}>Open trace</Button>
+          <Button size="sm" kind="ghost" icon="history" label={`See steps of ${node.name}`} onClick={() => openRun(c, runId)}>See steps</Button>
         </div>
       )}
       <section class="ag-agent-sec" aria-label="Steps">
@@ -207,6 +209,9 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
     const panel = box.current;
     if (openId && runId) {
       last.current = { c, runId, id: openId };
+      // The arrows that turn to the next helper stay under the keyboard as the helper changes (Labs: HelperStory).
+      const at = panel?.ownerDocument.activeElement;
+      if (at && panel?.contains(at) && at.closest("[data-keep]")) return;
       panel?.querySelector<HTMLElement>(".ag-agent-back button")?.focus();
     } else {
       const previous = last.current;
@@ -228,6 +233,21 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   // Room kept at each row's end for its actions (Stop and the trace while going, the trace after), so they come in
   // beside the state and the time on hover or focus and nothing moves: the most any row of this list shows.
   const acts = everyone.some((n) => !!n.runId && agentGoing(n)) ? "2" : everyone.some((n) => !!n.runId) ? "1" : undefined;
+  if (opened && path && helperStoryOn(c.mini?.settings)) {
+    return (
+      <div class="ag-agents" ref={box}>
+        <HelperStory c={c} s={s} node={opened} above={path.slice(0, -1)} order={everyone} conversationId={run.conversationId} onOpen={open} onBack={() => open()}
+          stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }}>
+          {opened.children.length > 0 && (
+            <section class="ag-agent-sec" aria-label="Sub-agents it started">
+              <div class="cap">Started · {opened.children.length}</div>
+              <AgentTree c={c} s={s} nodes={opened.children} onOpen={open} />
+            </section>
+          )}
+        </HelperStory>
+      </div>
+    );
+  }
   return (
     <div class="ag-agents" ref={box} data-acts={acts}>
       {path && opened

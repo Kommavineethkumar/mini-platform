@@ -23,7 +23,7 @@
 /* The Pictures grid takes the place of the file list. */
 .pv-grid { flex: 1; margin: 0; list-style: none; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); align-content: start; gap: var(--sp-1); padding: var(--sp-15); outline: 0; }
 .pv-grid > li { min-width: 0; }
-.pv-tile { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); cursor: pointer; }
+.pv-tile { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; min-width: 0; padding: var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); cursor: pointer; }
 .pv-tile:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pv-tile[aria-current] { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .pv-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -37,6 +37,7 @@
 /* The page. */
 .pv-split { overflow: hidden; }
 .pv-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.pv-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pv-scroll > pre.markdown { min-height: 100%; }
 .pv-outline { gap: 1px; padding: var(--sp-3) var(--sp-15); }
 .pv-outline > button { flex: none; display: block; width: 100%; padding-block: var(--sp-1); padding-inline-end: var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -57,10 +58,16 @@
 .pv-page li :is(ul, ol) { margin: var(--sp-05) 0; }
 .pv-page li.task { display: flex; align-items: flex-start; gap: var(--sp-2); margin-inline-start: calc(-1 * var(--sp-6)); list-style: none; }
 .pv-page li.task > input { flex: none; margin: var(--sp-1) 0 0; }
+/* Read-only, so drawn in ink as Editor's Preview does: the system's own dimmed boxes came out washed out. */
+.pv-page li.task > input { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: calc(14px * var(--text-scale)); height: calc(14px * var(--text-scale)); display: inline-grid; place-content: center; border: var(--bw-md) solid var(--faint); border-radius: var(--r-xs); background: transparent; opacity: 1; }
+.pv-page li.task > input:checked { border-color: transparent; background: var(--muted); }
+.pv-page li.task > input:checked::before { content: ""; width: calc(10px * var(--text-scale)); height: calc(10px * var(--text-scale)); background: var(--ground-solid); clip-path: polygon(14% 47%, 4% 58%, 38% 90%, 96% 22%, 85% 12%, 37% 68%); }
+@media (forced-colors: active) { .pv-page li.task > input { appearance: auto; -webkit-appearance: auto; } }
 .pv-page li.task > div { min-width: 0; }
 .pv-page li.done > div { color: var(--muted); }
 .pv-page :is(a, .pv-link) { color: var(--link); text-decoration: underline; text-underline-offset: var(--sp-05); }
 .pv-link { display: inline; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
+.pv-link:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); } /* a button, so the kit's hover for a link does not reach it */
 .pv-page :is(a, .pv-link):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .pv-page code { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); }
 .pv-page pre { flex: none; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); overflow-x: auto; background: var(--fill2); color: var(--ink); font-size: inherit; line-height: 1.5; white-space: pre; }

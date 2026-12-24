@@ -45,6 +45,20 @@ const UNDO_ICON: Record<ApprovalUndoState, string> = { undoable: "history", part
 const UNDO_WORD: Record<ApprovalUndoState, string> = { undoable: "Can be undone", partly: "Partly undoable", no: "Cannot be undone", readonly: "Read only" };
 /** Click-through guard (TRUST-SPEC 5.10): how long the granting verbs stay inert after mount or a content change. */
 export const GUARD_MS = 500;
+
+/**
+ * The guard for a button that grants outside the card: false for GUARD_MS after it appears and whenever `key` changes (another
+ * request under the pointer, the same one in another place, or one that now asks for something else), then true. Disable the
+ * button while it is false; saying no never waits.
+ */
+export function useGrantReady(key: string): boolean {
+  const [ready, setReady] = useState<string>();
+  useEffect(() => {
+    const t = setTimeout(() => setReady(key), GUARD_MS);
+    return () => clearTimeout(t);
+  }, [key]);
+  return ready === key;
+}
 /** When the expiry is announced, once (TRUST-SPEC 5.10). */
 const LAST_MINUTE_MS = 60_000;
 

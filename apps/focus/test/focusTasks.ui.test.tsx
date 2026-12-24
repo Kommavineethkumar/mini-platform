@@ -23,12 +23,11 @@ beforeEach(() => { host.reset(); root = document.createElement("div"); document.
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
 
 describe("off", () => {
-  it("asks no other app anything and leaves no trace", async () => {
+  it("asks Board nothing and leaves no trace", async () => {
     host.state.actions.set(LIST, () => board(3));
     await mount();
     await press("Start 25m");
     expect(root.querySelector("[class*='lab-']")).toBeNull();
-    expect(host.callsTo("actions.list")).toEqual([]);
     expect(host.callsTo(LIST)).toEqual([]);
     expect(link()).toBeUndefined();
   });
@@ -130,20 +129,21 @@ describe("on", () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it("goes at once when switched off, keeps what was saved, and comes back when switched on", async () => {
+  it("takes the list away at once when switched off, and leaves a finished block its task", async () => {
     host.state.actions.set(LIST, () => board(2));
     await mount();
     await press("Task 0"); await press("Start 25m"); await press("Finish early");
     await act(async () => host.setLab(LAB, false));
     expect(root.querySelector("[class*='lab-']")).toBeNull();
-    expect(button("Open task")).toBeUndefined();
+    expect(button("Open task")).toBeTruthy();
     expect(link()?.taskId).toBe("tsk_0");
     const before = host.state.calls.length;
     await act(async () => { host.emit("visibility", true); }); await flush();
-    expect(host.state.calls.slice(before).every((c) => c.name.startsWith("focus."))).toBe(true);
+    expect(host.state.calls.slice(before).every((c) => c.name.startsWith("focus.") || c.name === "actions.list")).toBe(true);
     await act(async () => host.setLab(LAB, true)); await flush();
     expect(button("Open task")).toBeTruthy();
-    expect(rows()).toHaveLength(2);
+    // The finished block's own task has its buttons above, so the list has the other one.
+    expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Task 1"]);
   });
 
   it("drops a slow answer from the board of the workspace that was left", async () => {

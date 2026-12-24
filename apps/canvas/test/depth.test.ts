@@ -51,6 +51,29 @@ describe("lift and sway", () => {
   });
 });
 
+describe("a folded mind map node", () => {
+  const map = (folded: boolean) => {
+    const link = (to: ShapeId, pos: string): Shape => ({ kind: "connector", parent: { id: "root", pos }, from: { shape: S, side: "right" }, to: { shape: to, side: "left" }, route: "elbow", fromHead: "none", toHead: "none", stroke: "accent" });
+    return new Layout(new Map<ShapeId, Shape>([
+      [S, rect({ x: 100, y: 100, w: 100, h: 50, text: "Plan", mind: { dir: "right", ...(folded ? { folded } : {}) } })],
+      [R, rect({ x: 300, y: 60, w: 100, h: 50, parent: { id: "root", pos: "W" }, mind: {} })],
+      ["a:3" as ShapeId, rect({ x: 300, y: 140, w: 100, h: 50, parent: { id: "root", pos: "X" }, mind: {} })],
+      ["a:4" as ShapeId, link(R, "Y")], ["a:5" as ShapeId, link("a:3" as ShapeId, "Z")],
+    ]));
+  };
+  const words = (layout: Layout, live: boolean) => {
+    const { g, calls } = recorder();
+    draw(g, sceneOf(layout, live ? { crisp: true } : {}), VP, SIZE, SHADED);
+    return calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  };
+
+  it("says how many nodes it hides, on the board only", () => {
+    expect(words(map(true), true)).toContain("+2");
+    expect(words(map(false), true)).not.toContain("+2");
+    expect(words(map(true), false)).not.toContain("+2");
+  });
+});
+
 describe("drawing depth", () => {
   it("puts a soft shadow under a sticky on the live board, and none under other shapes", () => {
     const { g, calls } = recorder();
@@ -67,6 +90,14 @@ describe("drawing depth", () => {
       draw(g, sceneOf(board(), scene), VP, SIZE, pal);
       expect(calls.some((c) => c.op === "=shadowColor")).toBe(false);
     }
+  });
+
+  // Cast by the see-through fill itself, the note was painted twice and stood out twice as strong.
+  it("paints a note once without the depth too, so board history shows it as pale as the board does", () => {
+    const { g, calls } = recorder(), pal: Palette = { ...FIXED_PALETTE, hair: "rgba(0,0,0,.1)" };
+    draw(g, sceneOf(board()), VP, SIZE, pal);
+    const shade = calls.findIndex((c) => c.op === "=shadowColor");
+    expect(calls.slice(shade).find((c) => c.op === "=fillStyle")?.args[0]).toBe(pal.ground);
   });
 
   it("lifts a shape in hand on a deeper, longer shadow than one at rest, even when it is not a sticky", () => {

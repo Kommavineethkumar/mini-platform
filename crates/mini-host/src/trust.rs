@@ -1786,8 +1786,10 @@ pub fn preview_line(state: &HostState, b: &NewLine) -> MiniResult<Value> {
 }
 
 /// `POST /api/v1/trust/lines`: make the line, once the person typed its sentence back (`confirm`). Logs `trust.created`
-/// with `via: "settings"` and emits `trust.changed`. Returns the line.
-pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
+/// with `via: "settings"` and emits `trust.changed`. Returns the line. `before` is a last check of the rule, once the
+/// sentence matched and before it is saved: the route asks for Touch ID there when the line lets saved logins be used with
+/// no card (`biometric::confirm_rule`).
+pub fn create_line(state: &HostState, b: &NewLine, before: impl FnOnce(&Rule) -> MiniResult<()>) -> MiniResult<TrustLine> {
     let p = plan_line(state, b)?;
     if b.confirm.as_deref().map(str::trim) != Some(p.sentence.as_str()) {
         return Err(line_refusal("Type the sentence exactly as it is shown.", "confirm_mismatch").with_detail(json!({ "reason": "confirm_mismatch", "sentence": p.sentence })));
@@ -1808,6 +1810,7 @@ pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
         risk: Some(p.risk),
         constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a), agent: None }),
     };
+    before(&rule)?;
     state.store.rule_insert(&rule)?;
     let line = line_from_rule(state, &rule, now);
     state.log(

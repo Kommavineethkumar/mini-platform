@@ -1,0 +1,73 @@
+// Shared items (CONTRACT § 5, "Shared items"): an app says which item its view shows, and Mini gives that item the team features:
+// who else has it open, a discussion with @mentions, and handing it to a teammate. Shared by `@mini/sdk` (`mini.shared`) and the
+// shell, which checks every message with `parseSharedItem`.
+//
+// What an app names here is seen by everyone in the workspace or project the view works in, so it names only what they can open
+// too. Coming back, a key is a teammate's word: Mini passes it on as one checked string and never passes other view params.
+
+/** The most a key may hold, in characters. */
+export const SHARED_KEY_MAX = 120;
+/** The most a title may hold, in characters; a longer one is cut. */
+export const SHARED_TITLE_MAX = 120;
+
+export interface SharedItem {
+  /** What the item is, the same for every teammate and unique in the app and workspace: a board's id, a path in the team folder. */
+  key: string;
+  /** Its name, as the person sees it. */
+  title: string;
+}
+
+/** The view param Mini opens an app with to show an item: `{ [SHARED_PARAM]: key }`, and nothing beside it. */
+export const SHARED_PARAM = "sharedItem";
+
+/** What the team has on the item this view shows. */
+export interface SharedInfo {
+  /** Mini can discuss and hand over this item: the view works in a team workspace or project, and shows an item. */
+  available: boolean;
+  /** Messages in the item's discussion. */
+  comments: number;
+  /** Of those, the ones the person has not read. */
+  unread: number;
+  /** The discussion was marked resolved. */
+  resolved: boolean;
+}
+
+/** What an app may ask Mini to open for its item. */
+export type SharedAsk = "discuss" | "handOver";
+export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// Direction overrides and invisible characters, which could make a title read as something it is not.
+const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+/** A key, or null when it is not one: 1 to `SHARED_KEY_MAX` characters, no control characters, no white space at its ends. */
+export function parseSharedKey(raw: unknown): string | null {
+  return typeof raw === "string" && raw.length > 0 && raw.length <= SHARED_KEY_MAX && raw === raw.trim() && !CONTROL.test(raw) ? raw : null;
+}
+
+/** An item from an app or a teammate, or null when its key or title is not usable. Any other field is dropped. */
+export function parseSharedItem(raw: unknown): SharedItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const key = parseSharedKey(r.key);
+  if (!key || typeof r.title !== "string") return null;
+  const title = [...r.title.slice(0, SHARED_TITLE_MAX * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, SHARED_TITLE_MAX).join("");
+  return title ? { key, title } : null;
+}
+
+/** The key in view params Mini opened the app with, or null when they are not exactly that. */
+export function sharedKeyOf(params: unknown): string | null {
+  if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length !== 1) return null;
+  return parseSharedKey((params as Record<string, unknown>)[SHARED_PARAM]);
+}
+
+export const NO_SHARED_INFO: SharedInfo = { available: false, comments: 0, unread: 0, resolved: false };
+
+/** `shared.info` as the shell sent it; anything missing or wrong reads as none. */
+export function parseSharedInfo(raw: unknown): SharedInfo {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
+  const comments = count(r.comments);
+  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true };
+}

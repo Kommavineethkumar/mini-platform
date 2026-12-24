@@ -225,6 +225,20 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("keeps the keyboard in the dialog from step to step", async () => {
+    const wait = held("flowchart TD\n  a[Start] --> b");
+    call.mockImplementationOnce(wait.stream);
+    await mount();
+    await describe_("Something slow");
+    act(() => { need(panel(), "the panel").focus(); });
+    await act(async () => { wait.settle("{Ready?}"); });
+    await tick(40);
+    expect(document.activeElement?.textContent).toBe("Insert");
+    await click(button("Back", need(panel(), "the panel")));
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    expect(field("Describe the diagram").disabled).toBe(false);
+  });
+
   it("shows how much has been written while the answer streams, and Cancel aborts the request", async () => {
     const wait = held("flowchart TD\n  a[Start] --> b");
     call.mockImplementationOnce(wait.stream);
@@ -917,5 +931,66 @@ describe("the model capability", () => {
     call.mockReturnValueOnce(answer(FLOW));
     await click(button("Try again", need(panel(), "the dialog")));
     expect(button("Insert", need(panel(), "the dialog")).disabled).toBe(false);
+  });
+});
+
+// The same fake model, asked by the box at the foot of the board (useBoardAsk.tsx, Labs: Talk to the board).
+describe("talking to the board", () => {
+  const box = () => el.querySelector<HTMLInputElement>(".dock-more input");
+  const bubble = () => el.querySelector(".board-dock [role=status]")?.textContent ?? "";
+  const tell = async (text: string) => { await typeInto(need(box(), "the box"), text); await act(async () => { box()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(60); };
+  const board = async () => { const r = await room("canvas"); await r.update("a:1", rect({ kind: "sticky", text: "Search is slow" })); await r.update("a:2", rect({ kind: "sticky", x: 200, text: "Refund mail" })); r.close(); };
+
+  it("is not there, and asks nothing, unless it is switched on", async () => {
+    await mount();
+    expect(box()).toBeNull(); expect(el.querySelector(".dock-back")).toBeNull();
+  });
+  it("says the answer, writes the change, and puts it back with Undo", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    call.mockReturnValueOnce(answer('{"say": "Two themes.", "groups": [{"name": "Speed", "notes": ["n1"]}, {"name": "Words", "notes": ["n2"]}], "add": ["Ask Priya"]}'));
+    const before = await boxes();
+    await tell("group these");
+    expect(prompts()[0]).toContain('n1: "Search is slow"');
+    expect(bubble()).toBe("Two themes.");
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Ask Priya", "Refund mail", "Search is slow", "Speed", "Words"]);
+    await click(button("Undo", need(el.querySelector(".board-dock"), "the dock")));
+    expect(await boxes()).toEqual(before);
+    // Once the person has done something else, its Undo is gone: it would take back theirs.
+    call.mockReturnValueOnce(answer('{"say": "Added.", "add": ["Call Ben"]}'));
+    await tell("add one");
+    const offered = () => [...el.querySelectorAll(".dock-offer")].map((b) => b.textContent);
+    expect(offered()).toEqual(["Undo"]);
+    await key("z", { ctrlKey: true }, need(el.querySelector("canvas"), "the board"));
+    expect(await boxes()).toEqual(before);
+    expect(offered()).toEqual([]);
+    expect(action).not.toHaveBeenCalled();
+  });
+  it("draws a plan it was asked for, and says so plainly when the model fails", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    call.mockReturnValueOnce(answer(JSON.stringify({ say: "Three steps.", diagram: FLOW })));
+    await tell("make a plan");
+    expect(bubble()).toBe("Three steps.");
+    expect(await lines()).toHaveLength(2);
+    call.mockReturnValueOnce(failing("The model is busy."));
+    await tell("again");
+    expect(bubble()).toContain("I couldn't ask the model: ");
+  });
+  it("drops an answer to something the person has already asked anew, and can be put away", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    const first = held();
+    call.mockImplementationOnce(first.stream);
+    await tell("one");
+    expect(bubble()).toContain("Reading 2 notes");
+    call.mockReturnValueOnce(answer("Second."));
+    await tell("two");
+    expect(first.signal()?.aborted).toBe(true);
+    expect(bubble()).toBe("Second.");
+    await click(need(el.querySelector<HTMLElement>('[aria-label="Hide this"]'), "hide"));
+    expect(box()).toBeNull();
+    await click(need(el.querySelector<HTMLElement>('[aria-label="Talk to the board"].dock-back'), "the face"));
+    expect(box()).not.toBeNull();
   });
 });

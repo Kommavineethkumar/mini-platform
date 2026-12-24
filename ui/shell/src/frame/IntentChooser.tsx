@@ -2,20 +2,22 @@
 //
 // The shell lists the handlers installed in the context (GET /api/v1/intents, the sender's own left out and
 // handlers whose URL schemes do not fit dropped), shows them in a kit Dialog (so native pages are occluded like
-// for any overlay): icon, app name, handler title; ↑/↓ and ↵, ⌘1–9 picks, Esc cancels. "Always use this" is
+// for any overlay): icon, app name, handler title; ↑/↓ and ↵, ⌘1–9 picks, typing finds an app, Esc cancels. The app used last for this
+// kind of thing leads (state/intentLast.ts, on this device, ids only), and text or a link can be copied instead. "Always use this" is
 // remembered per intent in the core setting `intents.defaults` (a link sent with `open.url` per kind of link: web, mail, file; flow BRW-24,
-// changeable in Settings › General); a link only one app can open opens there without asking. A remembered handler is used without asking
+// changeable in Settings › General; a file sent with `open.file` per kind of file); what only one app can open or show goes there without asking. A remembered handler is used without asking
 // (unless the sender passed `choose: true`), and the toast after it offers "Change". Delivery is the host's
 // (POST /api/v1/intents/deliver): an action runs as the sending app, so the receiver's rules apply; a view is
 // opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, Kbd, Toggle } from "@mini/kit";
+import { AppIcon, Button, Dialog, Icon, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
-import { appById, readSetting, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, choiceNoun, defaultKey, fitting, intentVerb, opensDirectly, pickIndex, pinnedView, rememberedChoice, summarize, withDefault } from "../state/intents";
+import { appById, openView, readSetting, failToast, toast } from "../state/store";
+import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, sentPreview, summarize, withDefault } from "../state/intents";
+import { lastHandler, noteHandler } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
@@ -24,8 +26,11 @@ interface Ask {
   sequence: number;
   intent: string;
   data: Record<string, unknown>;
-  from: { appId: string; name: string };
+  /** Where it comes from, as the chooser says it ("From Notes"). */
+  from: string;
   handlers: IntentHandler[];
+  /** The handler used last for this kind of thing, when it is still here: it leads, and says so. */
+  last?: string;
   /** What "Always use this for …" names (`choiceNoun`). */
   noun: string;
   done: (choice: { handler: IntentHandler; always: boolean } | null) => void;
@@ -95,16 +100,16 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   const name = appById.value.get(appId)?.manifest.name ?? appId;
   let handlers: IntentHandler[];
   try {
-    const q = new URLSearchParams({ intent, from: appId, context: "current" });
+    const q = new URLSearchParams({ intent, from: appId, context: "current", ...fileFacts(intent, data) });
     handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data);
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
   if (!handlers.length) {
-    toast(`No app here takes ${choiceNoun(intent, data)} yet. Get one in the Library.`, { icon: "warn" });
+    toast(noAppWords(intent, data), { icon: "warn" });
     return fail("not_found", "No installed app handles this.", "none");
   }
   if (!choose) {
-    // A link only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
+    // A link or file only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
     // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
     // shows them everything before anything is done. One that names an action still goes through the choice.
     const direct = opensDirectly(intent, handlers) || (!!only && pinnedView(handlers)) ? handlers[0] : undefined;
@@ -113,10 +118,44 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place);
   }
   if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
-  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent, data, from: { appId, name }, handlers, noun: choiceNoun(intent, data), done }));
-  if (!choice) return fail("not_found", "Nothing was chosen.", "cancelled");
-  if (choice.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
-  return deliver(appId, intent, data, choice.handler, false, fromItem, place);
+  const handler = await askWhich(name, intent, data, handlers);
+  if (!handler) return fail("not_found", "Nothing was chosen.", "cancelled");
+  const r = await deliver(appId, intent, data, handler, false, fromItem, place);
+  if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), handler.id);
+  return r;
+}
+
+/** Ask the person which app, and keep "Always use this" when they turned it on. Null when they chose none. */
+async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[]): Promise<IntentHandler | null> {
+  const last = lastHandler(defaultKey(intent, data));
+  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) =>
+    show({ intent, data, from, handlers: lastFirst(handlers, last), last, noun: choiceNoun(intent, data), done }));
+  if (choice?.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
+  return choice?.handler ?? null;
+}
+
+/**
+ * Send the person's own words (typed, copied, or selected on a page of Mini's own): no app sent them, and the host delivers only as an
+ * installed app, so none is named in its place. Only handlers that open a view are offered, and the shell opens it itself, as it
+ * does for "Ask the agent": the person sees everything there before anything is done. A handler that acts at once is left out,
+ * since the host decides what it may do from who sends. `from` is what the chooser says ("your clipboard").
+ */
+export async function sendOwn(from: string, intent: string, data: Record<string, unknown>): Promise<Result> {
+  let handlers: IntentHandler[];
+  try {
+    const q = new URLSearchParams({ intent, context: "current" });
+    handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data).filter((h) => h.kind === "view" && !!h.view);
+  } catch (e) { failToast(e); return fail("internal", explain(e)); }
+  if (!handlers.length) {
+    toast(`No app here takes ${choiceNoun(intent, data)} yet. Get one in the Library.`, { icon: "warn" });
+    return fail("not_found", "No installed app handles this.", "none");
+  }
+  if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
+  const h = await askWhich(from, intent, data, handlers);
+  if (!h) return fail("not_found", "Nothing was chosen.", "cancelled");
+  if (openView({ appId: h.appId, viewId: h.view, params: { intent, data } }) === null) return { ok: false, handler: h.id, status: "error" };
+  noteHandler(defaultKey(intent, data), h.id);
+  return { ok: true, handler: h.id, status: "opened" };
 }
 
 /** Handle `intent.send` from a frame. */
@@ -141,10 +180,16 @@ export function IntentChooser() {
   return <ChooserDialog key={a.sequence} ask={a} />;
 }
 
+/** With more apps than this the field that finds one is in sight from the start; with fewer it shows once something is typed. */
+const FIND_ROWS = 5;
+
+/** The keyboard stays in one field (a combobox); the row Return would pick is told by `aria-activedescendant`, so the list is no Tab stop of its own. */
 function ChooserDialog({ ask }: { ask: Ask }) {
   const [sel, setSel] = useState(0);
+  const [q, setQ] = useState("");
   const [always, setAlways] = useState(false);
-  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const find = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
   const finish = (handler: IntentHandler | null) => {
     if (settled.current) return;
@@ -153,40 +198,89 @@ function ChooserDialog({ ask }: { ask: Ask }) {
     next();
   };
   // Let the previous dialog restore its focus before putting the keyboard on this request.
-  useEffect(() => { queueMicrotask(() => rows.current[0]?.focus()); }, []);
+  useEffect(() => { queueMicrotask(() => find.current?.focus()); }, []);
   useEffect(() => () => { if (!settled.current) { settled.current = true; ask.done(null); } }, []);
-  const move = (i: number) => { const n = ask.handlers.length; const j = (i + n) % n; setSel(j); rows.current[j]?.focus(); };
-  const onKey = (e: KeyboardEvent) => {
-    const k = pickIndex(e);
-    if (k !== null) { e.preventDefault(); if (ask.handlers[k]) finish(ask.handlers[k]!); return; }
-    // Hover previews a choice without moving the focused row. Arrow keys continue from the row the keyboard owns.
-    const focused = rows.current.findIndex(row => row === e.target);
-    const from = focused < 0 ? sel : focused;
-    if (e.key === "ArrowDown") { e.preventDefault(); move(from + 1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); move(from - 1); }
-    else if (e.key === "Home") { e.preventDefault(); move(0); }
-    else if (e.key === "End") { e.preventDefault(); move(ask.handlers.length - 1); }
+  const shown = filterHandlers(ask.handlers, q);
+  const at = Math.min(sel, shown.length - 1);
+  const cur = shown[at];
+  const search = (text: string) => { setQ(text); setSel(0); };
+  const move = (i: number) => {
+    find.current?.focus();
+    const n = shown.length;
+    if (!n) return;
+    const j = (i + n) % n;
+    setSel(j);
+    list.current?.querySelectorAll('[role="option"]')[j]?.scrollIntoView?.({ block: "nearest" });
   };
-  const summary = summarize(ask.intent, ask.data);
+  const copy = copyable(ask.intent, ask.data);
+  const copyInstead = () => {
+    if (!copy) return;
+    void navigator.clipboard.writeText(copy.text).then(
+      () => { toast(`Copied the ${copy.what}.`, { icon: "copy" }); finish(null); },
+      () => toast(`Mini could not copy the ${copy.what}.`, { icon: "warn" }),
+    );
+  };
+  const onKey = (e: KeyboardEvent) => {
+    // An input method is choosing text with this press.
+    if (e.isComposing || e.keyCode === 229) return;
+    const k = pickIndex(e);
+    if (k !== null) { e.preventDefault(); const picked = shown[k]; if (picked) finish(picked); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); move(at + 1); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); move(at - 1); return; }
+    if (e.target !== find.current) return;
+    if (e.key === "Enter") { e.preventDefault(); if (cur && !e.repeat) finish(cur); }
+    else if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); search(""); }
+    // With nothing typed there is no text to move or copy in: Home and End go through the list, and copy takes what is being sent.
+    else if (!q && e.key === "Home") { e.preventDefault(); move(0); }
+    else if (!q && e.key === "End") { e.preventDefault(); move(shown.length - 1); }
+    else if (!q && e.key === " ") e.preventDefault();
+    else if (!q && copy && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c" && !window.getSelection?.()?.toString()) { e.preventDefault(); copyInstead(); }
+  };
+  const link = ask.intent === "open.url" || ask.intent === "share.url";
+  const site = link ? summarize(ask.intent, { url: ask.data.url }) : "";
+  const sent = sentPreview(ask.intent, ask.data);
+  // A link about to be opened is shown whole, so what an app put into it can be read; any other send shows the start of it.
+  const whole = linkAddress(ask.intent, ask.data);
+  const quiet = !q && ask.handlers.length <= FIND_ROWS;
   const mod = isMac ? "⌘" : "Ctrl+";
   return (
-    <Dialog title={intentVerb(ask.intent)} sub={<><span class="ic-from">From {ask.from.name}</span>{summary && <> · <span class="ic-what">{summary}</span></>}</>} width={420} onClose={() => finish(null)} label={`${intentVerb(ask.intent)}: choose an app`}>
+    <Dialog title={intentVerb(ask.intent)} sub={<><span class="ic-from">From {ask.from}</span>{site && (linkKind(ask.data.url) !== null) && <> · <span class="ic-what">{site}</span></>}</>} width={420}
+      onClose={() => finish(null)} canEscape={() => !find.current?.value || document.activeElement !== find.current} label={`${intentVerb(ask.intent)}: choose an app`}>
       <div class="ic" onKeyDown={onKey as any}>
-        <div class="ic-list" role="listbox" aria-label="Apps" aria-activedescendant={`ic-${sel}`}>
-          {ask.handlers.map((h, i) => (
-            <button key={h.id} id={`ic-${i}`} ref={(el) => { rows.current[i] = el; }} type="button" role="option" aria-selected={i === sel} class={`ic-row${i === sel ? " sel" : ""}`}
-              onClick={() => finish(h)} onFocus={() => setSel(i)} onMouseEnter={() => setSel(i)}>
+        {(sent.title || sent.address || sent.lines || copy) && (
+          <div class="ic-sent">
+            <div class="ic-sent-text" id="ic-sent">
+              {sent.title && <div class="ic-sent-title">{sent.title}</div>}
+              {sent.address && <p class={whole ? "ic-url" : "ic-url short"} title={whole ? undefined : sent.address}>{whole ?? sent.address}</p>}
+              {sent.lines && <p class="ic-sent-lines">{sent.lines}</p>}
+              {sent.also && <div class="ic-sent-also">{sent.also}</div>}
+            </div>
+            {copy && <Button size="sm" kind="ghost" icon="copy" onClick={copyInstead}>Copy instead</Button>}
+          </div>
+        )}
+        <div class={`ic-find${quiet ? " quiet" : ""}`}>
+          <Icon name="search" size={13} color="var(--muted)" />
+          {/* With few apps no keyboard comes up on a touch screen until the field is in sight. */}
+          <input ref={find} autofocus value={q} placeholder="Find an app" autocomplete="off" spellcheck={false} inputMode={quiet ? "none" : "search"}
+            role="combobox" aria-label="Find an app" aria-expanded="true" aria-controls="ic-list" aria-autocomplete="list" aria-activedescendant={cur ? `ic-${at}` : undefined} aria-describedby="ic-sent"
+            onInput={(e) => search(e.currentTarget.value)} />
+        </div>
+        <div class="ic-list" id="ic-list" ref={list} role="listbox" aria-label="Apps">
+          {shown.map((h, i) => (
+            <button key={h.id} id={`ic-${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} class={`ic-row${i === at ? " sel" : ""}`}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => finish(h)}>
               <span class="ic-icon"><AppIcon src={`${base()}${h.icon}`} size={18} /></span>
-              <span class="ic-text"><span class="ic-title">{h.title}</span><span class="ic-app">{h.appName}</span></span>
+              <span class="ic-text"><span class="ic-title">{h.title}</span><span class="ic-app">{h.id === ask.last && ask.handlers.length > 1 ? `${h.appName} · Used last` : h.appName}</span></span>
               {i < 9 && <Kbd>{`${mod}${i + 1}`}</Kbd>}
             </button>
           ))}
         </div>
+        <div class="ic-none" role="status">{shown.length ? "" : `No app here matches “${q.trim()}”.`}</div>
         <div class="ic-foot">
           <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${ask.noun}`} />{`Always use this for ${ask.noun}`}</label>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
-          <Button size="sm" kind="primary" onClick={() => finish(ask.handlers[sel] ?? null)}>{ask.intent === "open.url" ? "Open" : "Send"}</Button>
+          <Button size="sm" kind="primary" disabled={!cur} onClick={() => { if (cur) finish(cur); }}>{intentPress(ask.intent)}</Button>
         </div>
       </div>
     </Dialog>

@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { Live } from "../src/live";
 import { App, modeFor } from "../src/ui/App";
 import type { Actions } from "../src/ui/Diagnostics";
+import { cachesAskFrom } from "../src/core/showCaches";
 import { fakeDeps, snapshot, settle } from "./fixtures";
 
 const host = document.createElement("div");
@@ -79,7 +80,7 @@ describe("Diagnostics (full page)", () => {
     expect(q("h1")!.textContent).toBe("Diagnostics");
     expect(host.textContent).toContain("Mini only, never your other programs");
     expect(qa(".tile")).toHaveLength(4);
-    expect(qa("svg[role=img]").length).toBeGreaterThanOrEqual(2);
+    expect(qa("svg[role=slider]").length).toBeGreaterThanOrEqual(2);
     // a legend for >= 2 series, naming each part of Mini
     const legend = host.textContent!;
     for (const n of ["Mini", "Web pages", "Chromium engine", "Terminals"]) expect(legend).toContain(n);
@@ -93,7 +94,7 @@ describe("Diagnostics (full page)", () => {
 
   it("labels the time axis once per tick, also with only two readings (no label drawn on top of another)", async () => {
     await mount("diagnostics", {}, [snapshot({ t: 1000 }), snapshot({ t: 3000 })]);
-    for (const svg of qa("svg[role=img]")) {
+    for (const svg of qa("svg[role=slider]")) {
       const texts = [...svg.querySelectorAll("text.axis")];
       const bottom = Math.max(...texts.map((t) => Number(t.getAttribute("y"))));
       const xs = texts.filter((t) => Number(t.getAttribute("y")) === bottom).map((t) => t.getAttribute("x"));
@@ -140,7 +141,7 @@ describe("Diagnostics (full page)", () => {
     await flush();
     expect(actions.clearCaches).toHaveBeenCalledOnce();
     expect(diskSaid()?.textContent).toBe("Cleared 380 MB of caches.");
-    expect(diskSaid()?.getAttribute("role")).toBe("status");
+    expect(diskSaid()?.closest("[role=status]")).not.toBeNull();
     expect(q("[role=alertdialog]")).toBeNull();
   });
 
@@ -159,6 +160,23 @@ describe("Diagnostics (full page)", () => {
     expect(diskSaid()?.getAttribute("role")).toBe("alert");
   });
 
+  it("opened from the widget's Free up, asks about the caches at once, once for each press, and clears nothing by itself", async () => {
+    const { live, actions } = await mount("diagnostics");
+    const open = (ask: object | null) => act(() => { render(<App mode="diagnostics" live={live} actions={actions} appVersion="1.0.0" openDiagnostics={() => {}} cachesAsk={ask} />, host); });
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")?.textContent).toContain("Clear 380 MB of caches?");
+    expect(document.activeElement?.textContent).toBe("Keep caches");
+    expect(actions.clearCaches).not.toHaveBeenCalled();
+    await act(() => { button("Keep caches").click(); });
+    expect(q("[role=alertdialog]")).toBeNull();
+    await flush();
+    expect(q("[role=alertdialog]")).toBeNull();
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")).not.toBeNull();
+    expect([cachesAskFrom(undefined), cachesAskFrom({ show: "x" })]).toEqual([null, null]);
+  });
   it("offers no Clear cache when there is nothing Mini can clear", async () => {
     const s = snapshot();
     s.disk.categories = s.disk.categories.map((c) => (c.id === "caches" ? { ...c, clearableBytes: 0 } : c));
@@ -175,7 +193,7 @@ describe("Diagnostics (full page)", () => {
     const text = copy.mock.calls[0]![0] as string;
     expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
     expect(text).not.toMatch(/https?:|@|\/Users\//);
-    expect(q(".sm-said[role=status]")?.textContent).toMatch(/Diagnostics copied/);
+    expect(q("main > [role=status]")?.textContent).toMatch(/Diagnostics copied/);
     expect(bannerText(/Diagnostics copied/)).toBeNull();
     render(null, host);
     await mount("diagnostics", { copy: async () => false });

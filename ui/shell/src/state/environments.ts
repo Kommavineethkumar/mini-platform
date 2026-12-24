@@ -2,9 +2,10 @@ import { computed, effect, signal, type ReadonlySignal, type Signal } from "@pre
 import { api, type EnvironmentView, type LinkState } from "../api/client";
 import { mini, type MiniEnvironment } from "./mini";
 import { isDesktop, postDesktop } from "./popWindows";
+import { THIS_DEVICE } from "./thisDevice";
 import { visibleInterval } from "./visibleInterval";
 
-const LOCAL: MiniEnvironment = { id: "local", name: "This Mac", kind: "local" };
+const LOCAL: MiniEnvironment = { id: "local", name: THIS_DEVICE, kind: "local" };
 /** Poll period while a remote exists or the menu is open, and while the current environment is not connected. */
 const POLL_MS = 5000;
 const POLL_FAST_MS = 2000;

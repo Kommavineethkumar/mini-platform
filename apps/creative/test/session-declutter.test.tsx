@@ -101,7 +101,7 @@ function fakeRoom(entries: FixtureEntry[]) {
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); fx.realLive = false; });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -162,7 +162,7 @@ it("keeps move, edit and delete behind each card's More", async () => {
   const more = () => named(cardOf("Customer day"), "More for Customer day");
   await click(more());
   expect(more()?.getAttribute("aria-expanded")).toBe("true");
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
   await click(item("Move to Shortlist"));
   expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
 
@@ -181,7 +181,7 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Delete"]);
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
@@ -359,7 +359,7 @@ it("has nothing to sort or copy on an empty board", async () => {
   const readout = header().querySelector(".heading .muted")?.textContent;
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show people", "Voting", "Keyboard shortcuts?"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
 });
 
 it("keeps a draft but cannot silently undo another person's card edit", async () => {

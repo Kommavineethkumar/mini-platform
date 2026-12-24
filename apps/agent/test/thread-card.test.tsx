@@ -18,7 +18,7 @@ const hostCard = (over: Record<string, unknown> = {}) => ({
   what: { text: "Send 1 email, 86 words", source: "mini" },
   where: { text: "Mail · accounts@northwind.example", sub: "Outside Halden Studio", source: "mini" },
   cost: { text: "Free", source: "mini" },
-  undo: { text: "Can't be undone", sub: "It leaves your Mac", state: "no", source: "mini" },
+  undo: { text: "Can't be undone", sub: "It leaves your computer", state: "no", source: "mini" },
   offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
   flags: [], routedTo: "user", expiresAt: 600_000, ...over,
 });
@@ -157,7 +157,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(value("Undo")).toContain("Can't be undone");
     expect(cell("Undo")!.getAttribute("data-undo")).toBe("no");
     // Sub lines are dropped in the compact form; Cost is left to the review.
-    expect(card().textContent).not.toContain("It leaves your Mac");
+    expect(card().textContent).not.toContain("It leaves your computer");
     expect(cell("Cost")).toBeUndefined();
     expect(buttons()).toEqual(["Review"]);
     expect(card().textContent).not.toMatch(/Allow once|Allow for this task|Always for|Don't allow/);

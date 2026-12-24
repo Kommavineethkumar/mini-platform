@@ -7,8 +7,10 @@ import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { ReaderSession } from "../src/session";
-import type { PageScrollerHandle, ScrollerFind } from "../src/view/PageScroller";
-import { modelOf, must } from "./labs-kit";
+import type { PageScrollerProps, ScrollerFind } from "../src/view/PageScroller";
+import type { PageViewProps } from "../src/view/PageView";
+import { buildModel } from "../src/reading/model";
+import { docOf, laid, modelOf, must } from "./labs-kit";
 
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
@@ -28,7 +30,8 @@ const h = vi.hoisted(() => ({
   onContext: new Set<() => void>(),
 }));
 
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async () => ({
+  ...(await import("../../../sdk/js/src/source")),
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return { workspace: h.workspace }; },
     get settings() { return h.settings; },
@@ -59,14 +62,22 @@ vi.mock("../src/api", async (importOriginal) => {
   return { ...m, api: { ...m.api, prefs: () => new Promise(() => {}), library: async () => ({ documents: h.library }), savePrefs: async () => ({}), saveProgress: async () => ({}) } };
 });
 
+/** The page a Labs panel draws, as it asks for it; drawing itself is pageView.test's. */
+vi.mock("../src/view/PageView", () => ({
+  PageView: (p: PageViewProps) => {
+    useLayoutEffect(() => { p.onSize(p.box.page, { w: 600, h: 900 }); }, []);
+    return <div class="page" data-page={p.box.page} data-slot={p.slot} data-scale={p.box.scale} data-rotation={p.rotation}><div class="textLayer">Kept words</div></div>;
+  },
+}));
+
 vi.mock("../src/view/PageScroller", () => ({
-  PageScroller: ({ handle, find }: { handle(h: PageScrollerHandle | null): void; find: ScrollerFind | null }) => {
-    h.find = find;
+  PageScroller: ({ handle, find, over }: Pick<PageScrollerProps, "handle" | "find" | "over">) => {
+    h.find = find ?? null;
     useLayoutEffect(() => {
       handle({ scrollToPage: (n, pos) => { h.jumps.push([n, pos]); }, showMark: (n) => { h.shown.push(n); }, where: () => ({ page: session().state.page, y: 0.4 }) });
       return () => handle(null);
     }, []);
-    return <div class="pages"><div class="textLayer"><span>pay the </span><span>Service</span><br /><span>Fees when</span></div></div>;
+    return <div class="pages"><div class="textLayer"><span>pay the </span><span>Service</span><br /><span>Fees when</span></div>{over?.({ page: 1, row: 0, x: 10, y: 20, w: 600, h: 800, scale: 1 })}</div>;
   },
 }));
 
@@ -81,7 +92,7 @@ class PaneObserver {
 vi.stubGlobal("ResizeObserver", PaneObserver);
 const { App } = await import("../src/App");
 // The panels are fetched when one first opens; on a busy machine that first fetch alone can outlast a wait below.
-await Promise.all([import("../src/labs/LabPanels"), import("../src/labs/TermLayer"), import("../src/labs/terms")]);
+await Promise.all([import("../src/labs/LabPanels"), import("../src/labs/TermLayer"), import("../src/labs/terms"), import("../src/labs/references")]);
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -94,7 +105,7 @@ const panel = () => host.querySelector<HTMLElement>("aside.side.labs");
 const status = () => panel()?.querySelector(".labs-status")?.textContent;
 const rows = () => [...(panel()?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
 const set = async (settings: Record<string, unknown>) => { await act(() => { h.settings = settings; for (const fn of h.onSettings) fn(settings); }); await settle(); };
-const openMore = async (row: string) => { await press(byLabel("More")); await press(byText(row)); await vi.waitFor(() => expect(panel()).toBeTruthy()); await settle(); };
+const openMore = async (row: string) => { await press(byLabel("More")); await press(byText(row)); await vi.waitFor(() => expect(panel()).toBeTruthy(), 10_000); await settle(); };
 const resize = async (width: number) => {
   await act(() => { for (const w of [...watchers]) if (w.el.classList.contains("reader")) w.cb([{ contentRect: { width, height: 700 } } as ResizeObserverEntry], {} as ResizeObserver); });
   await settle(60);
@@ -106,7 +117,7 @@ const LAW = "The laws of England govern this agreement and any dispute about it.
 const read = (...pages: string[][]) => act(() => {
   const s = session(), model = modelOf(...pages);
   s.doc = {} as never;
-  s.state = { ...s.state, status: "ready", name: "deal.pdf", title: "Deal", path: "deal.pdf", pages: pages.length, page: 1, generation: s.state.generation + 1, model, extracted: pages.length, textless: false, textFailed: false, outline: [], view: undefined } as never;
+  s.state = { ...s.state, status: "ready", name: "deal.pdf", title: "Deal", path: "deal.pdf", pages: pages.length, page: 1, rotation: 0, generation: s.state.generation + 1, model, extracted: pages.length, textless: false, textFailed: false, outline: [], view: undefined } as never;
   s.goto(1);
 });
 
@@ -573,5 +584,424 @@ describe("terms explained", () => {
     await set({ labsTerms: true });
     await openMore(TERMS);
     expect(panel()?.textContent).toContain("This PDF does not define any terms.");
+  });
+});
+
+describe("keep a page beside", () => {
+  const KEEP = "Keep this page beside";
+  const kept = () => panel()?.querySelector<HTMLElement>(".page");
+  const divider = () => must(panel()?.querySelector<HTMLElement>("[role=separator]"));
+  const frame = () => must(host.querySelector<HTMLElement>(".reader"));
+  const key = async (el: Element, k: string) => { await act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  const on = async () => { await set({ labsPageBeside: true }); await read([PAY], [LAW], ["Third page."], ["Fourth page."]); };
+  const readOn = async (page: number) => { await act(() => { session().goto(page); }); await settle(); };
+  let wide: { get?(): number } | undefined;
+  beforeEach(() => { wide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"); Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 324 }); });
+  afterEach(() => { if (wide) Object.defineProperty(HTMLElement.prototype, "clientWidth", wide); else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth"); });
+
+  it("holds the page being read while the pages move on, fitted to its width in a draw of its own", async () => {
+    await on();
+    await readOn(2);
+    await openMore(KEEP);
+    expect(kept()?.dataset).toMatchObject({ page: "2", slot: "beside", scale: "0.5", rotation: "0" });
+    expect(panel()?.contains(document.activeElement)).toBe(true);
+    expect(frame().style.getPropertyValue("--beside-share")).toBe("44%");
+    expect(byText("Swap")?.hasAttribute("disabled")).toBe(true);
+    await readOn(4);
+    expect(kept()?.dataset.page).toBe("2");
+    expect(session().state.page).toBe(4);
+    await act(() => { session().setRotation(90); });
+    await settle();
+    expect(kept()?.dataset).toMatchObject({ rotation: "90", scale: String(300 / 900) });
+  });
+
+  it("swaps the two, each at the place it was left", async () => {
+    await on();
+    await openMore(KEEP);
+    await readOn(3);
+    must(panel()?.querySelector(".beside-body")).scrollTop = 12 + 450 * 0.5;
+    await press(byText("Swap"));
+    expect(session().state.page).toBe(1);
+    expect(h.jumps.at(-1)).toEqual([1, { y: 0.5 }]);
+    expect(kept()?.dataset.page).toBe("3");
+    expect(panel()?.querySelector(".beside-body")?.scrollTop).toBeCloseTo(12 + 0.4 * 450);
+    await press(byText("Swap"));
+    expect(session().state.page).toBe(3);
+    expect(kept()?.dataset.page).toBe("1");
+  });
+
+  it("turns only the kept page from its own buttons, field and keys, and never past the ends", async () => {
+    await on();
+    await openMore(KEEP);
+    expect(byLabel("Previous page, kept page")?.hasAttribute("disabled")).toBe(true);
+    await press(byLabel("Next page, kept page"));
+    expect(kept()?.dataset.page).toBe("2");
+    const field = must(panel()?.querySelector("input"));
+    const type = async (v: string) => { field.value = v; await key(field, "Enter"); };
+    await type("99");
+    expect([kept()?.dataset.page, field.value]).toEqual(["4", "4"]);
+    for (const bad of ["", "two", "-1", "0", "1.5"]) { await type(bad); expect([kept()?.dataset.page, field.value]).toEqual(["4", "4"]); }
+    const body = must(panel()?.querySelector(".beside-body"));
+    await key(body, "ArrowRight");
+    await key(body, "ArrowLeft");
+    await key(body, "End");
+    expect(kept()?.dataset.page).toBe("3");
+    expect(session().state.page).toBe(1);
+  });
+
+  it("names the kept page, not the one being read, for words selected in it and sent to the Agent", async () => {
+    await on();
+    await openMore(KEEP);
+    await readOn(3);
+    await act(() => { must(window.getSelection()).selectAllChildren(must(kept()?.querySelector(".textLayer"))); });
+    await press(byLabel("More"));
+    await press(byText("Ask the Agent about this selection"));
+    expect(h.sent.at(-1)?.data).toMatchObject({ prompt: "Explain this passage from “Deal” (page 1).", attachments: [{ title: "Deal, p. 1", text: "Kept words" }] });
+    await act(() => { window.getSelection()?.removeAllRanges(); });
+    await press(byLabel("More"));
+    await press(byText("Ask the Agent about this page"));
+    expect(h.sent.at(-1)?.data.prompt).toBe("Summarize page 3 of “Deal”.");
+  });
+
+  it("drops a page number half typed when Escape closes it", async () => {
+    await on();
+    await openMore(KEEP);
+    const field = must(panel()?.querySelector("input"));
+    await act(() => { field.focus(); });
+    field.value = "3";
+    await key(field, "Escape");
+    expect(panel()).toBeNull();
+    await settle(300);
+    expect(host.textContent).not.toContain("is kept beside");
+  });
+
+  it("is resized from the keyboard within its limits, sideways or up and down", async () => {
+    await on();
+    await openMore(KEEP);
+    expect(divider().getAttribute("aria-orientation")).toBe("vertical");
+    await key(divider(), "ArrowLeft");
+    expect(divider().getAttribute("aria-valuenow")).toBe("49");
+    await key(divider(), "End");
+    await key(divider(), "ArrowLeft");
+    expect(frame().style.getPropertyValue("--beside-share")).toBe("70%");
+    expect(session().state.page).toBe(1);
+    await resize(360);
+    expect(divider().getAttribute("aria-orientation")).toBe("horizontal");
+    await key(divider(), "Home");
+    await key(divider(), "ArrowDown");
+    expect(divider().getAttribute("aria-valuenow")).toBe("25");
+  });
+
+  it("swaps in the reading view too", async () => {
+    await on();
+    await resize(360);
+    await openMore(KEEP);
+    await readOn(2);
+    const seq = session().gotoSeq;
+    await press(byText("Swap"));
+    expect([session().state.page, kept()?.dataset.page, session().gotoSeq]).toEqual([1, "2", seq + 1]);
+  });
+
+  it("goes with Escape, another panel, its switch and the PDF, and leaves no room behind it", async () => {
+    await on();
+    const gone = () => { expect(panel()?.classList.contains("beside") ?? false).toBe(false); expect(frame().style.getPropertyValue("--beside-share")).toBe(""); };
+    await openMore(KEEP);
+    await key(must(panel()), "Escape");
+    gone();
+    expect(document.activeElement?.classList.contains("stage")).toBe(true);
+    await set({ labsPageBeside: true, labsTerms: true });
+    await openMore(KEEP);
+    await openMore("Terms in this PDF");
+    expect(host.querySelectorAll("aside.side")).toHaveLength(1);
+    gone();
+    await press(byLabel("Close terms in this pdf"));
+    await openMore(KEEP);
+    await set({});
+    gone();
+    await press(byLabel("More"));
+    expect(byText(KEEP)).toBeNull();
+    await press(byLabel("More"));
+    await set({ labsPageBeside: true });
+    expect(panel()).toBeNull();
+    await openMore(KEEP);
+    await read([LAW]);
+    await settle();
+    gone();
+  });
+});
+
+describe("copy a table as cells", () => {
+  const TABLES = "Tables in this PDF";
+  const PRICES = [["Item", "Qty", "Price"], ["Alpha", "16", "$1,315.00"], ["Beta", "2", "=HYPER"], ["Gamma", "140", "$0.07"], ["Delta", "9", "$8.00"]];
+  const LIMITS = [["Limit", "Value"], ["Storage", "40 GB"], ["Users", "25"], ["Seats", "12"]];
+  const page = (rows: string[][]) => laid({ rows, xs: [60, 300, 420] });
+  const dialog = () => host.querySelector<HTMLElement>(".mini-dialog");
+  const grid = () => [...must(dialog()).querySelectorAll("tr")].map((r) => [...r.children].map((c) => c.textContent));
+  const buttons = () => [...host.querySelectorAll<HTMLElement>(".tbl-page button")];
+  const give = async (...pages: string[][][]) => {
+    const { doc, reads } = docOf(...pages.map(page));
+    await read(...pages.map((_, i) => [`Page ${i + 1} of the text.`]));
+    await act(() => { session().doc = doc; session().goto(1); });
+    await settle();
+    return reads;
+  };
+  const written: Record<string, string>[] = [];
+  beforeEach(() => { written.length = 0; });
+  afterEach(() => { vi.unstubAllGlobals(); vi.stubGlobal("ResizeObserver", PaneObserver); });
+
+  it("reads no page and draws nothing while it is off", async () => {
+    const reads = await give(PRICES, LIMITS);
+    await settle(350);
+    expect(reads).toEqual([]);
+    expect(host.querySelector(".tbl-page, .tbl-under")).toBeNull();
+    await press(byLabel("More"));
+    expect(byText(TABLES)).toBeNull();
+    await press(byLabel("More"));
+    await resize(360);
+    expect(host.querySelector(".tbl-under")).toBeNull();
+  });
+
+  it("puts a button by a table on its page, shown while the pointer is on it, and opens its cells", async () => {
+    await set({ labsCopyTable: true });
+    const reads = await give(PRICES, LIMITS);
+    await vi.waitFor(() => expect(buttons()).toHaveLength(1), 10_000);
+    await settle();
+    expect(reads).toEqual([1]); // only the page near the view
+    expect(buttons()[0]?.getAttribute("aria-label")).toBe("Copy table on page 1");
+    const spot = must(host.querySelector<HTMLElement>(".tbl-spot")), pages = must(host.querySelector(".pages"));
+    vi.spyOn(spot, "getBoundingClientRect").mockReturnValue({ left: 100, right: 300, top: 200, bottom: 280 } as DOMRect);
+    const at = async (x: number, y: number) => { await act(() => { pages.dispatchEvent(Object.assign(new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y }), { pointerType: "mouse" })); }); };
+    await at(150, 100);
+    expect(spot.hasAttribute("data-on")).toBe(false);
+    await at(150, 180);
+    expect(spot.hasAttribute("data-on")).toBe(true);
+    await act(() => { pages.dispatchEvent(new Event("pointerleave")); });
+    expect(spot.hasAttribute("data-on")).toBe(false);
+    await press(buttons()[0]);
+    await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000);
+    expect(grid()).toEqual(PRICES);
+    expect(dialog()?.querySelectorAll("th")).toHaveLength(3);
+    expect(dialog()?.textContent).toContain("Page 1. 5 rows, 3 columns.");
+    expect(dialog()?.textContent).toContain("stay as text");
+    // The Reader's own keys rest while the cells are open.
+    await act(() => { must(dialog()).dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true })); });
+    expect(session().state.page).toBe(1);
+  });
+
+  it("copies the cells as text and as a table, with the heading the person chose", async () => {
+    vi.stubGlobal("ClipboardItem", class { constructor(readonly parts: Record<string, Blob>) {} });
+    let refuse = false;
+    Object.assign(navigator.clipboard, { write: async ([item]: { parts: Record<string, Blob> }[]) => { if (refuse) throw new Error("no"); const { parts } = must(item); written.push({ text: await must(parts["text/plain"]).text(), html: await must(parts["text/html"]).text() }); } });
+    await set({ labsCopyTable: true });
+    await give(PRICES);
+    await vi.waitFor(() => expect(buttons()).toHaveLength(1), 10_000);
+    const open = async () => { await press(buttons()[0]); await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000); await settle(); };
+    await open();
+    await press(byLabel("First row is a heading"));
+    expect(dialog()?.querySelector("th")).toBeNull();
+    await press(byText("Copy cells"));
+    const text = "Item\tQty\tPrice\nAlpha\t16\t$1,315.00\nBeta\t2\t'=HYPER\nGamma\t140\t$0.07\nDelta\t9\t$8.00";
+    expect(written[0]?.text).toBe(text);
+    expect(written[0]?.html).not.toContain("<th>");
+    expect(h.toasts).toEqual(["Copied 5 rows. Paste into a spreadsheet."]);
+    expect(dialog()).toBeNull();
+    // Where only text may be copied, the text is.
+    refuse = true;
+    await open();
+    await press(byText("Copy cells"));
+    expect(h.copied).toEqual([text]);
+    // Where nothing may, it says so and stays open.
+    Object.assign(navigator.clipboard, { writeText: async () => { throw new Error("no"); } });
+    await open();
+    await press(byText("Copy cells"));
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("Could not copy.");
+  });
+
+  it("saves a CSV file named for the PDF and the table's place", async () => {
+    const blobs: Blob[] = [], names: string[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blobs.push(b as Blob); return "blob:x"; });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    await set({ labsCopyTable: true });
+    await give(LIMITS);
+    await vi.waitFor(() => expect(buttons()).toHaveLength(1), 10_000);
+    await press(buttons()[0]);
+    await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000);
+    await press(byText("Save as CSV"));
+    expect(names).toEqual(["deal, page 1, table 1.csv"]);
+    expect(blobs[0]?.type).toBe("text/csv");
+    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(await must(blobs[0]).arrayBuffer())).toBe("\uFEFFLimit,Value\r\nStorage,40 GB\r\nUsers,25\r\nSeats,12\r\n");
+  });
+
+  it("lists every table, goes to the one pressed with its cells open, and says when there is none", async () => {
+    await set({ labsCopyTable: true });
+    await give([["Just words here"]], PRICES, LIMITS);
+    await openMore(TABLES);
+    await vi.waitFor(() => expect(status()).toBe("2 tables"), 10_000);
+    expect(rows().map((r) => r.textContent)).toEqual(["Item, Qty, Pricep. 25 rows, 3 columns", "Limit, Valuep. 34 rows, 2 columns"]);
+    await press(rows()[1]);
+    expect(h.jumps.at(-1)).toEqual([3, { y: expect.closeTo(90 / 800 - 0.06) }]);
+    expect(session().state.page).toBe(3);
+    await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000);
+    expect(grid()[0]).toEqual(["Limit", "Value"]);
+    await press(byLabel("Close", must(dialog())));
+    expect(dialog()).toBeNull();
+    await give([["Just words here"]]);
+    await openMore(TABLES);
+    await vi.waitFor(() => expect(panel()?.textContent).toContain("No tables found in this PDF."), 10_000);
+  });
+
+  it("always has a button under a table of the reading view, for the whole table on the page", async () => {
+    await set({ labsCopyTable: true });
+    const { doc } = docOf(page(PRICES));
+    await act(() => {
+      const s = session(), model = buildModel([{ pageNumber: 1, width: 600, height: 800, items: page(PRICES).slice(0, 9).map((p) => ({ str: p.text, transform: [p.h, 0, 0, p.h, p.x0, 800 - p.y], width: p.x1 - p.x0 })) }]);
+      s.doc = doc;
+      s.state = { ...s.state, status: "ready", generation: s.state.generation + 1, model, pages: 1, page: 1, rotation: 0 } as never;
+      s.goto(1);
+    });
+    await resize(360);
+    const under = () => host.querySelector<HTMLElement>(".tbl-under button");
+    await vi.waitFor(() => expect(under()).toBeTruthy());
+    expect(host.querySelectorAll(".reflow tr")).toHaveLength(3);
+    await press(under());
+    await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000);
+    expect(grid()).toEqual(PRICES);
+    // Turned off while its cells are open: they go, and so does the button.
+    await set({});
+    expect(dialog()).toBeNull();
+    expect(under()).toBeNull();
+    // Where the page itself shows no such table, the cells are the reading view's, and it says they are a guess.
+    await set({ labsCopyTable: true });
+    await act(() => { session().doc = docOf([]).doc; });
+    await press(under());
+    await vi.waitFor(() => expect(dialog()).toBeTruthy(), 10_000);
+    expect(grid()).toEqual(PRICES.slice(0, 3));
+    expect(dialog()?.textContent).toContain("a best guess");
+  });
+
+  it("keeps Escape working while presenting when a table asked for before turns up late", async () => {
+    await set({ labsCopyTable: true });
+    const { doc } = docOf(page(PRICES)), real = (doc as { getPage(n: number): Promise<unknown> }).getPage;
+    let give!: () => void;
+    const held = new Promise<void>((r) => { give = r; });
+    Object.assign(doc, { getPage: async (n: number) => { await held; return real(n); } });
+    await act(() => {
+      const s = session(), model = buildModel([{ pageNumber: 1, width: 600, height: 800, items: page(PRICES).map((p) => ({ str: p.text, transform: [p.h, 0, 0, p.h, p.x0, 800 - p.y], width: p.x1 - p.x0 })) }]);
+      s.doc = doc;
+      s.state = { ...s.state, status: "ready", generation: s.state.generation + 1, model, pages: 1, page: 1, rotation: 0 } as never;
+      s.goto(1);
+    });
+    await resize(360);
+    await press(host.querySelector<HTMLElement>(".tbl-under button"));
+    await resize(1000);
+    const key = (k: string, shiftKey = false) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true })); });
+    const presenting = () => !byLabel("More");
+    await key("P", true);
+    await settle();
+    expect(presenting()).toBe(true);
+    give();
+    await settle(100);
+    expect(dialog()).toBeNull();
+    await key("Escape");
+    await settle();
+    expect(presenting()).toBe(false);
+  });
+});
+
+describe("what a reference points to", () => {
+  const CAPTION = "Table 3: Income by region", TEXT = "As Table 3 shows, income grew. The Service Fees of Table 3 are fixed.", DEF = "“Service Fees” means the sums in schedule 2.";
+  const card = () => host.querySelector<HTMLElement>(".term-card");
+  const marks = () => [...host.querySelectorAll<HTMLElement>("[data-term]")].map((m) => m.textContent);
+  /** The marks are drawn with the page, and the layer that hears them a turn later. */
+  const marked = async (...want: string[]) => { await vi.waitFor(() => expect(marks()).toEqual(want), { timeout: 5000, interval: 20 }); await settle(80); };
+  const doc = () => read([CAPTION, DEF], [TEXT, "See Table 9, and section 12 of the Act."]);
+  const originals = { range: document.createRange, under: document.elementsFromPoint };
+  afterEach(() => { Object.assign(document, { createRange: originals.range, elementsFromPoint: originals.under }); });
+  const key = (el: Element | null, k: string) => act(async () => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 40)); });
+
+  it("marks nothing and adds no row to More while it is off, and turns on and off with the PDF open", async () => {
+    await doc();
+    await resize(360);
+    const plain = host.querySelector('.rpage[data-page="2"]')?.innerHTML;
+    expect(marks()).toEqual([]);
+    await set({ labsReferences: "true" });
+    expect(marks()).toEqual([]);
+    await set({ labsReferences: true });
+    await marked("Table 3");
+    await press(host.querySelector<HTMLElement>("[data-term]"));
+    expect(card()).toBeTruthy();
+    await set({});
+    expect(card()).toBeNull();
+    expect(host.querySelector('.rpage[data-page="2"]')?.innerHTML).toBe(plain);
+    await press(byLabel("More"));
+    expect(byText("Terms in this PDF")).toBeNull();
+  });
+
+  it("shows the caption on focus, goes there from the keyboard, and comes back", async () => {
+    await set({ labsReferences: true });
+    await doc();
+    await resize(360);
+    await marked("Table 3");
+    await act(() => { session().goto(2); });
+    const mark = must(host.querySelector<HTMLElement>("[data-term]"));
+    await act(() => { mark.focus(); });
+    expect(card()?.getAttribute("aria-label")).toBe("What Table 3 points to");
+    expect(card()?.textContent).toContain(CAPTION);
+    expect(card()?.textContent).toContain("Page 1");
+    await key(mark, "Enter");
+    expect(document.activeElement?.textContent).toBe("Go there");
+    await press(document.activeElement as HTMLElement);
+    expect(card()).toBeNull();
+    expect(host.querySelector("[data-lit]")?.textContent).toBe(CAPTION);
+    expect(session().state.page).toBe(1);
+    await press(byText("Back to page 2"));
+    expect(session().state.page).toBe(2);
+    expect(host.querySelector(".term-back")).toBeNull();
+    // Turned off after going there, it leaves no light behind that nothing could put out.
+    await press(host.querySelector<HTMLElement>("[data-term]"));
+    await press(byText("Go there"));
+    expect(host.querySelector("[data-lit]")).toBeTruthy();
+    await set({});
+    expect(host.querySelector(".term-back")).toBeNull();
+    expect(host.querySelector("[data-lit]")).toBeNull();
+  });
+
+  it("with Terms explained on too, opens one card at a time, and keeps the terms when it is turned off", async () => {
+    await set({ labsReferences: true, labsTerms: true });
+    await doc();
+    await resize(360);
+    await marked("Table 3", "Service Fees");
+    const [table, fees] = [...host.querySelectorAll<HTMLElement>("[data-term]")];
+    await press(table);
+    expect(card()?.textContent).toContain("Go there");
+    await press(fees);
+    expect(host.querySelectorAll(".term-card")).toHaveLength(1);
+    expect(card()?.textContent).toContain("Go to definition");
+    // The list of terms holds terms alone.
+    await openMore("Terms in this PDF");
+    expect(status()).toBe("1 term");
+    await set({ labsTerms: true });
+    await marked("Service Fees");
+  });
+
+  it("shows the card over a link the PDF put on the reference, and leaves the press to the link", async () => {
+    await set({ labsReferences: true });
+    await doc();
+    await settle(60);
+    const layer = must(host.querySelector(".textLayer"));
+    const words = must(layer.querySelector("span")), link = document.createElement("a"), over = document.createElement("div");
+    words.textContent = "as Table 3 shows";
+    over.className = "linkLayer";
+    over.append(link);
+    must(layer.parentElement).append(over);
+    const box = { left: 100, top: 100, width: 40, height: 10, right: 140, bottom: 110, x: 100, y: 100 };
+    Object.assign(document, { createRange: () => ({ setStart() {}, setEnd() {}, getClientRects: () => [box] }), elementsFromPoint: () => [link, layer, words] });
+    const at = (type: string, x: number) => act(async () => { link.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 105 }), { pointerType: "mouse" })); await new Promise((r) => setTimeout(r, 420)); });
+    await vi.waitFor(async () => { await at("pointermove", 110); expect(card()?.textContent).toContain(CAPTION); }, { timeout: 5000, interval: 20 });
+    await at("pointermove", 300);
+    expect(card()).toBeNull();
+    await at("click", 110);
+    expect(card()).toBeNull();
+    over.remove();
   });
 });

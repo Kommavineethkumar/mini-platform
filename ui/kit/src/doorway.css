@@ -39,6 +39,11 @@
 .live-people > li[data-door] { will-change: translate, opacity; }
 .live-people > li[data-door="leaving"] { color: var(--muted); }
 .live-people > li[data-door="leaving"] .peer-chip { background: var(--ground); color: var(--peer, var(--muted)); box-shadow: inset 0 0 0 1.5px var(--peer, var(--faint)); } /* style-ok: a ring around a person chip (as .peer-chip draws), not an elevation shadow */
+/* Below a 2x screen the ring is one whole pixel: at 1.5 it was thick on two sides and thin on the others. */
+@media (max-resolution: 1.99dppx) {
+  .door-chip[data-ghost="true"] { box-shadow: inset 0 0 0 1px var(--peer, var(--faint)), 0 0 0 2px var(--ground); } /* style-ok: a ring around a person chip, not an elevation shadow */
+  .live-people > li[data-door="leaving"] .peer-chip { box-shadow: inset 0 0 0 1px var(--peer, var(--faint)); } /* style-ok: a ring around a person chip, not an elevation shadow */
+}
 .live-person-left { color: var(--faint); font-size: var(--fs-meta); }
 
 /* Reduced motion: nothing blooms, rolls or slides in. The ghost and the words stay. */

@@ -1,8 +1,8 @@
 // Live board: the two tools the model gets while a board is being drawn. Offered only then, so with the feature off the
 // tool list is what it always was.
-import { MAX } from "@mini/boardkit";
+import { FILM_MAX, MAX, sceneSchema } from "@mini/boardkit";
 import type { ToolSpec } from "../types";
-import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "../virtual-names";
+import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_RESPOND_TOOL } from "../virtual-names";
 import { DRAWABLE } from "./doc";
 import { MAX_DETAIL_LINES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT } from "./types";
 
@@ -64,6 +64,19 @@ export function boardSpecs(o: { respond: boolean }): ToolSpec[] {
   ];
   if (o.respond) {
     specs.push({
+      name: BOARD_EXPLAIN_TOOL,
+      description:
+        "Explain the board to the person, scene by scene, so they can follow the work and how it is done underneath. They watch it like a short film or read it as an article. scenes: a list, each with one or two plain sentences in say. Mini moves the view and draws. answer: your reply to something the person said to the board. Call it with nothing to read the guide.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          scenes: { type: "array", maxItems: FILM_MAX.scenes, items: sceneSchema() },
+          answer: { type: "string", maxLength: FILM_MAX.answer, description: "One to three sentences, shown on the board." },
+          show: { type: "array", items: { type: "string" }, description: "With answer: ids of the cards it is about." },
+          replace: { type: "boolean", description: "true: these scenes take the place of all earlier ones." },
+        },
+      },
+    }, {
       name: BOARD_RESPOND_TOOL,
       description:
         "Answer one edit a person made on the board. Who made it does not decide the answer: judge whether it is the right thing to do for the task. follow: sound and inside the task (then redraw the flow). decline: unsound; give the reason, which is pinned to their edit. owner: sound but outside the task, or hard to undo; the task's owner decides. later: you will answer it at a natural pause (it must be answered before the task finishes and before any step that cannot be undone).",

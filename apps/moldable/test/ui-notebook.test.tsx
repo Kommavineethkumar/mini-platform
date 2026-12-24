@@ -104,8 +104,11 @@ describe("Notebook", () => {
     await settle();
     expect(run).toHaveBeenCalledWith(expect.stringContaining("const orders"), expect.objectContaining({ origin: "s_orders_2" }));
     expect(snippet.querySelector('[role="status"]')!.textContent).toMatch(/Done in \d+ ms\./);
+    // The result is its own table, small: the first rows, and the way to all of them.
+    expect([...snippet.querySelectorAll(".mo-peek tbody tr")].map((r) => r.textContent)).toHaveLength(5);
+    expect(snippet.querySelector(".mo-peek-foot")!.textContent).toBe("First 5 of 6 rowsInspect");
     await click([...snippet.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Inspect"));
-    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array));
+    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array), "Array(6)");
   });
 
   it("shows the line of a script error", async () => {
@@ -166,12 +169,55 @@ describe("Notebook", () => {
     expect(menuItem("Move up")).toBeUndefined();
     expect(menuItem("Move down")).not.toBeUndefined();
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]')];
-    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "separator", "menuitem"]);
-    expect(rows[2]!.textContent).toBe("Delete snippet");
+    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "menuitem", "separator", "menuitem"]);
+    expect(rows[3]!.textContent).toBe("Delete snippet");
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await openMenu(snips().length - 1);
     expect(menuItem("Move down")).toBeUndefined();
     expect(menuItem("Move up")).not.toBeUndefined();
+  });
+
+  it("duplicates a snippet below itself, and puts a deleted one back where it was", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    const sources = () => t.ui.qa("section.sf-snip").map((s) => s.getAttribute("aria-label") + "|" + (s.querySelector("textarea")?.value ?? s.textContent));
+    const pick = async (i: number, item: string) => { await click(t.ui.qa("section.sf-snip")[i]!.querySelector<HTMLElement>('button[aria-label="More"]')); await click(menuItem(item)); await settle(); };
+    const before = sources();
+    await pick(0, "Duplicate");
+    expect(sources()).toHaveLength(before.length + 1);
+    await pick(1, "Delete snippet");
+    expect(sources()).toEqual(before);
+    await pick(0, "Delete snippet");
+    expect(sources()).toHaveLength(before.length - 1);
+    await click(t.ui.byText("button", "Undo"));
+    await settle();
+    expect(t.ui.qa("section.sf-snip")).toHaveLength(before.length);
+    expect(t.ui.host.textContent).not.toContain("Undo");
+  });
+
+  it("duplicates a page under a name of its own", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    const snippets = t.ui.qa("section.sf-snip").length;
+    for (const name of ["Orders copy", "Orders copy copy"]) {
+      await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+      await click(menuItem("Duplicate page"));
+      await settle();
+      expect(t.ui.q("article")!.getAttribute("aria-label")).toBe(name);
+      expect(t.ui.qa("section.sf-snip")).toHaveLength(snippets);
+    }
+  });
+
+  it("keeps a pinned page at the top of the list until it is unpinned", async () => {
+    const t = await open();
+    const titles = () => t.ui.qa('[aria-label="Page list"] [role="option"]').map((o) => o.textContent);
+    const before = titles(), last = before.at(-1)!;
+    await click(t.ui.byText('[role="option"]', last));
+    const more = async (name: string) => { await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')); await click(menuItem(name)); await settle(); };
+    await more("Pin to the top");
+    expect(titles()).toEqual([`Pinned: ${last}`, ...before.slice(0, -1)]);
+    await more("Unpin page");
+    expect(titles()).toEqual(before);
   });
 
   it("Linked from shows only when a page links here", async () => {

@@ -8,8 +8,9 @@
 // Nothing here approves, installs or asks for anything: a shop's door adds an app only through the Library's own Get (the
 // install review), and what the catalogue does not list stays out of reach, as it is today.
 import { capabilityInfo, type ContextsTree } from "@mini/types";
+import { hereWords } from "../common/hereWords";
 import { orgName, projectName, workspaceName } from "../common/scopes";
-import { catalogKey, type RichEntry } from "./logic";
+import { askedCapabilities, catalogKey, type RichEntry } from "./logic";
 
 /** How Library › Apps shows the catalogue with the lab on: the street, or the usual grid. Kept on this device. */
 export type StreetView = "street" | "list";
@@ -125,8 +126,10 @@ const laneKind = (e: RichEntry): LaneKind => (e.source === "local" ? "builtin" :
 const LANE_FROM: Record<LaneKind, string> = { builtin: "Comes with Mini", public: "Listed on a connected portal", private: "Listed for you only" };
 
 export function touchOf(e: RichEntry): TouchLine[] | null {
-  if (!e.capabilities) return null;
-  return e.capabilities.map((c) => { const i = capabilityInfo(c.id, c); return { title: i.title, sentence: i.sentence, sensitive: i.sensitive }; });
+  // The host's own catalogue keeps the list inside the manifest, so a shop from there says it too.
+  const asks = askedCapabilities(e);
+  if (!asks) return null;
+  return asks.map((c) => { const i = capabilityInfo(c.id, c); return { title: i.title, sentence: hereWords(i.sentence), sensitive: i.sensitive }; });
 }
 
 export function shopOf(e: RichEntry, tree: ContextsTree | undefined): Shop {

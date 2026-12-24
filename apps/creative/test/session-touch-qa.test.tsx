@@ -32,6 +32,8 @@ describe("touch targets", () => {
   it("gives every button and icon button of Creative's own, and the card and session menu rows, 44 px", () => {
     expect(coarse).toContain('.creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }');
     expect(coarse).toContain(".creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }");
+    // The chips beside both searches (Home's kinds, a session's labels) are pressed with a finger too.
+    expect(coarse).toContain(".creative-app .filter-chip { min-height: 44px; }");
     expect(coarse).toContain(".creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }");
   });
 
@@ -79,7 +81,7 @@ describe("hover, short windows, notices and placeholders", () => {
   });
 
   it("keeps the Undo at the top of a long page, on an opaque ground", () => {
-    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--ground\); \}/);
+    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--cover\); \}/);
   });
 
   it("keeps a lane's hint on the field's one line", () => {

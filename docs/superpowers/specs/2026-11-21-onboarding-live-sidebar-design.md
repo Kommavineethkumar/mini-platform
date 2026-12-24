@@ -40,6 +40,7 @@ choice, so setup also teaches how the sidebar works.
 1. **Real shell, locked (chosen).** `Gate` mounts the real `Sidebar` beside the onboarding page; a small `setupDraft` signal
    carries not-yet-applied choices (typed name, picked apps) to the sidebar. Real component, real theme, little new surface.
 2. Drawn preview of a sidebar inside the onboarding page. Rejected: it replicates the sidebar and drifts from it.
+   Changed on 2026-12-24 by D153: the owner chose a drawing of Mini's window beside the steps, in addition to approach 1, not in place of it.
 3. Apply every choice immediately and let the unlocked shell show it. Rejected: installs before confirmation, and quitting
    half-way leaves a half-configured profile.
 

@@ -154,14 +154,14 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
-  labsLens: boolean;
   /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
+  /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
+  labsMarkup: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
 }
@@ -192,10 +192,10 @@ export const DEFAULT_SETTINGS: Settings = {
   labsXray: false,
   labsRewrite: false,
 
-  labsLens: false,
   labsExtHole: false,
   labsDesignPick: false,
   labsPractice: false,
+  labsMarkup: false,
   labsFrameRefused: false,
 };
 
@@ -207,6 +207,12 @@ export const KV = {
   bookmarks: "browser.bookmarks",
   /** What recent bookmark imports added (ids only), so Moving day can take one back. */
   bookmarkImports: "browser.bookmarkImports",
+  /** Read later (core/readLater.ts): pages put aside to read. Never from private tabs, and no agent action reads it. */
+  readLater: "browser.readLater",
+  /** Read later: whether saving a page closes its tab, and the order of the page. */
+  readLaterPrefs: "browser.readLaterPrefs",
+  /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
+  siteSearches: "browser.siteSearches",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
@@ -261,6 +267,10 @@ export const KV = {
   siteZoom: "browser.siteZoom",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
+  /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
+  siteCards: "browser.siteCards",
+  /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
+  cardOffers: "browser.cardOffers",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

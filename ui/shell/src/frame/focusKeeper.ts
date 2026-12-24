@@ -24,15 +24,23 @@ export function frontPane(): HTMLElement | null {
   return (id ? document.getElementById(`pane-${id}`) : null) ?? document.querySelector<HTMLElement>(".pane");
 }
 
+/** Whether the last thing the person did was press a key. A click that closes a tab must not leave a ring round the next view. */
+let byKey = false;
+const onKey = () => { byKey = true; };
+const onPointer = () => { byKey = false; };
+
 /**
  * Put focus on `el`. A pane is not a control, so it can take focus only while it is given it here: it is focusable from a script
  * for as long as it holds focus and plain again once focus moves on (nothing for Tab to stop at, nothing that reads as a control).
+ * Its ring shows only for someone using the keyboard. A browser draws it for any focus a script gives, so a pane given focus
+ * after a press, or when an app opened the view, is marked `data-quiet-focus` (styles.css).
  */
 export function giveFocus(el: HTMLElement | null): void {
   if (!el) return;
   if (el.classList.contains("pane") && !el.hasAttribute("tabindex")) {
     el.setAttribute("tabindex", "-1");
-    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+    if (!byKey) el.setAttribute("data-quiet-focus", "");
+    el.addEventListener("blur", () => { el.removeAttribute("tabindex"); el.removeAttribute("data-quiet-focus"); }, { once: true });
   }
   el.focus({ preventScroll: true });
 }
@@ -148,6 +156,8 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     later(check);
   });
   document.addEventListener("focusin", onFocusIn);
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("pointerdown", onPointer, true);
   watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "inert"] });
-  return () => { document.removeEventListener("focusin", onFocusIn); watch.disconnect(); last = null; };
+  return () => { document.removeEventListener("focusin", onFocusIn); document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true); byKey = false; watch.disconnect(); last = null; };
 }

@@ -10,14 +10,17 @@ import { hintText } from "./CommandMenu";
 import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
-import { TIDY_ITEMS } from "./Tidy";
+import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
 /** The key that opens the sheet. */
 export const HELP_KEY = "?";
 /** The arrow keys, as one row: the sheet names them once rather than four times. */
 export const ARROWS = "Arrow keys";
-/** Shift held during a pointer gesture: drawing keeps a square or a straight line, resizing keeps the proportions. */
+/** Shift held during a pointer gesture: dragging goes straight, drawing keeps a square or a straight line, resizing keeps the proportions. */
 export const SHIFT = "Shift";
+
+/** Alt held while dragging or resizing shapes (Option on a Mac). */
+export const ALT = "Alt";
 
 /** One row: what happens, and the keys (in the platform's spelling, `Mod+Z`) that do it, any one of them. */
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
@@ -31,22 +34,36 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     groups.push({ title: "Edit", rows: [
       { label: "Undo", keys: ["Mod+Z"] },
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
-      { label: "Duplicate", keys: ["Mod+D"] },
+      { label: "Copy", keys: ["Mod+C"] },
+      { label: "Cut", keys: ["Mod+X"] },
+      { label: "Paste", keys: ["Mod+V"] },
+      { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
-      { label: "Type in a sticky note or text", keys: ["Enter"] },
+      { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
+      { label: "While typing in a sticky note, start the next one", keys: ["Tab"] },
+      { label: "Rename a row in Layers", keys: ["F2"] },
+      { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
+      { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
+      { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [
     { label: "Select all", keys: ["Mod+A"] },
     { label: "Clear the selection", keys: ["Escape"] },
   ];
-  if (!readOnly) {
+  if (readOnly) selection.push({ label: "Copy", keys: ["Mod+C"] });
+  else {
     selection.push(
       { label: "Move a little", keys: [ARROWS] },
       { label: "Move further", keys: [`Shift+${ARROWS}`] },
+      { label: "Make wider, narrower, taller or shorter", keys: [`Mod+Shift+${ARROWS}`] },
       { label: "Add a connected shape", keys: [`Alt+${ARROWS}`] },
+      { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
+      { label: "Bring forward", keys: ["Shift+]"] },
+      { label: "Send backward", keys: ["Shift+["] },
+      { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
@@ -55,6 +72,9 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
+    { label: "Menu for the selection or the board", keys: ["Shift+F10"] },
+    { label: "Move around the board, with nothing selected", keys: [ARROWS] },
+    { label: "Go through the rows of Layers", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },
     { label: "Zoom out", keys: ["Mod+-"] },
@@ -64,11 +84,15 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   ];
   if (!readOnly) {
     view.push(
+      // Read by the pointer too: the shapes stay where they are and a copy goes where the drag ends (leaveCopy.ts).
+      { label: "While dragging, leave a copy behind", keys: [ALT], hold: true },
+      { label: "While dragging, move straight across or down", keys: [SHIFT], hold: true },
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
       { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
       // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.
       { label: "While drawing, keep a square or a straight line", keys: [SHIFT], hold: true },
       { label: "While resizing, keep the proportions", keys: [SHIFT], hold: true },
+      { label: "While resizing, keep the middle where it is", keys: [ALT], hold: true },
     );
   }
   groups.push({ title: "View", rows: view });

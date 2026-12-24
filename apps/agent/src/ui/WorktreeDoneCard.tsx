@@ -4,6 +4,7 @@
 // same host.git calls as the Changes pane and writes only through the same controller methods, on the person's click.
 // host.git has no merge, so "Merge into the base branch" is not offered: a PR brings the work in, and removing the
 // worktree with its branch discards it.
+import { tidyPath } from "@mini/kit/src/nativePath";
 import { Button, Checkbox, Icon } from "@mini/kit";
 import type { GitDiff, GitStatus } from "@mini/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -153,7 +154,7 @@ function WorktreeDoneReview({ c, conv, run, running, wt }: WorktreeDoneCardProps
       </div>
       <div class="ag-wt-done-where">
         On the branch <b class="ag-wt-done-branch">{wt.branch}</b>
-        {wt.base ? <> from <b>{wt.base}</b></> : null}, in <span title={wt.path}>{shortPath(wt.path)}</span>.
+        {wt.base ? <> from <b>{wt.base}</b></> : null}, in <span title={tidyPath(wt.path)}>{shortPath(wt.path)}</span>.
       </div>
       <ul class="ag-wt-done-files" aria-label="Changed files">
         {done.files.slice(0, DONE_FILES_SHOWN).map((f) => <li key={f} title={f}>{f}</li>)}

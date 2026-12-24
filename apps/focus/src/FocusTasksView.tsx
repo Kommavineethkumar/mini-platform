@@ -1,16 +1,17 @@
-// Start from your tasks (Labs): the list under the Start button, and the link from a finished block back to its task.
+// Start from your tasks (Labs): the list under the Start button. And the link from a block to the task it came from, picked
+// from that list or handed over by another app, which works whether or not the lab is on.
 import { mini } from "@mini/sdk";
-import { Icon, LinkButton } from "@mini/kit";
+import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
+import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkOf, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
 
-const here = (): TaskPlace | undefined => placeOf(mini.context);
+export const here = (): TaskPlace | undefined => placeOf(mini.context);
 
 type Read = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; tasks: OfferedTask[]; place: TaskPlace };
 
 /** The person's own open tasks. Mounted only while no block runs, so nothing is asked during one. */
-export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
+export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** Tasks another card shows already. */ hidden?: (task: OfferedTask) => boolean; /** Another number after Focus changed a task: the list is read again. */ changed?: number; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
   const [read, setRead] = useState<Read>({ kind: "none" });
   const [shown, setShown] = useState(FIRST_TASKS);
   const turn = useRef(0);
@@ -49,15 +50,20 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick
     return () => { turn.current++; offContext(); offVisible(); };
   }, []);
 
+  const seen = useRef(props.changed);
+  useEffect(() => { if (seen.current !== props.changed) { seen.current = props.changed; void load(); } }, [props.changed]);
+
   if (read.kind === "none") return null;
   if (read.kind === "failed") return <p class="lab-line">Your Team board tasks could not be read. <LinkButton size="inline" onClick={() => void load()}>Try again</LinkButton></p>;
   if (read.tasks.length === 0) return <p class="lab-line">{personalPlace(read.place) ? "No open tasks on your board." : "No open tasks are assigned to you on the Team board."}</p>;
-  const now = Date.now(), rest = read.tasks.length - shown;
+  const tasks = props.hidden ? read.tasks.filter((t) => !props.hidden?.(t)) : read.tasks;
+  if (tasks.length === 0) return null;
+  const now = Date.now(), rest = tasks.length - shown;
   const showMore = () => { focusAt.current = shown; setShown(shown + MORE_TASKS); };
   return <section class="lab-tasks" aria-labelledby="focus-tasks-h">
     <h3 id="focus-tasks-h">Your open tasks</h3>
     <ul ref={list}>
-      {read.tasks.slice(0, shown).map((t) => <li key={t.id}>
+      {tasks.slice(0, shown).map((t) => <li key={t.id}>
         <button type="button" class="lab-task" disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
           <span class="lab-task-t">{t.title}</span>
           <span class="lab-task-m">{[t.due ? dueWords(t.due, now) : "", t.column].filter(Boolean).join(" · ")}</span>
@@ -68,19 +74,19 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick
   </section>;
 }
 
-type Block = { startedAt?: string; status: string };
+type Block = { startedAt?: string; status: string; linkedTaskId?: string; linkedPlace?: unknown };
 
 /**
  * The task the current block came from. `pick` notes the task whose title fills the intention; `fromPick` gives it back at the
  * start if that is still the intention; `started` ties it to the block that start made. The link is kept on this device under
  * that block's own start time, and forgotten once the block is cancelled or a later one starts.
  */
-export function useTaskLink(on: boolean, workspace: string | undefined, block: Block | undefined) {
+export function useTaskLink(workspace: string | undefined, block: Block | undefined) {
   const [picked, setPicked] = useState<{ title: string; taskId: string; place: TaskPlace }>();
   const writes = useRef(0);
   const [held, setHeld] = useState<{ workspace: string; link: TaskLink }>();
   useEffect(() => {
-    if (!on || !workspace) { setHeld(undefined); setPicked(undefined); return; }
+    if (!workspace) { setHeld(undefined); return; }
     let alive = true;
     const load = () => {
       const seen = writes.current;
@@ -91,10 +97,11 @@ export function useTaskLink(on: boolean, workspace: string | undefined, block: B
     };
     void load();
     const off = mini.on("storage.changed", (e) => { if (e.appId === "dev.mini.focus" && e.workspace === workspace && e.key === LINK_KEY) void load(); });
-    return () => { alive = false; off(); setHeld(undefined); setPicked(undefined); };
-  }, [on, workspace]);
+    // What was picked names its own workspace, so it stays: a hand-off may arrive with the move to that workspace.
+    return () => { alive = false; off(); setHeld(undefined); };
+  }, [workspace]);
 
-  const link = on && held?.workspace === workspace ? held?.link : undefined;
+  const link = held && held.workspace === workspace ? held.link : undefined;
   const state = link && linkTo(link, block);
   useEffect(() => {
     if (state !== "over" || !link || !workspace) return;
@@ -103,26 +110,22 @@ export function useTaskLink(on: boolean, workspace: string | undefined, block: B
   }, [state, link?.startedAt, workspace]);
 
   return {
-    pick: (task: OfferedTask, place: TaskPlace) => setPicked({ title: task.title, taskId: task.id, place }),
-    fromPick: (intention: string) => (on && picked?.title === intention && picked.place.workspace === workspace ? picked : undefined),
+    pick: (task: Pick<OfferedTask, "id" | "title">, place: TaskPlace) => setPicked({ title: task.title, taskId: task.id, place }),
+    fromPick: (intention: string) => (picked?.title === intention && picked.place.workspace === workspace ? picked : undefined),
     started: (answer: unknown, from: { taskId: string; place: TaskPlace } | undefined) => {
       const startedAt = (answer as { session?: { startedAt?: unknown } } | null | undefined)?.session?.startedAt;
-      if (!on || !workspace || !from || typeof startedAt !== "string") return;
+      if (!workspace || !from || typeof startedAt !== "string") return;
       const next: TaskLink = { startedAt, taskId: from.taskId, place: from.place };
       writes.current++;
       setHeld({ workspace, link: next });
       changeKey(mini, LINK_KEY, workspace, () => next).catch(() => { /* offered while Focus stays open */ });
     },
-    /** The task of the block that just finished, to open it. */
-    finished: link && state === "yours" && block?.status === "completed" ? link : undefined,
+    /** The task of the block that just finished: the one picked here, else the one the block was started with. */
+    finished: block?.status === "completed" ? (link && state === "yours" ? link : linkOf(block, workspace ? here() : undefined)) : undefined,
   };
 }
 
 /** Opens the task on its board, which may be another project's than the one in front now. */
 export function openTask(link: TaskLink): void {
   mini.ui.openView({ app: "dev.mini.teamboard", view: "main", params: { task: link.taskId }, ...(samePlace(link.place, here()) ? {} : { context: link.place }) });
-}
-
-export function OpenTaskButton(props: { link: TaskLink; disabled: boolean }) {
-  return <button type="button" class="sec-btn quiet" disabled={props.disabled} title="Open this block's task on the Team board" onClick={() => openTask(props.link)}><Icon name="kanban" size={13} />Open task</button>;
 }

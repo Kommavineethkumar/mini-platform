@@ -25,4 +25,11 @@ describe("panels beside the page", () => {
   it("starts a panel under the toolbar in a narrow pane", () => {
     expect(media("@media (max-width: 760px) {\n  .side")).toMatch(/\.side \{ top: calc\(54px/);
   });
+  it("keeps the toolbar, the find bar and the menus off the kept page, which can be wider than a panel", () => {
+    const labs = readFileSync(new URL("../src/labs/labs.css", import.meta.url), "utf8");
+    const beside = ".reader:has(.side.labs.beside)";
+    expect(labs).toContain(`${beside} { --pad-r: clamp(240px, var(--beside-share, 44%), calc(100% - 380px - var(--pad-l, 0px))); }`);
+    expect(labs).toContain(`${beside} > .lg:not(.pop):not(.findbar) { width: max(340px, min(var(--left-w) - 20px, 760px)); }`);
+    expect(labs).toContain(`${beside} > .pop { right: calc(var(--pad-r) + `);
+  });
 });

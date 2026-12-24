@@ -94,3 +94,17 @@ describe("fallbacks", () => {
     expect(a.text).not.toContain("hidden paragraph");
   });
 });
+
+describe("tables", () => {
+  const page = (table: string) => `<html><head><title>Towers</title></head><body><article><p>${"A light on a rock was the only warning a ship had at night, for three hundred years. ".repeat(3)}</p>${table}</article></body></html>`;
+  const facts = "<table><thead><tr><th>Tower</th><th>Height</th></tr></thead><tbody><tr><td><p>North Head, the oldest tower.</p></td><td>32 m</td></tr></tbody></table>";
+  it("keeps a table of facts as one block, with its rows in the text", () => {
+    const table = extractFromHtml(page(facts), { tables: true }).blocks.filter((b) => b.t !== "p");
+    expect(table).toEqual([{ t: "table", head: true, rows: [["Tower", "Height"], ["North Head, the oldest tower.", "32 m"]], text: "Tower\tHeight\nNorth Head, the oldest tower.\t32 m" }]);
+  });
+  it("reads a layout table as before, and any table when not asked", () => {
+    const layout = "<table role=\"presentation\"><tr><td>One side</td><td>Other</td></tr><tr><td>Below left</td><td>Right</td></tr></table>";
+    expect(extractFromHtml(page(layout), { tables: true }).blocks.some((b) => b.t === "table")).toBe(false);
+    expect(extractFromHtml(page(facts)).blocks.some((b) => b.t === "table")).toBe(false);
+  });
+});

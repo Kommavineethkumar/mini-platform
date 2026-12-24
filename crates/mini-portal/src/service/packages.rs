@@ -28,7 +28,7 @@ fn scope_target(l: &Listing) -> Target {
 
 /// Whether `user` can see an approved listing (members of the scope, or the owner of a user listing).
 pub fn listing_visible(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
-    if l.status != ListingStatus::Approved {
+    if l.status != ListingStatus::Approved || !app_sharing::shown_to(tx, user, l)? {
         return Ok(false);
     }
     Ok(match l.scope_kind {
@@ -45,6 +45,8 @@ pub struct PublishIn {
     pub scope_kind: ScopeKind,
     pub scope_id: Option<String>,
     pub availability: Availability,
+    /// The people it is for, by user id (`app_sharing`). `None`: everyone who can see the scope.
+    pub people: Option<Vec<String>>,
 }
 
 /// Package ids are claimed by their first publisher. May `user` add a version to (or list) the
@@ -75,9 +77,10 @@ pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &Pu
         )));
     }
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
+    app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people.clone())?;
     if input.availability == Availability::Required {
-        if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
-            return Err(MiniError::invalid("Only org and workspace listings can be required."));
+        if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) || input.people.is_some() {
+            return Err(MiniError::invalid("Only org and workspace listings for everyone can be required."));
         }
         if m.audience.as_deref() == Some("person") {
             return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
@@ -182,9 +185,10 @@ pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: 
     let package_version = tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
     let scope_id = normalized_scope_id(user, &input)?;
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
+    let people = app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people.clone())?;
     if input.availability == Availability::Required {
-        if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) {
-            return Err(MiniError::invalid("Only org and workspace listings can be required."));
+        if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) || people.is_some() {
+            return Err(MiniError::invalid("Only org and workspace listings for everyone can be required."));
         }
         if package_version.manifest["audience"].as_str() == Some("person") {
             return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
@@ -195,6 +199,8 @@ pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: 
         l.version == version
             && l.scope_kind == input.scope_kind
             && l.scope_id == scope_id
+            // the same version for other people is a change of who it is for, not a repeat
+            && (l.status == ListingStatus::Blocked || l.people == people)
             && matches!(l.status, ListingStatus::Pending | ListingStatus::Approved | ListingStatus::Blocked)
     });
     if dup {
@@ -234,7 +240,16 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
             Some(o) => perm::org_policy(tx, o)?.review_own_publish,
             None => false,
         };
-    let auto = !review_own && perm::can(tx, user, Perm::Approve, &target)?;
+    let people = app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people)?;
+    let approver = perm::can(tx, user, Perm::Approve, &target)?;
+    // A member's own app for their own workspace needs nobody's yes while the org allows it (`memberShare`). A required app always does.
+    let alone = !approver
+        && input.availability != Availability::Required
+        && match scope_id.as_deref() {
+            Some(id) => perm::may_share_alone(tx, user, input.scope_kind, id)? && app_sharing::own_and_not_refused(tx, user, package_id, input.scope_kind, id)?,
+            None => false,
+        };
+    let auto = !review_own && (approver || alone);
     let now = now_ms();
     let l = Listing {
         id: new_id("lst"),
@@ -249,9 +264,12 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         requested_at: now,
         decided_by: auto.then(|| user.id.clone()),
         decided_at: auto.then_some(now),
-        note: auto.then(|| "Auto-approved: publisher can approve this scope".to_string()),
+        note: auto.then(|| if alone { "Shared by a member: this organization lets members share in their own workspace" } else { "Auto-approved: publisher can approve this scope" }.to_string()),
+        people,
     };
     tx.insert_listing(&l)?;
+    let asked = if auto { app_sharing::tell_shared(tx, &l).map(|()| Vec::new())? } else { app_sharing::tell_approvers(tx, &l)? };
+    app_sharing::replace_older(tx, &l)?;
     audit(
         tx,
         org_id.as_deref(),
@@ -260,7 +278,7 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         "listing",
         &l.id,
         json!({"packageId": package_id, "version": version, "scope": {"kind": l.scope_kind, "id": l.scope_id},
-               "availability": l.availability, "auto": auto}),
+               "availability": l.availability, "auto": auto, "memberShare": alone, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by, "asked": asked}),
     )?;
     Ok(l)
 }
@@ -276,6 +294,10 @@ pub fn listing_json(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
         (ScopeKind::Public, _) => Some("Public".into()),
         _ => None,
     };
+    let people = match &l.people {
+        Some(p) => json!(p.iter().map(|id| user_brief(tx, id)).collect::<MiniResult<Vec<_>>>()?),
+        None => Value::Null,
+    };
     Ok(json!({
         "id": l.id, "packageId": l.package_id, "version": l.version,
         "name": pkg.as_ref().map(|p| p.name.clone()), "description": pkg.as_ref().map(|p| p.description.clone()),
@@ -285,7 +307,7 @@ pub fn listing_json(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
         "availability": l.availability, "status": l.status,
         "requestedBy": user_brief(tx, &l.requested_by)?, "requestedAt": l.requested_at,
         "decidedBy": match &l.decided_by { Some(d) => user_brief(tx, d)?, None => Value::Null },
-        "decidedAt": l.decided_at, "note": l.note,
+        "decidedAt": l.decided_at, "note": l.note, "people": people,
         "sha256": ver.as_ref().map(|v| v.sha256.clone()), "size": ver.as_ref().map(|v| v.size),
         "versionBlockedAt": ver.as_ref().and_then(|v| v.blocked_at),
         "scan": ver.as_ref().map(|v| v.scan.clone()),
@@ -371,7 +393,8 @@ pub fn catalog_items(
     if let Some(p) = project {
         scopes.push((ScopeKind::Project, Some(p.to_string())));
     }
-    let listings = tx.approved_listings_in(&scopes)?;
+    let mut listings = tx.approved_listings_in(&scopes)?;
+    app_sharing::keep_for(&mut listings, &user.id);
     // a version an org is staging reaches only the workspaces its rollout offers it to (service::rollouts)
     let gate = super::rollouts::gate(tx, user, org, ws)?;
     // latest version per package; for that version prefer a `required` listing, then the narrowest scope
@@ -456,6 +479,9 @@ pub fn catalog_items(
             "availability": l.availability, "sha256": v.sha256, "size": v.size,
             "publishedAt": l.decided_at.unwrap_or(l.requested_at),
         });
+        if l.people.is_some() {
+            item["forPeople"] = json!(true);
+        }
         item["manifest"] = v.manifest;
         // newest first; absent when none is blocked, so an older host sees the same entry as before
         if let Some(b) = blocked.get(&p.id) {
@@ -482,6 +508,7 @@ fn can_review(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
 fn can_read_pending_in_project(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<bool> {
     Ok(l.status == ListingStatus::Pending
         && l.scope_kind == ScopeKind::Project
+        && app_sharing::is_for(l, &user.id)
         && perm::can(tx, user, Perm::ViewProject, &scope_target(l))?)
 }
 
@@ -596,7 +623,8 @@ pub fn pending(tx: &mut Tx<'_>, user: &User, org: Option<&str>, scope: Option<&s
         }
         let mut out = Vec::new();
         for l in tx.listings(Some(ListingStatus::Pending), Some(&p.org_id))? {
-            if l.scope_kind == ScopeKind::Project && l.scope_id.as_deref() == Some(p.id.as_str()) {
+            let here = l.scope_kind == ScopeKind::Project && l.scope_id.as_deref() == Some(p.id.as_str());
+            if here && (app_sharing::is_for(&l, &user.id) || can_review(tx, user, &l)?) {
                 out.push(listing_json(tx, &l)?);
             }
         }
@@ -772,8 +800,13 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniRe
     l.decided_at = Some(now);
     l.note = note;
     tx.update_listing(&l)?;
+    app_sharing::tell_shared(tx, &l)?;
+    if l.status == ListingStatus::Approved {
+        app_sharing::replace_older(tx, &l)?;
+    }
+    app_sharing::tell_requester(tx, &l, user)?;
     let mut detail = json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note,
-               "scopeKind": l.scope_kind, "scopeId": l.scope_id});
+               "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by});
     if let Some(Value::Object(ack)) = project_ack {
         detail.as_object_mut().expect("object").extend(ack);
     }
@@ -792,7 +825,7 @@ pub fn withdraw(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     l.status = ListingStatus::Withdrawn;
     l.decided_at = Some(now_ms());
     tx.update_listing(&l)?;
-    audit(tx, l.org_id.as_deref(), Some(user), "listing.withdraw", "listing", &l.id, json!({"packageId": l.package_id, "version": l.version, "scopeKind": l.scope_kind, "scopeId": l.scope_id}))?;
+    audit(tx, l.org_id.as_deref(), Some(user), "listing.withdraw", "listing", &l.id, json!({"packageId": l.package_id, "version": l.version, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by}))?;
     Ok(json!({"listing": listing_json(tx, &l)?}))
 }
 

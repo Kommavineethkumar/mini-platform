@@ -92,7 +92,7 @@ describe("Open as an app in View options", () => {
     layout.value = { mode: 2, items: [pane("v1"), pane("v2", "dev.mini.mail")] } as never;
     open(pane("v1"));
     expect(rows()).toEqual([
-      "Open as full page", "Open beside", "Dock at the bottom", "Show in sidebar panel", "Open in new window", "Open as an app",
+      "Open as full page", "Open beside", "Add a web page", "Dock at the bottom", "Show in sidebar panel", "Open in new window", "Open as an app",
       VIEW_MENU_MORE, "Close view", "Close and stop the app",
     ]);
     expect(rows().length).toBeLessThanOrEqual(VIEW_MENU_BUDGET);

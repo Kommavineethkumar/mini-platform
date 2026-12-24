@@ -1,11 +1,12 @@
 import { tableProblems } from "../src/core/app/records";
-import { ICONS } from "@mini/kit/src/icons";
+import { isGlyph } from "../src/core/appIcon";
 import { describe, expect, it } from "vitest";
 import { applyEdits } from "../src/core/app/edits";
 import { DEFAULT_STYLE } from "../src/core/app/look";
 import type { AppHeader } from "../src/core/app/format";
 import {
   BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
   briefSystemPrompt,
   createMessages,
   EDIT_INSTRUCTION,
@@ -76,12 +77,12 @@ describe("systemPrompt", () => {
     expect(systemPrompt()).not.toContain('"schedule"');
   });
 
-  it("lists only icons the kit has", () => {
+  it("lists only symbols an app can have", () => {
     const list = /"icon":"<one of: ([^>]+)>"/.exec(systemPrompt());
     expect(list).not.toBeNull();
     const icons = (list?.[1] ?? "").split(",").map((name) => name.trim());
     expect(icons.length).toBeGreaterThan(5);
-    for (const icon of icons) expect(Object.keys(ICONS)).toContain(icon);
+    for (const icon of icons) expect(isGlyph(icon), icon).toBe(true);
   });
 });
 
@@ -182,7 +183,7 @@ describe("budgets", () => {
     const messages = polishMessages(html, [{ code: "layout.overlap", message: "Text overlaps other text." }]);
     expect(messages?.[0]).toEqual({ role: "system", content: systemPrompt() });
     expect(messages?.[1].content).toBe(`The app's current file:\n${html}\n\n${POLISH_INSTRUCTION}\nDefects (measured by rendering the app):\n- Text overlaps other text.`);
-    expect(polishMessages(sized(BUILD_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
+    expect(polishMessages(sized(EDIT_PROMPT_TOKEN_BUDGET * 3), [{ code: "layout.blank", message: "Empty." }])).toBeNull();
   });
 
   it("polishMessages names what the first frame keeps, at most 350 characters, and at most three defects", () => {

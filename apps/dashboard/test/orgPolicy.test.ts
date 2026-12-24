@@ -126,6 +126,18 @@ describe("Store with an organization", () => {
     again.dispose();
   });
 
+  it("keeps a member's own change on screen when the organization is read again", async () => {
+    const kv = memoryKv();
+    const s = make(orgHost({ layout: { items: ["builtin:needs-you", "builtin:clock"] }, layoutMode: "suggested" }), kv);
+    await s.load();
+    const first = s.doc.value?.items[0];
+    s.remove(first?.id ?? "");
+    expect(ids(s)).toEqual(["clock"]);
+    await s.portalChanged();
+    expect(ids(s)).toEqual(["clock"]);
+    s.dispose();
+  });
+
   it("retains pending edits when a reset cannot be persisted", async () => {
     const kv = memoryKv();
     const s = make(orgHost({ layout: { items: ["builtin:clock"] } }), kv);

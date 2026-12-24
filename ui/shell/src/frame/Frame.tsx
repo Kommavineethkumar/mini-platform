@@ -29,6 +29,9 @@ import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wirePremendedPortal } from "./premendedPortal";
 import { wireClosedTabsBrowser } from "./closedTabsBrowser";
+import { wireSiteCardsBrowser } from "./siteCardsBrowser";
+import { wireProjectFrames } from "./projectFrames";
+import { wireProjectEnvFrames } from "./projectEnvFrames";
 import { wireTouchPortal } from "./touchPortal";
 import { wireKinNotes } from "./kinNotes";
 import { wireKinMoves } from "./kinMoves";
@@ -64,6 +67,7 @@ import {
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
+import { onLinuxDesktop, setNativeTitle } from "../state/popWindows";
 import { installGlassBridge } from "../state/glassBridge";
 import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
@@ -373,7 +377,7 @@ export function Frame() {
   useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(FIRST_RUN_FOCUS_MS); } }, [focusAgent]);
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady); wireClipKeep(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireSiteCardsBrowser(); wireProjectFrames(); wireProjectEnvFrames(); wireTouchPortal(); wireKinNotes(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -480,6 +484,8 @@ export function Frame() {
     // gets the short line the sidebar gives a row whenever the sidebar would.
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
     document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    // Linux shows the title in the title bar, the taskbar and the window switcher: the desktop makes it "Notes - Mini".
+    if (onLinuxDesktop()) setNativeTitle(shown);
   }), []);
 
   const sliding = sidebarSliding.value;
@@ -497,7 +503,8 @@ export function Frame() {
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-          {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
+          {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}
+          {mode === "hidden" && lm === "shell" && (sidebarHidden.value || (stage === "full-shell" && !toolsPhone.value)) && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>
       )}

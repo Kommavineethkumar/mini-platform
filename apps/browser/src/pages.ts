@@ -15,6 +15,7 @@ import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScri
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
+import { cardInSight } from "./cardInSight";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
@@ -248,8 +249,10 @@ const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
 export const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
-const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
-  : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
+// Shown to the person, and read back by core/pageFailure.ts (NEEDS_APP): trying again cannot help here.
+const iframeIsolationError = (tab: Tab) => tab.private ? "Private tabs open pages only in the Mini desktop app. Here a page could not be kept private."
+  : tab.agent ? "The agent’s tabs open pages only in the Mini desktop app. Here a page would share your own sign-ins."
+  : tab.profile ? "Tabs in a project profile open pages only in the Mini desktop app. Here a page would share your personal sign-ins." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
 
 // ---------------------------------------------------------------- geometry
@@ -1842,7 +1845,7 @@ function lifeView(): LifeView {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
       if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
-      return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+      return cardInSight(id) || isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
     },
   };
@@ -2629,7 +2632,7 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
   if (!answersScripts(tabId)) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   const r =await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true, links: r.url } : { tables: true, links: r.url }), url: r.url };
   if (!opts.typeset) return article;
   const want = figuresWanted(article);
   if (!want.length) return article;

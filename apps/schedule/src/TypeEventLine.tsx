@@ -15,8 +15,8 @@ export interface TypeEventProps {
   hour12: boolean;
   /** The draft as the form will show it, when it starts out with other times ("End a little early"). */
   asOpened: (draft: Draft, exact: boolean) => Draft;
-  /** Opens the form. `exact`: the line said how long the event is, or when it ends. */
-  onOpen: (draft: Draft, exact: boolean) => void;
+  /** Opens the form. `exact`: the line said how long the event is, or when it ends. `plain`: the draft with nothing typed. */
+  onOpen: (draft: Draft, exact: boolean, plain: Draft) => void;
   onClose: () => void;
 }
 
@@ -29,7 +29,8 @@ export function TypeEventLine({ base, names, now, weekStart, hour12, asOpened, o
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
     const at = Date.now();
     const t = readLine(line, { now: at, weekStart, names });
-    onOpen(typedDraft(base(at), t), t.length !== null);
+    const plain = base(at);
+    onOpen(typedDraft(plain, t), t.length !== null, plain);
   };
   return (
     <Dialog title="New event" width={480} onClose={onClose} footer={<>

@@ -197,6 +197,13 @@ describe("barPlacement", () => {
     expect(p.tail).toBeGreaterThan(320);
     expect(barPlacement({ left: 0, top: 790, width: 800, height: 10 }, win)!.top).toBe(800 - 260);
   });
+  it("grows with a wide pane and with larger text, and never past the pane", () => {
+    const wide = { w: 2600, h: 1300 };
+    const at = (width: number, scale?: number) => barPlacement({ left: 0, top: 40, width, height: 1200 }, wide, scale)?.width;
+    expect([at(900), at(1200), at(2300)]).toEqual([640, 744, 860]);
+    expect(at(1200, 1.25)).toBe(930);
+    expect(at(700, 1.5)).toBe(700 - 24);
+  });
   it("falls back to centred (null) without a pane or for a narrow one", () => {
     expect(barPlacement(null, win)).toBeNull();
     expect(barPlacement({ left: 0, top: 0, width: BAR_MIN_PANE - 1, height: 500 }, win)).toBeNull();
@@ -214,6 +221,12 @@ describe("leadWithApp", () => {
     const out = leadWithApp(groups(), { appId: "me", title: "In Me", score: () => 50 });
     expect(out.map((g) => g.title)).toEqual(["Calculator", "In Me", "Actions"]);
     expect(out[2]!.items.map((i) => i.id)).toEqual(["action:a"]);
+  });
+  it("leads with the app's launcher command, before its action of the same score, and leaves other apps' commands where they are", () => {
+    const cmd = (appId: string, title: string) => ({ id: `launch:${appId}/x`, kind: "launch" as const, title, data: { from: "app", appId, appName: appId, command: { id: "x", title, mode: "screen" } } });
+    const g = [{ kind: "action" as const, title: "Actions", items: [act1("b", "me", "Tick a habit")] }, { kind: "launch" as const, title: "Commands", items: [cmd("me", "Tick a habit"), cmd("other", "Tick a box")] }];
+    const out = leadWithApp(g, { appId: "me", title: "In Me", score: () => 50 });
+    expect(out.map((x) => [x.title, x.items.map((i) => i.id)])).toEqual([["In Me", ["launch:me/x", "action:b"]], ["Commands", ["launch:other/x"]]]);
   });
   it("leaves the groups alone when another row beats the app's best by more than the boost", () => {
     const g = groups();

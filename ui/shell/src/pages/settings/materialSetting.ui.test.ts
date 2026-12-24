@@ -82,7 +82,10 @@ describe("Settings › Appearance › Material", () => {
     expect(toasts.value.at(-1)).toMatchObject({ text: "Slate is on the window.", action: "Undo" });
     const undo = must(page.querySelector<HTMLElement>(".mt-undo"));
     expect(undo.getAttribute("role")).toBe("status");
-    act(() => must(undo.querySelector<HTMLButtonElement>("button")).click());
+    // Pressed from the keyboard: the button goes away with the focus on it, which then goes to the swatch.
+    const undoButton = must(undo.querySelector<HTMLButtonElement>("button"));
+    undoButton.focus();
+    act(() => undoButton.click());
     expect(attr()).toBeNull();
     expect(materialState.value.choice).toBe("none");
     expect(page.querySelector(".mt-undo")).toBeNull();

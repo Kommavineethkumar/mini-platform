@@ -62,7 +62,9 @@ export const dismissHoverCard = (): void => intent.dismiss();
 const DISMISS_ON = ["keydown", "pointerdown", "dragstart", "contextmenu", "wheel", "scroll", "blur", "resize"] as const;
 let dismissWired = false;
 // One function for add and remove: a fresh closure per call would make `removeEventListener` match nothing.
-const dismissOnEvent = (): void => {
+const dismissOnEvent = (e?: Event): void => {
+  // A card with something to press or scroll in it (`live`) is not put away by the press itself.
+  if (e && ["pointerdown", "wheel", "scroll"].includes(e.type) && e.target instanceof Element && e.target.closest(".mini-hovercard[data-live]")) return;
   intent.dismiss();
   wireDismiss(false);
 };
@@ -142,19 +144,27 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
 /** The card itself: read-only (no buttons, never takes focus) but it does take the pointer. A card below a row sits over the next rows,
  *  so a pointer on its way to the card would otherwise land on one of them and swap the card; while the pointer is on the card it
  *  stays open (`enterCard`), and it closes after the pointer leaves it. `id` must be the row's `describedBy`. It is placed after it
- *  is measured, and dropped when there is no clear place. */
-export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: string; children: ComponentChildren }) {
+ *  is measured, and dropped when there is no clear place. `fits` changes when what the card holds has another size: it is then placed
+ *  again, so a card that grew never runs off the window or under a page. `live`: it holds buttons for the pointer; what they do must also
+ *  be in the row's own menu, because a card never takes the keyboard. `wide`: room for a part of a page; it may lie over
+ *  native pages, so its owner must raise the shell above them (the shell's `occlude`). */
+export function HoverCard({ anchor, id, fits, live, wide, children }: { anchor: HTMLElement; id: string; fits?: string; live?: boolean; wide?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const placed = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const a = anchor.getBoundingClientRect();
-    const obstacles = (getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+    // A wide card is raised over the pages by its owner, so they are not in its way.
+    const obstacles = (wide ? [] : getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
     const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight });
-    if (!spot) intent.dismiss();
-    else setAt(spot);
-  }, [anchor]);
+    if (spot) setAt(spot);
+    // A card in view that grew past every clear place stays where it is, moved up into the window: it never vanishes as it fills.
+    else if (placed.current === anchor) setAt((was) => was && { x: was.x, y: Math.max(EDGE, Math.min(was.y, window.innerHeight - el.offsetHeight - EDGE)) });
+    else intent.dismiss();
+    if (spot) placed.current = anchor;
+  }, [anchor, fits, wide]);
   return (
     <Portal>
       <div
@@ -162,6 +172,8 @@ export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: s
         id={id}
         role="tooltip"
         class="mini-hovercard"
+        data-live={live ? "" : undefined}
+        data-wide={wide ? "" : undefined}
         data-ready={at ? "1" : "0"}
         onPointerEnter={(e) => { if (e.pointerType !== "touch") intent.enterCard(); }}
         onPointerLeave={() => intent.leaveCard()}

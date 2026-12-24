@@ -77,13 +77,15 @@ export interface AgentSettings {
   labsZoom: boolean;
   /** Labs: Crew (off by default). A parallel fan-out shows as a lead and its crew, with the time running at once saved. */
   labsCrew: boolean;
+  /** Labs: A helper's work, told in order (off by default). An opened sub-agent reads as a story, with its figures checked (see `ui/agents/HelperStory.tsx`). */
+  labsHelperStory: boolean;
   /** With Crew on: sub-agents of one fan-out that run at once (1 to 4). Absent with the lab off: the loop's own limit. */
   fanoutConcurrency?: number;
   /** Labs: The night crew (off by default). A board of tasks three read-only colleagues work through when you press Run the night. */
   labsNightCrew: boolean;
   /** Labs: Worktree setup file (off by default). A new worktree thread applies the repository's `.mini/worktree.json`. */
   labsWorktreeSeed: boolean;
-  /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
+  /** Labs: Porthole (off by default). The live preview in the chat follows the run through every app (see `ui/Porthole.tsx`). */
   labsPorthole: boolean;
   /**
    * Labs: Notebook (off by default). Memory reads as a notebook with who said each line and where; lines whose words came
@@ -142,6 +144,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsShades: s.labsShades === true,
     labsZoom: s.labsZoom === true,
     labsCrew: crewOn(s),
+    labsHelperStory: s.labsHelperStory === true,
     fanoutConcurrency: crewConcurrency(s),
     labsNightCrew: nightCrewOn(s),
     labsWorktreeSeed: worktreeSeedOn(s),

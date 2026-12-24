@@ -3,6 +3,7 @@
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
 import { iconsForUrls } from "./core/answerIcons";
+import { historyText, withoutTop } from "./core/noteText";
 import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
@@ -14,12 +15,16 @@ import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/ta
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { readClosed } from "./core/closed";
+import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
+import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
+  invoke?(action: string, input?: unknown): Promise<unknown>;
   log?(...a: unknown[]): void;
   /** Who is calling, as the host verified it (CONTRACT "Run context in handlers"). */
   actor?: { kind?: string; appId?: string };
@@ -206,7 +211,10 @@ export default {
     const person = seesPrivateBookmarks(ctx);
     const [tabs, bookmarks] = await Promise.all([readExportTabs(ctx), get<BookmarksState>(ctx, KV.bookmarks)]);
     const profiles = hasProjectTabs(tabs?.tabs) ? await readProfileList(ctx) : null;
-    return tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max: person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT, profiles });
+    const max = person ? EXPORT_CHARS_PERSON : EXPORT_CHARS_AGENT;
+    const out = tabsMarkdown(tabs, bookmarks, { privateBookmarks: person, max, profiles });
+    // `text` is the open tabs alone, for a note about them; private tabs are in neither.
+    return { ...out, count: out.tabs, text: withoutTop(tabsMarkdown(tabs, null, { max, profiles }).markdown) };
   },
 
   /**
@@ -331,9 +339,10 @@ export default {
     return { woken: due.length };
   },
 
-  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), shaped by `tabsWidget`. */
+  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
   async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
-    return tabsWidget(await get<TabsState>(ctx, KV.tabs));
+    const [tabs, closed] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<unknown>(ctx, KV.closed)]);
+    return tabsWidget(tabs, Date.now(), readClosed(closed).length > 0);
   },
 
   /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
@@ -362,7 +371,8 @@ export default {
     const limit = Math.min(200, Math.max(1, Math.floor(Number(input?.limit) || 25)));
     const window = historyWindowOf(input);
     const list = (await get<HistoryEntry[]>(ctx, KV.history)) ?? [];
-    return { entries: searchHistory(list, String(input?.q ?? ""), limit, undefined, window) };
+    const entries = searchHistory(list, String(input?.q ?? ""), limit, undefined, window);
+    return { entries, count: entries.length, text: historyText(entries) };
   },
 
   /**
@@ -380,14 +390,10 @@ export default {
     return { icons: iconsForUrls(urls as string[], stored) };
   },
 
-  async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {
+  async "browser.bookmarks.list.v1"(input: BookmarksAsk, ctx: Ctx) {
     const b = (await get<BookmarksState>(ctx, KV.bookmarks)) ?? emptyBookmarks();
-    const names = new Map(b.folders.map((f) => [f.id, f.name]));
     const mine = seesPrivateBookmarks(ctx);
-    return {
-      folders: b.folders.map((f) => f.name),
-      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
-    };
+    return readBookmarks(b, b.items.filter((x) => mine || !x.private), input, mine);
   },
 
   /**
@@ -440,6 +446,8 @@ export default {
       b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
       if (!await write(KV.bookmarks, stored, b)) continue;
       const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
+      // a page newly bookmarked can start a routine (docs/design/cross-app-flow.md); one already here is not news
+      if (!existing) await tellRoutines(ctx, "dev.mini.browser", "browser.bookmarked", { url: final.url, title: final.title });
       return { id: final.id, created: b.items.length > before };
     }
     throw new Error("Bookmarks kept changing while saving.");

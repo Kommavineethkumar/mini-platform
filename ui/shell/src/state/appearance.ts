@@ -20,6 +20,7 @@ import {
   APPEARANCE as S, isObj, markableRoot, writeAttr,
   type Accent, type ColorFilter, type Contrast, type Density, type IconPack, type Setting, type Targets, type Transparency, type WindowBackdrop,
 } from "./appearanceSettings";
+import { desktopAccent } from "./desktopAccent";
 import { iconPack } from "./iconPacks";
 
 export type { Accent, ColorFilter, Contrast, Density, Targets, Transparency, WindowBackdrop };
@@ -72,10 +73,11 @@ export const isColorFilter = S.colorFilter.is;
 export const ON_ACCENT = "#ffffff";
 /**
  * What app frames are told (CONTRACT § 5 `accent`): the accent's colour for the resolved theme and the text colour on it, or
- * null for "system" (the app keeps the kit's own accent). Only the table's own hex values ever leave the shell.
+ * null for "system" (the app keeps the kit's own accent; on Linux a desktop accent stands in, state/desktopAccent.ts). Only the table's own hex values ever leave the shell.
  */
 export function accentFor(a: Accent, theme: "light" | "dark"): { accent: string | null; onAccent?: string } {
-  const c = ACCENTS.find((x) => x.id === a)?.[theme];
+  const id = a === "system" ? (desktopAccent.value ?? a) : a;
+  const c = ACCENTS.find((x) => x.id === id)?.[theme];
   return c && /^#[0-9a-f]{6}$/i.test(c) ? { accent: c, onAccent: ON_ACCENT } : { accent: null };
 }
 
@@ -138,11 +140,13 @@ export const targetsPref = L.targets.pref;
 export const colorFilterPref = L.colorFilter.pref;
 
 const theDocument = (): Document | undefined => (typeof document === "undefined" ? undefined : document);
+/** The accent as it is drawn: "system" is the desktop's own where the desktop told it (Linux). */
+const drawnAccent = (a: Accent): Accent => (a === "system" ? desktopAccent.peek() ?? a : a);
 /** Write the choice onto <html> (no attribute for the defaults). */
 export function applyAppearance(accent: Accent, density: Density, transparency: Transparency = transparencyPref.peek(), doc: Document | undefined = theDocument(), contrast: Contrast = contrastPref.peek()): void {
   const root = markableRoot(doc);
   if (!root) return;
-  writeAttr(root, S.accent, accent);
+  writeAttr(root, S.accent, drawnAccent(accent));
   writeAttr(root, S.density, density);
   writeAttr(root, S.transparency, transparency);
   writeAttr(root, S.contrast, contrast);
@@ -157,7 +161,9 @@ export function applyAccessAttrs(targets: Targets, filter: ColorFilter, doc: Doc
 /** Every kept choice onto <html>. */
 const applyAll = () => {
   const root = markableRoot(theDocument());
-  if (root) for (const l of LIVE) l.paint(root);
+  if (!root) return;
+  for (const l of LIVE) l.paint(root);
+  writeAttr(root, S.accent, drawnAccent(accentPref.peek()));
 };
 
 // ---------------------------------------------------------------- saving and syncing
@@ -293,8 +299,9 @@ export function deleteLook(id: string): boolean {
   return true;
 }
 
-// At load, and when another window of this profile picks (they share localStorage).
+// At load, when the desktop's own accent changes (Linux), and when another window of this profile picks (they share localStorage).
 applyAll();
+desktopAccent.subscribe(applyAll);
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("storage", (e: StorageEvent) => {
     const mine = LIVE.find((l) => l.hears(e.key));

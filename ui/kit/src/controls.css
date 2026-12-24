@@ -22,6 +22,14 @@ select.inp {
     linear-gradient(135deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%);
   --select-chev: var(--muted); transition: box-shadow var(--dur-fast) var(--ease), --select-chev var(--dur-fast) var(--ease);
 }
+/* The strokes are as fine as the themed list's chevron (Listbox, a 13 px icon) and sit where it sits, so the two kinds of select look
+   alike side by side: a one pixel line with a soft edge, 7 px wide. With hard stops it was a heavy, stepped mark. */
+select.inp {
+  background-size: 4px 4px, 4px 4px; background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%;
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
+    linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
+}
 select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 
@@ -32,6 +40,8 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
 .inp:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+/* A whole two pixels below a 2x screen: 1.5 px was two on the right and bottom and one on the left and top. The colour field and the code cells do the same. */
+@media (max-resolution: 1.99dppx) { .inp[aria-invalid="true"], .mini-color[aria-invalid="true"]:not(:focus-visible) { box-shadow: 0 0 0 var(--bw-strong) var(--danger); } }
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
@@ -42,6 +52,10 @@ textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-track, :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-corner { background: transparent; }
 textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 52%, var(--faint) 52% 58%, transparent 58% 72%, var(--faint) 72% 78%, transparent 78%); }
+/* Two even one pixel strokes with a soft edge, clear of the field's rounded corner (percent stops made one thick and one thin). */
+textarea.inp::-webkit-resizer {
+  background: right 3px bottom 3px / 9px 9px no-repeat linear-gradient(135deg, transparent calc(50% - 1.1px), var(--faint) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px) calc(78% - 1.1px), var(--faint) calc(78% - .4px) calc(78% + .4px), transparent calc(78% + 1.1px));
+}
 
 /* ---------------------------------------------------------------- Range */
 .mini-range-row { display: flex; align-items: center; gap: var(--sp-3, var(--sp-3)); }
@@ -66,6 +80,11 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
 .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+/* Below a 2x screen the focus ring is two whole pixels: at 2.5 it was thicker on one side. */
+@media (max-resolution: 1.99dppx) {
+  .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring); } /* style-ok: a focus ring, not an elevation shadow */
+  .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--focus-ring); } /* style-ok: a focus ring, not an elevation shadow */
+}
 .mini-range:disabled { opacity: var(--op-disabled); }
 .mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
 .mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
@@ -82,6 +101,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mini-num-steps button:active:not(:disabled) { background: var(--press); }
 .mini-num-steps button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mini-num-steps button:disabled { opacity: var(--op-disabled); }
 
@@ -176,3 +196,5 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-35); }
 .versions-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
 .versions-text { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
+/* The colour of the project the person is in, beside the words over its things (projectHere.ts). */
+.mini-project-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); }

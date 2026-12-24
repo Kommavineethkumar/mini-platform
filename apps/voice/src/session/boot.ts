@@ -23,6 +23,7 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   let shortcut: VoiceSessionState["shortcut"] = { accelerator: settings.current.shortcut, supported: true, registered: false };
   const provider = new SessionProvider({
     ctl, settings: () => settings.current, now: () => Date.now(), shortcut: () => shortcut,
+    kept: { forget: host.forgetOne, putBack: host.putBackOne },
     provide: (link, o) => mini.link.provide(link, o),
     activities: mini.activities as unknown as ActivityApi,
   });

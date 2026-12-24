@@ -65,7 +65,8 @@ describe("SRC-10 in the palette", () => {
     receiveClipboardHistory(PUSH);
     await mount();
     await toClipboard();
-    expect(rows()).toEqual(["dark-mode tokens v2", "https://harbour.dev/release"]);
+    // A copied link is shown without its scheme: the row has room for the part that tells links apart.
+    expect(rows()).toEqual(["dark-mode tokens v2", "harbour.dev/release"]);
     expect(root.textContent).toContain("2 copies that looked like passwords, codes or keys were not kept.");
     expect(root.textContent).not.toContain("482913");
     expect(root.textContent).not.toContain("correct-horse");

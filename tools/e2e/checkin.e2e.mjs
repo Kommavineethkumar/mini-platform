@@ -50,7 +50,14 @@ async function startOrg(host) {
       if (Date.now() > deadline) throw new Error("Alice's account did not come online with the workspace");
     }
     await hcall("PUT", "/api/v1/contexts/active", { account: acct.id, org, workspace: wsId, project });
-    return { A, context: { account: acct.id, org, workspace: wsId, project }, workspace, project, stop };
+    // The scope Mini's shell sends an app that is open in this project (ui/shell/src/state/collabScope.ts), for the shared checklist.
+    const me = (await A("GET", "/me")).user;
+    const collab = {
+      kind: "project", key: `j:${acct.id}/${org}/${wsId}/${project}`, account: acct.id, orgId: org, workspaceId: wsId, projectId: project,
+      label: { workspace: "Research", org: `acme-${run}`, project: `Atlas ${run}` }, role: "owner",
+      capabilities: { canRead: true, canWrite: true, canArrange: true, isPersonal: false }, self: { id: me.id, name: "Alice" },
+    };
+    return { A, context: { account: acct.id, org, workspace: wsId, project }, collab, workspace, project, stop };
   } catch (e) { await stop(); throw e; }
 }
 
@@ -102,15 +109,15 @@ try {
   await check("Draft from my tasks without Team board installed says so, instead of failing silently", async () => {
     await frame.getByRole("button", { name: "Draft from my tasks" }).click();
     await frame.waitForFunction(() => document.querySelector('[role="alert"], .banner, .notice, [role="status"]')?.textContent?.trim(), null, { timeout: 15000 });
-    assert.match(await body(), /No installed app provides teamboard\.tasks\.list\.v1/);
+    assert.match(await body(), /Board tasks aren’t available here/);
   });
 
   await check("Release gates: local milestone, sign-offs add/tick/persist", async () => {
     await frame.getByRole("tab", { name: "Release gates" }).click();
     await snap(page, "checkin-gates");
-    await frame.getByLabel("Local milestone").fill("Beta");
+    await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
-    await frame.getByText("Sign-offs").waitFor({ timeout: 10000 });
+    await frame.getByRole("heading", { name: "Sign-offs" }).waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
     assert.equal(await add.isDisabled(), true, "nothing to add yet");
     await frame.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
@@ -119,7 +126,8 @@ try {
     assert.equal(await frame.getByPlaceholder("QA smoke pass").inputValue(), "");
     await frame.getByRole("checkbox", { name: /QA smoke pass/ }).click();
     await frame.getByText(/Reviewed by/).first().waitFor({ timeout: 10000 });
-    await frame.getByText("Not ready").waitFor({ timeout: 10000 });
+    // Without the Board nobody can say whether its tasks are done, so the signed-off milestone is not called ready or not ready.
+    await frame.getByText("Readiness not confirmed").waitFor({ timeout: 10000 });
   });
 
   await check("milestone and sign-off survive a reload", async () => {
@@ -133,7 +141,7 @@ try {
 
   await check("Weekly check in a personal workspace explains that it needs a project in an organisation", async () => {
     await frame.getByRole("tab", { name: "Weekly check" }).click();
-    await frame.getByText(/needs a project in an organisation workspace/).waitFor({ timeout: 10000 });
+    await frame.getByText(/needs a project in a team workspace/).waitFor({ timeout: 10000 });
     await snap(page, "checkin-weekly");
   });
 
@@ -143,7 +151,7 @@ try {
   try {
     org = await startOrg(t.host);
     const ctx = org.context;
-    const w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, fresh: true });
+    const w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, collab: org.collab, fresh: true });
     let of = w.frame;
     w.page.on("response", (r) => { if (r.status() >= 400) void r.text().then((b) => bad.push(`${r.status()} ${r.url()} ${(r.request().postData() ?? "").slice(0, 200)} -> ${b.slice(0, 300)}`)).catch(() => bad.push(`${r.status()} ${r.url()}`)); });
     const reopen = async () => { await w.page.reload(); of = await (await w.page.waitForSelector("#frame", { timeout: 30000 })).contentFrame(); };
@@ -156,19 +164,18 @@ try {
       await reopen();
       await of.getByText("Shipped the exporter").first().waitFor({ timeout: 20000 });
     });
-    await check("Release gates list the project's milestones, and a sign-off ticks and survives a reload", async () => {
+    await check("Release gates list the project's milestones, and a sign-off on the shared checklist survives a reload", async () => {
       await org.A("POST", `/projects/${org.project}/milestones`, { title: "Beta", dueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) });
       await reopen();
       await of.getByRole("tab", { name: "Release gates" }).click();
       await of.getByText("Beta").first().waitFor({ timeout: 20000 });
       await of.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
-      await of.getByRole("button", { name: "Add sign-off" }).click();
-      await of.getByRole("checkbox", { name: /QA smoke pass/ }).waitFor({ timeout: 15000 });
-      await of.getByRole("checkbox", { name: /QA smoke pass/ }).click();
-      await of.getByText(/Reviewed by/).first().waitFor({ timeout: 15000 });
+      await of.getByRole("button", { name: "Add to the checklist" }).click();
+      await of.getByRole("button", { name: "Sign off “QA smoke pass”" }).click({ timeout: 15000 });
+      await of.getByText(/^You signed, /).first().waitFor({ timeout: 15000 });
       await reopen();
       await of.getByRole("tab", { name: "Release gates" }).click();
-      assert.equal(await of.getByRole("checkbox", { name: /QA smoke pass/ }).isChecked(), true);
+      await of.getByRole("button", { name: "Take back your word on “QA smoke pass”" }).waitFor({ timeout: 20000 });
     });
     await check("Weekly check previews, schedules, runs and publishes only on approval", async () => {
       await of.getByRole("tab", { name: "Weekly check" }).click();

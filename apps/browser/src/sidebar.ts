@@ -29,6 +29,11 @@ import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, setting
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
+import { saveTabForLater } from "./readLater";
+import { isOfferAction, type OfferAnswer } from "./core/cardOffer";
+import { EDIT_CARD_ACTION, SITE_CARD_ACTION, type CardAnswer } from "./core/siteCards";
+import { noteCardInSight } from "./cardInSight";
+import { cardEditAsked, mayHaveCard, siteCardAnswer, siteCardsOn } from "./siteCards";
 import { thumbs } from "./thumbs";
 import { accentHex } from "./core/pinAccent";
 import { pauseAgent, resume, takeOver } from "./agent";
@@ -480,6 +485,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
+    case "readLater": await saveTabForLater(e.id); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
@@ -529,8 +535,22 @@ export function handleSidebarCommand(name: string, args: unknown) {
   return name === "sidebar.close" ? trackSidebarClose(command) : command;
 }
 
-async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[]; card?: CardAnswer | null; offer?: OfferAnswer | null; done?: boolean }> {
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // Live cards (Labs): the sidebar asks what the card of the tab under the pointer says. Reads only, and first, so that resting
+  // on a row costs no read of the stored tabs.
+  if (name === "sidebar.action" && a.action === SITE_CARD_ACTION) {
+    const card = typeof a.id === "string" ? await siteCardAnswer(a.id) : null;
+    // A card in a window of its own: its page stays awake for as long as the shell asks.
+    if (card && a.inSight === true) noteCardInSight(a.id as string);
+    return { ok: true, card };
+  }
+  // Mini suggests a card by itself (Labs): the sidebar says when the person left a tab, and what they answered.
+  if (name === "sidebar.action" && isOfferAction(a.action)) {
+    if (typeof a.id !== "string" || !siteCardsOn.value) return { ok: true, offer: null };
+    const flow = await import("./cardOffer");
+    return { ok: true, ...(await flow.offerWord(a.action, a.id, typeof a.ms === "number" ? a.ms : 0, a.may === true)) };
+  }
   // Dispatch activates optimistically. Even a locally known tab may have closed in another view.
   if (name === "sidebar.activate" && !isClosedId(a.id)) await refreshTabs();
   else await refreshTabs().catch(() => {});
@@ -554,6 +574,13 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     return { ok: true, ids: [back] };
   }
   if (isClosedId(a.id)) return closedCommand(name, a);
+  // Live cards (Labs): "Live card…" in the tab's menu. The shell brings the tab forward first, and the dialog opens over it.
+  if (name === "sidebar.action" && a.action === EDIT_CARD_ACTION) {
+    const tab = tabs.value.tabs.find((t) => t.id === a.id);
+    if (!siteCardsOn.value || !tab || !mayHaveCard(tab)) throw new MiniApiError("conflict", "This page can't have a live card.");
+    cardEditAsked.value = { tabId: tab.id };
+    return { ok: true };
+  }
   let plan;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
   catch (e) {

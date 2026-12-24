@@ -4,7 +4,10 @@ import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
-import { CREATE_ACTION, runCreate } from "./askedEvent";
+import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, runCreate, runUndo, takeBackTyped, type Say } from "./askedEvent";
+import { TypedLine, UNDO, addedWords } from "./typedAsk";
+import { TYPE_ACTION } from "./typedLine";
+import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import "./styles.css";
 
@@ -17,7 +20,21 @@ watchGravity();
 // sidebar and the Dashboard show nothing of the answer.
 mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui.toastError(text)));
 // "Add an event" from Chat (askedEvent.ts): registered here for the same reason. It answers in words Chat can say, so nothing more is shown.
-mini.handle(CREATE_ACTION, (input: unknown) => runCreate(input));
+// Who asks is what the host says, never what the input says: an app may say which of its own tasks an event is for, and take that event back.
+mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
+  const message = aboutRefused(input, ctx.actor);
+  return message ? { created: false, message } : runCreate(input);
+});
+mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor));
+// A line typed in the Up next widget (typedAsk.ts), and the Undo of the notice that says what was added.
+const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
+mini.handle(TYPE_ACTION, (input: unknown) => {
+  const line = (input as { line?: unknown } | null)?.line;
+  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => addedWords(e, Date.now(), localeHour12()), say);
+});
+mini.on("command", (cmd: { name: string; args?: unknown }) => {
+  if (cmd?.name === "toast.action" && (cmd.args as { action?: unknown } | undefined)?.action === UNDO) void takeBackTyped(say);
+});
 // The Join button on the reminder card (reminderJoin.ts): the same join, with a refusal said the same way.
 watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 mini.ready().then(

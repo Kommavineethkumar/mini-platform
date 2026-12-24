@@ -11,7 +11,7 @@ import {
   type Card, type Entry, type Item,
 } from "../src/model";
 import { recapFileName } from "../src/saveFile";
-import { KEYS, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
+import { KEYS, keyLabel, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
 
 type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({ room: undefined as unknown, snap: undefined as unknown as Record<string, unknown> }));
@@ -99,7 +99,7 @@ describe("card labels in the model", () => {
   it("names labels in the summary and the recap", () => {
     const entries = [card("a", { text: "Ship it", label: "action" }), card("b", { text: "Too slow?", label: "question", at: T0 + 1 }), vote("a")];
     const board = boardOf(entries, "brainstorm", "u1");
-    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- Action: Ship it (1 vote)\n- Question: Too slow?");
+    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- [ ] Ship it (1 vote)\n- Question: Too slow?");
     const r = recapOf(board);
     expect(r.top).toEqual([{ id: "a", text: "Ship it", lane: "Ideas", votes: 1, label: "action" }]);
     expect(must(r.groups[0], "group").cards.map((c) => [c.text, c.label, c.votes])).toEqual([["Ship it", "action", 1], ["Too slow?", "question", 0]]);
@@ -265,7 +265,7 @@ describe("the keyboard shortcuts sheet", () => {
     await key(document.body, "?");
     expect(sheet()).not.toBeNull();
     const keys = [...(sheet()?.querySelectorAll("kbd") ?? [])].map((k) => k.textContent);
-    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "Shift+Enter", "F2"]) expect(keys).toContain(k);
+    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "1", "2", "3", "Delete", "Shift+Enter", "F2"]) expect(keys).toContain(k);
     expect(sheet()?.querySelectorAll(".keys-row")).toHaveLength(SESSION_SHORTCUTS.flatMap((g) => g.rows).length);
     await key(must(sheet(), "sheet"), "Escape");
     expect(sheet()).toBeNull();
@@ -298,7 +298,7 @@ describe("the keyboard shortcuts sheet", () => {
     const doc = readFileSync(resolve(__dirname, "../../../docs/apps/creative.md"), "utf8");
     const keyTable = doc.slice(doc.indexOf("## Keyboard"));
     for (const g of [...SESSION_SHORTCUTS, ...HOME_SHORTCUTS]) for (const r of g.rows) for (const k of r.keys) {
-      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(k);
+      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(keyLabel(k));
       expect(listed, `key ${k}`).toBe(true);
     }
   });
@@ -315,12 +315,12 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Put on a board", "Make an app from this", "Save as file", "Copy summary"]);
+      expect(buttons).toEqual(["Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Save as file", "Copy summary"]);
       expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("Copy summary");
       await click([...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);
       expect(must(created[0], "blob").type).toContain("text/markdown");
-      expect(await must(created[0], "blob").text()).toContain("- Action: Ship it");
+      expect(await must(created[0], "blob").text()).toContain("- [ ] Ship it");
       expect(root.querySelector(".recap [role=status]")?.textContent).toBe("Sent to your downloads");
     } finally {
       if (url) Object.defineProperty(URL, "createObjectURL", url);

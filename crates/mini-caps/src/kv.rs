@@ -179,24 +179,40 @@ impl Capability for KvCap {
             let changed = |key: &str| env.emit(Event::new("storage.changed", json!({
                 "workspace": workspace, "key": key,
             })).for_app(app));
+            let keys_of = |args: &Value| -> MiniResult<Vec<String>> {
+                let arr = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
+                if arr.len() > 500 {
+                    return Err(MiniError::invalid("`keys` may contain at most 500 items"));
+                }
+                let mut keys = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
+                    if k.is_empty() || k.len() > MAX_KEY_BYTES {
+                        return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
+                    }
+                    keys.push(k.to_string());
+                }
+                Ok(keys)
+            };
+            let serialize_val = |v: &Value| -> MiniResult<String> {
+                let raw = serde_json::to_string(v)
+                    .map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
+                if raw.len() > MAX_VALUE_BYTES {
+                    return Err(MiniError::invalid("value is larger than 1 MB")
+                        .with_detail(json!({ "size": raw.len() })));
+                }
+                Ok(raw)
+            };
             match call.op.as_str() {
                 "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;
                     json(json!({ "value": v.unwrap_or(Value::Null) }))
                 }
                 "getMany" => {
-                    let arr = call.args.get("keys").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
-                    if arr.len() > 500 {
-                        return Err(MiniError::invalid("`keys` may contain at most 500 items"));
-                    }
-                    let mut keys = Vec::with_capacity(arr.len());
-                    for item in arr {
-                        let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
-                        if k.is_empty() || k.len() > MAX_KEY_BYTES {
-                            return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
-                        }
-                        keys.push(k.to_string());
-                    }
+                    let keys = keys_of(&call.args)?;
                     let map = env.kv_get_many(&ns, &keys)?;
                     let mut values = serde_json::Map::with_capacity(map.len());
                     for (k, v) in map {
@@ -213,12 +229,7 @@ impl Capability for KvCap {
                 }
                 "set" | "setGuarded" => {
                     let key = key_of(&call.args)?;
-                    let value = call.args.get("value").unwrap_or(&Value::Null);
-                    let raw = serde_json::to_string(value).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
-                    if raw.len() > MAX_VALUE_BYTES {
-                        return Err(MiniError::invalid("value is larger than 1 MB")
-                            .with_detail(json!({ "size": raw.len() })));
-                    }
+                    let raw = serialize_val(call.args.get("value").unwrap_or(&Value::Null))?;
                     env.kv_set_raw_json(&ns, key, &raw)?;
                     changed(key);
                     json(json!({ "ok": true }))
@@ -233,11 +244,7 @@ impl Capability for KvCap {
                         if k.is_empty() || k.len() > MAX_KEY_BYTES {
                             return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
                         }
-                        let raw = serde_json::to_string(v).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
-                        if raw.len() > MAX_VALUE_BYTES {
-                            return Err(MiniError::invalid("value is larger than 1 MB").with_detail(json!({ "size": raw.len() })));
-                        }
-                        pairs.push((k.clone(), raw));
+                        pairs.push((k.clone(), serialize_val(v)?));
                     }
                     env.kv_set_many_raw(&ns, &pairs)?;
                     for (k, _) in &pairs {
@@ -246,18 +253,7 @@ impl Capability for KvCap {
                     json(json!({ "ok": true, "count": pairs.len() }))
                 }
                 "deleteMany" => {
-                    let arr = call.args.get("keys").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
-                    if arr.len() > 500 {
-                        return Err(MiniError::invalid("`keys` may contain at most 500 items"));
-                    }
-                    let mut keys = Vec::with_capacity(arr.len());
-                    for item in arr {
-                        let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
-                        if k.is_empty() || k.len() > MAX_KEY_BYTES {
-                            return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
-                        }
-                        keys.push(k.to_string());
-                    }
+                    let keys = keys_of(&call.args)?;
                     let deleted = env.kv_delete_many(&ns, &keys)?;
                     for k in &keys {
                         changed(k);

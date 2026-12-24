@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Cookbook, layer 2</title>
+<defs>
+  <linearGradient id="cookbook-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="22" x2="40" y2="60">
+    <stop offset="0" stop-color="#FFC7C6"/>
+    <stop offset="1" stop-color="#FF7076"/>
+  </linearGradient>
+</defs>
+<path d="M9 26H55V44Q55 60 39 60H25Q9 60 9 44Z" fill="url(#cookbook-body-2)"/>
+</svg>

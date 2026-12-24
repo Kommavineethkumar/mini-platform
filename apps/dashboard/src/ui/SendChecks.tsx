@@ -1,5 +1,6 @@
 import { Button, Disclosure } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 type Navigation = Pick<typeof mini, "cap" | "context" | "on" | "onActive">;
@@ -13,7 +14,7 @@ const destinations = [
 function scope(nav: Navigation) {
   try {
     const { account, org, workspace, project } = nav.context ?? {};
-    return account && workspace && !workspace.startsWith("local:") ? JSON.stringify([account, org, workspace, project]) : "";
+    return isTeamWorkspace({ account, workspace }) ? JSON.stringify([account, org, workspace, project]) : "";
   } catch (error) {
     if ((error as { code?: string } | null)?.code !== "not_ready") throw error;
     return "";

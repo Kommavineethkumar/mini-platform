@@ -12,7 +12,7 @@
 /* shell */
 .mo-nav { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-nav .mini-tabs { box-shadow: none; }
-.mo-nav .mini-tabs > button { min-height: 36px; padding: 0 var(--sp-05); }
+.mo-nav .mini-tabs > button { min-height: max(36px, var(--hit-sm)); padding: 0 var(--sp-05); }
 .mo-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .mo-body { position: relative; flex: 1; min-height: 0; display: flex; }
 .mo-body[data-layout="bottom"] { flex-direction: column; }
@@ -26,11 +26,12 @@
 .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
 .mo-body[data-layout="bottom"] .mo-split { height: 5px; cursor: row-resize; }
 .mo-split:hover, .mo-split:focus-visible { background: var(--accent); }
-@media (max-width: 639px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-.mo[data-layout="full"] .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 519px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* Play */
+.mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .mo-play { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); min-height: 100%; }
+.mo-play[data-drop] { outline: 2px dashed var(--accent); outline-offset: calc(-1 * var(--sp-1)); border-radius: var(--r-lg); }
 /* Labelled buttons, not icon chips: the kit toolbar's 2px gap made Run and "Run and inspect" read as one bar. */
 .mo-toolbar { flex-wrap: wrap; gap: var(--sp-15); }
 .mo-editor { display: flex; min-height: 240px; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
@@ -53,9 +54,18 @@
 .mo-debug-head { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-debug-head .mo-error { flex: 1; min-width: 0; }
 .mo-printed, .mo-text { margin: 0; font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.mo-value { all: unset; font: var(--fs-sm) var(--mono); color: var(--link); min-height: 28px; display: flex; align-items: center; cursor: default; }
-.mo-value:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.mo-vars summary { min-height: 28px; display: flex; align-items: center; color: var(--muted); }
+.mo-peek { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.mo-peek-view { min-width: 0; max-height: 320px; overflow: auto; }
+.mo-peek-foot { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.mo-peek-foot code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--mono); }
+.mo-vars summary { list-style: none; min-height: 28px; display: flex; align-items: center; gap: var(--sp-15); border-radius: var(--r-xs); color: var(--muted); }
+.mo-vars summary::-webkit-details-marker { display: none; }
+.mo-vars summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentcolor; border-bottom: 1.5px solid currentcolor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.mo-vars[open] summary::before { transform: rotate(45deg); }
+.mo-vars summary:hover { color: var(--ink); }
+.mo-vars summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+:root[data-motion="reduced"] .mo-vars summary::before { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mo-vars summary::before { transition: none; } }
 .mo-debug-cols { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: var(--sp-3); }
 
 /* dock and panes */
@@ -66,7 +76,9 @@
 .mo-dock-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-crumbs { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow: hidden; }
 .mo-crumb { min-height: 28px; max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mo-crumb:hover { background: var(--hover); }
+.mo-crumb:hover { background: var(--hover); color: var(--ink); }
+/* The crumbs and the tabs scroll in a strip that clips, so their ring is drawn inside. */
+.mo-crumb:focus-visible, .mo-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
 .mo-crumb[aria-current] { color: var(--ink); font-weight: var(--fw-semibold); }
 .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
 .mo-pane { flex: 0 0 400px; min-width: 320px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); scroll-snap-align: start; animation: mo-in var(--dur-fast) ease-out; }
@@ -86,7 +98,7 @@
 .mo-pane:focus-within .mo-tabbar { background: var(--raised); }
 .mo-tabs { display: flex; gap: var(--sp-05); min-width: 0; overflow-x: auto; }
 .mo-tabs [role="tab"] { min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
-.mo-tabs [role="tab"]:hover { background: var(--hover); }
+.mo-tabs [role="tab"]:hover { background: var(--hover); color: var(--ink); }
 .mo-tabs [role="tab"][aria-selected="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 /* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) { :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mo-tabs [role="tab"] { border-radius: var(--r-pill); } }
@@ -94,6 +106,10 @@
 
 /* views */
 .mo-scroll { overflow-x: auto; }
+.mo-scroll > .mo-table { width: calc(100% - 1px); } /* a part of a pixel must not bring a scroll bar */
+.mo-find { display: flex; align-items: center; gap: var(--sp-2); }
+.mo-find > :first-child { flex: 0 1 240px; }
+.mo-find-n, .mo-pane-said { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .mo-charted { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .mo-charted > * { max-width: 100%; }
 .mo-list, .mo-tree { display: flex; flex-direction: column; min-width: 0; }
@@ -108,6 +124,7 @@
 .mo-tree.grid .mo-detail { margin-left: 0; }
 .mo-chevron { width: 12px; flex: none; display: inline-flex; color: var(--muted); }
 .mo-table tbody tr { cursor: default; }
+.mo-table .mo-num { text-align: end; font-variant-numeric: tabular-nums; }
 .mo-table td { height: var(--row); font-size: var(--fs-sm); }
 .mo-table tr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Rows marked by a change made by talking: a wash, and a word with an icon in the first cell. */
@@ -130,7 +147,8 @@
 .mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
 .mo-cellbar-n { font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
-.mo-sort { all: unset; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
+.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
+.mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }
 th[aria-sort="descending"] .mo-sort::after { content: " \25BC"; }

@@ -6,12 +6,13 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import { BUILTINS } from "../core/builtins";
+import { BUILTINS, builtinsFor } from "../core/builtins";
+import { refKey } from "../core/doc";
 import { cellsFor } from "../core/grid";
 import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
-import { SIZES, type Size, type WidgetData, type WidgetDecl } from "../core/types";
+import { SIZES, type Instance, type Size, type WidgetData, type WidgetDecl } from "../core/types";
 import type { Store } from "../store";
 import { catalogDrag, gridRef, modal, useStore } from "./ctx";
 import { GAP, ROW_H } from "./gridctl";
@@ -26,14 +27,20 @@ export interface CatEntry {
   preview?: WidgetData; decl?: WidgetDecl; builtinId?: string; builtinIcon?: string;
 }
 
-/** Everything the catalog offers: built-ins, installed apps' widgets (every placement), then the Library's. */
-export function catalogEntries(store: Pick<Store, "decls" | "library">): CatEntry[] {
-  const builtins: CatEntry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
+/** Everything the catalog offers: built-ins (those for a team only in a team workspace), installed apps' widgets (every placement), then the Library's. */
+export function catalogEntries(store: Pick<Store, "decls" | "library"> & Partial<Pick<Store, "orgWorkspace">>): CatEntry[] {
+  const builtins: CatEntry[] = builtinsFor(store.orgWorkspace?.() === true).map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
   const app = (w: WidgetDecl, kind: "app" | "library"): CatEntry => ({ key: `${kind === "app" ? "a" : "l"}:${w.appId}:${w.id}`, kind, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, sizes: w.sizes, defaultSize: w.defaultSize, placements: w.placements ?? ["dashboard"], preview: w.preview, decl: w });
   const installed = store.decls.value.map((w) => app(w, "app"));
   const have = new Set(installed.map((e) => `${e.appId}/${e.decl!.id}`));
   const library = store.library.value.filter((w) => !have.has(`${w.appId}/${w.id}`)).map((w) => app(w, "library"));
   return [...builtins, ...installed, ...library];
+}
+
+/** The tile that shows this widget on the dashboard already (the first of them), if there is one. */
+export function tileOf(e: CatEntry, items: readonly Instance[]): Instance | undefined {
+  const key = e.kind === "builtin" && e.builtinId ? refKey({ t: "builtin", id: e.builtinId }) : e.decl ? refKey({ t: "app", app: e.appId, widget: e.decl.id }) : "";
+  return items.find((i) => refKey(i.ref) === key);
 }
 
 /** Search and app filter. `app` is an app id or "*" for all. */
@@ -51,7 +58,7 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   if (!e.placements.includes("dashboard")) { store.say(`${e.title} is not available on the Dashboard.`); return false; }
   if (e.kind === "builtin") {
     store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
-    store.say(`${e.title} added to your dashboard.`);
+    store.did(`${e.title} added to your dashboard.`);
     return true;
   }
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
@@ -72,7 +79,8 @@ const CHIP_APPS = 5;
 
 export function Catalog() {
   const store = useStore();
-  const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value]);
+  const team = store.orgWorkspace();
+  const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value, team]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState("*");
   const apps = useMemo(() => {
@@ -80,14 +88,16 @@ export function Catalog() {
     for (const e of all) { const a = m.get(e.appId); if (a) a.n++; else m.set(e.appId, { name: e.appName, n: 1 }); }
     return [...m];
   }, [all]);
+  // The Dashboard's own are noted whether or not they are offered here, so a workspace's first team catalog is not all new.
   // Widgets that showed up in the catalog this past week carry a small New badge (the Library's, not installed yet, never do).
   const seen = useMemo(() => {
     const prev = readSeen();
-    const next = noteSeen(prev, all.filter((e) => e.kind !== "library").map((e) => e.key), Date.now());
+    const next = noteSeen(prev, [...BUILTINS.map((b) => `b:${b.id}`), ...all.filter((e) => e.kind !== "library").map((e) => e.key)], Date.now());
     return { next, changed: next !== prev };
   }, [all]);
   useEffect(() => { if (seen.changed) writeSeen(seen.next); }, [seen]);
-  const fresh = useMemo(() => newKeys(seen.next, Date.now()), [seen]);
+  // Only what is offered here counts as new: a team's widget is noted in a personal workspace, not counted there.
+  const fresh = useMemo(() => { const keys = newKeys(seen.next, Date.now()); return new Set(all.flatMap((e) => (keys.has(e.key) ? [e.key] : []))); }, [seen, all]);
   const [onlyNew, setOnlyNew] = useState(false);
   const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
@@ -109,6 +119,7 @@ export function Catalog() {
     return () => window.removeEventListener("keydown", k);
   }, []);
   const drag = catalogDrag.value;
+  const tiles = store.doc.value?.items ?? [];
   return (
     <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
       <div class="cat-head">
@@ -139,7 +150,7 @@ export function Catalog() {
       )}
       <div class="cat-list" role="list" aria-label="Widgets">
         {shown.length === 0 && <div class="cat-none"><p class="muted">{q.trim() ? <>No widgets match “{q}”.</> : "No widgets match this filter."}</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); setOnlyNew(false); }}>Clear search</Button></div>}
-        {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} zone={() => zone.current} />)}
+        {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} here={tileOf(e, tiles)?.id} zone={() => zone.current} />)}
       </div>
       <div class="cat-foot">
         <Button size="sm" kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own</Button>
@@ -171,7 +182,7 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
   );
 }
 
-function CatalogCard({ e, isNew, zone }: { e: CatEntry; isNew?: boolean; zone: () => HTMLElement | null }) {
+function CatalogCard({ e, isNew, here, zone }: { e: CatEntry; isNew?: boolean; /** The tile that shows it already. */ here?: string; zone: () => HTMLElement | null }) {
   const store = useStore();
   // The card opens at the widget's default size, but no wider than large: an extra large preview would be too small to read here.
   const [size, setSize] = useState<Size>(() => { const d = e.sizes.includes(e.defaultSize) ? e.defaultSize : e.sizes[0] ?? "m"; return d === "xl" ? (e.sizes.find((s) => s === "l" || s === "m") ?? d) : d; });
@@ -195,20 +206,24 @@ function CatalogCard({ e, isNew, zone }: { e: CatEntry; isNew?: boolean; zone: (
       onCancel: () => store.say("Drag cancelled."),
     });
   };
+  const name = <div class="cat-meta">
+    <span class="cat-ic">{iconOf(store, e, 14)}</span>
+    <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
+    {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
+  </div>;
+  // With no sample to draw, a picture would only say the name and the description a second time: the card is dragged by its name.
+  const drawn = !!e.preview;
   return (
-    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
+    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${here ? ", on your dashboard" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
       data-entry={e.key} data-ok={ok ? "1" : "no"}
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
-      <div class="cat-grab" onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
-        <CatalogPreview e={e} size={size} width={232} />
+      <div class={drawn ? "cat-grab" : "cat-grab cat-plain"} onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
+        {drawn ? <CatalogPreview e={e} size={size} width={232} /> : name}
         {!ok && <span class="cat-na">{e.kind === "library" ? "Not installed" : "Not available on the Dashboard"}</span>}
       </div>
-      <div class="cat-meta">
-        <span class="cat-ic">{iconOf(store, e, 14)}</span>
-        <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
-        {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
-      </div>
+      {drawn && name}
       {e.description && <p class="cat-d">{e.description}</p>}
+      {here && <LinkButton tone="muted" label={`Show ${e.title} on your dashboard`} onClick={() => gridRef.current?.reveal(here)}><span class="cat-here"><Icon name="check" size={12} />On your dashboard</span></LinkButton>}
       <div class="cat-row">
         {e.sizes.length > 1 && (
           <span class="cat-sizes cat-more" role="radiogroup" aria-label={`Size of ${e.title}`}>

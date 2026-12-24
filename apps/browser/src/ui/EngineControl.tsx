@@ -61,13 +61,13 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
       return <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving || !!issue}
         sub={issue}
         onClick={() => { if (engine.id === here) onDone(); else if (!issue) switchThisTab(engine.id); }}>
-        {issue || engine.id === here ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}`
+        {issue || engine.id === here ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${phaseWords(engine.download?.phase ?? "")}`
           : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
       </MenuItem>;
     })}
     <EngineProgress tabId={tab.id} inline />
     {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
-      <span>{shortName(e)} · {e.download?.phase} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
+      <span>{shortName(e)} · {phaseWords(e.download?.phase ?? "")} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
       <progress max={e.download?.total || 1} value={e.download?.total ? e.download.received : undefined} />
       <button type="button" onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
     </div>)}
@@ -91,6 +91,13 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
 // Registry download errors can outlive that phase. They do not describe a pending preparation, warm, or switch.
 const progressError = (request: PendingSwitch, downloadError?: string) =>
   request.error || (request.phase === "download" || request.phase === "error" ? downloadError : undefined);
+
+/** A step of getting an engine ready, in everyday words; one Mini doesn't know yet shows as the host said it. */
+const PHASE_WORDS: Record<string, string> = {
+  queued: "Waiting to download", downloading: "Downloading", verifying: "Checking the download", unpacking: "Unpacking", extracting: "Unpacking", installing: "Installing",
+  preparing: "Getting ready", warming: "Starting", starting: "Starting", switching: "Switching this tab",
+};
+export const phaseWords = (phase: string): string => PHASE_WORDS[phase] ?? phase;
 
 export function EngineProgress({ tabId, inline = false }: { tabId: string; inline?: boolean }) {
   const cancelNote = useId();
@@ -116,7 +123,7 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
   return <div class={`engine-progress ${inline ? "inline" : "banner"}`}>
     {!error && <Spinner />}
     <div class="engine-progress-detail">
-      <span role="status">{error || `${shortName(engine)} · ${downloading ? download?.phase ?? "Preparing download" : request.phase}`}</span>
+      <span role="status">{error || `${shortName(engine)} · ${downloading ? (download?.phase ? phaseWords(download.phase) : "Preparing download") : phaseWords(request.phase)}`}</span>
       {!error && downloading && <>
         <progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
         <small>{`${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}`}</small>

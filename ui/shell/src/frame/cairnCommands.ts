@@ -26,5 +26,5 @@ export const CAIRN_COMMANDS: Record<string, () => void> = {
 
 export const CAIRN_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
   { name: CAIRN_OPEN, title: "Stones", sub: "Where you were and what you were about to do, drafted when you left a pane", keywords: ["stones", "stone", "cairn", "hand off", "handoff", "pick up", "where was i", "resume", "continue", "labs"], icon: "bookmark", available: () => labCairn.value },
-  { name: CAIRN_DRAFT, title: "Leave a stone here", sub: "Draft a stone for this pane now; it stays on this Mac until you keep it", keywords: ["stone", "cairn", "leave", "mark", "bookmark", "come back", "later", "labs"], icon: "bookmark", available: () => labCairn.value && draftable() },
+  { name: CAIRN_DRAFT, title: "Leave a stone here", sub: "Draft a stone for this pane now; it stays on this computer until you keep it", keywords: ["stone", "cairn", "leave", "mark", "bookmark", "come back", "later", "labs"], icon: "bookmark", available: () => labCairn.value && draftable() },
 ];

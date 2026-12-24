@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { formatShortcut } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
@@ -107,5 +108,5 @@ it("the footer is one line and the safety note is its title and the field's desc
   expect(foot.title).toBe(note);
   expect(foot.querySelector(".sr-only")?.textContent?.trim()).toBe(note);
   const shown = [...foot.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("sr-only"))).map((n) => n.textContent).join("");
-  expect(shown).toBe("↑↓ move ↵ insert, not run esc close");
+  expect(shown).toBe(`↑↓ move ${formatShortcut("Enter")} insert, not run esc close`);
 });

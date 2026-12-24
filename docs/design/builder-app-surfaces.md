@@ -10,8 +10,8 @@ app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/ind
 
 | Convention | The app does | Switches on when the script | The package gains |
 | --- | --- | --- | --- |
-| Icon | names a kit icon in its header | always | `icon.svg` drawn from that icon (four squares for a name the kit lacks) |
-| Home widget | `localStorage.setItem("app:widget", JSON.stringify({ value, label, caption }))` or `{ label, items: [{ title, subtitle }] }` | names `"app:widget"` and writes localStorage | action `<app id>.widget.v1` (`sideEffect: "none"`) and a `widgets` entry (`summary`, Dashboard and sidebar, refreshed every 60 s) |
+| Icon | names a symbol in its header, or was drawn one | always | `icon.svg`: the tile in `builder-app-icons.md`, or the drawing with its layers in `icon/` (`builder-drawing.md`) |
+| Home widget | `localStorage.setItem("app:widget", JSON.stringify({ value, label, caption }))` `{ progress: { value, max }, label, caption, items }`, `{ points: [[name, number]], chart, value, label }` or `{ label, items: [{ title, subtitle, time, badge, icon, tint }] }` | names `"app:widget"` and writes localStorage | action `<app id>.widget.v1` (`sideEffect: "none"`) and a `widgets` entry (`summary`, Dashboard and sidebar, refreshed every 60 s) |
 | Added from Mini | `mini.inbox(function (text) { ... })` | uses `mini.inbox` | action `<app id>.add.v1`, title "Add to <name>", input `{ text }`, `sideEffect: "local"` |
 | Reminders | keeps `[{ at: <ms>, text }]` in localStorage `"app:reminders"` | names `"app:reminders"` and writes localStorage | action `<app id>.reminders.v1` (`local`) and a `background` block: `startup` and `interval` every 300 s |
 | Scheduled jobs | `<script type="text/mini-job">` blocks | has one | an action and two `background` triggers per job ([builder-app-jobs.md](builder-app-jobs.md)) |
@@ -25,7 +25,8 @@ from functions in `surfaces.ts` (no toolchain), whose default export is the acti
 ## Home widget
 
 The worker's action reads the kv key `ls:app:widget` (the storage shim keeps localStorage under `ls:`) and answers
-`WidgetData`: a `metric` for `{ value }`, a `list` for `{ items }`, and an `empty` widget with a plain sentence when
+`WidgetData`: a `metric` for `{ value }`, a `progress` ring for `{ progress }`, a `chart` for `{ points }`, a `timeline` for `{ items }`
+that all have a time and a `list` for other `{ items }`, and an `empty` widget with a plain sentence when
 nothing is saved or the value is broken. It never fails and never writes. Limits: value 40 characters, label 60,
 caption 120, 8 items of 80 characters; control characters are dropped. The widget's `needs` is `storage.kv` only.
 

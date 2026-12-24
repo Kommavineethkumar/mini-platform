@@ -30,13 +30,15 @@ let tasks: Task[] = [];
 let write = true, review = false, readable = true;
 let hold: (() => Promise<void>) | null = null;
 let refuse: ((id: string) => unknown) | null = null;
+/** The change is made, and its answer is lost. */
+let lose: ((id: string) => unknown) | null = null;
 const saves: [id: string, body: Body][] = [];
 let boardReads = 0;
 const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
-  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
+  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; lose = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
   tasks = [task("a"), task("b", { order: 1 }), task("c", { order: 2 }), task("d", { column: "doing" }), task("e", { column: "review" })];
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Body) => {
     if (method === "GET" && path.endsWith("/board")) {
@@ -58,7 +60,10 @@ beforeEach(() => {
     await hold?.();
     const no = refuse?.(id);
     if (no) throw no;
-    if (path.endsWith("/move")) {
+    const was = body.base as Record<string, unknown> | undefined;
+    for (const k of ["column", "due", "assignee"] as const) if (was && k in body && was[k] !== t[k]) throw Object.assign(new Error("Someone else changed this."), { code: "conflict", detail: { reason: "field_conflict", field: k, current: t[k] } });
+    const answer = lose?.(id);
+    if (typeof body.column === "string") {
       const col = tasks.filter((x) => x.column === body.column && x.id !== id).sort((x, y) => x.order - y.order);
       col.splice(typeof body.index === "number" ? body.index : col.length, 0, t);
       t.column = body.column ?? t.column;
@@ -68,6 +73,7 @@ beforeEach(() => {
       if ("assignee" in body) Object.assign(t, { assignee: body.assignee, assigneeLabel: people.find((p) => `user:${p.id}` === body.assignee)?.name ?? null });
     }
     t.updatedAt++;
+    if (answer) throw answer;
     return { task: structuredClone(t) };
   });
 });
@@ -114,13 +120,13 @@ it("moves the selected tasks one after another in the board's order, says so, an
   await press(box("b"));
   expect(picked()).toBe("ac");
   await moveTo("Doing");
-  expect(saves).toEqual([["a", { column: "doing" }], ["c", { column: "doing" }]]);
+  expect(saves).toMatchObject([["a", { column: "doing", base: { column: "todo" } }], ["c", { column: "doing", base: { column: "todo" } }]]);
   expect(boardReads).toBe(reads + 1); // read once, before the first of them
   expect([column("To do"), column("Doing"), words()]).toEqual(["b", "dac", ["2 tasks moved to Doing.", "2 selected"]]);
   expect(bar()?.contains(document.activeElement)).toBe(true);
   expect(root.querySelector('.tb-sr[aria-live="polite"]')?.textContent).toContain("2 tasks moved to Doing.");
   await press(byText("Undo", root));
-  expect(saves.slice(2)).toEqual([["c", { column: "todo", index: 1 }], ["a", { column: "todo", index: 0 }]]);
+  expect(saves.slice(2)).toMatchObject([["c", { column: "todo", index: 1, base: { column: "doing" } }], ["a", { column: "todo", index: 0, base: { column: "doing" } }]]);
   expect([column("To do"), column("Doing"), words()[0], byText("Undo", root)]).toEqual(["abc", "d", "2 tasks put back.", undefined]);
   await press(root.querySelector('button[aria-label="Dismiss"]')); await press(byText("Clear"));
   expect([bar(), document.activeElement === card("b")]).toEqual([null, true]);
@@ -134,7 +140,7 @@ it("skips and names what waits, what needs a review and what someone changed, an
   Object.assign(tasks[1] ?? {}, { column: "review", updatedAt: 50 }); // a teammate, since the last refresh
   refuse = (id) => (id === "c" ? Object.assign(new Error("no"), { code: "conflict", detail: { reason: "blocked_by_dependencies", blockers: [{ id: "y", title: "Pay" }] } }) : null);
   await moveTo("Doing");
-  expect(saves).toEqual([["c", { column: "doing", workflowRevision: "r1" }]]);
+  expect(saves).toMatchObject([["c", { column: "doing", workflowRevision: "r1" }]]);
   expect(words()[0]).toBe("Nothing was changed. 1 already was. 3 were not.");
   expect(notes()).toEqual(["“Task a” waits for “Sign”.", "“Task b” was changed a moment ago, so it was left as it is.", "“Task c” waits for “Pay”."]);
   expect([document.querySelector('[role="dialog"]'), h.toastError.mock.calls.length]).toEqual([null, 0]);
@@ -188,6 +194,46 @@ it("shows how far it is, stops when asked, and stops by itself when the board ca
   expect([words()[0], saves.length]).toEqual(["The board could not be read just now, so nothing was changed. Try again.", 2]);
 });
 
+it("never moves a task that a teammate moved while the others were being saved", async () => {
+  await mount();
+  for (const id of ["a", "b", "c"]) await press(box(id));
+  hold = async () => { hold = null; Object.assign(tasks[1] ?? {}, { column: "review", updatedAt: 60 }); };
+  await moveTo("Doing");
+  expect(tasks.map((t) => t.column)).toEqual(["doing", "review", "doing", "doing", "review"]);
+  expect([words()[0], notes()]).toEqual(["2 tasks moved to Doing. 1 was not.", ["“Task b” was changed a moment ago, so it was left as it is."]]);
+  hold = async () => { hold = null; Object.assign(tasks[0] ?? {}, { column: "done", updatedAt: 90 }); };
+  await press(byText("Undo", root));
+  expect([tasks.map((t) => t.column), words()[0]]).toEqual([["done", "review", "todo", "doing", "review"], "1 task put back. 1 was not."]);
+});
+
+const gone = () => Object.assign(new Error("x"), { code: "upstream_error" });
+it("counts a change whose answer was lost, goes on, and puts it back too", async () => {
+  await mount();
+  for (const id of ["a", "b", "c"]) await press(box(id));
+  lose = (id) => { if (id !== "b") return null; lose = null; return gone(); };
+  await moveTo("Doing");
+  expect([words()[0], notes(), column("Doing")]).toEqual(["3 tasks moved to Doing.", [], "dabc"]);
+  lose = (id) => { if (id !== "b") return null; lose = null; return gone(); };
+  await press(byText("Undo", root));
+  expect([words()[0], column("To do"), byText("Undo", root)]).toEqual(["3 tasks put back.", "abc", undefined]);
+});
+
+it("says a change may have been made while the board cannot be read, and Undo settles it later", async () => {
+  await mount();
+  for (const id of ["a", "b", "c"]) await press(box(id));
+  lose = (id) => { if (id !== "b") return null; readable = false; return gone(); };
+  await moveTo("Doing");
+  expect([words()[0], notes()]).toEqual(["1 task moved to Doing. 1 may have changed. 1 was not tried.", ["“Task b”: The portal could not be reached. Check your connection and try again. It may have been changed all the same."]]);
+  await press(byText("Undo", root));
+  expect(words()[0]).toBe("The board could not be read just now, so nothing was put back. Try again.");
+  readable = true; lose = (id) => { if (id !== "b") return null; readable = false; return gone(); };
+  await press(byText("Undo", root)); // b goes back, and that answer is lost as well
+  expect([words()[0], tasks.map((t) => t.column).slice(0, 3)]).toEqual(["1 may be back. 1 was not tried.", ["doing", "todo", "todo"]]);
+  readable = true; lose = null;
+  await press(byText("Undo", root));
+  expect([words()[0], column("To do"), byText("Undo", root)]).toEqual(["1 task put back.", "abc", undefined]);
+});
+
 it("works from the keyboard and by touch, in the table too, and Escape clears", async () => {
   await mount();
   await act(async () => card("a")?.focus()); await key("x"); await key("j"); await key("j"); await key("X");
@@ -234,4 +280,54 @@ it("moves and dates tasks on the personal board, where there is nobody to hand t
   expect([column("To do"), column("Doing"), words()[0], notes()]).toEqual(["b", "ca", "1 task moved to Doing. 1 was not.", ["“Task b” waits for “Task c”."]]);
   await press(byText("Undo", root));
   expect([column("To do"), column("Doing"), words()[0]]).toEqual(["ab", "c", "1 task put back."]);
+});
+
+it("keeps a title or notes a teammate wrote between selecting and saving", async () => {
+  await mount(); await press(box("a")); await press(box("b"));
+  Object.assign(tasks[0] ?? {}, { title: "Task a, renamed", notes: "Theirs", updatedAt: 40 });
+  await moveTo("Doing");
+  expect(tasks[0]).toMatchObject({ title: "Task a, renamed", notes: "Theirs", column: "doing" });
+  expect(saves.flatMap(([, b]) => Object.keys(b).filter((k) => k === "title" || k === "notes"))).toEqual([]);
+  expect(card("a")?.textContent).toContain("Task a, renamed");
+});
+
+it("runs once when Enter or a click comes twice, and while the first run goes on", async () => {
+  await mount(); await press(box("a")); await press(box("b"));
+  let go = () => {};
+  hold = () => new Promise<void>((r) => { go = r; });
+  await press(byText("Move to…"));
+  const doing = item("Doing") as HTMLElement;
+  await act(async () => { doing.click(); doing.click(); }); await settle();
+  expect(saves).toHaveLength(1);
+  hold = null; await act(async () => { go(); }); await settle();
+  expect([saves.map(([id]) => id), words()[0]]).toEqual([["a", "b"], "2 tasks moved to Doing."]);
+  const undo = byText("Undo", root);
+  await act(async () => { undo?.click(); undo?.click(); }); await settle();
+  expect([saves.length, column("To do"), words()[0]]).toEqual([4, "abc", "2 tasks put back."]);
+});
+
+it("finishes only the task under way when the board is closed in the middle, and starts afresh when it opens again", async () => {
+  await mount(); for (const id of ["a", "b", "c"]) await press(box(id));
+  let go = () => {};
+  hold = () => new Promise<void>((r) => { go = r; });
+  await moveTo("Doing");
+  await act(() => render(null, root));
+  hold = null; await act(async () => { go(); }); await settle();
+  await mount();
+  expect([saves.length, column("To do"), column("Doing"), picked(), bar()]).toEqual([1, "bc", "da", "", null]);
+});
+
+it("on the personal board, never moves back what an agent or another window moved meanwhile", async () => {
+  const WS = "local:w", key1 = personalKey(WS), own = (id: string, o: Partial<Task> = {}) => task(id, { boardId: key1, workspaceId: WS, projectId: null, createdBy: { id: "me", name: "You" }, ...o });
+  const move = (id: string, to: string) => { const s = h.kv.get(key1) as { tasks: Task[] }; h.kv.set(key1, { ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, column: to, updatedAt: 99 } : t)) }); };
+  h.kv.set(key1, { v: 1, seq: 9, createdAt: 1, tasks: [own("a"), own("b", { order: 1 }), own("c", { order: 2 })], comments: [], deps: [] });
+  await mount({ workspace: WS });
+  for (const id of ["a", "b", "c"]) await press(box(id));
+  // It is moved while the first of them is being saved: after the board was read for this run.
+  h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); if (k === key1) { h.set.mockImplementation(async (k2: string, v2: unknown) => { h.kv.set(k2, structuredClone(v2)); }); move("b", "done"); } });
+  await moveTo("Doing");
+  expect([(h.kv.get(key1) as { tasks: Task[] }).tasks.map((t) => `${t.id}:${t.column}`).sort(), words()[0], notes()]).toEqual([["a:doing", "b:done", "c:doing"], "2 tasks moved to Doing. 1 was not.", ["“Task b” was changed a moment ago, so it was left as it is."]]);
+  h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); if (k === key1) { h.set.mockImplementation(async (k2: string, v2: unknown) => { h.kv.set(k2, structuredClone(v2)); }); move("a", "review"); } });
+  await press(byText("Undo", root));
+  expect([(h.kv.get(key1) as { tasks: Task[] }).tasks.map((t) => `${t.id}:${t.column}`).sort(), words()[0]]).toEqual([["a:review", "b:done", "c:todo"], "1 task put back. 1 was not."]);
 });

@@ -170,8 +170,9 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </header>
 <div class="main">
 <div data-mini-region="off" class="stage">
-<canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600">
+<canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600" aria-describedby="*">
 </canvas>
+<span id="*" hidden="">Rectangle selected.</span>
 <div class="fb-pins">
 </div>
 <div role="group" aria-label="Colour" data-below="" style="left: 8px; top: 150px;" class="colour-bar">
@@ -197,7 +198,9 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <header class="layers-head chat-head">
 <h2 class="chat-title">Layers<span class="layers-total">
 <span class="sr-only">, </span>
-<span style="font-size: var(--fs-meta); line-height: 1; padding: 3px var(--sp-15); flex-grow: 0; flex-shrink: 0; flex-basis: auto;" class="num mini-badge">2</span>
+<span style="font-size: var(--fs-meta); line-height: 1; padding: 3px var(--sp-15); flex-grow: 0; flex-shrink: 0; flex-basis: auto;" class="num mini-badge">
+<span>2</span>
+</span>
 </span>
 </h2>
 <button type="button" aria-label="Close layers" title="Close layers" class="ib mini-ib">
@@ -224,9 +227,9 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 </div>
 </div>
-<ul aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers" class="layers">
-<li style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="false">
+<ul role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers" class="layers">
+<li data-flip-key="me1:2" style="padding-left: 8px;">
+<button type="button" tabindex="-1" data-layer-id="*" aria-pressed="false">
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="tool-ico">
 <rect x="2.5" y="4" width="11" height="8" rx="1.5">
 </rect>
@@ -234,8 +237,8 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <span class="layer-name">Rectangle</span>
 </button>
 </li>
-<li style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="true">
+<li data-flip-key="me1:1" style="padding-left: 8px;">
+<button type="button" tabindex="0" data-layer-id="*" aria-pressed="true">
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="tool-ico">
 <rect x="2.5" y="4" width="11" height="8" rx="1.5">
 </rect>
@@ -246,8 +249,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </ul>
 </div>
 </div>
-<div role="status" aria-live="polite" class="sr-only">
-</div>
+<div role="status" aria-live="polite" class="sr-only">Rectangle selected.</div>
 </div>"
 `;
 
@@ -386,14 +388,16 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 <section aria-label="Start your board" class="hint first-run">
 <h2 class="first-run-title">Start your board</h2>
 <p class="first-run-step">Add a note and type, or start from a layout.</p>
-<button type="button" class="btn primary first-run-go">
+<div class="first-run-go">
+<button type="button" class="btn primary">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
 <path d="M5 12h14">
 </path>
 <path d="M12 5v14">
 </path>
 </svg>Add a sticky note</button>
-<ul aria-label="Start from a layout" class="starter-row">
+</div>
+<ul role="list" aria-label="Start from a layout" class="starter-row">
 <li>
 <button type="button" data-starter="brainstorm" title="A title and six sticky notes" class="starter-card">
 <svg viewBox="0 0 82 50" width="82" height="50" aria-hidden="true" focusable="false" class="starter-sketch">

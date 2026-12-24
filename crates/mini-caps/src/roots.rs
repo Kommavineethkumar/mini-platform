@@ -184,12 +184,15 @@ impl Roots {
         if roots.is_empty() {
             let reason = if no_home && !no_workspace { "no_home_folder" } else { "no_workspace_folder" };
             let mut detail = serde_json::json!({ "reason": reason });
-            // A Portal context with only the workspace root and no folder has no local file to inspect.
-            // Do not certify absence for a local workspace or a missing/inaccessible explicit grant root.
-            if ctx.account.is_some() && !ctx.workspace.starts_with("local:")
-                && list.iter().map(String::as_str).eq(["${workspace}"])
-                && env.workspace_folder(ctx).is_none()
-            {
+            // With only the workspace root and no folder, there is no local file to inspect. A personal workspace
+            // counts only when the host read its record and it names no folder: a failed read is not proof.
+            // Never certify absence for a folder that is set but missing, or for an explicit grant root.
+            let unbound = if ctx.is_team() {
+                env.workspace_folder(ctx).is_none()
+            } else {
+                env.personal_workspace_unbound(ctx)
+            };
+            if unbound && list.iter().map(String::as_str).eq(["${workspace}"]) {
                 detail["unboundWorkspace"] = Value::String(ctx.workspace.clone());
             }
             return Err(MiniError::forbidden(

@@ -4,15 +4,47 @@
 // All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types.
 import type { ComponentChildren, JSX, Ref, RefObject } from "preact";
 import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
-import { SETTLE_SM, markActed, personActed, settle, useBump, useListMotion } from "@mini/kit";
+import { SETTLE_SM, afterUnfold, beforeUnfold, markActed, personActed, settle, useBump, useListMotion, type Unfold } from "@mini/kit";
 
 type BoxProps = Omit<JSX.HTMLAttributes<HTMLElement>, "ref" | "rows"> & { children?: ComponentChildren };
 
 /**
- * The element around a list whose rows can be followed: one that is decided or removed fades where it stood, the others
- * close the gap, a new one settles in. `keys` are its rows as drawn, in order.
+ * Slides what stands around `ref` on the page, at every level of it, when a press made `ref` taller or shorter: `state` names what
+ * it holds. The places are read while the old content is still there, as `useListMotion` reads its rows. What is new fades in.
  */
-export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", within, ...rest }: BoxProps & {
+function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string): void {
+  const last = useRef(state);
+  const before = useRef<Unfold | null>(null);
+  if (state !== last.current && !before.current && ref.current) {
+    before.current = beforeUnfold(ref.current, !state);
+    // What `ref` itself holds has motion of its own.
+    for (const el of before.current?.stood.keys() ?? []) if (ref.current.contains(el)) before.current?.stood.delete(el);
+  }
+  useLayoutEffect(() => {
+    last.current = state;
+    const was = before.current, el = ref.current;
+    before.current = null;
+    if (was && el) afterUnfold({ ...was, open: !!state }, [...el.children] as HTMLElement[]);
+  }, [state]);
+}
+
+/**
+ * A part of a page that a press shows, takes away or replaces: a field a choice asks for, a form behind a button, the button that
+ * saves. `shows` names what it holds ("" is nothing). What appears fades in, and what stands under it slides the distance it was
+ * pushed. It draws no box of its own, so it adds no gap while it is empty. Put one inside another only when the inner one's change
+ * is not the outer one's.
+ */
+export function Reveal({ shows, children }: { shows: string; children?: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMakesRoom(ref, shows);
+  return <div ref={ref} class="portal-reveal">{children}</div>;
+}
+
+/**
+ * The element around a list whose rows can be followed: one that is decided or removed fades where it stood, the others
+ * close the gap, a new one settles in, and what stands under the list follows. `keys` are its rows as drawn, in order.
+ */
+export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", ...rest }: BoxProps & {
   as?: "ul" | "div" | "section";
   keys: readonly string[];
   /** What the list is showing (its tab, filter or scope): other rows, so the list settles as a whole. */
@@ -21,22 +53,16 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", withi
   layout?: string;
   /** Which elements are the rows, when they are not its direct children. */
   rows?: string;
-  /** A larger box that also holds what sits under the list, so `rows` can name it too and it follows instead of jumping. */
-  within?: RefObject<HTMLElement>;
 }) {
   const ref = useRef<HTMLElement>(null);
-  useListMotion(within ?? ref, keys, { selector: rows, view, layout });
+  useListMotion(ref, keys, { selector: rows, view, layout });
   const Tag = as as "div";
   return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
 }
 
-/** `Rows` around a kit Table. A table row that leaves cannot fade (out of flow its cells lose their widths); the rest close the gap. */
-export function TableRows({ keys, view, under, children }: {
-  keys: readonly string[]; view?: string; children?: ComponentChildren;
-  /** What sits under the table and follows it: the box that holds both, and a selector for it. */
-  under?: { box: RefObject<HTMLElement>; selector: string };
-}) {
-  return <Rows as="div" class="portal-tablerows" within={under?.box} rows={`tbody > tr${under ? `, ${under.selector}` : ""}`} keys={under ? [...keys, "under"] : keys} view={view}>{children}</Rows>;
+/** `Rows` around a kit Table. */
+export function TableRows({ keys, view, children }: { keys: readonly string[]; view?: string; children?: ComponentChildren }) {
+  return <Rows as="div" class="portal-tablerows" rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
 }
 
 /** `ref` settles when the person's press put something else in it. `shows` is empty while nothing is there yet: the first thing to arrive is not a change. */

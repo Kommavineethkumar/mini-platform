@@ -111,6 +111,8 @@ export interface RemoteActionSchema {
   sideEffect: "none" | "local" | "external" | "destructive";
   handler: "worker" | "ui";
   input?: Record<string, unknown>;
+  /** Whether the app says what the action will do before it runs (`preview` in its manifest). Not sent by older hosts. */
+  previewed?: boolean;
 }
 
 export interface RemoteWidgetDecl {

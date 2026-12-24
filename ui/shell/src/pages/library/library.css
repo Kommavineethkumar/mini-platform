@@ -17,7 +17,7 @@
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
-.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -83,6 +83,7 @@
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
+.grow-tile:hover { border-color: var(--hair3); }
 .grow-tile[data-size="3"] { grid-column: span 2; }
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
 .grow-open {
@@ -160,7 +161,7 @@
   background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
   transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
-.st-shop:hover { border-color: var(--sel-strong); }
+.st-shop:hover { border-color: var(--hair3); }
 .st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
 .st-shop:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .st-aw {
@@ -228,6 +229,11 @@
 .st-door-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .st-gap { flex: 1; }
 .street-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }
+/* One maker's lane alone (only Mini's own apps): its shops stand side by side along the street, not in a thin column down the edge. */
+@container (min-width: 561px) {
+  .st-lane:only-child { grid-column: 1 / -1; }
+  .st-lane:only-child .st-col { grid-template-columns: repeat(auto-fill, minmax(var(--st-shop-min), 1fr)); }
+}
 /* Half-width pane: one column of shops, lanes stacked. */
 @container (max-width: 560px) {
   .st-row, .st-lanes { grid-template-columns: 1fr; padding: 0; }
@@ -254,7 +260,7 @@
   color: var(--ink);
   font: inherit;
   font-weight: var(--fw-semibold);
-  cursor: pointer;
+  cursor: default;
   overflow-wrap: anywhere;
   text-align: start;
 }
@@ -265,6 +271,7 @@
 .lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
 .lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
 .lib-sources b { font-weight: var(--fw-semibold); }
+.lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
 /* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
 .pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
@@ -289,7 +296,7 @@
 .lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
 
 /* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
-.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
 .tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
 .tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -359,7 +366,7 @@
 .lib-recent-row { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .lib-recent-chip {
   display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box;
-  max-width: 220px; padding: 2px 10px 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-pill);
+  max-width: 220px; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill);
   background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default;
 }
 .lib-recent-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -440,3 +447,58 @@
 [data-testid="listing-touch"] .cmap-tile[data-state="dim"] { background: transparent; box-shadow: none; }
 [data-testid="listing-touch"] .cmap-says-text { font-size: var(--fs-body); }
 [data-testid="listing-touch"] .cmap-says-why, [data-testid="listing-touch"] .cmap-says-notes { font-size: var(--fs-sm); }
+
+/* The map in an install review and in App settings: an area out of reach is only its name (as in the details sheet), so no tall
+   empty boxes stand beside the lit ones, and a long name wraps instead of being cut ("Other apps' acti…"). */
+.lib-touch .cmap-tiles { align-items: start; }
+.lib-touch .cmap-tile[data-state="dim"]:not([data-revoked]) { background: transparent; box-shadow: none; }
+.lib-touch .cmap-top { align-items: flex-start; }
+.lib-touch .cmap-name { white-space: normal; overflow-wrap: anywhere; }
+
+/* Install from file: Settings has a `.pkg-drop` of its own (settings/packageDrop.css). Once Settings had been open, its dashed
+   frame and centring landed on this dialog too: a box in a box, with the drop area squeezed to its words. */
+.pkg-drop.lib-pkg { align-items: stretch; gap: var(--sp-3); padding: 0; border: 0; text-align: start; }
+
+/* App settings: a section that shows nothing for this app takes no room, so the gaps between sections stay even. */
+[data-app-section]:empty { display: none; }
+
+/* App settings, Technical details: air under the fold's own line and between its lists. Each action is its title, what it does
+   and its id, stacked; whether an agent may run it stands in one column at the right, level with the title. */
+[data-more="actions"] > section, [data-more="actions"] > [data-testid="app-connections"] { padding-top: var(--sp-3); }
+.lib-act { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.lib-act-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.lib-act-t b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lib-act-t .mono { font-size: var(--fs-meta); }
+.lib-act-free { color: var(--warn-ink); }
+.lib-act-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); font-size: var(--fs-meta); }
+/* Its key: a ring that can be seen, as an area out of reach has no fill. The four cells keep their distance from the line above. */
+.lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.lib-touch > .ac-cells { margin-top: var(--sp-3); }
+
+/* The details sheet: the version on a line of its own, then every tag with the same gap, however many there are. */
+.lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
+.lib-tags > [data-tag] { display: inline-flex; }
+/* In the sheet's column a two-line clamp may shrink to nothing: the engine's size and why it can't be used were not to be seen. */
+[role="dialog"] .lib-sum { display: block; flex: none; }
+[data-testid="theme-detail"] .tp-pair { margin-top: var(--sp-15); }
+/* Apps people here share that are not added yet, over the rest. */
+.lib-shared { display: flex; flex-direction: column; gap: var(--sp-25); }
+.lib-shared + .lib-shared { margin-top: var(--sp-6); }
+.lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The
+   awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
+.lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
+.lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
+/* The name and who made it share the first line; a long name gives way last. */
+.lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
+.lib-grid.is-list .lib-open { width: auto; max-width: 100%; }
+.lib-grid.is-list .lib-card > span:not(.lib-aw) { display: none; }
+.lib-grid.is-list .lib-card:not(.sel) { box-shadow: inset 0 -1px 0 var(--hair-0); }
+.lib-grid.is-list .lib-card:not(.sel):has(.lib-open:hover) { background: var(--hover); }
+.lib-grid.is-list .lib-open::after { border-radius: var(--r-md); }
+.lib-grid.is-list .lib-open-t { -webkit-line-clamp: 1; line-clamp: 1; }
+.lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
+/* Under the name, past the icon (28px) and the gap after it. */
+.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */

@@ -41,7 +41,7 @@ try {
   await card.waitFor();
   const text = await card.textContent();
   assert.match(text, /Start the linear tool/);
-  assert.match(text, /On this Mac/);
+  assert.match(text, /On this computer/);
   assert.match(text, /Stop it in Settings/);
   assert.doesNotMatch(text, /MCP/, 'no codename words');
   assert.equal((await page.locator('.ac-preview').textContent()).trim(), 'npx -y linear-mcp@1.0.0', 'the exact command is shown');

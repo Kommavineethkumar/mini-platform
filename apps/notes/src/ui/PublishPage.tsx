@@ -1,7 +1,7 @@
 // The one question between a note and its organisation (orgPage.ts, D93): who will read it, and, once it is published,
 // whether the page still says what the note says, with Take down beside it.
 import { mini } from "@mini/sdk";
-import { Button, Dialog, ago } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Spinner, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { pageView, publishNote, readPageRecord, takeDownNote, textMark, type PageDeps, type PageRecord } from "../orgPage";
 
@@ -48,20 +48,20 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   return (
     <Dialog title={was ? "This note is a page in your organisation" : "Publish to your organisation?"} sub={note.title} width={440} onClose={onClose}
       footer={was ? <>
-        <Button kind={sure ? "danger" : "ghost"} disabled={!!busy} onClick={() => (sure ? void takeDown() : setSure(true))}>{sure ? "Take it down for everyone" : "Take down"}</Button>
+        <Button kind={sure ? "danger" : "ghost"} busy={busy === "takeDown"} disabled={!!busy} onClick={() => (sure ? void takeDown() : setSure(true))}>{sure ? "Take it down for everyone" : "Take down"}</Button>
         <span style={{ flex: 1 }} />
         <Button disabled={!!busy} onClick={() => { void mini.ui.openView(pageView(was.pageId)); onClose(); }}>Open the page</Button>
-        <Button kind="primary" disabled={!!busy || !changed} onClick={() => void publish()}>Publish changes</Button>
+        <Button kind="primary" busy={busy === "publish"} disabled={!!busy || !changed} onClick={() => void publish()}>Publish changes</Button>
       </> : <>
         <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" icon="org" disabled={!!busy || was === undefined || !note.text.trim()} onClick={() => void publish()}>Publish</Button>
+        <Button kind="primary" icon="org" busy={busy === "publish"} disabled={!!busy || was === undefined || !note.text.trim()} onClick={() => void publish()}>Publish</Button>
       </>}>
-      <p style={{ margin: 0 }}>{was
+      <p class="publish-says">{was
         ? changed ? `Published ${ago(was.at)}. The note has changed since; the page has not.` : `Published ${ago(was.at)}. The page says what this note says.`
         : "Everyone in your organisation will be able to read it. Later changes to this note stay here until you publish them."}</p>
       {!was && <p class="muted">Only you or an administrator can change the page or take it down.</p>}
-      {waiting && <p role="status">Waiting for your OK in Requests.</p>}
-      {problem && <p role="alert">{problem}</p>}
+      {waiting && <p class="publish-wait" role="status"><Spinner color="currentColor" /> Waiting for your OK in Requests.</p>}
+      <ErrorNote error={problem} />
     </Dialog>
   );
 }

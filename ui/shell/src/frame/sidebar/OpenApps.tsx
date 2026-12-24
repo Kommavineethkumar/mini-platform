@@ -3,25 +3,30 @@
 // are one line with how many they hold, and a press on the triangle looks inside without leaving the app in front (Arc.tsx). The
 // other layouts sort items by time or group, so there the rows stand alone, above the list. The rows keep the order the apps were
 // opened in; a press shows the app as it was left, Alt- or Shift-press beside the one in front, and a drag carries it to a pane.
+// Above a list, more apps than the window has room for as rows stand side by side as icons, so the list keeps its room; a button on
+// the heading shows their names again, and that choice is kept on this device.
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { AppIcon, Icon, Spinner, useScrollEdges } from "@mini/kit";
+import { AppIcon, gridStep, Icon, Spinner, useScrollEdges } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { canSwitch, closeOpenApp, openRows, wireOpenApps, type OpenRow } from "../../state/openApps";
-import { splitOpen } from "../../state/openAppsModel";
+import { rowsAbove, splitOpen } from "../../state/openAppsModel";
 import { folded, toggleFold } from "../../state/sidebar";
 import { appById, winH } from "../../state/store";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
+import { ARROW_LISTS, focusStop, stopsOf } from "./listStops";
 import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
 import { scrollToShow } from "./useFrontReveal";
 
 /** The section's key in the folded set, and its "More" row's. */
 export const OPEN_SECTION = "openapps";
 const MORE = "openapps:more";
+/** The person asked for the names of many open apps, in the same set. */
+const NAMES = "openapps:names";
 /** Below this window height the rows above a list take less of it. */
 const SHORT = 640;
 /** Above a list the rows leave the room to the list: fewer show before "More" than in the Browser layout, where they are the list. */
@@ -48,6 +53,10 @@ function AppItemRows({ appId, children }: { appId: string; children: ComponentCh
   return <div ref={box} class="sb-appitems mini-scroll-fade">{children}</div>;
 }
 
+/** What an open app is doing, for its name: heard, where the eye has the mark. */
+const states = (r: OpenRow, calls: boolean): string[] => [r.front ? "in front" : r.shown ? "on screen" : "", r.working ? "working" : "", calls ? "needs attention" : ""].filter(Boolean);
+const hint = (r: OpenRow): string => (r.title ? `${r.name}\n${r.title}` : r.name);
+
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
   const create = sidebarCreateLabel(a.manifest);
@@ -59,7 +68,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
   const count = has && !open ? items?.count ?? 0 : 0;
   const label = [
     r.name, !open && r.title, count ? `${count} ${count === 1 ? items?.noun : `${items?.noun}s`}` : "",
-    r.front ? "in front" : r.shown ? "on screen" : "", r.working ? "working" : "", calls ? "needs attention" : "",
+    ...states(r, calls),
   ].filter(Boolean).join(", ");
   return (
     <>
@@ -69,10 +78,10 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} title={r.title ? `${r.name}\n${r.title}` : r.name} {...btn.props}>
+        <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} title={hint(r)} {...btn.props}>
           <AppIcon src={api.iconUrl(r.appId)} size={16} fallback={categoryIcon(a)} />
           <span class="t">{r.name}</span>
-          {!open && r.title && <span class="sb-sub">{r.title}</span>}
+          {!open && r.title && <span class="sb-sub"><span>{r.title}</span></span>}
           <span class="sb-right">
             {r.working && !open ? <Spinner size={10} color="var(--sb-label2)" /> : calls && <span class="sb-dot" aria-hidden="true" />}
             {count > 0 && <span class="sb-meta num">{count}</span>}
@@ -87,6 +96,42 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
       {open && <AppItemRows appId={r.appId}>{items?.body()}</AppItemRows>}
     </>
   );
+}
+
+/** An open app as an icon. Its menu (right click, the menu key) has what a row's buttons do; a middle press closes it, as it does a tab. */
+function Tile({ r, a }: { r: OpenRow; a: ShellApp }) {
+  const btn = useAppButton(a);
+  const calls = !r.front && !r.working && r.calls;
+  return (
+    <div class="sb-item sb-openapp sb-opentile" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-shown={r.shown ? "" : undefined}>
+      <button type="button" class="sb-r" aria-label={[r.name, ...states(r, calls)].join(", ")} aria-pressed={r.front} title={hint(r)} {...btn.props}
+        onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeOpenApp(r.appId); } }}>
+        <AppIcon src={api.iconUrl(r.appId)} size={22} fallback={categoryIcon(a)} />
+        {r.working ? <span class="sb-opentile-mark"><Spinner size={10} color="var(--sb-label2)" /></span> : calls && <span class="sb-opentile-mark"><span class="sb-dot" aria-hidden="true" /></span>}
+      </button>
+      {btn.menu}
+    </div>
+  );
+}
+
+/** The arrows among the icons go by what is beside, above and below; past the first or the last line they go on as in any list. */
+function onTileKey(ev: KeyboardEvent): void {
+  const at = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>(".sb-opentile .sb-r") : null;
+  const box = at?.closest(".sb-opentiles");
+  if (at && box && !ev.defaultPrevented && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.isComposing) {
+    const tiles = [...box.querySelectorAll<HTMLElement>(".sb-r")];
+    const from = tiles.indexOf(at);
+    const to = gridStep(ev.key, from, tiles.length, { rects: tiles.map((t) => t.getBoundingClientRect()), rtl: getComputedStyle(box).direction === "rtl" });
+    if (to !== null && to !== from) { ev.preventDefault(); focusStop(tiles[to]); return; }
+    if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+      const stops = stopsOf(at.closest(".sidebar") ?? document, ARROW_LISTS);
+      const next = ev.key === "ArrowUp" ? stops[stops.indexOf(tiles[0] as HTMLElement) - 1] : stops[stops.indexOf(tiles[tiles.length - 1] as HTMLElement) + 1];
+      ev.preventDefault();
+      focusStop(next);
+      return;
+    }
+  }
+  onListKey(ev);
 }
 
 /** The rows, with the ones left alone longest behind "More" when there are many. `itemsOf` gives an app's items (Browser layout). */
@@ -114,22 +159,34 @@ export function OpenAppsAbove() {
 
 function AboveRows() {
   const open = useOpen(OPEN_SECTION);
+  const names = useOpen(NAMES, false);
   const box = useRef<HTMLElement>(null);
-  const front = openRows.value.find((r) => r.front)?.appId;
-  // The box gives up height to the list and the widgets (openApps.css), so it says how many rows it draws and, once it scrolls, keeps
-  // the app in front in sight.
-  useLayoutEffect(() => { box.current?.style.setProperty("--rows", String(box.current.querySelectorAll(".sb-item").length)); });
-  useScrollEdges(box, openRows.value.length);
+  const rows = openRows.value;
+  const front = rows.find((r) => r.front)?.appId;
+  const many = rows.length > rowsAbove(winH.value);
+  const tiles = many && !names;
+  // The box gives up height to the list and the widgets (openApps.css), so it says how many rows it draws (of icons, how many lines)
+  // and, once it scrolls, keeps the app in front in sight.
+  useLayoutEffect(() => {
+    const items = [...(box.current?.querySelectorAll<HTMLElement>(".sb-item") ?? [])];
+    box.current?.style.setProperty("--rows", String(tiles ? new Set(items.map((el) => el.offsetTop)).size : items.length));
+  });
+  useScrollEdges(box, rows.length);
   useLayoutEffect(() => {
     const el = box.current, row = el?.querySelector(".sb-openapp[data-front]");
     if (!el || !row) return;
     const r = row.getBoundingClientRect(), b = el.getBoundingClientRect();
     el.scrollTop += scrollToShow({ top: r.top, bottom: r.bottom }, { top: b.top, bottom: b.bottom });
-  }, [front, open, winH.value]);
+  }, [front, open, tiles, winH.value]);
+  const way = tiles ? "Show names" : "Show icons only";
   return (
-    <nav ref={box} class="sb-openapps mini-scroll-fade" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" onKeyDown={onListKey}>
-      <SectionHead id={OPEN_SECTION} title="Open apps" count={open ? undefined : openRows.value.length} />
-      {open && <OpenAppRows max={winH.value < SHORT ? 3 : ABOVE} />}
+    <nav ref={box} class="sb-openapps mini-scroll-fade" aria-label="Open apps" data-mini-region="shell.sidebar.openapps" data-mini-region-label="Open apps" data-rest-scope="" onKeyDown={onTileKey}>
+      <SectionHead id={OPEN_SECTION} title="Open apps" count={open && !tiles ? undefined : rows.length}>
+        {open && many && <button type="button" class="sb-ib sb-openways" data-rest="hover" aria-label={way} title={way} onClick={() => toggleFold(`open:${NAMES}`)}><Icon name={tiles ? "list" : "grid"} size={13} /></button>}
+      </SectionHead>
+      {open && (tiles
+        ? <div class="sb-opentiles">{rows.map((r) => { const a = appById.value.get(r.appId); return a && <Tile key={r.appId} r={r} a={a} />; })}</div>
+        : <OpenAppRows max={winH.value < SHORT ? 3 : ABOVE} />)}
     </nav>
   );
 }

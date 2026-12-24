@@ -1,10 +1,11 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Pill, Toggle } from "@mini/kit";
 import { api, type Channel, type ChannelAccount } from "../../api/client";
-import { useAction, useNow } from "../common/hooks";
+import { useAction, useNow, useRowMotion } from "../common/hooks";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
 import { useChannels } from "./useChannels";
+import "../settings/settingsPages.css";
 
 // Nothing here knows a platform: its name, the credentials it needs, how to get them, what it calls an account's id
 // and whether it can run on this computer all come from the host (`Channel`), so a new platform needs no change here.
@@ -36,19 +37,36 @@ const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWr
 export function ChannelsPanel() {
   const load = useChannels();
   const data = load.data;
+  const ready = data?.channels.filter((c) => !waiting(c)) ?? [];
+  const rest = data?.channels.filter(waiting) ?? [];
   if (!data) return load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />;
   return <>
     <SectionHead title="Channels" sub="Talk to Mini’s agent from a chat app. A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini." />
     <ErrorNote error={load.error} />
     {data.channels.length === 0 && <SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No channels are available on this Mini.</div></SettingGroup>}
-    {data.channels.map((channel) => <ChannelCard key={channel.id} channel={channel} reload={load.reload} blocked={!!load.error} />)}
+    {/* A platform that is set up (or holds something) keeps its own card, first. The rest are one card of calm rows, each
+        opening its setup in place, so the page never shows every form at once (docs/dev/SIMPLE_FIRST.md). */}
+    {ready.map((channel) => <ChannelCard key={channel.id} channel={channel} reload={load.reload} blocked={!!load.error} />)}
+    {rest.length > 0 && <SettingGroup id="channels-add" title={ready.length ? "Add another chat app" : "Chat apps"}>
+      {rest.map((channel) => <ChannelCard key={channel.id} channel={channel} reload={load.reload} blocked={!!load.error} />)}
+    </SettingGroup>}
   </>;
 }
+
+/** Whether a channel still holds something: a saved credential, a webhook, an account, or its switch on. */
+const holds = (c: Channel) => c.enabled || (c.credentials.length > 0 && c.hasToken) || !!c.webhook || c.accounts.length > 0;
+/** Drawn as a row under "Chat apps": nothing kept, and either not set up yet or not able to run here. */
+const waiting = (c: Channel) => !holds(c) && (!c.available || !c.hasToken);
+
+/** The one sentence for a platform that cannot run here. The host's reason is a phrase with no full stop. */
+export const unavailableText = (reason: string | undefined): string =>
+  reason === "Needs macOS" ? "Works only on a Mac." : `Not available on this computer${reason ? `: ${reason}` : ""}`;
 
 function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: () => Promise<void>; blocked: boolean }) {
   const act = useAction();
   const [values, setValues] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
+  const [open, setOpen] = useState(false);
   // The code comes once, from the pair call, and is in no later list: it lives here and nowhere else.
   const [pair, setPair] = useState<{ code: string; until: number; seen: string[] }>();
   const now = useNow(1000, !!pair);
@@ -63,6 +81,10 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   useEffect(() => {
     if (pair && (!channel.hasToken || pending.some((a) => !pair.seen.includes(a.id)))) setPair(undefined);
   }, [pair, channel]);
+
+  // An account connected moves from the ones that wait to the ones that are in; one disconnected leaves.
+  const box = useRef<HTMLDivElement>(null);
+  useRowMotion(box, [...pending, ...connected].map((a) => a.id));
 
   const disabled = act.busy || blocked;
   const run = (fn: () => Promise<unknown>) => act.run(async () => { try { await fn(); } finally { await reload(); } });
@@ -101,17 +123,32 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
 
   const usable = channel.available;
   const notice = !usable && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }} role="note">
-    Not available on this computer{channel.unavailableReason ? `: ${channel.unavailableReason}` : ""}
+    {unavailableText(channel.unavailableReason)}
   </div>;
   // A platform can stop being available after it was set up (a permission withdrawn, a portal signed out of).
   // What it still holds can be taken away from here; nothing can be turned on, saved or connected.
-  const kept = channel.enabled || (fields.length > 0 && channel.hasToken) || !!channel.webhook || channel.accounts.length > 0;
-  if (!usable && !kept) return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>{notice}</SettingGroup>;
+  const kept = holds(channel);
+  if (!usable && !kept) return <Setting id={`channel-${channel.id}`} title={channel.name} sub={unavailableText(channel.unavailableReason)} />;
 
   const confirm = asking && (
     <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this computer, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
       onClose={() => setAsking(false)} onConfirm={() => void remove()} />
   );
+
+  if (usable && !channel.hasToken && !kept) {
+    return <div class="chan-add" data-setting={`channel-${channel.id}`}>
+      <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>
+          <span class="tx"><span class="ti">{channel.name}</span><span class="su">{steps.length > 1 ? `Set up in ${steps.length} steps, most of them in ${channel.name}.` : `Needs a ${secret(channel)} from ${channel.name}.`}</span></span>
+          <span class="btn sm chan-open" aria-hidden="true">{open ? "Close" : "Set up"}</span>
+        </summary>
+        <div class="chan-form">
+          {credentialFields}
+          <ErrorNote error={act.error} />
+        </div>
+      </details>
+    </div>;
+  }
 
   if (usable && !channel.hasToken) {
     return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
@@ -130,7 +167,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   const state = STATES[channel.state];
   const left = pair ? pair.until - Math.max(now, Date.now()) : 0;
   const minutes = Math.ceil(left / 60_000);
-  return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+  return <SettingGroup boxRef={box} id={`channel-${channel.id}`} title={channel.name}>
     {notice}
     <Setting id={`channel-${channel.id}-on`} title={channel.bot ? at(channel.bot.handle) : `${channel.name} bot`}
       sub={!usable ? "It can be turned off or removed, not turned on." : channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
@@ -164,7 +201,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       <div class="hint">Expires in {minutes} {minutes === 1 ? "minute" : "minutes"}.</div>
     </div>}
     {pending.map((account) => (
-      <Setting key={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
+      <Setting key={account.id} flipKey={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
         sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.accountLabel} must match the one your bot sent you in the chat.</>}
         control={<div style={side}>
           {usable && <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>}
@@ -172,7 +209,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
         </div>} />
     ))}
     {connected.map((account) => (
-      <Setting key={account.id} title={<>{who(account)} <Pill kind="ok">Connected</Pill></>}
+      <Setting key={account.id} flipKey={account.id} title={<>{who(account)} <Pill kind="ok">Connected</Pill></>}
         sub={<>{identity(channel, account)} · Connected {when(account.since)}</>}
         control={<Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Disconnect</Button>} />
     ))}

@@ -2,12 +2,12 @@
    compresses into a thin seam and the stage takes the room back. The band stays in the document and in the accessibility
    tree: its controls are only made transparent and let the pointer through, so a screen reader still reads every one of
    them, and focus reaching one brings the band back. The window's own buttons stay, in a corner tab. */
-.shell { --cod-seam-h: 8px; --cod-tab-h: 32px; }
+.shell { --cod-seam-h: 8px; }
 
 /* The band: a seam-high box (the strip still drags the window); what it holds is not painted and takes no pointer. */
 .shell[data-chrome="seam"] > .topband { height: var(--cod-seam-h); }
-.shell[data-chrome="seam"] > .topband > :not(.win-caption) { opacity: 0; transition: opacity var(--dur-base) var(--ease); }
-.shell[data-chrome="seam"] > .topband :not(.win-caption, .win-caption *) { pointer-events: none; }
+.shell[data-chrome="seam"] > .topband > * { opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.shell[data-chrome="seam"] > .topband * { pointer-events: none; }
 
 /* The stage takes the band's room (and keeps the resume strip and the docked band below the seam). */
 .shell[data-chrome="seam"] > .main { --band-h: var(--cod-seam-h); top: calc(var(--cod-seam-h) + var(--safe-top)); }
@@ -35,11 +35,7 @@
 .cod-tab-mac { display: none; left: calc(0px - var(--sbw) - var(--safe-left)); width: var(--traffic-w); height: var(--traffic-h); border-radius: 0 0 var(--r-lg) 0; }
 .shell.traffic:is(.rail, .nosb) .cod-tab-mac { display: block; }
 
-/* Windows: the shell draws the caption buttons (WindowCaption.tsx); they stay at full size in a corner tab at the right, where
-   Snap Layouts opens from maximize. */
-.shell[data-chrome="seam"] > .topband > .win-caption { position: absolute; top: 0; right: 0; height: var(--cod-tab-h); background: var(--side);
-  box-shadow: 0 1px 0 var(--hair); border-radius: 0 0 0 var(--r-lg); overflow: hidden; }
-.shell[data-chrome="seam"] > .topband > .win-caption .win-cap { min-height: var(--cod-tab-h); height: var(--cod-tab-h); }
+/* Windows: the shell draws the window buttons outside the band (WindowCaption.tsx); windowCaption.css puts them on a corner tab here. */
 
 /* Reduced motion: the band does not slide or fade; it is a seam at once and back at once. */
 :root[data-motion="reduced"] .cod-grip { animation: none; }
@@ -53,5 +49,5 @@
   .cod-grip { background: ButtonFace; outline: 1px solid ButtonText; }
   .cod-grip i { background: ButtonText; }
   .cod-grip:is(:hover, :focus-visible) i { background: Highlight; }
-  .cod-tab, .shell[data-chrome="seam"] > .topband > .win-caption { background: Canvas; box-shadow: 0 0 0 1px CanvasText; }
+  .cod-tab, :root:has(.shell[data-chrome="seam"]) .win-caption { background: Canvas; box-shadow: 0 0 0 1px CanvasText; }
 }

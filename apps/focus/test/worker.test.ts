@@ -25,6 +25,45 @@ describe("focus sessions",()=>{
  it("says on its island line when the timer pauses and resumes, in words Mini can follow",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:25},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 25m left"});vi.advanceTimersByTime(5*60000);await worker["focus.session.pause.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · paused"});await worker["focus.session.resume.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 20m left"});}finally{vi.useRealTimers();}});
 });
 
+describe("more time for a block", () => {
+  it("counts the added minutes when the block ends, and asks to be woken at the new end", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = fake();
+      await worker["focus.session.start.v1"]({ minutes: 15 }, c);
+      await worker["focus.session.extend.v1"]({ minutes: 5 }, c);
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "active", remainingSeconds: 300 });
+      vi.advanceTimersByTime(5 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "idle", todayCount: 1, lastDigest: { plannedMin: 20, focusedMin: 20 } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses with no block on, a number it cannot use, a block that would be too long, and a timer that changed", async () => {
+    const c = fake();
+    await expect(worker["focus.session.extend.v1"]({}, c)).rejects.toThrow("No active focus block");
+    await worker["focus.session.start.v1"]({ minutes: 178 }, c);
+    for (const minutes of [0, 2.5, 61, "5"]) await expect(worker["focus.session.extend.v1"]({ minutes }, c)).rejects.toThrow("Minutes must be between 1 and 60.");
+    await expect(worker["focus.session.extend.v1"]({}, c)).rejects.toMatchObject({ code: "conflict", message: "A focus block can be at most 180 minutes long." });
+    await expect(worker["focus.session.extend.v1"]({ minutes: 1, expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+    await expect(worker["focus.session.extend.v1"]({ minutes: 1, expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+  });
+});
+
+it("renames only the block that is on, with the way back", async () => {
+  const c = fake(), rename = worker["focus.session.rename.v1"];
+  await expect(rename({ title: "Spec" }, c)).rejects.toThrow("No active focus block");
+  await worker["focus.session.start.v1"]({ title: "Deep block", linkedTaskId: "t1" }, c);
+  await expect(rename({}, c)).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(rename({ title: "Spec", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+  await expect(rename({ title: "Spec", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+  const done = await rename({ title: " Spec\nfor Ana " }, c) as { undo: { action: string; input: Record<string, unknown>; title: string } };
+  expect(c.store.get("focus.session")).toMatchObject({ title: "Spec for Ana", linkedTaskId: "t1", status: "active" });
+  expect(done.undo).toMatchObject({ action: "focus.session.rename.v1", title: "Name it “Deep block” again" });
+  await rename(done.undo.input, c);
+  expect(c.store.get("focus.session")).toMatchObject({ title: "Deep block" });
+});
+
 it("claims an idle Focus session once across concurrent worker callers", async () => {
   const c = fake();
   const start = worker["focus.session.start.v1"];
@@ -106,4 +145,47 @@ it("does not overwrite newer presets or fall back to an unguarded write", async 
   await expect(save({ presets: [], expectedPresets: [], expectedWorkspace: "local:one" }, c)).rejects.toMatchObject({ code: "conflict" });
   await expect(save({ presets: [], expectedPresets: original, expectedWorkspace: "local:one" }, c)).rejects.toThrow(/Update Mini/);
   expect(c.store.get("focus.presets")).toEqual(original);
+});
+
+describe("another end for a block, before a meeting", () => {
+  it("ends a running block sooner, keeps the minutes really focused, and moves its alarm", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-03T10:17:40Z") });
+    try {
+      const c = fake(), alarms: Record<string, unknown>[] = [], cap = c.cap.bind(c);
+      c.cap = (async (id: string, op: string, args: Record<string, unknown>) => { if (id === "schedule" && op === "set") alarms.push(args); return id === "schedule" ? {} : cap(id, op, args); }) as typeof c.cap;
+      const started = await worker["focus.session.start.v1"]({ title: "Spec", minutes: 50 }, c) as { session: { startedAt: string; endsAt: string; status: string } };
+      vi.advanceTimersByTime(12 * 60_000);
+      const { startedAt, endsAt, status } = started.session;
+      const r = await worker["focus.session.extend.v1"]({ endsAt: "2026-06-03T10:55:00Z", expectedTimer: { startedAt, endsAt, status }, expectedWorkspace: "local:one" }, c) as { undo: { action: string; input: Record<string, unknown>; title: string } };
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "active", remainingSeconds: 25 * 60 + 20, session: { startedAt, endsAt: "2026-06-03T10:55:00.000Z", durationMin: 37 } });
+      expect(alarms.at(-1)).toMatchObject({ every: 26, input: { startedAt, endsAt: "2026-06-03T10:55:00.000Z" } });
+      expect(r.undo).toMatchObject({ action: "focus.session.extend.v1", title: "End “Spec” when it would have ended before", input: { endsAt } });
+      // The way back, then the same end again.
+      await worker["focus.session.extend.v1"](r.undo.input, c);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ session: { endsAt, durationMin: 50 } });
+      await worker["focus.session.extend.v1"]({ endsAt: "2026-06-03T10:55:00Z" }, c);
+      vi.advanceTimersByTime(26 * 60_000);
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "idle", lastDigest: { plannedMin: 37, focusedMin: 37 } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("refuses a time that is no time, too near, too far, both ways at once, while paused, and for a timer that changed", async () => {
+    vi.useFakeTimers({ now: new Date("2026-06-03T10:00:00Z") });
+    try {
+      const c = fake(), end = worker["focus.session.extend.v1"];
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z" }, c)).rejects.toThrow("No active focus block");
+      await worker["focus.session.start.v1"]({ minutes: 50 }, c);
+      await expect(end({ endsAt: "tomorrow" }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: 12 }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", minutes: 5 }, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(end({ endsAt: "2026-06-03T10:00:30Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T09:00:00Z" }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T13:30:00Z" }, c)).rejects.toThrow("at most 180 minutes long");
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedTimer: { startedAt: "x" } }, c)).rejects.toMatchObject({ code: "conflict" });
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z", expectedWorkspace: "local:two" }, c)).rejects.toThrow("Workspace changed; reopen Focus.");
+      await worker["focus.session.pause.v1"]({}, c);
+      await expect(end({ endsAt: "2026-06-03T10:20:00Z" }, c)).rejects.toThrow("Resume the block first, then choose when it ends.");
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "paused", session: { durationMin: 50 } });
+    } finally { vi.useRealTimers(); }
+  });
 });

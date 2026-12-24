@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { randomUUID } from "node:crypto";
 import { ollamaSdk } from "./ollama.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

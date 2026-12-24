@@ -1,11 +1,19 @@
 // Turns a person's sentence (and optionally a link) into a Mini theme pack, using their own model.
 // Pure: no DOM. The model is reached through HostModel; a page is fetched through an injected function.
 import type { HostModel } from "./app/model";
+import { askFailed, askModel, jsonIn, modelRefusal } from "./modelAsk";
+import { base64Of, png } from "./draw/png";
+import { THEME_METHOD } from "./draw/skills";
+import { themeSheet } from "./draw/themeArt";
+import { hueOf } from "./draw/tones";
 
 export const THEME_TOKENS = ["ground", "raised", "field", "wash", "hair", "ink", "muted", "faint", "accent", "on-accent"] as const;
 export type ThemeToken = typeof THEME_TOKENS[number];
-export type ThemeTokens = Record<ThemeToken, string>; // "#rrggbb"
-export interface MadeTheme { name: string; radius: number; light: ThemeTokens; dark: ThemeTokens; }
+/** "#rrggbb" each. `side`, the bar at the side, is a blend of the ground when the theme says nothing of its own. */
+export type ThemeTokens = Record<ThemeToken, string> & { side?: string };
+/** The slow light behind Mini's welcome screen, in the words a theme pack takes (ui/shell/src/state/backdrop.ts). */
+export interface MadeBackdrop { particles?: string; light?: string; glow?: number; grain?: number; density?: number; colors?: { light?: { glow: string }; dark?: { glow: string } } }
+export interface MadeTheme { name: string; radius: number; light: ThemeTokens; dark: ThemeTokens; backdrop?: MadeBackdrop }
 export type MakeResult = { ok: true; theme: MadeTheme; from?: "words" | "site" | "file" } | { ok: false; error: string };
 export interface MakeDeps { model: HostModel; fetchPage?: (url: string) => Promise<string>; }
 
@@ -24,15 +32,15 @@ function hexOf(v: unknown): string | null {
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
   return `#${h}`;
 }
-const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+const channels = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 const toHex = (c: Rgb): string => "#" + c.map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("");
 function mix(a: string, b: string, t: number): string {
-  const x = rgb(a);
-  const y = rgb(b);
+  const x = channels(a);
+  const y = channels(b);
   return toHex([0, 1, 2].map((i) => x[i]! + (y[i]! - x[i]!) * t) as Rgb);
 }
 function luminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((n) => {
+  const [r, g, b] = channels(hex).map((n) => {
     const s = n / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   }) as Rgb;
@@ -45,6 +53,7 @@ function contrast(a: string, b: string): number {
 }
 const bestOf = (on: string[]): string => {
   const worst = (c: string) => Math.min(...on.map((o) => contrast(c, o)));
+  // style-ok: the two inks a made theme can put on its accent, written into the pack as data
   return worst("#000000") >= worst("#ffffff") ? "#000000" : "#ffffff";
 };
 
@@ -69,10 +78,25 @@ function readTokens(raw: unknown): ThemeTokens | null {
   const muted = hexOf(r.muted) ?? mix(ink, ground, 0.25);
   const faint = hexOf(r.faint) ?? mix(muted, ground, 0.2);
   const onAccent = hexOf(r["on-accent"]) ?? bestOf([accent]);
-  return { ground, raised, field, wash, hair, ink, muted, faint, accent, "on-accent": onAccent };
+  const side = hexOf(r.side);
+  const t: ThemeTokens = { ground, raised, field, wash, hair, ink, muted, faint, accent, "on-accent": onAccent };
+  return side && side !== derivedSurfaces(t).side ? { ...t, side } : t;
 }
 
-function readTheme(raw: unknown): MadeTheme | null {
+const BACKDROP_WORDS = { particles: ["dust", "embers", "snow", "stars", "none"], light: ["top-left", "top-right", "bottom-left", "bottom-right", "center"] } as const;
+function readBackdrop(raw: unknown): MadeBackdrop | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: MadeBackdrop = {};
+  for (const k of ["particles", "light"] as const) if ((BACKDROP_WORDS[k] as readonly unknown[]).includes(r[k])) out[k] = r[k] as string;
+  for (const k of ["glow", "grain", "density"] as const) { const v = r[k]; if (typeof v === "number" && Number.isFinite(v)) out[k] = Math.max(0, Math.min(1, v)); }
+  const c = (r.colors && typeof r.colors === "object" ? r.colors : {}) as Record<string, { glow?: unknown } | undefined>;
+  const light = hexOf(c.light?.glow), dark = hexOf(c.dark?.glow);
+  if (light || dark) out.colors = { ...(light ? { light: { glow: light } } : {}), ...(dark ? { dark: { glow: dark } } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function readTheme(raw: unknown): MadeTheme | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const light = readTokens(r.light);
@@ -80,20 +104,11 @@ function readTheme(raw: unknown): MadeTheme | null {
   if (!light || !dark) return null;
   const name = typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 40) : "My theme";
   const radius = typeof r.radius === "number" && Number.isFinite(r.radius) ? Math.max(0, Math.min(2, r.radius)) : 1;
-  return { name, radius, light, dark };
+  const backdrop = readBackdrop(r.backdrop);
+  return { name, radius, light, dark, ...(backdrop ? { backdrop } : {}) };
 }
 
-function parseReply(text: string): MadeTheme | null {
-  const clean = text.replace(/```[a-z]*\s*/gi, "").replace(/```/g, "");
-  const start = clean.indexOf("{");
-  const end = clean.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    return readTheme(JSON.parse(clean.slice(start, end + 1)));
-  } catch {
-    return null;
-  }
-}
+const parseReply = (text: string): MadeTheme | null => readTheme(jsonIn(text));
 
 // ---------------------------------------------------------------- readability
 const SURFACES = ["ground", "raised", "field", "wash"] as const;
@@ -118,6 +133,24 @@ export function themeProblems(t: MadeTheme): string[] {
   return [...modeProblems(t.light, "light"), ...modeProblems(t.dark, "dark")];
 }
 
+const chroma = (hex: string): number => { const c = channels(hex); return Math.max(...c) - Math.min(...c); };
+const PLAIN_ASK = /\b(?:gr[ae]y|black|white|mono\w*|neutral|plain|minimal\w*|no colou?r)\b/i;
+/**
+ * What makes a theme weak though it reads well, in sentences for the model: the look a person would call bland or broken. These are
+ * worth one more try, never a refusal.
+ */
+export function themeFaults(t: MadeTheme, ask = ""): string[] {
+  const out: string[] = [];
+  for (const mode of ["light", "dark"] as const) {
+    const m = t[mode];
+    if (contrast(m.raised, m.ground) < 1.02 && contrast(m.hair, m.raised) < 1.12) out.push(`In the ${mode} look, cards do not lift off the page: move raised a visible step from ground.`);
+  }
+  if (!PLAIN_ASK.test(ask) && [t.light, t.dark].every((m) => chroma(m.ground) < 3 && chroma(m.raised) < 3)) out.push("Every surface is plain grey, so only the buttons carry the mood. Tint ground, raised, field and side with the hue of the material.");
+  const a = hueOf(t.light.accent), b = hueOf(t.dark.accent);
+  if (a !== null && b !== null && Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) > 55) out.push("The light and the dark accent are two different colours. Keep one, lighter in the dark look.");
+  return out;
+}
+
 function nudge(from: string, on: string[], min: number, target?: string): string {
   const to = target ?? bestOf(on);
   for (let i = 0; i <= 20; i++) {
@@ -129,7 +162,7 @@ function nudge(from: string, on: string[], min: number, target?: string): string
 
 /** The surfaces Mini derives from a pack when they are not given (same blends as the shell's readPalette). */
 function derivedSurfaces(t: ThemeTokens): { raised2: string; desk: string; side: string } {
-  return { raised2: mix(t.raised, t.ink, 0.03), desk: mix(t.ground, t.ink, 0.08), side: mix(t.ground, t.ink, 0.04) };
+  return { raised2: mix(t.raised, t.ink, 0.03), desk: mix(t.ground, t.ink, 0.08), side: t.side ?? mix(t.ground, t.ink, 0.04) };
 }
 
 /** Mini's softened ink; it has to stay readable on every surface too. */
@@ -183,6 +216,7 @@ export function toPackFile(t: MadeTheme): { kind: "pack"; theme: Record<string, 
       name: t.name,
       material: "solid",
       radius: t.radius,
+      ...(t.backdrop ? { backdrop: t.backdrop } : {}),
       tokens: { light: packTokens(t.light), dark: packTokens(t.dark) },
     },
   };
@@ -192,9 +226,9 @@ export function fromPackFile(raw: unknown): MadeTheme | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as { kind?: unknown; theme?: unknown };
   if (r.kind !== "pack" || !r.theme || typeof r.theme !== "object") return null;
-  const th = r.theme as { name?: unknown; radius?: unknown; tokens?: { light?: unknown; dark?: unknown } };
+  const th = r.theme as { name?: unknown; radius?: unknown; backdrop?: unknown; tokens?: { light?: unknown; dark?: unknown } };
   if (!th.tokens || typeof th.tokens !== "object") return null;
-  return readTheme({ name: th.name, radius: th.radius, light: th.tokens.light, dark: th.tokens.dark });
+  return readTheme({ name: th.name, radius: th.radius, backdrop: th.backdrop, light: th.tokens.light, dark: th.tokens.dark });
 }
 
 // ---------------------------------------------------------------- the page
@@ -222,38 +256,45 @@ function pageHints(html: string): string {
 }
 
 // ---------------------------------------------------------------- the model
-const SYSTEM = [
-  "You design colour themes for an app called Mini. Reply with ONLY one JSON object, no words around it:",
-  '{"name": string (1 to 3 words), "radius": number from 0 (sharp corners) to 2 (very round), "light": {tokens}, "dark": {tokens}}',
-  `Each tokens object has exactly these keys, all "#rrggbb": ${THEME_TOKENS.join(", ")}.`,
-  "ground = page background; raised = cards on it; field = inputs; wash = soft hover fill; hair = thin lines;",
-  "ink = main text; muted = softer text; faint = faintest text; accent = buttons and links; on-accent = text on the accent.",
-  "Rules: ink, muted and faint must be easy to read on ground, raised and field (contrast at least 4.5 to 1).",
-  "on-accent must be easy to read on accent (4.5 to 1). accent must stand out from ground and raised (3 to 1).",
-  "light must be a light theme (pale ground, dark ink); dark must be a dark theme (deep ground, pale ink). Both should feel like one theme.",
-].join("\n");
+const SYSTEM = `You design colour themes for Mini, a desktop app platform.
 
-async function ask1(model: HostModel, user: string): Promise<string> {
-  let text = "";
-  const stream = model.complete(
-    [{ role: "system", content: SYSTEM }, { role: "user", content: user }] as never,
-    { maxTokens: 1500, signal: new AbortController().signal, temperature: 0.7, thinking: "off" } as never,
-  );
-  for await (const ch of stream) {
-    if (ch.type === "text") text += ch.text;
-    else if (ch.type === "error") throw new Error(ch.error?.message ?? ch.message ?? "The model could not answer.");
+${THEME_METHOD}
+
+HOW TO ANSWER
+Reply with ONLY one JSON object, no words around it:
+{"name": string (1 to 3 words), "radius": number from 0 (sharp corners) to 2 (very round), "light": {tokens}, "dark": {tokens}, "backdrop": {...}}
+Each tokens object has exactly these keys, all "#rrggbb": ${THEME_TOKENS.join(", ")}, side.
+ground = page background; raised = cards on it; field = inputs; wash = soft hover fill; hair = thin lines; side = the bar at the side;
+ink = main text; muted = softer text; faint = faintest text; accent = buttons and links; on-accent = text on the accent.
+backdrop: {"particles": ${BACKDROP_WORDS.particles.join("|")}, "light": ${BACKDROP_WORDS.light.join("|")}, "glow": 0 to 1, "grain": 0 to 1, "colors": {"light": {"glow": "#rrggbb"}, "dark": {"glow": "#rrggbb"}}}
+Rules Mini holds you to: ink, muted and faint reach 4.5 to 1 on ground, raised, field, wash and side; on-accent reaches 4.5 to 1 on accent; accent reaches 3 to 1 on ground and raised.
+light is a light theme (pale ground, dark ink); dark is a dark theme (deep ground, pale ink).`;
+
+/** Every colour of one mode, with the side bar's, for its picture. */
+export const paintedOf = (t: ThemeTokens): Record<string, string> => ({ ...t, side: derivedSurfaces(t).side });
+const LOOK = `This is your theme on a small Mini window: light on the left, dark on the right. Look at it with the questions under "Look, then fix". If you would live with it for a year, answer with the one line @@OK. If not, fix the worst thing and answer with the whole JSON object again.`;
+
+/** Shows the model its theme as a picture, once. Gives the theme it drew after seeing it when that one is sound, else the one it had. */
+async function lookAgain(model: HostModel, asked: string, theme: MadeTheme, ask: string): Promise<MadeTheme> {
+  try {
+    const data = base64Of(png(themeSheet(paintedOf(theme.light), paintedOf(theme.dark), theme.radius)));
+    let text = "";
+    const messages = [{ role: "system", content: SYSTEM }, { role: "user", content: asked }, { role: "assistant", content: JSON.stringify(theme) }, { role: "user", content: [{ type: "image", mediaType: "image/png", data }, { type: "text", text: LOOK }] }];
+    for await (const c of model.complete(messages as never, { maxTokens: 1800, temperature: 0.7, thinking: "off", signal: new AbortController().signal })) if (c.type === "text") text += c.text; else if (c.type === "error") return theme;
+    const next = parseReply(text);
+    return next && !themeProblems(next).length && themeFaults(next, ask).length <= themeFaults(theme, ask).length ? next : theme;
+  } catch {
+    return theme; // a model that cannot take pictures: the theme was checked and stands
   }
-  return text;
 }
 
-const ACCESS = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+const ask1 = (model: HostModel, user: string): Promise<string> => askModel(model, SYSTEM, user, { maxTokens: 1800 });
 
 export async function makeTheme(deps: MakeDeps, ask: string, previous?: MadeTheme): Promise<MakeResult> {
   const words = ask.trim();
   if (!words) return { ok: false, error: "Tell me what the theme should feel like." };
-  const status = await deps.model.catalog().catch(() => ({ access: "none" as const }));
-  if (status.access === "none") return { ok: false, error: "Your model is not set up yet." };
-  if (status.access === "denied") return { ok: false, error: "Mini is not allowed to use your model yet. Allow it in permissions, then try again." };
+  const no = await modelRefusal(deps.model);
+  if (no) return { ok: false, error: no };
 
   const link = findLink(words);
   let from: "words" | "site" = "words";
@@ -283,7 +324,7 @@ export async function makeTheme(deps: MakeDeps, ask: string, previous?: MadeThem
 
   try {
     let theme = parseReply(await ask1(deps.model, base));
-    let problems = theme ? themeProblems(theme) : ["The reply was not a theme in the right shape."];
+    let problems = theme ? [...themeProblems(theme), ...themeFaults(theme, sentence)] : ["The reply was not a theme in the right shape."];
     if (!theme || problems.length) {
       const again = `${base}\n\nYour last answer had problems. Fix them and reply with only the JSON object:\n- ${problems.join("\n- ")}`;
       const second = parseReply(await ask1(deps.model, again));
@@ -292,12 +333,10 @@ export async function makeTheme(deps: MakeDeps, ask: string, previous?: MadeThem
     }
     if (!theme) return { ok: false, error: "I could not make a theme from that. Try describing it in a few other words." };
     if (problems.length) theme = autoFix(theme);
+    else theme = await lookAgain(deps.model, base, theme, sentence);
     return { ok: true, theme, from };
   } catch (e) {
-    const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && ACCESS.has(code)) return { ok: false, error: "Mini is not allowed to use your model yet. Allow it in permissions, then try again." };
-    const msg = (e as Error | null)?.message?.trim();
-    return { ok: false, error: msg ? `Your model could not answer: ${msg}` : "Your model could not answer. Try again in a moment." };
+    return { ok: false, error: askFailed(e) };
   }
 }
 

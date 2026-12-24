@@ -187,7 +187,8 @@ export type MeteredIterator = AsyncIterator<ModelChunk> & { abandon(reason: Aban
 const PROMPT_OVERHEAD_TOKENS = 1024;
 function utf8Bytes(text: string): number { return new TextEncoder().encode(text).length; }
 export function costLabel(cost?: Cost, limit?: number): string {
-  return `$${(cost?.usd ?? 0).toFixed(4)} / ${limit === undefined ? "unlimited" : `$${limit.toFixed(2)}`}${cost?.unpriced ? " · estimated price" : ""}`;
+  const usd = cost?.usd ?? 0;
+  return `$${usd.toFixed(usd > 0 ? 4 : 2)}${limit === undefined ? "" : ` of $${limit.toFixed(2)}`}${cost?.unpriced ? " · estimated price" : ""}`;
 }
 
 /** A price in cents from a cent up; below a cent it says so rather than printing a figure that rounds to nothing. */

@@ -13,7 +13,7 @@ import { commandRisky } from "../../state/sayIt";
 // ---------------------------------------------------------------- the selection as an attachment (SRC-16)
 
 /** What was selected when the bar opened, and where. */
-export interface BarSelection { text: string; from: string }
+export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean }
 
 /** The longest selection the bar takes along: the same limit the SDK's selection report has (CONTRACT § 5). */
 export const SELECTION_MAX = 4000;

@@ -3,9 +3,9 @@
 import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Chip, EmptyPanel, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
+import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
-import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
+import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -309,26 +309,36 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
 
 // ---------------------------------------------------------------- actions
 
+/** A list this long gets a search field over it. */
+const FIND_FROM = 9;
+
 export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
+  const [query, setQuery] = useState("");
+  // What was looked for in one app says nothing about the next.
+  useEffect(() => setQuery(""), [app?.id]);
   if (!app) return null;
   // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
   const { all } = ctl.layout;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
   return (
     <div class="actions">
+      {all.length >= FIND_FROM && <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />}
+      {words.length > 0 && <p class={found.length ? "sr-only" : "muted act-none"} role="status">{found.length ? plural(found.length, "action") : "No actions match."}</p>}
       <ul class="act-list">
-        {all.map((a) => {
+        {found.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
             <li key={a.id} class="act-row">
+              <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
+              {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="star" size={13} />
               </button>
-              <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
-              {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
-                <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={isZeroInput(a) ? "play" : "edit"} size={12} />{isZeroInput(a) ? "Run" : "Run…"}
+                <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={runsAtOnce(a) ? "play" : "edit"} size={12} />{runsAtOnce(a) ? "Run" : "Run…"}
               </button>
             </li>
           );

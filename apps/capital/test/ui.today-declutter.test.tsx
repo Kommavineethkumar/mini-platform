@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Today keeps one short form and one action per row at rest; every moved field and action stays one press away.
+import { formatShortcut } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,12 +17,14 @@ const noop = () => {};
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string } = {}) =>
-  <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} intention="" setIntention={noop}
+  <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
     expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={categories[0]} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
 const sections = () => [...host.querySelectorAll("section")];
+// By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
+const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
 
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
@@ -37,7 +40,7 @@ describe("Capital Today, decluttered", () => {
     // The visible form is Intention, Start time, More options, Plan hour.
     expect(disc.contains(plan.querySelector("#intention"))).toBe(false);
     expect(labelled(plan, "Intention")?.textContent).toBe("Intention");
-    expect(plan.querySelector("#intention")?.getAttribute("title")).toBe("Shortcut: Ctrl/⌘+Shift+K");
+    expect(plan.querySelector("#intention")?.getAttribute("title")).toBe(`Shortcut: ${formatShortcut("Mod+Shift+K")}`);
     expect(plan.querySelector("#intention")?.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+K Meta+Shift+K");
     const summary = disc.querySelector("summary");
     expect(summary?.textContent).toBe("More options");
@@ -68,10 +71,10 @@ describe("Capital Today, decluttered", () => {
     const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
     if (!reminders) throw new Error("Expected the reminders checkbox");
     await act(() => { reminders.click(); });
-    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1);
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("An hour has ended");
+    expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
+    expect(host.querySelector('p[role="status"]')?.textContent).toContain("An hour has ended");
     await act(async () => { button("Start Focus timer")?.click(); });
-    const notes = host.querySelectorAll('[role="status"]');
+    const notes = host.querySelectorAll('p[role="status"]');
     expect(notes).toHaveLength(1);
     expect(notes[0].textContent).toBe("Focus start cancelled.");
   });
@@ -90,8 +93,8 @@ describe("Capital Today, decluttered", () => {
     expect(button("Plan hour")?.classList.contains("primary")).toBe(false);
     expect(button("Save close-out")?.classList.contains("primary")).toBe(true);
     expect(host.querySelectorAll("button.primary")).toHaveLength(1);
-    const close = sections()[2];
-    expect(close.querySelector("h2")?.textContent).toBe("Close out");
+    const close = closeOut();
+    if (!close) throw new Error("Expected the close-out section");
     const disc = close.querySelector<HTMLDetailsElement>("details.set-disc");
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
@@ -102,12 +105,12 @@ describe("Capital Today, decluttered", () => {
   it("opens the close-out fold by itself when Energy is not Medium", async () => {
     await act(() => render(view({ energy: "High", hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
     await act(() => { button("Close out")?.click(); });
-    expect(sections()[2].querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
+    expect(closeOut()?.querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
   });
 
   it("names an hour's status in plain words", async () => {
     await act(() => render(view({ hours: [
-      { id: "h1", date: day(), startTime: "10:00", intention: "Done", category: "Learning", status: "completed" },
+      { id: "h1", date: day(), startTime: "08:00", intention: "Done", category: "Learning", status: "completed" },
       { id: "h2", date: day(), startTime: "09:00", intention: "Next", category: "Learning", status: "planned" },
     ] }), host));
     const rows = [...host.querySelectorAll("article p")].map(p => p.textContent);

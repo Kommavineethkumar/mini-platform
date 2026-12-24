@@ -13,12 +13,14 @@ const mock = vi.hoisted(() => ({
   totp: vi.fn(),
   listStatus: vi.fn(),
   setTitle: vi.fn(),
+  send: vi.fn(),
   handlers: {} as Record<string, (value?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
   on: (name: string, cb: (value?: unknown) => void) => { mock.handlers[name] = cb; return () => {}; },
   ui: { setTitle: (...args: unknown[]) => mock.setTitle(...args) },
+  intents: { send: (...args: unknown[]) => mock.send(...args) },
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
     create: (...args: unknown[]) => mock.create(...args),
@@ -90,7 +92,7 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
   await flush();
   expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "Work", site: "https://example.com", username: "ava", password: "S3cure!", totpSecret: "JBSWY3DP" });
   expect(host.textContent).toContain("Work");
-  expect(host.textContent).toContain("ITEM DETAILS");
+  expect(host.querySelector(".detail")?.getAttribute("aria-label")).toBe("Item details: Work");
   expect(host.textContent).toContain("2FA");
 });
 
@@ -194,6 +196,8 @@ it("requires inline delete confirmation and removes the item after confirmation"
   expect(mock.remove).not.toHaveBeenCalled();
   await act(async () => button("Delete")!.click());
   await act(async () => button("Confirm delete")!.click()); await flush();
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(async () => press("Delete now")); await flush();
   expect(mock.remove).toHaveBeenCalledWith("v1");
   expect(host.textContent).toContain("Your vault is ready for its first item");
 });
@@ -215,13 +219,89 @@ it("retires a canceled delete, requests one confirmed deletion, and keeps a late
   expect(mock.remove).not.toHaveBeenCalled();
   await act(() => press("Delete"));
   await act(() => { const confirm = button("Confirm delete") as HTMLButtonElement; confirm.click(); confirm.click(); });
+  await act(() => press("Delete now"));
   expect(mock.remove.mock.calls).toEqual([["v1"]]);
-  await act(() => select(1));
+  await act(() => select(0));
   await act(() => press("Delete"));
   await act(() => finish()); await flush();
   expect(host.querySelector(".detail h3")?.textContent).toBe("Second fixture note");
   expect(button("Confirm delete")).toBeDefined();
   expect(host.querySelectorAll(".item")).toHaveLength(1);
+});
+
+const confirmDelete = async (index = 0) => {
+  await act(async () => found("row", host.querySelectorAll<HTMLButtonElement>(".item")[index]).click());
+  await act(async () => press("Delete"));
+  await act(async () => press("Confirm delete")); await flush();
+};
+const heldLine = () => host.querySelector(".held-delete")?.textContent ?? "";
+const names = () => [...host.querySelectorAll(".item strong")].map(el => el.textContent);
+const three = () => ["Bank", "Mail", "Shop"].map((name, i) => ({ id: `v${i + 1}`, name, kind: "login", site: "example.com", hasTotp: false }));
+
+it("keeps a deleted item when Undo is pressed: Mini is never asked to delete it, and it is open again", async () => {
+  vi.useFakeTimers();
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(1);
+  expect(names()).toEqual(["Bank", "Shop"]);
+  expect(heldLine()).toContain("Mail is about to be deleted");
+  await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+  await act(async () => press("Undo"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Mail");
+  expect(heldLine()).toBe("");
+});
+
+it("deletes it after ten seconds, not while the pointer is on Undo, and a second delete does not wait for the first", async () => {
+  vi.useFakeTimers();
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => { found("line", host.querySelector(".held-delete")).dispatchEvent(new Event("focusin", { bubbles: true })); await vi.advanceTimersByTimeAsync(30_000); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await act(async () => { found("line", host.querySelector(".held-delete")).dispatchEvent(new Event("focusout", { bubbles: true })); await vi.advanceTimersByTimeAsync(9_900); });
+  expect(mock.remove).not.toHaveBeenCalled();
+  await confirmDelete(0);
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  expect(heldLine()).toContain("Mail");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(mock.remove.mock.calls).toEqual([["v1"], ["v2"]]);
+  expect(names()).toEqual(["Shop"]);
+});
+
+it("keeps an item with Ctrl+Z, but leaves Ctrl+Z to the text while a person types", async () => {
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  const z = (target: Element) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })); });
+  await z(found("search", host.querySelector('input[type="search"]')));
+  expect(names()).toEqual(["Mail", "Shop"]);
+  await z(document.body);
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+});
+
+it("deletes at once when Vault is left, so nothing a person deleted stays because they looked away", async () => {
+  mock.items = three();
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => mock.handlers.visibility?.(false)); await flush();
+  expect(mock.remove.mock.calls).toEqual([["v1"]]);
+  // The list is read again on the way back, and an answer from before the delete does not show it again.
+  await act(async () => mock.handlers.visibility?.(true)); await flush();
+  expect(names()).toEqual(["Mail", "Shop"]);
+});
+
+it("brings an item back and says so when Mini could not delete it", async () => {
+  mock.items = three();
+  mock.remove.mockRejectedValueOnce(new Error("vault locked: internal"));
+  await act(async () => render(<App />, host)); await flush();
+  await confirmDelete(0);
+  await act(async () => press("Delete now")); await flush();
+  expect(names()).toEqual(["Bank", "Mail", "Shop"]);
+  expect(host.querySelector(".mini-banner")?.textContent).toContain("Bank is still in your vault.");
+  expect(host.textContent).not.toContain("internal");
 });
 
 it("shows locked-vault status without item creation and offers Refresh in the banner", async () => {
@@ -243,6 +323,59 @@ it("prefills a new login password from the generator studio", async () => {
   await act(async () => press("New item"));
   await act(async () => button("Suggest password")?.click());
   expect(input("Password").value).toBe(generated);
+});
+
+it("opens an item's site with its address alone, and says so when nothing could open it", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "github.com", username: "ana", hasTotp: false }, { id: "v2", name: "Router", kind: "login", site: "the box in the hall", hasTotp: false }];
+  mock.send.mockResolvedValueOnce({ ok: true, handler: "dev.mini.browser" }).mockRejectedValueOnce(new Error("no"));
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => found("item", host.querySelectorAll<HTMLButtonElement>(".item")[0]).click());
+  await act(async () => clickOn('[aria-label="Open github.com"]')); await flush();
+  expect(mock.send).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "https://github.com/" } });
+  expect(host.textContent).not.toContain("Could not open the site");
+  await act(async () => clickOn('[aria-label="Open github.com"]')); await flush();
+  expect(host.textContent).toContain("Could not open the site from here.");
+  await act(async () => found("item", host.querySelectorAll<HTMLButtonElement>(".item")[1]).click());
+  expect(host.querySelector('[title="Open site"]')).toBeNull();
+});
+
+it("leaves look-alikes out, or adds capitals and a number, when asked", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn("#vault-gen-btn"));
+  const option = (text: string) => found(text, [...host.querySelectorAll<HTMLLabelElement>(".gen-option")].find(l => l.textContent?.startsWith(text))?.querySelector("input"));
+  const shown = () => found("secret", host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]')).value;
+  await act(async () => option("Leave out look-alikes").click());
+  expect(host.querySelector("#vault-gen-chars-btn")?.textContent).toContain("All types, no look-alikes");
+  await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
+  expect(shown()).toMatch(/^[^lI1Oo0]{20}$/);
+  await act(async () => press("Passphrase"));
+  expect(host.querySelector(".gen-worth")?.textContent).toContain("as hard to guess as 10 random characters");
+  expect(host.querySelector(".strength")?.textContent).toContain("Strong");
+  await act(async () => option("Add capitals and a number").click());
+  await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
+  expect(shown()).toMatch(/^([A-Z][a-z]+-){6}\d$/);
+});
+
+it("suggests a new password for the next login, never the one a saved login has", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  const save = async (name: string) => {
+    await act(async () => press("New item"));
+    await fill("Name", name); await fill("Site", "https://example.com");
+    await act(async () => press("Suggest password"));
+    await act(async () => press("Save item")); await flush();
+  };
+  // A save that was refused keeps the password on offer: the form still holds it.
+  mock.create.mockRejectedValueOnce(new Error("no"));
+  await save("Bank");
+  const refused = input("Password").value;
+  await act(async () => press("Suggest password"));
+  expect(input("Password").value).toBe(refused);
+  await act(async () => press("Save item")); await flush();
+  await save("Mail");
+  const [, first, second] = mock.create.mock.calls.map(([item]) => item.password as string);
+  expect(first).toHaveLength(20);
+  expect(second).toHaveLength(20);
+  expect(second).not.toBe(first);
 });
 
 it("masks the generated secret again after 15 seconds", async () => {
@@ -511,10 +644,96 @@ it("copies a login's username from its details", async () => {
   }
 });
 
-it("shows a quiet keyboard hint under the list", async () => {
+it("says how many items there are once, and keeps the / keycap in the search as the only hint", async () => {
   mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
   await act(async () => render(<App />, host)); await flush();
-  const hint = found("keyboard hint", host.querySelector(".key-hint"));
-  expect(hint.textContent).toContain("to search");
-  expect(hint.querySelectorAll(".kbd").length).toBe(2);
+  expect(host.querySelector("#library-title")?.textContent).toBe("Items 1");
+  expect(host.querySelectorAll(".kbd")).toHaveLength(1);
+  await act(() => render(null, host));
+  mock.items = [...mock.items, { id: "v2", name: "Weather", kind: "api_key", site: "OpenWeather", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector("#library-title")?.textContent?.trim()).toBe("Items");
+  expect(host.querySelector(".mk-chips, [aria-label='Filter vault items']")?.textContent).toContain("All2");
+});
+
+it("shows an item's site by its name and an API key's provider as one", async () => {
+  mock.items = [{ id: "v1", name: "Bank", kind: "login", site: "https://www.bank.example/personal/sign-in", hasTotp: false, updatedAt: Date.now() }, { id: "v2", name: "Weather", kind: "api_key", site: "OpenWeather", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>(".item")[0]?.click(); });
+  expect(host.querySelector(".fields .field-text")?.textContent).toBe("bank.example");
+  expect(host.querySelector(".fields .field-text")?.getAttribute("title")).toBe("https://www.bank.example/personal/sign-in");
+  expect(host.querySelector(".changed-note")?.textContent).toBe("Last changed today");
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>(".item")[1]?.click(); });
+  expect(host.querySelector(".fields dt")?.textContent).toBe("Provider");
+});
+
+it("takes a site without https:// and says so in the form when it is no address, keeping what was typed", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  await fill("Name", "GitHub"); await fill("Site", "not a site"); await fill("Password", "s3cret-s3cret");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(host.querySelector(".create-card [role=alert]")?.textContent).toBe("Give the site as a web address, such as example.com.");
+  expect(document.activeElement).toBe(input("Site"));
+  expect(isHidden("#vault-more-details-body")).toBe(true);
+  expect(mock.create).not.toHaveBeenCalled();
+  await fill("Site", "github.com/login");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ name: "GitHub", site: "https://github.com/login", password: "s3cret-s3cret" }));
+});
+
+it("in a narrow pane an open item takes the list's place, with focus on it, and closing it goes back to its row", async () => {
+  mock.items = ["Amazon", "Bank", "Mail"].map((name, i) => ({ id: `v${i}`, name, kind: "login", site: `https://${name.toLowerCase()}.example`, hasTotp: false }));
+  await act(async () => render(<App />, host)); await flush();
+  const real = window.getComputedStyle.bind(window);
+  // happy-dom draws nothing: as the narrow rule in styles.css has it.
+  const style = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => el.classList.contains("item-list") ? { display: el.closest(".with-detail") ? "none" : "flex" } as CSSStyleDeclaration : real(el, pseudo));
+  const seen: string[] = [];
+  const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.querySelector("strong")?.textContent ?? this.getAttribute("aria-label") ?? ""); });
+  try {
+    const row = found("Mail's row", host.querySelectorAll<HTMLButtonElement>(".item")[2]);
+    row.focus();
+    await act(async () => { row.click(); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close item details");
+    seen.length = 0;
+    await act(async () => { (document.activeElement as HTMLButtonElement).click(); });
+    expect(seen[0]).toBe("Mail");
+  } finally { style.mockRestore(); into.mockRestore(); }
+});
+
+const leaveField = (name: string) => act(async () => { input(name).dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+
+it("says a typed password is easy to guess once the field is left, never repeats it, and still saves it", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  const note = () => host.querySelector(".easy-note")?.textContent;
+  await fill("Name", "Netflix"); await fill("Site", "netflix.com"); await fill("Password", "Summer2026");
+  expect(note()).toBe("");
+  await leaveField("Password");
+  expect(note()).toBe("Easy to guess: it is a common word with little added. Suggest password makes a strong one.");
+  expect(host.textContent).not.toContain("Summer2026");
+  await fill("Password", "amber-moss-river-pine");
+  expect(note()).toContain("from the 71 an earlier Vault picked from");
+  await act(async () => press("Suggest password"));
+  expect(note()).toBe("");
+  await fill("Password", "Summer2026");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ password: "Summer2026" }));
+});
+
+it("checks an older passphrase here, forgets it when Vault is hidden, and stores nothing", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => { clickOn("#vault-gen-btn"); });
+  expect(host.querySelector("#vault-gen-check-btn")).toBeNull();
+  await act(async () => press("Passphrase"));
+  await act(async () => { clickOn("#vault-gen-check-btn"); });
+  const answer = () => host.querySelector(".check-answer")?.textContent;
+  expect(input("Passphrase").getAttribute("type")).toBe("password");
+  await fill("Passphrase", "Amber-Moss-River-Pine-Sky-Tide-4");
+  expect(answer()).toBe("Easy to guess: all its words are from the 71 an earlier Vault picked from. Open its login here and choose Change password.");
+  await fill("Passphrase", "zebra-moss-river-pine-sky-tide");
+  expect(answer()).toBe("This one is not from the 71 words.");
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/moss/i);
+  expect(host.innerHTML).not.toMatch(/moss/i);
+  await act(async () => { mock.handlers.visibility?.({ visible: false }); mock.handlers.visibility?.(false); });
+  expect(input("Passphrase").value).toBe("");
 });

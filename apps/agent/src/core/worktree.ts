@@ -1,6 +1,7 @@
 // Worktree threads: a chat that works in its own git worktree and branch (made with `host.git worktreeAdd`), so several
 // tasks can change the same repository side by side without stepping on each other. Pure: names, the prompt block, the
 // new chat object. The controller does the git calls.
+import { pathName, tidyPath } from "@mini/kit/src/nativePath";
 import type { Conversation, WorktreeInfo } from "./types";
 
 /** Branch names the agent makes start with this, so they are easy to find and clean up. */
@@ -56,7 +57,7 @@ export function worktreeBranchName(text: string, existing: readonly string[] = [
 
 /** What the model is told about a worktree thread (part of the system prompt). */
 export function worktreePrompt(wt: Pick<WorktreeInfo, "path" | "branch" | "base">): string {
-  const path = wt.path.replace(/[\r\n<>]/g, "");
+  const path = tidyPath(wt.path.replace(/[\r\n<>]/g, ""));
   const branch = wt.branch.replace(/[\r\n<>]/g, "");
   return [
     "Worktree thread:",
@@ -85,4 +86,4 @@ export function worktreeConversation(wt: WorktreeInfo, opts: { id: string; title
 }
 
 /** The last part of a path, for badges ("…/.mini/worktrees/mini-fix-login" → "mini-fix-login"). */
-export const shortPath = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
+export const shortPath = (p: string) => pathName(p) || p;

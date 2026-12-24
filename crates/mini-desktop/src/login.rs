@@ -39,6 +39,8 @@ pub enum LoginStatus {
     On,
     /// macOS: registered, but the person has to allow it in System Settings > General > Login Items.
     NeedsApproval,
+    /// Linux: the entry is there, but the person switched it off in their desktop's own list of startup apps.
+    SwitchedOff,
     /// Cannot be registered here (the reason is shown in Settings).
     Unavailable(String),
 }
@@ -48,7 +50,8 @@ impl LoginStatus {
         match self {
             LoginStatus::Off => "off",
             LoginStatus::On => "on",
-            LoginStatus::NeedsApproval => "needs-approval",
+            // The same to Settings: Mini asked, and the person's own system says no.
+            LoginStatus::NeedsApproval | LoginStatus::SwitchedOff => "needs-approval",
             LoginStatus::Unavailable(_) => "unavailable",
         }
     }
@@ -56,6 +59,7 @@ impl LoginStatus {
     pub fn note(&self) -> Option<String> {
         match self {
             LoginStatus::NeedsApproval => Some("Turned off in System Settings. Allow Mini under General > Login Items & Extensions.".into()),
+            LoginStatus::SwitchedOff => Some("Turned off in your desktop's list of startup apps. Turn Mini on there, or turn this off and on again.".into()),
             LoginStatus::Unavailable(why) => Some(why.clone()),
             _ => None,
         }
@@ -119,11 +123,12 @@ pub fn desktop_exec_arg(arg: &str) -> String {
     }
 }
 
-/// `~/.config/autostart/mini.desktop`.
+/// `~/.config/autostart/mini.desktop`. `StartupNotify=false`: it opens no window, so nothing should wait for one (KDE's
+/// bouncing icon, GNOME's busy pointer).
 pub fn autostart_entry(command: &[String]) -> String {
     let exec: Vec<String> = command.iter().map(|a| desktop_exec_arg(a)).collect();
     format!(
-        "[Desktop Entry]\nType=Application\nName=Mini\nComment=Start Mini in the background when you sign in\nExec={}\nIcon=mini\nTerminal=false\nX-GNOME-Autostart-enabled=true\n{MARKER}\n",
+        "[Desktop Entry]\nType=Application\nName=Mini\nComment=Start Mini in the background when you sign in\nExec={}\nIcon=mini\nTerminal=false\nStartupNotify=false\nX-GNOME-Autostart-enabled=true\n{MARKER}\n",
         exec.join(" ")
     )
 }
@@ -193,11 +198,18 @@ impl LoginBackend for XdgAutostart {
     }
     fn status(&self) -> LoginStatus {
         match std::fs::read_to_string(self.path()) {
+            // GNOME Tweaks and KDE's Autostart page switch an entry off by writing one of these into it.
+            Ok(b) if b.contains(MARKER) && b.lines().any(|l| matches!(l.trim(), "Hidden=true" | "X-GNOME-Autostart-enabled=false")) => LoginStatus::SwitchedOff,
             Ok(b) if b.contains(MARKER) => LoginStatus::On,
             _ => LoginStatus::Off,
         }
     }
     fn register(&self) -> Result<LoginStatus, String> {
+        // This also runs at every start, which must not undo what the person chose in their desktop's settings. Turning the
+        // setting off in Mini removes the entry, so turning it on again starts from a fresh one.
+        if self.status() == LoginStatus::SwitchedOff {
+            return Ok(LoginStatus::SwitchedOff);
+        }
         write_atomic(&self.path(), &autostart_entry(&self.command))?;
         Ok(LoginStatus::On)
     }
@@ -508,7 +520,7 @@ pub fn launched_within_login_window(login_unix: Option<i64>, now_unix: i64) -> b
 
 /// The backend for this computer, or why there is none.
 pub fn platform_backend(profile: &Path, default_profile: &Path) -> Result<Box<dyn LoginBackend>, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Could not find Mini's own path: {e}"))?;
+    let exe = mini_host::linux_desktop::lasting_exe().map_err(|e| format!("Could not find Mini's own path: {e}"))?;
     let command = login_command(&exe, profile, default_profile);
     #[cfg(windows)]
     {
@@ -663,6 +675,7 @@ mod tests {
         let e = autostart_entry(&["/opt/My Mini/mini".into(), "--background".into()]);
         assert!(e.starts_with("[Desktop Entry]\n"));
         assert!(e.contains("\nExec=\"/opt/My Mini/mini\" --background\n"));
+        assert!(e.contains("\nIcon=mini\n") && e.contains("\nComment=Start Mini") && e.contains("\nStartupNotify=false\n"));
         assert!(e.contains("\nX-GNOME-Autostart-enabled=true\n"));
         assert!(e.contains(MARKER));
     }
@@ -700,6 +713,22 @@ mod tests {
         assert!(!b.path().exists());
         // turning off again is harmless
         assert_eq!(reconcile(&b, false), LoginStatus::Off);
+    }
+
+    #[test]
+    fn an_entry_switched_off_in_the_desktops_own_settings_stays_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = XdgAutostart { dir: dir.path().to_path_buf(), command: vec!["/opt/mini".into()] };
+        for off in ["X-GNOME-Autostart-enabled=false", "Hidden=true"] {
+            let entry = autostart_entry(&b.command).replace("X-GNOME-Autostart-enabled=true", off);
+            std::fs::write(b.path(), &entry).unwrap();
+            let st = reconcile(&b, true);
+            assert_eq!(st, LoginStatus::SwitchedOff, "{off}");
+            assert!(st.note().unwrap().contains("startup apps"));
+            assert_eq!(std::fs::read_to_string(b.path()).unwrap(), entry, "a start of Mini does not turn it on again");
+            assert_eq!(reconcile(&b, false), LoginStatus::Off);
+            assert_eq!(reconcile(&b, true), LoginStatus::On, "off and on in Mini does");
+        }
     }
 
     #[test]

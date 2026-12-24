@@ -59,6 +59,11 @@ describe("noFolderView", () => {
     expect(isTeamWorkspace(undefined, {})).toBe(false);
     expect(isTeamWorkspace("local:ws_1", { unboundWorkspace: "acct/ws" })).toBe(true);
     expect(isTeamWorkspace("acct/ws", {})).toBe(true);
+    expect(isTeamWorkspace("local:ws_1", { unboundWorkspace: "local:ws_1" })).toBe(false);
+  });
+  it("a personal workspace the host says has no folder is not called a team's, or missing", () => {
+    for (const hadFolder of [false, true])
+      expect(noFolderView({ workspace: "local:ws_1", reason: { unboundWorkspace: "local:ws_1" }, hadFolder }).kind).toBe("never");
   });
 });
 

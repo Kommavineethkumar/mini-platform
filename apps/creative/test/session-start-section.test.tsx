@@ -110,7 +110,6 @@ async function open(opening: Opening, entries: Row[] = []) {
 }
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
 const line = () => root.querySelector<HTMLElement>(".session-time");
-const fill = () => root.querySelector<HTMLElement>(".session-time-line > span");
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 const tick = () => line()?.querySelector(".session-time-tick");

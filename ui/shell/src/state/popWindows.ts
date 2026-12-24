@@ -53,6 +53,8 @@ export type WindowMode =
   | { kind: "palette" }
   | { kind: "menubar" }
   | { kind: "island" }
+  /** A live card in a window of its own (Labs, `labs.sitecards`; pages/livecard). */
+  | { kind: "livecard" }
   | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string; /** Fledge (Labs): a satellite's one app, alone in its own window (`&standalone=1`, docs/design/fledge.md). */ standalone?: true };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
@@ -60,6 +62,7 @@ export function parseWindowMode(search: string): WindowMode {
   if (q.get("palette") === "1") return { kind: "palette" };
   if (q.get("menubar") === "1") return { kind: "menubar" };
   if (q.get("island") === "1") return { kind: "island" };
+  if (q.get("livecard") === "1") return { kind: "livecard" };
   const rt = q.get("runtime");
   const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
   const p = q.get("pop");
@@ -521,6 +524,11 @@ export function requestWindows() { postDesktop({ type: "windows" }); }
 export function closeThisWindow() {
   // Mini's desktop, or a Fledge standalone window's satellite (state/windowOps.ts); a browser popup closes itself.
   if (!postWindowOp("close")) window.close();
+}
+
+/** Whether this is Mini's own window on Linux, where the desktop draws a title bar with the window's title in it. */
+export function onLinuxDesktop(): boolean {
+  return isDesktop() && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux";
 }
 
 /** Tell the desktop the window's title (the native title bar and the Window menu follow it). */

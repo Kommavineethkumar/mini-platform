@@ -22,8 +22,9 @@ import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
+import { TeamSection } from "./PrivacyTeam";
 import { TouchSection } from "./PrivacyTouch";
-import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
+import { AGENT_STORAGE_NOT_DELETED, CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, noKeychain, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -73,6 +74,7 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecoverySection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <GlanceSection />
+      <TeamSection />
       <TouchSection navigate={navigate} />
       <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
       <RetentionSection />
@@ -152,7 +154,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
   return (
     <SettingGroup id="passphrase-group">
       <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
-        help={s.hasPassphrase && !s.hasOsSlot ? "This computer has no keychain Mini can use, so the passphrase cannot be removed." : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
+        help={s.hasPassphrase && !s.hasOsSlot ? `${noKeychain()}, so the passphrase cannot be removed.` : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
         control={!open ? (
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>
@@ -181,7 +183,7 @@ function ReleaseSection() {
     <SettingGroup id="release" title="Who can receive private content" sub="Titles, counts and ids are always available. Content waits for your approval by default.">
       {RELEASE.map((r) => (
         <Setting id={`release-${r.key}`} title={r.title} sub={r.sub}
-          control={<Segmented<Release> label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />} />
+          control={<Segmented<Release> kind="choice" label={r.title} value={val(r.key)} onChange={(v) => void set(r.key, v)} items={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Never" }]} />} />
       ))}
       <ErrorNote error={act.error} />
     </SettingGroup>
@@ -249,11 +251,11 @@ export function ClearHistory() {
   return (
     <>
       <Setting id="delete-history-who" title="Whose visits" sub={who === "agent" ? "Every page the agent opened, from any time." : "Your visits and the agent's."}
-        control={<Segmented<ClearWho> label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
+        control={<Segmented<ClearWho> kind="choice" label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
       {/* The range comes first: it is chosen before the button that acts on it. The agent-only clear has no range. */}
       {who === "everyone" && (
         <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
-          control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
+          control={<Segmented kind="choice" label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
       )}
       <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={recall && who === "everyone" ? `${CLEAR_NOT_COVERED} ${BROWSED_CLEAR_NOTE}` : CLEAR_NOT_COVERED} />
       {offerStorage && (
@@ -274,7 +276,7 @@ function SealedSection() {
   return (
     <SettingGroup id="sealed" title="What is encrypted" sub="Encrypted on disk and opened only inside Mini. Mini calls this sealed.">
       {d.data ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           <div><b style={{ fontSize: textPx(12.5) }}>Encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
           <div><b style={{ fontSize: textPx(12.5) }}>Not encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>

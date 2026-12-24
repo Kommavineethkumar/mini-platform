@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KIN_MOVED_MAX, SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseKinMoved, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type KinMovedWord, type ShowTab, type Timers } from "./runtimeBus";
+import { setPressTabHandler, KIN_MOVED_MAX, SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseKinMoved, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type KinMovedWord, type ShowTab, type Timers } from "./runtimeBus";
 
 const fakeTimers = () => {
   const once: (() => void)[] = [];
@@ -98,6 +98,17 @@ describe("desktop bus", () => {
     expect(bus.receiveSendAll({ to: "main", edge: "right" })).toBe(true);
     expect(bus.receiveSendAll({ to: "a b" })).toBe(false);
     expect(asked).toEqual([{ to: "main", edge: "right" }]);
+  });
+  it("asks the window that holds a tab for it by the row's id, and takes the same ask", () => {
+    const { bus, posted } = make();
+    bus.pressTab?.("main", "t1");
+    bus.pressTab?.("main", "a\nb");
+    expect(posted).toEqual([{ type: "runtime.showTab", windowId: "main", id: "t1" }]);
+    const pressed: string[] = [];
+    setPressTabHandler((id) => pressed.push(id));
+    expect([{ id: "t2" }, { id: "" }, { id: "x".repeat(201) }, "t2", null].map((m) => bus.receiveShowTab(m))).toEqual([true, false, false, false, false]);
+    expect(pressed).toEqual(["t2"]);
+    setPressTabHandler(() => {});
   });
   it("builds its peers from the windows push", () => {
     const { bus } = make();

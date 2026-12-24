@@ -1,7 +1,7 @@
 // Dropping a .minipkg on the install dialog (PL-14). The host installs from a path, so the drop has to yield one:
 // a `file://` URL in `text/uri-list` (WebKit, WebView2 and Finder drags), a native `path` on the File (CEF and desktop
-// hosts that expose it), or a typed path dropped as text. A bare File without a path is read (FileReader) only to check
-// that it is a package, and the person is asked for its location. In a remote window only the typed path is taken.
+// hosts that expose it), or a typed path dropped as text. A bare File without a path is
+// read whole by the dialog and sent as its bytes. In a remote window only the typed path is taken.
 import { current } from "../../state/environments";
 import { bytes } from "../common/format";
 
@@ -79,19 +79,4 @@ export function packageLine(path: string, file?: Pick<File, "size"> | null): str
 
 function safeGet(dt: DataLike, type: string): string {
   try { return dt.getData(type) ?? ""; } catch { return ""; }
-}
-
-/** A .minipkg is a zip: it starts with "PK\x03\x04". */
-export const isZipHeader = (b: Uint8Array) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
-
-/** Read the first bytes of a dropped File with FileReader and say whether it looks like a package. */
-export function sniffPackage(file: Blob): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result instanceof ArrayBuffer && isZipHeader(new Uint8Array(r.result)));
-      r.onerror = () => resolve(false);
-      r.readAsArrayBuffer(file.slice(0, 4));
-    } catch { resolve(false); }
-  });
 }

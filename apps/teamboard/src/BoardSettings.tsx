@@ -7,6 +7,7 @@ import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel
 import type { BoardApi } from "./portal";
 import { CardField } from "./fields";
 import { focusOnMount } from "./parts";
+import { useFocusAfter } from "./keepPlace";
 import { SaveTemplateDialog, TemplatePicker, defaultLevel, levelChoices, targetOf } from "./Templates";
 
 const SOURCE_WORDS: Record<string, string> = {
@@ -121,6 +122,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     setRowMenu((m) => m?.kind === kind && m.id === id ? null : { kind, id, x: Math.max(8, r.right - 220), y: r.bottom + 4 });
   };
   const closeRowMenu = () => setRowMenu(null);
+  // Remove takes the row's own menu button with it: the keyboard goes to the next row's.
+  const focusAfter = useFocusAfter();
+  const rowLists = { column: useRef<HTMLUListElement>(null), field: useRef<HTMLUListElement>(null) };
+  const focusRow = (kind: "field" | "column", i: number) => focusAfter(() => {
+    const rows = [...(rowLists[kind].current?.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]') ?? [])];
+    return rows[Math.min(i, rows.length - 1)] ?? rowLists[kind].current?.closest("section")?.querySelector<HTMLElement>(".bs-title button");
+  });
   const reviewNeedsAttention = hasReviewSetting && (reviewEnabled || ruleChanged || exactReviewChanged || reviewInvalid);
 
   // An older footer must not save or discard a layout that is still repainting.
@@ -166,8 +174,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
 
   // A column or field that is added, removed or moved by its menu goes where the eye can follow.
-  const columnList = useRef<HTMLUListElement>(null);
-  const fieldList = useRef<HTMLUListElement>(null);
+  const { column: columnList, field: fieldList } = rowLists;
   useListMotion(columnList, columns.map((c) => c.id));
   useListMotion(fieldList, fields.map((f) => f.id));
   const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
@@ -187,7 +194,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
+          <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
@@ -200,7 +207,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <section class="bs-sec">
             <div class="bs-row">
               <div class="grow">
-                <div class="bs-h">Save changes for</div>
+                <h3 class="bs-h">Save changes for</h3>
                 <div class="muted">{!levelAllowed
                   ? (choices.length ? "You can no longer save at the previous scope. Choose where to save this draft." : "You no longer have permission to save these settings.")
                   : level === "org" ? "Every board that has no setup of its own follows this." : level === "workspace" ? "Every board in the workspace that has no setup of its own follows this." : "Only this project's board."}</div>
@@ -217,7 +224,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           </section>
 
           <section class="bs-sec">
-            <div class="bs-title"><span class="bs-h">Columns</span><span class="muted">{columns.length} of 8</span><span class="grow" /><Button size="sm" icon="plus" onClick={addColumn} disabled={columns.length >= 8}>Add column</Button></div>
+            <div class="bs-title"><h3 class="bs-h">Columns</h3><span class="muted">{columns.length} of 8</span><span class="grow" /><Button size="sm" icon="plus" onClick={addColumn} disabled={columns.length >= 8}>Add column</Button></div>
             <div class="muted">A task's status is its column. A column with tasks in it cannot be removed until they are moved.</div>
             <ul ref={columnList} class="bs-list">
               {columns.map((c, i) => {
@@ -245,16 +252,16 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           </section>
 
           <section class="bs-sec">
-            <div class="bs-title"><span class="bs-h">Fields</span><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
+            <div class="bs-title"><h3 class="bs-h">Fields</h3><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
             <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
             {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet." />}
             <ul ref={fieldList} class="bs-list">
               {fields.map((f, i) => (
                 <li key={f.id} data-flip-key={f.id} class={f.hidden ? "off" : ""}>
                   <span class="bs-ico"><Icon name={fieldTypeIcon(f.type)} size={14} /></span>
-                  <button type="button" class="bs-name" onClick={() => setEditing({ index: i, def: structuredClone(f) })} aria-label={`Edit ${f.name || "field"}`}>
+                  <button type="button" class="bs-name" onClick={() => setEditing({ index: i, def: structuredClone(f) })} aria-label={`Edit ${f.name || "field"}`} aria-describedby={`bs-f-${f.id}`}>
                     <span class="n">{f.name || "Untitled field"}</span>
-                    <span class="m">{fieldTypeLabel(f.type)}{f.type === "select" || f.type === "multiselect" ? ` · ${(f.options ?? []).length} options` : ""}{f.required ? " · Required" : ""}{f.hidden ? " · Hidden" : ""}</span>
+                    <span class="m" id={`bs-f-${f.id}`}>{fieldTypeLabel(f.type)}{f.type === "select" || f.type === "multiselect" ? ` · ${(f.options ?? []).length} options` : ""}{f.required ? " · Required" : ""}{f.hidden ? " · Hidden" : ""}</span>
                   </button>
                   {(f.type === "select" || f.type === "multiselect") && <span class="bs-dots" aria-hidden="true">{(f.options ?? []).slice(0, 6).map((o) => <i key={o.id} style={{ background: colorHue(o.color) }} />)}</span>}
                   <IconButton icon="more" size={13} label={`More for ${f.name || "field"}`} haspopup="menu" expanded={rowMenu?.kind === "field" && rowMenu.id === f.id}
@@ -266,7 +273,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           </section>
 
           <section class="bs-sec">
-            <div class="bs-title"><span class="bs-h">Shown on cards</span></div>
+            <div class="bs-title"><h3 class="bs-h">Shown on cards</h3></div>
             <div class="bs-card-pick">
               {[0, 1].map((slot) => (
                 <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}
@@ -277,7 +284,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           </section>
 
           <section class="bs-sec" aria-label="Preview">
-            <div class="bs-h">Preview</div>
+            <h3 class="bs-h">Preview</h3>
             <div class="bs-prev">
               <div class="bs-prev-cols">{columns.slice(0, 5).map((c) => <span key={c.id}>{c.name || "Untitled"}</span>)}{columns.length > 5 && <span>+{columns.length - 5}</span>}</div>
               <div class="task prev" aria-hidden="true">
@@ -291,7 +298,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           {hasReviewSetting && <details class="set-disc bs-sec" open={reviewNeedsAttention || undefined}>
             <summary>Review before Done</summary>
             <section class="bs-sec" aria-label="Review workflow">
-              <div class="bs-h">Review workflow</div>
+              <h3 class="bs-h">Review workflow</h3>
               <div class="muted">A designated reviewer can mark tasks done after they enter the review column. The columns are saved for this project.</div>
               <Checkbox checked={reviewEnabled} onChange={setReviewEnabled} label="Require review before Done" />
               {reviewEnabled && <>
@@ -307,7 +314,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-row">
-              <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields above. Tasks are kept.</div></div>
+              <div class="grow"><h3 class="bs-h">Start from a template</h3><div class="muted">Replaces the columns and fields above. Tasks are kept.</div></div>
               <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty || (hasReviewSetting && reviewEnabled)}>Templates…</Button>
             </div>
             {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}
@@ -328,7 +335,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 <MenuItem icon={f.hidden ? "eye" : "eyeoff"} disabled={saving}
                   onClick={() => { closeRowMenu(); setFields((fs) => fs.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x))); }}>{f.hidden ? "Show again" : "Hide on cards and sheet"}</MenuItem>
                 <MenuSep />
-                <MenuItem icon="trash" danger disabled={saving} onClick={() => { closeRowMenu(); removeField(i); }}>Remove field</MenuItem>
+                <MenuItem icon="trash" danger disabled={saving} onClick={() => { closeRowMenu(); removeField(i); focusRow("field", i); }}>Remove field</MenuItem>
               </Popover>
             );
           }
@@ -342,7 +349,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
               <MenuSep />
               <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? `Move the ${n} tasks out first` : undefined}
-                onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); }}>Remove column</MenuItem>
+                onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
             </Popover>
           );
         })()}
@@ -417,6 +424,19 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
     return { name, nameError, bad, ok: !!name && !nameError && !bad };
   };
   const { nameError, bad, ok } = validate(d);
+  const list = optionList;
+  const focusAfter = useFocusAfter();
+  const button = (i: number, label: RegExp) => [...(list.current?.children[i]?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])].find((b) => label.test(b.getAttribute("aria-label") ?? ""));
+  const moveOption = (i: number, by: 1 | -1) => {
+    set({ options: moveEntry(options, i, by) });
+    // The same arrow again, or the other one at the end of the list, where this one is off.
+    const up = /^Move .* up$/, down = /^Move .* down$/;
+    focusAfter(() => button(i + by, by < 0 ? up : down) ?? button(i + by, by < 0 ? down : up));
+  };
+  const removeOption = (i: number) => {
+    set({ options: options.filter((_, k) => k !== i) });
+    focusAfter(() => button(Math.min(i, options.length - 2), /^Remove /) ?? list.current?.parentElement?.querySelector<HTMLElement>(".row-gap button"));
+  };
   const typeChanged = !isNew && d.type !== def.type;
   const done = () => {
     if (retired.current || composing.current) return;
@@ -432,8 +452,8 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       footer={<><Button onClick={cancel}>Cancel</Button><Button kind="primary" disabled={!ok || isComposing} onClick={done}>{isNew ? "Add field" : "Done"}</Button></>}>
       <div>
         <label class="lbl" for="fe-name">Name</label>
-        <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} {...textEvents(name => set({ name }))} />
-        {nameError && <div class="hint err">{nameError}</div>}
+        <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} aria-describedby={nameError ? "fe-name-bad" : undefined} {...textEvents(name => set({ name }))} />
+        {nameError && <div id="fe-name-bad" class="hint err">{nameError}</div>}
       </div>
       <div>
         <div class="lbl" id="fe-type-l">Type</div>
@@ -472,9 +492,9 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
                 </select>
                 <input class="inp" value={o.label} maxLength={40} aria-label={`Option ${i + 1} label`} placeholder="Option label" ref={!o.label && i === options.length - 1 && options.length > 1 ? focusOnMount : undefined}
                   {...textEvents(label => setOption(i, { label }))} />
-                <IconButton icon="up" size={12} label="Move up" disabled={i === 0} onClick={() => set({ options: moveEntry(options, i, -1) })} />
-                <IconButton icon="down" size={12} label="Move down" disabled={i === options.length - 1} onClick={() => set({ options: moveEntry(options, i, 1) })} />
-                <IconButton icon="x" size={12} label={`Remove option ${o.label || i + 1}`} onClick={() => set({ options: options.filter((_, k) => k !== i) })} />
+                <IconButton icon="up" size={12} label={`Move option ${o.label || i + 1} up`} disabled={i === 0} onClick={() => moveOption(i, -1)} />
+                <IconButton icon="down" size={12} label={`Move option ${o.label || i + 1} down`} disabled={i === options.length - 1} onClick={() => moveOption(i, 1)} />
+                <IconButton icon="x" size={12} label={`Remove option ${o.label || i + 1}`} onClick={() => removeOption(i)} />
               </li>
             ))}
           </ul>
@@ -490,7 +510,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
           <div class="two">
             <div><NumberField label="Smallest (optional)" step={0.01} value={d.min ?? null} onInput={(v) => set({ min: v ?? undefined })} /></div>
             <div><NumberField label="Largest (optional)" step={0.01} value={d.max ?? null} onInput={(v) => set({ max: v ?? undefined })} /></div>
-            {bad && <div class="hint err">The smallest value is larger than the largest.</div>}
+            {bad && <div class="hint err" role="alert">The smallest value is larger than the largest.</div>}
           </div>
         )}
         <div>

@@ -151,17 +151,19 @@ it("the Tabs menu lists the first ten tabs, and More… shows the rest in place"
   expect(document.activeElement?.textContent).toContain("Tab 10");
 });
 
-it("names the engine in the pill only when the app says it differs from the default, and keeps one mark", () => {
+it("never draws the engine in the pill: its tooltip says it, and only when the app says it differs from the default", () => {
   const pill = (over: Record<string, unknown>) => {
     if (root) { render(null, root); root.remove(); }
     mount(h(BandLeft, { view: viewOf(over), fit: { forward: true, pill: 320, shown: [], overflow: [] }, hidden: false }));
     return must(document.querySelector('[data-testid="band-pill"]'));
   };
-  // The Browser leaves `engine` out when the tab is in the person's default engine (badgeFor): no chip then.
-  expect(pill({}).querySelector(".bb-tag")).toBeNull();
-  expect(must(pill({ engine: "Chromium" }).querySelector(".bb-tag")).textContent).toBe("Chromium");
-  // Private outranks the engine: one mark, the other said in the tooltip.
-  const p = pill({ engine: "Chromium", private: true });
-  expect([...p.querySelectorAll(".bb-tag")].map((t) => t.textContent)).toEqual(["Private"]);
-  expect(must(p.querySelector(".bb-text")).getAttribute("title")).toBe("https://example.com/ · Opened in Chromium");
+  const tip = (p: Element) => must(p.querySelector(".bb-text")).getAttribute("title");
+  // The Browser leaves `engine` out when the tab is in the person's default engine (badgeFor).
+  expect(tip(pill({}))).toBe("https://example.com/");
+  const p = pill({ engine: "Chromium" });
+  expect(p.textContent).not.toContain("Chromium");
+  expect(tip(p)).toBe("https://example.com/ · Opened in Chromium");
+  const both = pill({ engine: "Chromium", private: true });
+  expect([...both.querySelectorAll(".bb-tag")].map((t) => t.textContent)).toEqual(["Private"]);
+  expect(tip(both)).toBe("https://example.com/ · Opened in Chromium");
 });

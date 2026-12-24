@@ -1,21 +1,38 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
-import { Button, Checkbox, Field, Icon, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { type Mode, type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
-import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
+import { changesSomething } from "../previewWords";
+import { doesWithout } from "../stepFail";
+import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
+import { useLastAnswers, workspaceNow } from "./LastAnswers";
+import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { bringIntoView, focusFell } from "./focus";
+import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
+import { FolderField, NoteField } from "./ThingField";
+
+const MENU_WIDTH = 220;
+/** What a run may do, for somebody deciding whether to press Run. The mode's own name is in the line's title. */
+const MODE_WORDS: Record<Mode, string> = {
+  read: "Only reads. It changes nothing.",
+  ask: "Can change things in Mini. Sending something out or deleting waits for your OK.",
+  full: "Can do everything in its steps, also outside Mini, as far as your rules allow.",
+};
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
 }
 
-export function InputsForm({ recipe, values, onChange, onComposition }: {
-  recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
+export function InputsForm({ recipe, values, onChange, onComposition, names }: {
+  recipe: Recipe; /** What a note or folder handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition?: (name: string, composing: boolean) => void;
 }) {
   const draft = useRef(values);
@@ -27,6 +44,14 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
         const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
+        if (i.type === "note") return <NoteField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+        if (i.type === "folder") return <FolderField key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
+        if (i.multiline) return (
+          <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+            onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
+            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} />
+          </div>
+        );
         return (
           <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set}
             onCompositionStart={onComposition && (() => onComposition(i.name, true))}
@@ -43,7 +68,7 @@ export function InputsForm({ recipe, values, onChange, onComposition }: {
 function projectKey() {
   if (!mini.isReady) return null;
   const { account, org, workspace, project } = mini.context;
-  return account && org && workspace && !workspace.startsWith("local:") && project
+  return isTeamWorkspace({ account, workspace }) && org && project
     ? JSON.stringify([account, org, workspace, project]) : null;
 }
 
@@ -59,7 +84,10 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+const NO_ROUTINES: RoutineRow[] = [];
+const NO_ACTIONS: ActionInfo[] = [];
+
+export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -71,10 +99,13 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   }, [presetInputs]);
   const [busy, setBusy] = useState<"checking" | "running" | null>(null);
   const running = useRef(false);
+  const practiceNow = useRef(false);
   const composing = useRef(new Set<string>());
   const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   const contextVersion = useRef(0);
+  /** The same count, drawn: another workspace's earlier runs and last answers are read afresh. */
+  const [place, setPlace] = useState(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
   const [boardUpdate, paintBoardUpdate] = useState<BoardUpdate | null>(null);
@@ -84,17 +115,20 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     candidate.attempt === boardAttempt.current && candidate.recipe === currentRecipe.current && candidate.scope === projectKey();
   useLayoutEffect(() => {
     visible.current = true;
-    const off = mini.on("context", () => { contextVersion.current++; retireBoardUpdate(); });
+    const off = mini.on("context", () => { setPlace(++contextVersion.current); retireBoardUpdate(); });
     const offVisibility = mini.onActive((shown) => { if (!shown) retireBoardUpdate(); });
     return () => { visible.current = false; off(); offVisibility(); };
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
-  // A run going on, or the agent's answer (shown nowhere else), is lost with this panel as typed inputs are.
-  useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
+  const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
+  // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
+  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current);
+  // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
+  useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
-  const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
+  const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a) && !doesWithout(recipe, a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
@@ -112,8 +146,10 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const [review, setReview] = useState<symbol | null>(null);
   const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
-  // Labs, "Practice run": go through the steps without changing anything. A run and a practice never overlap.
+  // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
+  practiceNow.current = practice.running;
+  const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
@@ -127,6 +163,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     const reviewed = draft.current;
     const background = backgroundChoice.current;
     const context = contextVersion.current;
+    const workspace = workspaceNow();
     const scope = !background && mini.visible ? projectKey() : null;
     if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== background || pending.context !== context)) {
       closeReview();
@@ -159,6 +196,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         setBusy("running");
       }
       const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
       if (!visible.current) return;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
@@ -172,6 +210,22 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     finally { running.current = false; if (visible.current) setBusy(null); }
   };
 
+  // Run turns off while it asks or runs, and a button that is off drops focus: the question takes it (the question itself, so a
+  // held Enter answers nothing), and Run has it again when the question or the run is over.
+  const ask = useRef<HTMLFieldSetElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const outcome = useRef<HTMLElement>(null);
+  const idle = review === null && busy === null;
+  const wasIdle = useRef(idle);
+  useLayoutEffect(() => {
+    if (review !== null) ask.current?.focus();
+    else if (idle && !wasIdle.current && focusFell()) if (result) outcome.current?.focus({ preventScroll: true }); else body.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".df .btn.primary")?.focus({ preventScroll: true });
+    wasIdle.current = idle;
+  }, [review, idle]);
+  // What a run gave is what the person waits for: it comes into view, and the steps above it fold.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  useEffect(() => { if (result || error) { setStepsOpen(false); bringIntoView(outcome.current); } }, [result, error]);
+
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
   const notesThere = installed.size === 0 || installed.has(NOTES_APP);
   const [keeping, setKeeping] = useState(false);
@@ -182,19 +236,44 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     finally { setKeeping(false); }
   };
 
-  const aside = <>
-    <Button icon="edit" kind="ghost" onClick={() => { retireBoardUpdate(); onEdit(); }}>Edit</Button>
-    {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
+  // The footer keeps to what most people came for; the rest of what can be done with a recipe is in More.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const pick = (fn: () => void) => () => { setMenu(null); fn(); };
+  const steps = stepsText(recipe);
+  const footer = <div class="rc-foot">
+    <IconButton icon="more" label="More for this recipe" haspopup="menu" expanded={menu !== null} onClick={(e) => {
+      const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setMenu(menu ? null : { x: b.left, y: b.top - 4 });
+    }} />
+    <div>
+      {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
+      <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
+      <Button kind={review === null ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
+    </div>
+    {menu && (
+      <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
+        <MenuItem icon="edit" onClick={pick(() => { retireBoardUpdate(); onEdit(); })}>Edit</MenuItem>
+        {notesThere && <MenuItem icon="note" onClick={pick(() => void keep())} disabled={keeping}>Keep in Notes</MenuItem>}
+        {steps && <MenuItem icon="copy" onClick={pick(() => copyText(steps, "Steps copied"))}>Copy steps</MenuItem>}
+        {file.on && <MenuItem icon="download" onClick={pick(file.save)}>Save as a file…</MenuItem>}
+      </Popover>
+    )}
+  </div>;
+  const does = <>
+    <StepsPreview recipe={recipe} />
+    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+      installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
   </>;
-  const main = <>
-    <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>
-    <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : "Run"}</Button>
-  </>;
-  return (
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
-      footer={practice.on
-        ? <div class="rc-foot"><div>{aside}</div><div><PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />{main}</div></div>
-        : <>{aside}<span style={{ flex: 1 }} />{main}</>}>
+  const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
+  const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };
+  const compose = (name: string, active: boolean) => {
+    if (active) composing.current.add(name);
+    else composing.current.delete(name);
+    setInputComposing(composing.current.size > 0);
+  };
+  return (<>
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
+      footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
           {getApps.map((a) => {
@@ -211,22 +290,24 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         </div>
       )}
 
-      <div>
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-          <div class="lbl" style={{ flex: 1 }}>What it does</div>
-          {stepsText(recipe) && <Button size="sm" kind="ghost" icon="copy" title="Copy the steps as a numbered list" onClick={() => copyText(stepsText(recipe), "Steps copied")}>Copy steps</Button>}
-          <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />
-        </div>
-        <StepsPreview recipe={recipe} />
-        <div class="rc-sub rc-mode">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
-          installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
-      </div>
+      {/* A list that runs needs the room. */}
+      {!list.rows && <div ref={body}>
+        {result || practice.practice?.result ? (
+          <details class="rc-more" open={stepsOpen} onToggle={(e) => setStepsOpen((e.currentTarget as HTMLDetailsElement).open)}>
+            <summary>What it does<span style={{ flex: 1 }} />{tiles}</summary>
+            <div class="rc-more-body rc-does">{does}</div>
+          </details>
+        ) : <>
+          <div class="rc-does-h"><div class="lbl">What it does</div>{tiles}</div>
+          {does}
+        </>}
+      </div>}
 
-      <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
-        if (active) composing.current.add(name);
-        else composing.current.delete(name);
-        setInputComposing(composing.current.size > 0);
-      }} />
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
+        {last.row}
+        <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />
+      </>}
+      <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
 
       {preview && (
         <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -244,7 +325,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       )}
 
       {review !== null && (
-        <fieldset class="rc-ask">
+        <fieldset ref={ask} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
           <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
           <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
@@ -255,11 +336,17 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
           </div>
         </fieldset>
       )}
-      <PracticePanel p={practice} />
-      {error && <div class="rc-err" role="alert">{error}</div>}
-      {result && <RunResult run={result} />}
-      {boardUpdate && currentUpdate(boardUpdate) &&
+      {!list.on && <PracticePanel p={practice} names={names} />}
+      {!list.on && (error || result) && (
+        <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
+          {error && <div class="rc-err" role="alert">{error}</div>}
+          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
+        </section>
+      )}
+      {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
+      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} />
     </Sheet>
-  );
+    {file.dialog}
+  </>);
 }

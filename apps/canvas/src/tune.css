@@ -1,0 +1,59 @@
+/* The agent's memory and helpers on its chat's board (useTune.tsx): a tray under the pill's row, and small robots on the cards. */
+.canvas-app .tune-tray { max-height: min(46vh, 340px); overflow: auto; margin-top: var(--sp-05); padding: var(--sp-2) var(--sp-4) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-title); animation: canvas-fade var(--dur-base) var(--ease); }
+.canvas-app .tune-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 34px; }
+.canvas-app .tune-row > span { flex: 1; color: var(--muted); }
+.canvas-app .tune-row .dock-mode { max-width: none; margin-right: calc(var(--sp-2) * -1); }
+.canvas-app .tune-row > .dock-mode:first-child { margin: 0 0 0 calc(var(--sp-2) * -1); }
+.canvas-app .dock-mode[data-strong] { background: var(--ink); color: var(--ground-solid); font-weight: 600; }
+.canvas-app .dock-mode[data-strong]:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 84%, var(--ground-solid)); color: var(--ground-solid); }
+.canvas-app .tune-bar { position: relative; display: flex; align-items: center; height: 34px; touch-action: none; cursor: pointer; }
+.canvas-app .tune-line { width: 100%; height: 10px; border-radius: var(--r-round); overflow: hidden; background: var(--fill2); }
+.canvas-app .tune-line i { display: block; height: 100%; border-radius: var(--r-round); background: var(--muted); transition: width var(--dur-slow) var(--ease); }
+.canvas-app .tune-knob { position: absolute; top: 50%; width: 16px; height: 26px; translate: -50% -50%; border-radius: var(--r-lg); background: var(--agent); box-shadow: 0 0 0 3px var(--pop); cursor: ew-resize; } /* style-ok: the ring that sets the knob off its bar */
+.canvas-app .tune-knob::before { content: ""; position: absolute; inset: -9px -14px; }
+.canvas-app .tune-knob:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.canvas-app .tune-fine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 0; min-height: 30px; color: var(--muted); font-size: var(--fs-body); }
+.canvas-app .tune-fine .dock-mode { max-width: none; margin-right: calc(var(--sp-2) * -1); font-size: var(--fs-body); }
+.canvas-app .tune-kept.tune-kept { display: block; min-height: 0; margin: var(--sp-2) 0 0; padding: var(--sp-25) 0 0; border-top: 1px solid var(--hair); border-radius: 0; background: none; outline: none; }
+.canvas-app .tune-kept ul, .canvas-app .tune-loose { list-style: none; margin: var(--sp-1) 0; padding: 0; }
+.canvas-app .tune-kept li, .canvas-app .tune-loose li { display: flex; align-items: center; gap: var(--sp-1); min-height: 36px; }
+.canvas-app .tune-kept.tune-kept input, .canvas-app .tune-tray .tune-errand { flex: 1; width: 100%; min-height: 34px; border-bottom: 1px dashed var(--hair3); font-size: var(--fs-title); text-overflow: ellipsis; }
+.canvas-app .tune-kept.tune-kept input:focus, .canvas-app .tune-tray .tune-errand:focus { border-bottom: 1px solid var(--accent); }
+.canvas-app .tune-robots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) 0 var(--sp-2); }
+.canvas-app .tune-robot { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: var(--r-2xl); background: var(--fill2); touch-action: none; cursor: grab; transition: translate var(--dur-fast) var(--ease); }
+.canvas-app .tune-robot:not(:disabled):hover { translate: 0 -2px; }
+.canvas-app .tune-robot:disabled { opacity: .35; cursor: default; }
+.canvas-app .tune-robot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.canvas-app .tune-once { display: inline-flex; align-items: center; margin-left: auto; color: var(--muted); }
+.canvas-app .tune-once b { min-width: 16px; text-align: center; color: var(--ink); }
+.canvas-app .tune-loose p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.canvas-app .tune-loose b { color: var(--ink); font-weight: 600; }
+/* On a card: a robot at its corner, and its words beside it. */
+.canvas-app .tune-helper { position: absolute; z-index: 5; width: 48px; height: 48px; transform-origin: 0 0; } /* style-ok: over the cards and under the pill */
+.canvas-app .tune-helper:is(:hover, :focus-within, [data-open]) { z-index: 6; } /* style-ok: its words lie over the other robots */
+.canvas-app .tune-helper > button { display: block; width: 48px; height: 48px; padding: 0; border: 0; border-radius: var(--r-round); background: none; }
+.canvas-app .tune-helper > button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .tune-helper img { display: block; }
+.canvas-app .tune-helper[data-state="working"] img { animation: tune-bob 1.6s ease-in-out infinite; } /* style-ok: a slow bob, while it works */
+.canvas-app .tune-helper[data-state="waiting"] img { opacity: .7; }
+.canvas-app .tune-says { position: absolute; right: 54px; bottom: 6px; width: max-content; max-width: 210px; transform-origin: 100% 100%; padding: 7px 11px; border-radius: 11px; background: #17181c; color: #fbf7e6; opacity: 0; visibility: hidden; transition: opacity var(--dur-base), visibility var(--dur-base); animation: tune-tell 7s; } /* style-ok: the kit's ink, in both themes; 7s to read a new word */
+.canvas-app .tune-says::after { content: ""; position: absolute; left: 100%; bottom: 10px; width: 14px; height: 12px; background: linear-gradient(#17181c 0 0); clip-path: polygon(0 0, 60% 50%, 0 100%); } /* style-ok: the bubble's own tail */
+.canvas-app .tune-helper:is([data-state="done"], [data-state="failed"]) .tune-says { animation-duration: 16s; } /* style-ok: what it found takes longer to read */
+.canvas-app .tune-helper[data-state="done"] .tune-says { background: #17181c; color: #ffe27a; } /* style-ok: the kit's yellow on ink, in both themes */
+.canvas-app .tune-helper:is(:hover, [data-open]) .tune-says, .canvas-app .tune-helper:has(:focus-visible) .tune-says { opacity: 1; visibility: visible; animation: none; }
+.canvas-app .tune-says p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: 600; overflow-wrap: anywhere; } /* style-ok: board units */
+.canvas-app .tune-says button { display: none; margin: 5px 0 1px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale)); text-decoration: underline; } /* style-ok: board units */
+.canvas-app .tune-helper:is(:hover, :focus-within, [data-open]) .tune-says button { display: block; }
+.canvas-app .tune-aim { position: absolute; inset: 0; z-index: 7; cursor: copy; } /* style-ok: over the board and under the pill */
+.canvas-app .tune-aim button { position: absolute; padding: 0; border: 0; border-radius: var(--r-2xl); background: none; outline: 2px dashed var(--accent); outline-offset: 4px; opacity: .55; cursor: copy; }
+.canvas-app .tune-aim button:is(:hover, :focus-visible) { outline-style: solid; outline-width: 3px; opacity: 1; }
+.canvas-app .tune-held { position: fixed; z-index: 9; translate: -50% -50%; pointer-events: none; } /* style-ok: in the hand, over the pill */
+/* The ring round the agent's face is its memory, with a tick at the mark. */
+.canvas-app .dock-ring[data-memory] circle[data-past] { stroke: var(--muted); }
+.canvas-app .dock-ring line { stroke: var(--agent); stroke-width: 3.5; stroke-linecap: round; transition: rotate var(--dur-slow); transform-origin: 22px 22px; }
+@keyframes tune-bob { 50% { transform: translateY(-3px); } }
+@keyframes tune-tell { 0%, 100% { opacity: 0; visibility: visible; } 4%, 92% { opacity: 1; visibility: visible; } }
+:root[data-motion="reduced"] .canvas-app :is(.tune-helper img, .tune-tray) { animation: none; }
+:root[data-motion="reduced"] .canvas-app :is(.tune-robot, .tune-line i, .tune-says) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app :is(.tune-helper img, .tune-tray) { animation: none; } :root:not([data-motion="full"]) .canvas-app :is(.tune-robot, .tune-line i, .tune-says) { transition: none; } }
+@media (forced-colors: active) { .canvas-app :is(.tune-knob, .tune-says, .tune-robot, .tune-line) { border: 1px solid ButtonText; } .canvas-app .tune-line i { background: Highlight; } }

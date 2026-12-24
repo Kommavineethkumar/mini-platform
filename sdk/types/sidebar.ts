@@ -8,7 +8,7 @@ export interface SidebarEntry {
   subtitle?: string;
   /** Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. */
   accent?: string;
-  /** Engine label shown beside the row status. */
+  /** The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. */
   badge?: string;
   /** Mounted view instance that owns this entry. */
   ownerInstance?: string;

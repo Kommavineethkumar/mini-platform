@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api, type DetectedAgent, type DetectedView, type EnvProvider, type ProviderDiscovery } from "../../api/client";
 import { need } from "./need";
 import { Done, ModelStep, autoConnectModel } from "../onboarding";
-import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, pendingAgents, usableAgents, usableEnvKeys } from "../onboarding/logic";
+import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, notReadySummary, pendingAgents, usableAgents, usableEnvKeys } from "../onboarding/logic";
 
 const agent = (o: Partial<DetectedAgent> = {}): DetectedAgent => ({
   id: "claude", name: "Claude Code", binaryPath: "/usr/local/bin/claude", state: "ready", reason: null, command: "claude", args: [],
@@ -257,6 +257,12 @@ describe("model and done screens", () => {
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(document.querySelector('[data-detect^="env:"]')).toBeNull();
+  });
+
+  it("never says nothing was found above a tool that only needs a sign-in", () => {
+    const tool = (name: string, state: "needsSignIn" | "unreachable") => ({ id: name, name, state });
+    expect(notReadySummary([tool("Claude Code", "needsSignIn")])).toBe("Sign in to Claude Code, add a key below, or skip for now.");
+    expect(notReadySummary([tool("Codex", "unreachable")])).toBe("None of these is ready yet. Add a key below, or skip for now.");
   });
 
   it("shows the existing empty state when nothing is detected", async () => {

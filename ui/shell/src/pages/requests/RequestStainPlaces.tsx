@@ -62,7 +62,7 @@ export function RequestStainPlaces({ r, on, read = readStainPlaces, open = openS
   };
   return (
     <div class="card req-stain-places" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-      <div class="cap">Where the Agent put these values</div>
+      <h3 class="cap" style={{ margin: 0 }}>Where the Agent put these values</h3>
       <ul aria-label="Values from a web page" aria-describedby={rows.length ? undefined : goneId} ref={list} tabIndex={-1} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere", outline: "none" }}>
         {rows.map((row) => (
           <li key={row.i}>

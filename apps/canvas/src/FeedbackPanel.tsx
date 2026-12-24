@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -369,10 +369,10 @@ export function FeedbackPanel(p: FeedbackProps) {
   const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
-  // Resolving or reopening a thread moves it between the open and resolved groups: the rows slide to their new places
-  // (transform only, none with less motion). Keys carry the frame in focus, so switching views is not taken for a move.
+  // Resolving or reopening a thread moves it between the open and resolved groups, a new one arrives in the room the rest
+  // make, and a reply box opens by pushing down what is under it. Another frame's comments are another list.
   const threadList = useRef<HTMLOListElement>(null);
-  useFlip(ordered.map((v) => `${focus ?? ""}\u0002${v.id}`), threadList);
+  useListMotion(threadList, ordered.map((v) => v.id), { view: focus ?? "", layout: replying?.thread ?? "" });
   const resolutionPending = (v: ThreadView) => revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true);
   const open = shown.filter((v) => !v.pending && !resolutionPending(v) && !v.value.resolved).length;
   const resolved = shown.filter((v) => !v.pending && !resolutionPending(v) && !!v.value.resolved).length;
@@ -748,7 +748,7 @@ function ThreadItem(p: {
   const asked = useQuestionArrival(v.value.fromApp);
   const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
   return (
-    <li ref={row} tabIndex={-1} class="fb-thread" {...asked} data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
+    <li ref={row} tabIndex={-1} data-flip-key={v.id} class="fb-thread" {...asked} data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
           {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" class="flush" onClick={e => p.onShow(e.currentTarget)}>{p.frameName(v.value.frame)}</Button>}

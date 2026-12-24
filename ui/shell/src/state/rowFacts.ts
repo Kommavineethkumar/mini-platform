@@ -5,6 +5,8 @@
 import { domainOf, keyOf, type SbEntry } from "./sidebarModel";
 import type { PaneName } from "./threadModel";
 
+const BROWSER = "dev.mini.browser";
+
 /** Fact model major. Additions keep 1; a stored toggle that is missing reads as its default. */
 export const ROW_FACTS_VERSION = 1;
 
@@ -17,8 +19,10 @@ export interface RowFacts {
   title: string;
   /** A tab's site (`domainOf(url)`), else the subtitle; "" when neither, and always "" for a redacted row. */
   detail: string;
-  /** The engine chip text (`SbEntry.badge`); null when absent. */
+  /** The engine that draws a Browser tab, when it is not the one new tabs open in (`SbEntry.badge`); else null. */
   engine: string | null;
+  /** The open tabs use two or more engines, so which one this is can matter (state/sidebar.ts `enginesMixed`). */
+  enginesMixed: boolean;
   agent: boolean;
   loading: boolean;
   audible: boolean;
@@ -36,7 +40,7 @@ export interface RowFacts {
   redacted: boolean;
 }
 
-export type RowProp = "detail" | "engine" | "agent" | "activity" | "audio" | "badge" | "unread" | "spark" | "pane";
+export type RowProp = "detail" | "engineDot" | "agent" | "activity" | "audio" | "badge" | "unread" | "spark" | "pane";
 
 /** The properties a person can turn on or off, in the order Settings lists them. */
 export const ROW_PROPS: readonly { id: RowProp; label: string; hint: string; default: boolean }[] = [
@@ -46,7 +50,9 @@ export const ROW_PROPS: readonly { id: RowProp; label: string; hint: string; def
   { id: "activity", label: "Activity", hint: "A spinner while a row is working", default: true },
   { id: "audio", label: "Audio", hint: "A speaker on rows playing sound", default: true },
   { id: "agent", label: "Agent mark", hint: "A mark on rows the Agent is using", default: true },
-  { id: "engine", label: "Engine", hint: "The engine chip on a tab", default: false },
+  // A new id, not the old "engine": that one put the engine's name on the tab at all times, and a choice saved for it (often only
+  // because another detail was changed) must neither bring the name back nor hide the dot. An unknown stored key is dropped.
+  { id: "engineDot", label: "Browser engine dot", hint: "Only while open tabs use two engines", default: true },
   { id: "spark", label: "Live chart", hint: "The small chart an app draws on a row", default: false },
   { id: "pane", label: "Pane mark", hint: "Which pane shows a row when split", default: true },
 ];
@@ -72,8 +78,26 @@ export function sameRowShow(a: RowShow, b: RowShow): boolean {
   return ROW_PROPS.every((p) => a[p.id] === b[p.id]);
 }
 
-/** The facts of one entry. `asking` and `children` come from the caller: the first needs askPulse, the second the row's node. */
-export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number } = {}): RowFacts {
+/** The engine a Browser tab says it uses when that is not the usual one; null for every other row. */
+const engineOf = (e: SbEntry): string | null => (e.kind === "tab" && e.appId === BROWSER && !e.redacted ? e.badge || null : null);
+
+/** Do these rows' open Browser tabs use two or more engines? A tab in the engine new tabs open in names none, and counts as that one. */
+export function usesTwoEngines(rows: readonly SbEntry[]): boolean {
+  let first: string | null | undefined;
+  for (const e of rows) {
+    if (e.kind !== "tab" || e.appId !== BROWSER || e.redacted || e.snoozedUntil) continue;
+    const engine = engineOf(e);
+    if (first === undefined) first = engine;
+    else if (engine !== first) return true;
+  }
+  return false;
+}
+
+/** The tooltip's line on a tab's engine ("Opened in Chromium"), there whenever it is not the usual one, dot or no dot; else "". */
+export const engineLine = (e: SbEntry): string => { const engine = engineOf(e); return engine ? `Opened in ${engine}` : ""; };
+
+/** The facts of one entry. `asking`, `children` and `enginesMixed` come from the caller: they need askPulse, the row's node and the whole list. */
+export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number; enginesMixed?: boolean } = {}): RowFacts {
   const s = e.state ?? {};
   const badge = s.badge;
   return {
@@ -82,7 +106,8 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
     kind: e.kind,
     title: e.title,
     detail: e.redacted ? "" : ((e.kind === "tab" ? domainOf(e.url) : e.subtitle) ?? ""),
-    engine: e.badge || null,
+    engine: engineOf(e),
+    enginesMixed: !!ctx.enginesMixed,
     agent: !!s.agent,
     loading: !!s.loading,
     audible: !!s.audible,
@@ -101,6 +126,7 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
 export interface RowView {
   /** "" = not drawn. */
   detail: string;
+  /** The engine whose dot is drawn; null while every open tab uses one engine. */
   engine: string | null;
   agentMark: boolean;
   spinner: boolean;
@@ -121,10 +147,10 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
   return {
     // A detail that only repeats the title is not drawn twice.
     detail: show.detail && !f.redacted && f.detail.toLowerCase() !== f.title.toLowerCase() ? f.detail : "",
-    engine: show.engine ? f.engine : null,
+    engine: show.engineDot && f.enginesMixed ? f.engine : null,
     agentMark: show.agent && f.agent,
     // The Browser shows page progress above the webview. Keep agent activity distinct.
-    spinner: show.activity && f.loading && (f.agent || f.kind !== "tab" || f.appId !== "dev.mini.browser"),
+    spinner: show.activity && f.loading && (f.agent || f.kind !== "tab" || f.appId !== BROWSER),
     spinnerAgent: f.agent,
     audible: show.audio && f.audible,
     sharing: f.sharing,
@@ -139,25 +165,25 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
 }
 
 /** The marks a row can carry on its right, from the one that matters most. */
-export type RowMark = "needs" | "activity" | "unread" | "audio" | "badge";
-const MARKS: readonly RowMark[] = ["needs", "activity", "unread", "audio", "badge"];
+export type RowMark = "needs" | "activity" | "unread" | "audio" | "badge" | "engine";
+const MARKS: readonly RowMark[] = ["needs", "activity", "unread", "audio", "badge", "engine"];
 
 const hasMark = (v: RowView, m: RowMark): boolean =>
-  m === "needs" ? v.ask !== null : m === "activity" ? v.spinner : m === "unread" ? v.unreadDot : m === "audio" ? v.audible : v.badge !== null;
+  m === "needs" ? v.ask !== null : m === "activity" ? v.spinner : m === "unread" ? v.unreadDot : m === "audio" ? v.audible : m === "badge" ? v.badge !== null : v.engine !== null;
 
 /**
  * The one mark a row draws at rest (docs/dev/SIMPLE_FIRST.md): a waiting permission, then work under way, then something new
- * (the dot), then sound, then the app's badge. Null when the view has none of them.
+ * (the dot), then sound, then the app's badge, then the engine's dot. Null when the view has none of them.
  */
 export function primaryMark(v: RowView): RowMark | null {
   return MARKS.find((m) => hasMark(v, m)) ?? null;
 }
 
-/** The words of the marks the view has but does not draw at rest, most important first, for the row's tooltip. */
+/** The words of the marks the view has but does not draw at rest, most important first, for the row's tooltip. The engine is not among them: the tooltip has a line for it either way (`engineLine`). */
 export function otherMarks(v: RowView): string[] {
   const first = primaryMark(v);
   const words = (m: RowMark) => (m === "needs" ? v.ask ?? "" : m === "activity" ? "Working" : m === "unread" ? "Unread" : m === "audio" ? "Playing audio" : `Badge ${v.badge}`);
-  return MARKS.filter((m) => m !== first && hasMark(v, m)).map(words);
+  return MARKS.filter((m) => m !== "engine" && m !== first && hasMark(v, m)).map(words);
 }
 
 /**
@@ -168,7 +194,7 @@ export function rowLabel(f: RowFacts, show: RowShow, extra: { pane?: string; met
   return [
     f.title,
     f.detail,
-    show.engine ? f.engine : "",
+    show.engineDot && f.enginesMixed && f.engine ? `opened in ${f.engine}` : "",
     f.selected ? "" : f.asking,
     show.agent && f.agent ? "agent" : "",
     f.sharing ? "sharing your screen" : "",

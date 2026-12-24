@@ -1,0 +1,25 @@
+/* What arrives and leaves beside the drawing: a comment's composer, the Agent's answers and the tray of queued comments,
+   and the controls of a presentation. Each comes from where it belongs and fades back off the board as it goes; none of it
+   touches the drawing surface. Reduced motion keeps the fades. */
+.canvas-app :is(.annot-composer, .annot-answer) { transform-origin: 0 0; animation: mini-pop-c var(--dur-layout) var(--ease-settle) backwards; --exit: on; --exit-scale: var(--motion-pop); }
+.canvas-app .annot-tray { transform-origin: 0 0; animation: mini-pop-c var(--dur-layout) var(--ease-settle) backwards; }
+.canvas-app .annot-dock { --exit: on; }
+/* "Saving…" takes its line only when the save is slow enough to notice, so a comment taken out does not push the list down and back. */
+.canvas-app .annot-tray > .chat-note { animation: canvas-note-wait 1ms step-end var(--dur-overlay) backwards; } /* style-ok: a wait, not a length: the line is there or it is not */
+@keyframes canvas-note-wait { from { max-height: 0; margin-block: 0; padding-block: 0; overflow: hidden; opacity: 0; } }
+
+.canvas-app .canvas-present { --exit: on; --exit-y: var(--motion-shift); }
+.canvas-app .canvas-present-bar { animation: canvas-present-in var(--dur-enter) var(--ease-settle) backwards; }
+.canvas-app :is(.canvas-present-deck, .canvas-notes-strip) { transform-origin: 50% 100%; animation: mini-pop-c var(--dur-layout) var(--ease-settle) backwards; }
+@keyframes canvas-present-in { from { opacity: 0; transform: translateY(var(--motion-shift)); } }
+
+/* The stage of a workshop that is under way takes its colour as the last one gives it up. */
+.canvas-app .wk-steps li { transition: color var(--dur-layout) var(--ease), border-color var(--dur-layout) var(--ease); }
+
+/* A thread that arrives moves as a row of its list (FeedbackPanel.tsx), not its words a second time inside it. */
+.canvas-app .fb-thread > .chat-msg { animation: none; }
+
+:root[data-motion="reduced"] .canvas-app :is(.annot-composer, .annot-answer, .annot-tray, .canvas-present-bar, .canvas-present-deck, .canvas-notes-strip) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .canvas-app :is(.annot-composer, .annot-answer, .annot-tray, .canvas-present-bar, .canvas-present-deck, .canvas-notes-strip) { animation-name: mini-fade; }
+}

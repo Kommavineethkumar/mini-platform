@@ -175,7 +175,9 @@ describe("workspaces and mcp", () => {
     expect(validateWorkspace({ name: "Mini", folder: "" }, ["Mini"], "Mini")).toEqual({});
     expect(validateWorkspace({ name: "x", folder: "rel/path" }).folder).toBeDefined();
     expect(validateWorkspace({ name: "x", folder: "~/projects" })).toEqual({});
-    expect(validateWorkspace({ name: "x".repeat(70), folder: "" }).name).toBeDefined();
+    // The host's own limit (@mini/types/workspace): a name it keeps can always be saved again from here.
+    expect(validateWorkspace({ name: "x".repeat(80), folder: "" })).toEqual({});
+    expect(validateWorkspace({ name: "x".repeat(81), folder: "" }).name).toMatch(/80 characters/);
   });
 
   it("lists each team workspace with the folder it has on this computer", () => {

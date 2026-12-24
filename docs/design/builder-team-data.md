@@ -8,6 +8,7 @@ pipeline or an expense app was of no use to a team. Now the people of one worksp
 One line in the app, drawn by Mini and not by the app, says who can see the records:
 
 - **Only you can see these records**, with **Share**. This is how every app starts.
+- The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
   whether their own records go along.
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are
@@ -65,7 +66,8 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
   agent in Full mode may do without asking: Mini asks the person every time, in every mode, unless the person made a rule.
 - The app's page answers them, or a copy of it that Mini opens out of sight, with the person's own access to the workspace. So
   an agent working for a viewer or a guest can only look, and what it adds carries that person's name.
-- They settle only once the Portal has the change. When it cannot be reached, nothing is changed, then or later, and they say so.
+- They settle only once the Portal has the change. When it is known to be out of reach, nothing is sent, then or later. When it
+  stops answering half way, the app looks whether the change arrived, and says so when it cannot tell.
 - Scheduled work reads the shared copy. If it would change records, nothing is saved and the run says why. Every person's Mini
   runs the same job, so each would add its own copy. **Run now** in the open app works: that is one person's change.
   Mini does not count such a run as failed, so the app's other jobs are not paused with it.

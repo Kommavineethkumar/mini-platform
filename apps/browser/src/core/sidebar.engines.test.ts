@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngineInfo, EngineMenuCtx } from "../engines/model";
-import { buildEntries, CommandError, planCommand, tabActions } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, planCommand, tabActions } from "./sidebar";
 import { emptyTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
@@ -52,5 +52,28 @@ describe("tab context menu: commands", () => {
   });
   it("rejects an empty engine", () => {
     expect(() => planCommand(s, "sidebar.action", { id: "a", action: "reopen:" }, env)).toThrow(CommandError);
+  });
+});
+
+describe("sidebar entry: the engine a tab names", () => {
+  const CHR = "dev.mini.engine.chromium";
+  const s = open(emptyTabs(), "a");
+  const badge = (here: string, current = "system") => buildEntries(s, { now: 1, engines: { ...ctx(here), current } })[0]?.badge;
+  it("is named only when it is not the one new tabs open in, whichever that is", () => {
+    expect(badge("system")).toBeUndefined();
+    expect(badge(CHR)).toBe("Chromium");
+    expect(badge(CHR, CHR)).toBeUndefined();
+    expect(badge("system", CHR)).toBe("Built-in");
+    // A default this computer no longer lists: as if it were Built-in.
+    expect(badge("system", "gone")).toBeUndefined();
+    expect(badge(CHR, "gone")).toBe("Chromium");
+  });
+  it("a tab back in the usual engine takes the name away, since the host keeps one an update leaves out", () => {
+    const at = (here: string) => buildEntries(s, { now: 1, engines: ctx(here) });
+    const first = diffEntries(new Map(), at(CHR));
+    expect(first.upsert[0]?.badge).toBe("Chromium");
+    const back = diffEntries(first.json, at("system"));
+    expect(back.upsert.map((e) => e.badge)).toEqual([""]);
+    expect(diffEntries(back.json, at("system")).upsert).toEqual([]);
   });
 });

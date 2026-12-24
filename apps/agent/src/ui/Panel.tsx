@@ -3,7 +3,7 @@
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -24,7 +24,10 @@ const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.Setups
 import { inShell } from "./common";
 import { useFollowLatest } from "./panel/follow";
 import { runEnded } from "./panel/Results";
+import { botName } from "./bots/Thread";
+import { RunAnnouncer } from "./RunAnnouncer";
 import { PanelThread } from "./panel/Thread";
+import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 import { relayPlaneDrag } from "./planeDrag";
@@ -87,6 +90,12 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [open]);
+  // A row that was picked goes with the menu: the keyboard is back on the button.
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open && (!document.activeElement || document.activeElement === document.body)) trigger.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
   const pick = (id: string) => {
     setOpen(false);
     if (id !== cur?.id) void c.open(id);
@@ -133,7 +142,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
                   }}><span class="l"><Icon name="refresh" size={13} />Retry chat list</span></button>
                 </> : !bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             </div>
-            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">Every chat, the details of this one, and your bots</span></button>
           </div>
         </>
       )}
@@ -197,6 +206,9 @@ export function Panel({ c }: { c: Controller }) {
   const heldChild = childRequest(s, run);
   const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}:${heldChild ? heldChild.step.id : ""}`;
   const follow = useFollowLatest({ chat, tick, live: run?.status === "running" });
+  const box = useRef<HTMLDivElement | null>(null);
+  const thread = useCallback((node: HTMLDivElement | null) => { box.current = node; follow.attach(node); }, [follow.attach]);
+  const threadBox = useCallback(() => box.current, []);
   const jump = (e: MouseEvent) => {
     // The button goes away once pressed: a keyboard press hands focus to the composer instead of losing it.
     const held = e.currentTarget instanceof HTMLElement && e.currentTarget.contains(document.activeElement);
@@ -233,14 +245,19 @@ export function Panel({ c }: { c: Controller }) {
         )}
         {merged && <IconButton icon="x" label="Close agent panel" onClick={() => c.mini.ui.close()} />}
       </header>
-      <div class="ag-scroll" ref={follow.attach} data-mini-region="thread" data-mini-region-label="Conversation">
+      <h1 class="visually-hidden">{s.conv?.title || "New chat"}</h1>
+      <RunAnnouncer s={s} conv={s.conv} run={run} name={s.conv?.bot ? botName(s.conv) : undefined} />
+      <div class="ag-scroll" ref={thread} data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />
           ) : !run && !s.conv?.items.length ? (
-            <Empty icon="agent" title={s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
+            <Empty icon="agent" title={<h2 style={{ font: "inherit", margin: 0 }}>{s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"}</h2>} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
           ) : (
-            <PanelThread c={c} s={s} run={run} />
+            <>
+              <PanelThread c={c} s={s} run={run} />
+              <RunPreview c={c} s={s} scroller={threadBox} />
+            </>
           )}
         </div>
       </div>

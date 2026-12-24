@@ -2,6 +2,8 @@
 // sheet lists these rows, so what the sheet says is what the keys do. docs/apps/creative.md lists the same keys; a test
 // holds the two together.
 
+import { formatShortcut } from "@mini/kit";
+
 /** The single keys Creative listens for. Letters are compared in lower case. */
 export const KEYS = {
   /** Anywhere outside a field: the add field of the first lane shown (a session), or the search (the list). */
@@ -10,11 +12,34 @@ export const KEYS = {
   help: "?",
   /** Anywhere outside a field, while a card is on screen: Full view. */
   full: "f",
+  /** In a session, outside a field: the search for a card, when it shows. */
+  search: "s",
+  /** On the list, outside a field: the title of a new session. */
+  create: "n",
   /** On a card. */
   vote: "v",
   edit: "e",
   label: "l",
+  /** On a card that asks something. */
+  answer: "a",
+  pick: "x",
 } as const;
+
+/** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
+export const DELETE_KEYS: readonly string[] = ["Delete", "Backspace"];
+
+/** On a card: 1, 2 or 3 moves it to that lane, counted from the first. Which lane a key names, or null for any other key. */
+export function laneOfKey(key: string, lanes: number): number | null {
+  const n = /^[1-9]$/.test(key) ? Number(key) : 0;
+  return n >= 1 && n <= lanes ? n - 1 : null;
+}
+
+/** On a card: copies its words, as Ctrl+C (Command+C on a Mac) copies whatever is chosen anywhere else. A plain C is taken by
+ *  Comment pins (Labs), and this works for people who can only read the board too. */
+export const COPY_KEYS = "Mod+C";
+
+/** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere, "Alt+Up" "⌥↑" there. */
+export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : key);
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
@@ -34,6 +59,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     title: "Anywhere",
     rows: [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
+      { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
     ],
@@ -43,15 +69,21 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["Up", "Down"], what: "Previous or next card in the lane" },
       { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
+      { keys: [COPY_KEYS], what: "Copy the words of the card" },
+      { keys: [shown(KEYS.pick)], what: "Select the card, or let it go; the keys below then act on every selected card" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
+      { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
+      { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: ["Alt+Up", "Alt+Down"], what: "Put the card one place up or down in its lane", writes: true },
+      { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
   },
   {
     title: "Writing a card",
     rows: [
-      { keys: ["Enter"], what: "Add the card, or save the edit", writes: true },
+      { keys: ["Enter"], what: "Add the card, save the edit or send the answer", writes: true },
       { keys: ["Shift+Enter"], what: "Start a new line", writes: true },
       { keys: ["Escape"], what: "Clear the field or cancel the edit", writes: true },
     ],
@@ -61,7 +93,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["F2"], what: "Rename the session, on its title", writes: true },
       { keys: ["Left", "Right", "Home", "End"], what: "Show another lane, on the lane tabs of a narrow window" },
-      { keys: ["Escape"], what: "Put back a card being dragged, close Full view or leave People" },
+      { keys: ["Escape"], what: "Let go of the selected cards, put back a card being dragged, close Full view or leave People" },
     ],
   },
 ];
@@ -71,7 +103,9 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "The list of sessions",
     rows: [
+      { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
+      { keys: ["F2"], what: "Rename the session, on its row", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
       { keys: ["Enter"], what: "Open the session named in New session", writes: true },

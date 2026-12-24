@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEALTH_FROM_LABEL, addDays, boardContext, canDeleteUpdate, canEditProject, canPostUpdate, deriveHealth, dueText, filterRows, isDay, isoDay, milestoneErrors, milestonePct, myWork, projectPatch, rollupProjects, sortMilestones, sortRows, summaryMap, tasksOf, totals, updateErrors } from "./projects";
+import { HEALTH_FROM_LABEL, addDays, boardContext, canDeleteUpdate, canEditProject, canPostUpdate, deriveHealth, dueText, filterRows, isDay, isoDay, milestoneErrors, milestonePct, myWork, nextDate, projectPatch, projectStanding, rollupProjects, scopeCounts, sortMilestones, sortRows, summaryMap, tasksOf, totals, updateErrors } from "./projects";
 import type { MeWorkspace, OrgTask, Project, ProjectSummary } from "./types";
 
 const TODAY = "2026-11-11";
@@ -106,6 +106,51 @@ describe("filter and sort", () => {
     expect(filterRows(rows, { scope: "attention" }).map((r) => r.key)).toEqual(["p_14"]);
     expect(filterRows(rows, { workspace: "acct/ws_sup" }).map((r) => r.key)).toEqual(["p_desk"]);
     expect(filterRows(rows, { q: "engin" }).length).toBe(2);
+  });
+});
+
+describe("where a project stands, in a line", () => {
+  it("says the status and the target date, and only a project still going on can be late", () => {
+    const say = (status: string | null, targetDate?: string) => projectStanding({ status, targetDate }, "2026-06-10");
+    expect(say("active", "2030-02-01")).toEqual({ text: expect.stringMatching(/^Active · Target .*2030/), late: false });
+    expect(say("at_risk", "2026-06-01")).toEqual({ text: expect.stringMatching(/^At risk · Target .*, passed$/), late: true });
+    expect(say("completed", "2026-06-01")).toEqual({ text: "Completed", late: false });
+    expect(say(null, "2030-02-01").text).toMatch(/^Target /);
+    // Neither known: nothing is made up.
+    for (const status of [null, "someday"]) expect(say(status)).toEqual({ text: "", late: false });
+  });
+});
+
+describe("projects that are closed", () => {
+  const extra = new Map<string, Project>([
+    ["p_14", { id: "p_14", slug: "a", name: "Mini 1.4", status: "archived", targetDate: "2026-06-01" }],
+    ["p_par", { id: "p_par", slug: "b", name: "Parity", status: "completed", targetDate: "2026-06-01" }],
+    ["p_desk", { id: "p_desk", slug: "c", name: "Help desk", status: "active", targetDate: "2026-06-01", lead: { id: "u_ana", name: "Ana Reyes" } as never }],
+  ]);
+  const rows = rollupProjects({ workspaces: tree, meId: ME, today: TODAY, extra, tasks: [
+    task({ due: "2026-01-01", assignee: me }), task({ due: "2026-01-01" }), task({ projectId: "p_par", due: "2026-01-01" }), task({ projectId: "p_desk", workspaceId: "ws_sup" }),
+  ] });
+  it("leaves closed projects out of the figures, out of what is overdue and out of what needs attention", () => {
+    expect(totals(rows)).toEqual({ projects: 3, open: 1, done: 0, overdue: 0, mineOpen: 0, attention: 1 });
+    expect(filterRows(rows, { scope: "attention" }).map((r) => r.key)).toEqual(["p_desk"]);
+    expect(filterRows(rows, { scope: "overdue" })).toEqual([]);
+    expect(sortRows(rows)[0]?.key).toBe("p_desk");
+  });
+  it("counts what each chip would show under the same search and workspace", () => {
+    expect(scopeCounts(rows, {})).toEqual({ all: 3, mine: 2, attention: 1, overdue: 0 });
+    expect(scopeCounts(rows, { workspace: "ws_sup" })).toEqual({ all: 1, mine: 1, attention: 1, overdue: 0 });
+    expect(scopeCounts(rows, { q: "parity" })).toEqual({ all: 1, mine: 0, attention: 0, overdue: 0 });
+  });
+  it("puts the soonest date first, whichever kind it is, and closed or undated projects last", () => {
+    const dated = rollupProjects({ workspaces: tree, meId: ME, today: TODAY, extra: new Map<string, Project>([
+      ["p_14", { id: "p_14", slug: "a", name: "Mini 1.4", targetDate: "2027-03-01" }],
+      ["p_par", { id: "p_par", slug: "b", name: "Parity", status: "completed", targetDate: "2026-01-01" }],
+      ["p_desk", { id: "p_desk", slug: "c", name: "Help desk", targetDate: "2026-12-01" }],
+    ]), tasks: [task({ due: "2026-11-20" }), task({ due: "2026-11-30" })] });
+    expect(sortRows(dated, "date").map((r) => [r.key, nextDate(r)])).toEqual([["p_14", "2026-11-20"], ["p_desk", "2026-12-01"], ["p_par", null]]);
+  });
+  it("finds a project by its lead, whose name is on the card", () => {
+    expect(filterRows(rows, { q: "ana reyes" }).map((r) => r.key)).toEqual(["p_desk"]);
   });
 });
 

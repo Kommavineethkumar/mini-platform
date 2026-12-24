@@ -5,10 +5,11 @@
 // (kinds.ts) and the command menu's shortcut, so the card never names a key that does nothing. The same layout cards
 // are offered later by "Start from a layout…" (More and the command menu), in a dialog.
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
+import { isTyping } from "./navigation";
 import { STARTERS, type StarterId } from "./starters";
 
 /** The tools the card names, in order: the ones a first board is usually made of. */
@@ -51,7 +52,8 @@ function StarterSketch({ id }: { id: StarterId }) {
 /** The row of layout cards: each one is a real button that adds its layout. */
 export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
   return (
-    <ul class="starter-row" aria-label="Start from a layout">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+    <ul class="starter-row" role="list" aria-label="Start from a layout">
       {STARTERS.map((s) => (
         <li key={s.id}>
           <button type="button" class="starter-card" data-starter={s.id} title={s.blurb} onClick={() => onPick(s.id)}>
@@ -71,11 +73,41 @@ export interface FirstRunProps {
   /** The first step: a sticky note in the middle of the view, ready to type into. */
   onFirstStep: () => void;
   onStarter: (id: StarterId) => void;
+  /** The shapes copied last on this Canvas ("3 shapes"), if any, and what puts them on this board. */
+  copied?: string | null;
+  onPaste?: () => void;
+}
+
+/** How long the paste key has to put something on the board before the card offers a button for it. */
+export const PASTE_WAIT_MS = 400;
+
+/**
+ * Whether the paste key was pressed and the board is still empty: this window may keep the key from the clipboard, and a
+ * button may still read it (or says what is wrong). Forgotten once the card goes.
+ */
+function usePasteAsked(show: boolean): boolean {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!show) { setAsked(false); return; }
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v" || isTyping(e.target as HTMLElement | null)) return;
+      clearTimeout(t);
+      t = setTimeout(() => setAsked(true), PASTE_WAIT_MS);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { clearTimeout(t); window.removeEventListener("keydown", onKey); };
+  }, [show]);
+  return asked;
 }
 
 /** Shows the card while `show`, and keeps it a moment longer (marked as leaving) so it can fade out. */
-export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter }: FirstRunProps) {
+export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter, copied = null, onPaste }: FirstRunProps) {
   const [mounted, setMounted] = useState(show);
+  const asked = usePasteAsked(show && !!onPaste);
+  // Kept as it was while the card fades out.
+  const offer = useRef<string | null>(null);
+  if (show) offer.current = !onPaste ? null : copied ? `Paste ${copied}` : asked ? "Paste" : null;
   useEffect(() => {
     if (show) { setMounted(true); return; }
     const t = setTimeout(() => setMounted(false), FIRST_RUN_EXIT_MS);
@@ -87,7 +119,10 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
     <section class="hint first-run" aria-label="Start your board" data-leaving={show ? undefined : ""} aria-hidden={show ? undefined : "true"} inert={show ? undefined : true}>
       <h2 class="first-run-title">Start your board</h2>
       <p class="first-run-step">Add a note and type, or start from a layout.</p>
-      <Button kind="primary" icon="plus" class="first-run-go" onClick={onFirstStep}>Add a sticky note</Button>
+      <div class="first-run-go">
+        <Button kind="primary" icon="plus" onClick={onFirstStep}>Add a sticky note</Button>
+        {offer.current && <Button title={`${offer.current} (${hintText("Mod+V")})`} onClick={onPaste}>{offer.current}</Button>}
+      </div>
       <StarterCards onPick={onStarter} />
       <p class="first-run-keys">
         {keys.map((k) => <span key={k.label} class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>)}

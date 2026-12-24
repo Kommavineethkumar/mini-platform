@@ -379,7 +379,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                     {unknown && sameAttempt(unknown, marker) && <Button size="sm" disabled={busy}
                       onClick={() => setCloseReview(marker)}>Review closing this attempt…</Button>}
                   </div>)}
-                <Table rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
+                <Table label="Pilot workspaces" rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
                   { key: "workspace", title: "Pilot workspace", render: (p) => p.name ?? p.workspaceId },
                   { key: "works", title: "Works", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
                   { key: "check", title: "Latest check", render: (p) => p.check

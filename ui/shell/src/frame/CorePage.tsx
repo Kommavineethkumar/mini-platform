@@ -51,7 +51,7 @@ export function CorePage({ pageId, params }: { pageId: string; params?: unknown 
     // The id stays out of the words; it is kept as the screen's tooltip for anyone reporting it.
     return (
       <div title={`Page: ${pageId}`} style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Empty icon="doc" title="This page is not available yet"
+        <Empty level={1} icon="doc" title="This page is not available yet"
           sub={pageId === HOME ? "This version of Mini does not include it. Update Mini to get it." : "This version of Mini does not include it. Update Mini, or go back to Library."}
           action={<GoHome from={pageId} />} />
       </div>

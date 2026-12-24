@@ -8,6 +8,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
+import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
 import { BusyButton } from "./pending";
 
 export interface ToastAction {
@@ -127,6 +128,16 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
     for (const el of refs.current.values()) ro.observe(el);
     return () => { cancelAnimationFrame(frame); ro.disconnect(); };
   }, [observed, ids, measure]);
+  // A toast that leaves with the keyboard on it (its Undo ran, Escape, its close button) hands it back to where the person came
+  // from, so they go on with what they were doing. Without this it fell to the page.
+  const cameFrom = useRef<FocusPlace | null>(null);
+  const holds = useRef(false);
+  useLayoutEffect(() => {
+    const el = regionRef.current;
+    if (!holds.current || el?.contains(document.activeElement)) return;
+    holds.current = false;
+    if (focusFree()) focusNear(cameFrom.current);
+  }, [ids]);
   // A focused toast that is removed takes its focus along without a focusout in every engine: a stack that still
   // believed it had focus would hold the other toasts' timers forever.
   useLayoutEffect(() => {
@@ -172,8 +183,20 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   return (
     <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
       onMouseEnter={() => { setOpen(true); setHovered(true); }} onMouseLeave={() => { setOpen(false); setHovered(false); }}
-      onFocusIn={() => { setOpen(true); setFocused(true); }}
-      onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) { setOpen(false); setFocused(false); } }}
+      onFocusIn={(e) => {
+        const from = e.relatedTarget as Element | null;
+        if (from && !(e.currentTarget as HTMLElement).contains(from)) cameFrom.current = focusPlace(from);
+        holds.current = true;
+        setOpen(true); setFocused(true);
+      }}
+      onFocusOut={(e) => {
+        if ((e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) return;
+        const was = e.target as HTMLElement;
+        // Gone to another control: left on purpose. Gone to nothing: on purpose too, unless this toast is on its way out.
+        if (e.relatedTarget) holds.current = false;
+        else queueMicrotask(() => { if (was.isConnected && !regionRef.current?.contains(document.activeElement)) holds.current = false; });
+        setOpen(false); setFocused(false);
+      }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
       {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
       {order.map((t, i) => (

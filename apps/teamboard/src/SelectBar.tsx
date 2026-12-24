@@ -8,11 +8,11 @@ import { byName, namesById } from "./boardPeople";
 import { assigneeValue } from "./core";
 import type { Board, BoardData, Task } from "./core";
 import { isDay } from "./plan";
-import { before, changeBack, failure, progressWords, rangeOf, resultWords, selectedWords, undoneWords, partOf, whyNot, whyNotBack, withSaved } from "./severalTasks";
+import { before, changeBack, failure, mayHaveSaved, progressWords, rangeOf, resultWords, selectedWords, undoneWords, partOf, whyNot, whyNotBack, withSaved } from "./severalTasks";
 import type { Change, Changed } from "./severalTasks";
 
 type Kind = Change["kind"];
-interface Result { text: string; notes: string[]; undo: { kind: Kind; changed: Changed[] } | null }
+interface Result { text: string; notes: string[]; undo: { made: Change; changed: Changed[] } | null }
 interface Run { kind: Kind | "undo"; at: number; total: number }
 
 export interface SeveralInput {
@@ -25,6 +25,8 @@ export interface SeveralInput {
   behind: () => boolean;
   /** Saves one change and shows it on the board. Throws when it was not saved or not confirmed. `label` is a bot's name. */
   save: (t: Task, change: Change, index?: number, label?: string | null) => Promise<Task>;
+  /** A save whose answer was lost turned out to be made: `t` before it, and as the board has it now. */
+  onFound: (t: Task, now: Task) => void;
   onEnd: (changed: number, failed: boolean) => void;
   say: (words: string) => void;
 }
@@ -112,6 +114,15 @@ export function useSeveral(p: SeveralInput): Several {
       return { read: true, left: [], failed };
     } finally { running.current = false; }
   };
+  /** After a save whose answer was lost: the board says whether it was made. Null: the board could not be read. */
+  const settle = async (t: Task, what: Change): Promise<{ board: BoardData; made?: Task } | null> => {
+    const board = await now.current.read();
+    if (!board) return null;
+    const found = board.tasks.find((x) => x.id === t.id);
+    if (!found || partOf(found, what.kind) !== what.to) return { board };
+    now.current.onFound(t, found);
+    return { board, made: found };
+  };
   const finish = (r: Result, changed: number, failed: boolean) => {
     if (!live.current) return;
     setRun(null);
@@ -121,8 +132,8 @@ export function useSeveral(p: SeveralInput): Several {
 
   const change = async (what: Change, name: string) => {
     if (running.current || !p.on || !selected.length) return;
-    const changed: Changed[] = [], notes: string[] = [];
-    let same = 0;
+    const changed: Changed[] = [], late: Changed[] = [], notes: string[] = [];
+    let same = 0, maybe = 0;
     const out = await each(what.kind, selected, async (seen, board) => {
       const cur = board.tasks.find((t) => t.id === seen.id);
       const why = whyNot(seen, cur, what, board.board);
@@ -132,32 +143,51 @@ export function useSeveral(p: SeveralInput): Several {
         const saved = await now.current.save(cur, what);
         changed.push({ ...before(board.tasks, cur, board.board), stamp: saved.updatedAt });
         return { board: { ...board, tasks: withSaved(board.tasks, saved, what) } };
-      } catch (e) { const f = failure(cur.title, e); notes.push(f.text); return { board, goOn: f.goOn }; }
+      } catch (e) {
+        const f = failure(cur.title, e), was = before(board.tasks, cur, board.board);
+        if (mayHaveSaved(e)) {
+          const s = await settle(cur, what);
+          if (s?.made) { changed.push({ ...was, stamp: s.made.updatedAt }); return { board: s.board }; }
+          late.push({ ...was, stamp: null });
+          if (!s) { maybe++; notes.push(`${f.text} It may have been changed all the same.`); return { board, goOn: false }; }
+        }
+        notes.push(f.text);
+        return { board, goOn: f.goOn };
+      }
     });
-    const text = out.read ? resultWords(what, name, { done: changed.length, same, not: notes.length, left: out.left.length, stopped: stopped.current }) : `${UNREAD} nothing was changed. Try again.`;
-    finish({ text, notes, undo: changed.length ? { kind: what.kind, changed } : null }, changed.length, out.failed);
+    const text = out.read ? resultWords(what, name, { done: changed.length, same, not: notes.length - maybe, maybe, left: out.left.length, stopped: stopped.current }) : `${UNREAD} nothing was changed. Try again.`;
+    // One that was not there yet may still arrive, so undoing the others looks at it too.
+    finish({ text, notes, undo: changed.length || maybe ? { made: what, changed: [...changed, ...late] } : null }, changed.length, out.failed);
   };
 
   const undo = async () => {
     const back = result?.undo;
     if (running.current || !p.on || !back) return;
-    const notes: string[] = [], again: Changed[] = [];
-    let done = 0;
+    const notes: string[] = [], again: Changed[] = [], { made } = back;
+    let done = 0, same = 0, maybe = 0;
     // The last one first, so every card goes back to the place it had.
     const out = await each("undo", [...back.changed].reverse(), async (c, board) => {
       const cur = board.tasks.find((t) => t.id === c.id);
-      const what = changeBack(c, back.kind);
-      const why = whyNotBack(c, cur) ?? (cur ? whyNot(cur, cur, what, board.board, true) : null);
-      if (why || !cur) { if (why && why !== "same") notes.push(why); return { board }; }
-      const index = back.kind === "move" ? c.index : undefined;
+      const what = changeBack(c, made.kind);
+      const why = whyNotBack(c, cur, made) ?? (cur ? whyNot(cur, cur, what, board.board, true) : null);
+      if (why === "same") { if (c.stamp !== null) same++; return { board }; }
+      if (why || !cur) { if (why) notes.push(why); return { board }; }
+      const index = made.kind === "move" ? c.index : undefined;
       try {
         const saved = await now.current.save(cur, what, index, c.assigneeLabel);
         done++;
         return { board: { ...board, tasks: withSaved(board.tasks, saved, what, index) } };
-      } catch (e) { const f = failure(cur.title, e); notes.push(f.text); if (!f.goOn) again.push(c); return { board, goOn: f.goOn }; }
+      } catch (e) {
+        const f = failure(cur.title, e), s = mayHaveSaved(e) ? await settle(cur, what) : undefined;
+        if (s?.made) { done++; return { board: s.board }; }
+        if (!f.goOn) again.push(c);
+        if (s === null) maybe++;
+        notes.push(s === null ? `${f.text} It may have been put back all the same.` : f.text);
+        return { board, goOn: f.goOn };
+      }
     });
-    const text = out.read ? undoneWords({ done, same: 0, not: notes.length, left: out.left.length, stopped: stopped.current }) : `${UNREAD} nothing was put back. Try again.`;
-    finish({ text, notes, undo: again.length + out.left.length ? { kind: back.kind, changed: [...again, ...out.left].reverse() } : null }, done, out.failed);
+    const text = out.read ? undoneWords({ done, same, not: notes.length - maybe, maybe, left: out.left.length, stopped: stopped.current }) : `${UNREAD} nothing was put back. Try again.`;
+    finish({ text, notes, undo: again.length + out.left.length ? { made, changed: [...again, ...out.left].reverse() } : null }, done, out.failed);
   };
 
   const clear = (focus = false) => {

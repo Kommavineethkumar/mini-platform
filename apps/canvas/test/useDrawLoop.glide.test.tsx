@@ -120,6 +120,19 @@ describe("useDrawLoop glide", () => {
     } finally { off(); }
   });
 
+  it("draws a shape on its way to another frame above the rest until it is there", () => {
+    const said = () => drawn.at(-1)?.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+    const words = (x: number): Doc => new Map<ShapeId, Shape>([[A, rect({ x, y: 20, text: "under" })], [B, rect({ x: 300, y: 20, text: "above" })]]) as Doc;
+    host.store.current.update(words(500));
+    act(() => api.glide([A], [A]));
+    host.store.current.update(words(10));
+    api.invalidate();
+    later(GLIDE_MS / 4);
+    expect(said()).toEqual(["above", "under"]);
+    later(GLIDE_MS);
+    expect(said()).toEqual(["under", "above"]);
+  });
+
   it("with reduced motion the shape is in place at once, and no extra frame is asked for", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     alignTop();

@@ -539,8 +539,11 @@ describe("organisation board", () => {
     const first = room([picked]), replacement = room(alreadyPresent ? [picked] : []);
     const join = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(replacement);
     let replace = () => {};
-    Object.assign(sdk.mini, { collab: { room: join, onScope: (notify: (at: typeof scope) => void) => {
-      replace = () => notify(scope);
+    // The room that keeps linked work is not part of this: it does not open here.
+    const open = (name: string) => (name === "board" ? join() : Promise.reject(new Error("no such room")));
+    Object.assign(sdk.mini, { collab: { room: open, onScope: (notify: (at: typeof scope) => void) => {
+      const before = replace;
+      replace = () => { before(); notify(scope); };
       return () => {};
     } } });
     try {
@@ -3005,7 +3008,8 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
   expect(host.textContent).toContain("Showing the last confirmed board.");
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   unavailable = false;
-  await refreshBoard();
+  // The note itself offers the way on, without a trip to the More menu.
+  must([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Try again")).click();
   await vi.waitFor(() => expect(host.textContent).not.toContain("Board temporarily unavailable"));
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);

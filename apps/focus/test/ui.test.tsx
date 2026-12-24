@@ -22,12 +22,18 @@ vi.mock("@mini/sdk", async (orig) => {
     document,
   });
   await shell.ready();
+  const heard = new Map<string, Set<NonNullable<ReturnType<typeof mocks.listeners.get>>>>();
   mocks.drive = (visible) => deliver({ type: "visibility", visible });
   return { mini: {
     activeInterval: shell.activeInterval,
     get visible() { return shell.visible; },
     context: mocks.context,
-    on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
+    on: (name: string, fn: (event: any) => void) => {
+      const set = heard.get(name) ?? new Set();
+      heard.set(name, set.add(fn));
+      mocks.listeners.set(name, (event) => { for (const f of [...set]) f(event); });
+      return () => { set.delete(fn); if (!set.size) mocks.listeners.delete(name); };
+    },
     ui: { setTitle: mocks.setTitle, openView: mocks.openView },
     actions: { did: (action: string, input: unknown) => { mocks.did.push({ action, input }); return true; } },
     call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; const controlling = mocks.controlling.get(name); if (controlling) return controlling; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.session.digest.v1" ? { recent: mocks.digests, days: mocks.days, streakDays: mocks.streak } : mocks.status; },
@@ -101,8 +107,66 @@ describe("Focus chrome", () => {
     expect(mocks.setTitle).toHaveBeenLastCalledWith("5:00 · Break", "Focus");
     const end = need([...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "End break"), "end break");
     await act(async () => { end.click(); });
-    expect(host.querySelector(".dial-caption")?.textContent).toBe("Block complete");
+    expect(host.querySelector(".dial-caption")?.textContent).toBe("Deep work");
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Block complete", "Focus");
+  });
+
+  it("says what just ended above the dial, and the dial is about the next block", async () => {
+    hostInShell(false);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" }, lastDigest: { summary: 'Focused 0 min on "Test"' } };
+    await mount();
+    const done = need(host.querySelector(".done"), "the line about the block");
+    expect(done.textContent).toBe('Focused under a minute on "Test". Take a breath.');
+    expect(done.compareDocumentPosition(need(host.querySelector(".dial"), "dial")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelector(".dial-caption")?.textContent).toBe("Deep work");
+  });
+
+  it("lists a recent block as its name, then how long and when, with no count of a list that is always cut at 5", async () => {
+    hostInShell(false);
+    const at = new Date().toISOString();
+    mocks.digests = [{ id: "a", title: "Write spec", completedAt: at, focusedMin: 90 }, { id: "b", title: "", completedAt: at, focusedMin: 0 }];
+    await mount();
+    expect(host.querySelector("#recent-h")?.textContent).toBe("Recent focus");
+    const rows = [...host.querySelectorAll(".recent li")];
+    expect(rows.map((r) => r.querySelector("strong")?.textContent)).toEqual(["Write spec", "Focus block"]);
+    expect(rows.map((r) => r.querySelector(".recent-m")?.textContent?.split(" · ")[0])).toEqual(["1 h 30 min", "Under a minute"]);
+  });
+
+  it("offers a longer break too, drawn over its own length", async () => {
+    hostInShell(false);
+    mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 4, session: { title: "Test", status: "completed" } };
+    await mount();
+    await act(async () => { need(host.querySelector<HTMLButtonElement>("button[aria-label='Take a 15 min break']"), "long break").click(); });
+    expect(host.querySelector(".dial .time")?.textContent).toBe("15:00");
+    expect(Number(host.querySelector(".arc")?.getAttribute("stroke-dashoffset"))).toBeCloseTo(0, 3);
+  });
+
+  it("adds 5 minutes to the block that is on, while it may still grow", async () => {
+    hostInShell(false);
+    const session = { title: "Write spec", status: "active", durationMin: 25, startedAt: "2026-12-11T10:00:00.000Z", endsAt: "2026-12-11T10:25:00.000Z" };
+    mocks.status = { status: "active", remainingSeconds: 600, progress: .6, todayCount: 0, session };
+    await mount();
+    const add = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Add 5 min");
+    await act(async () => { need(add(), "add button").click(); await Promise.resolve(); });
+    expect(mocks.inputs.find(c => c.name === "focus.session.extend.v1")?.input).toMatchObject({ minutes: 5, expectedWorkspace: "local:one", expectedTimer: { startedAt: session.startedAt, endsAt: session.endsAt, status: "active" } });
+    mocks.status = { ...mocks.status, session: { ...session, durationMin: 180 } };
+    render(null, host);
+    await mount();
+    expect(add()).toBeUndefined();
+  });
+
+  it("draws the last 7 days once two of them hold focus, each day said in words", async () => {
+    hostInShell(false);
+    mocks.days = [{ date: "2026-12-21", completed: 0, focusedMinutes: 0 }, { date: "2026-12-22", completed: 1, focusedMinutes: 30 }, { date: "2026-12-23", completed: 0, focusedMinutes: 0 }];
+    await mount();
+    expect(host.querySelector(".week")).toBeNull();
+    mocks.days = [...mocks.days, { date: "2026-12-24", completed: 2, focusedMinutes: 60 }];
+    render(null, host);
+    await mount();
+    expect(host.querySelector(".week h2")?.textContent).toBe("Last 7 days 1 h 30 min");
+    const days = [...host.querySelectorAll(".week li")];
+    expect(days.map(d => d.querySelector(".sr-only")?.textContent)).toEqual(["Monday: no focus", "Tuesday: 30 min", "Wednesday: no focus", "Today: 1 h"]);
+    expect(days.map(d => d.querySelector("i")?.style.height)).toEqual(["0%", "50%", "0%", "100%"]);
   });
 
   it("sets a recent block up again: its title as the intention and a preset of the same length", async () => {
@@ -214,7 +278,7 @@ it("counts down locally and settles at the deadline without per-second host call
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
   expect(statusCalls()).toBe(initial + 1);
-  expect(host.textContent).toContain("Block complete");
+  expect(host.querySelector(".done")?.textContent).toContain("block is complete");
 });
 
 it("skips hidden countdown redraws while still settling the deadline", async () => {
@@ -229,7 +293,7 @@ it("skips hidden countdown redraws while still settling the deadline", async () 
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "Test", status: "completed" } };
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
   expect(statusCalls()).toBe(initial + 1);
-  expect(host.textContent).toContain("Block complete");
+  expect(host.querySelector(".done")?.textContent).toContain("block is complete");
 });
 
 it("reconciles remote session changes, later digests and reconnect gaps", async () => {

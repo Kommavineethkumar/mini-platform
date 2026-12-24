@@ -7,12 +7,14 @@
 // retry, and errors from the checks or the smoke run get at most two. After that what works is kept
 // with status `failed`. A stop (the signal aborts) commits nothing and hands the ask back.
 import type { ModelChunk } from "@mini/sdk";
-import type { AppDraft, CapDraft, Draft, TurnStatus } from "../types";
+import { faceOf } from "../appIcon";
+import { namingOf, renameInPage, withNaming } from "../naming";
+import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
-import { type AppHeader, parseReply } from "./format";
+import { type AppHeader, type DrawAsk, namingLines, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
-import { applyStyle, DEFAULT_STYLE, readStyle, type Style } from "./look";
+import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
 import { appSites, deriveCaps } from "./permissions";
 import {
   appNow,
@@ -30,6 +32,9 @@ import {
 } from "./plan";
 import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
+import { type Accent, drawIcon, drawPicture } from "../draw/draw";
+import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
+import { hueOf } from "../draw/tones";
 import { splitPointed } from "../point";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
@@ -39,7 +44,7 @@ import {
   createMessages,
   pageText,
   editMessages,
-  BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
   estimateTokens,
   isSmallMemory,
   MAX_POLISH_FINDINGS,
@@ -123,6 +128,14 @@ export interface TurnRequest {
    * to send inside the token budget.
    */
   review?: boolean;
+  /**
+   * Draw (draw/draw.ts): Mini draws the picture a new app's empty screen shows, beside the writing of the app, its icon when the
+   * request asks for one, and later whichever of them a change asks for. Each drawing is looked at and corrected before it is kept, and one that does not come
+   * out leaves the app with Mini's own. Never for a small-memory model. Absent: nothing is drawn.
+   */
+  draw?: boolean;
+  /** With `draw`: every new app gets a drawn icon, asked for or not. Absent: one that nobody asked for has its symbol on a tile (appIcon.ts). */
+  drawIcon?: boolean;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
@@ -193,6 +206,7 @@ export const PROGRESS = {
   reviewFix: "Fixing what the plan asked for…",
   writing: "Writing the app…",
   polishing: "Tidying the layout…",
+  drawing: "Drawing the icon and the pictures…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
@@ -256,6 +270,10 @@ interface Candidate {
   header: AppHeader;
   say?: string;
   fixes: readonly string[];
+  /** What the reply asks Mini to draw (`@@DRAW`). */
+  draws?: readonly DrawAsk[];
+  /** The symbol the reply named for the icon (`@@ICON`). */
+  symbol?: string;
   /** Declarations in the reply that were refused (core/app/uses.ts), each a sentence the model can act on. */
   useProblems: readonly string[];
 }
@@ -273,7 +291,12 @@ const NOTHING_LEFT: ReadonlySet<string> = new Set();
 export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  const app = draft.app;
+  // The pictures an app holds are drawn and written by code (draw/pictureArt.ts), so the model is shown the page without them, its edits
+  // are applied to that, and they are put back at the end.
+  // The model reads, and may change, the name and icon the person sees, which are not always the ones the app was made with.
+  const shown = draft.app ? faceOf(draft).glyph : "";
+  const app = draft.app && { ...draft.app, html: withoutArt(draft.app.html), header: { ...draft.app.header, name: draft.name.trim() || draft.app.header.name, icon: shown } };
+  const keptArt = draft.app ? artIn(draft.app.html) : [];
   const notes: string[] = [];
   // Watch it work: each reply that writes the app is shown as it arrives, and the edits the person left out are dropped.
   let round = 0;
@@ -329,6 +352,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // The brief's worked example is run on the first launch of each candidate of a new app.
     if (!app && brief) triesOf.set(request, tryLines(brief));
     if (plan) request.onPlan?.(plan);
+    // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
+    const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it.
     const others = app ? catalogText(request.actions, ask, true) : "";
     let sent = app
@@ -357,6 +382,8 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       if (!read.ok && read.allLeft) return unchanged("stopped");
     }
     if (!read.ok) return unchanged("failed", read.problems);
+
+    const draws = read.candidate.draws ?? [];
 
     // Sanitise, check and smoke-run; errors get up to two repair turns.
     let candidate = clean(read.candidate, notes, style);
@@ -419,6 +446,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       }
     }
 
+    if (request.draw && !small) candidate = await withDrawings(request, candidate, draws, early, keptArt, style ?? DEFAULT_STYLE);
+    else if (draws.length > 0 || keptArt.length > 0) candidate = { ...candidate, html: applyArt(candidate.html, keptArt) };
+    if (app?.header.drawn && !candidate.header.drawn) candidate = { ...candidate, header: { ...candidate.header, drawn: app.header.drawn } };
+
+    // A change that only asked for a drawing, and got none, is no change.
+    if (draws.length > 0 && app && withoutArt(candidate.html) === app.html && candidate.header.drawn === app.header.drawn && candidate.header.name === app.header.name && candidate.header.icon === app.header.icon && JSON.stringify(artIn(candidate.html)) === JSON.stringify(keptArt))
+      return unchanged("failed", [{ code: "draw.none", message: "The drawing did not come out this time. Try again, or say in other words what it should show." }]);
+
     // Capabilities come from the code, never from the model's header.
     // What was allowed before is what the app's current file uses, not what its header remembers: after an undo the
     // header may still list a permission the file no longer uses, and adding it again must ask again.
@@ -444,9 +479,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
     let next: AppDraft;
+    // A new name or icon: the page's own title and heading follow the name, and the step carries both, so Undo takes them back.
+    const naming = app && newNaming(draft, app.header, candidate.header, candidate.symbol);
+    const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
     try {
       next = await commit(app, {
-        html: candidate.html,
+        html: page,
         header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
@@ -455,13 +493,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         added: [...caps.added, ...newUses],
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
+        ...(naming ? { naming } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
     }
     request.emit(PROGRESS.done);
     return {
-      draft: withApp(draft, next),
+      draft: withApp(naming ? withNaming(draft, naming.to) : draft, next),
       status,
       committed: true,
       problems: status === "failed" ? problems : [],
@@ -472,6 +511,56 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     if (e instanceof Stopped || signal.aborted) return unchanged("stopped");
     throw e;
   }
+}
+
+/** What a drawing of this app needs to know: its name, what it is for and its colour. */
+function subjectOf(request: TurnRequest, header: AppHeader | undefined, brief: string | undefined, style: Style): { name: string; about: string; accent: Accent; hue: number | null } {
+  // The plan's first lines say what the app is, for whom, and what it keeps; the rest is how to build it.
+  const lines = (brief ?? "").split("\n").filter((l) => /^(?:APP|FOR|DATA|SCREEN)\s*:/i.test(l)).join("\n");
+  const named = /^APP\s*:\s*(.+?)\s+[-–—]\s/im.exec(brief ?? "")?.[1];
+  const accent = isHex(style.accent)
+    ? { light: fitAccent(style.accent, "light")[0], dark: fitAccent(style.accent, "dark")[0] }
+    : { light: ACCENT_COLOURS[style.accent].light[0], dark: ACCENT_COLOURS[style.accent].dark[0] };
+  const asked = request.draft.app?.turns[0]?.ask ?? request.ask;
+  return { name: header?.name ?? named ?? "A new app", about: lines || [header?.description, asked].filter(Boolean).join("\n"), accent, hue: hueOf(accent.light) };
+}
+
+interface Drawings { icon?: AppHeader["drawn"]; art: Art[] }
+/** A drawing that fails leaves nothing behind; the app is worth more than its picture. A stop ends the turn at its next check. */
+const orNull = <T>(p: Promise<T | null>): Promise<T | null> => p.catch(() => null);
+
+/** The words of a person who wants an icon drawn: "with a fox for its icon". */
+const ICON_ASKED = /\b(?:icon|logo)\b/i;
+/** The icon and the empty-screen picture of a new app, one after the other so that a local model is not asked three things at once. */
+async function drawNew(request: TurnRequest, brief: string | undefined, style: Style): Promise<Drawings> {
+  const { accent, ...about } = subjectOf(request, undefined, brief, style);
+  const icon = !request.draft.drawn && (request.drawIcon || ICON_ASKED.test(request.ask)) ? await orNull(drawIcon(request.model, about, request.signal)) : null;
+  const empty = await orNull(drawPicture(request.model, { ...about, id: EMPTY_ART }, accent, request.signal));
+  return { ...(icon ? { icon } : {}), art: empty ? [empty] : [] };
+}
+
+/** The candidate with its drawings: those made beside the writing, those the change asked for, and any picture the page newly shows. */
+async function withDrawings(request: TurnRequest, candidate: Candidate, asked: readonly DrawAsk[], early: Promise<Drawings> | undefined, kept: readonly Art[], style: Style): Promise<Candidate> {
+  const wanted = artWanted(candidate.html), wish = (what: string) => asked.find((a) => a.what === what)?.wish;
+  if (early || asked.length > 0 || wanted.some((id) => !kept.some((a) => a.id === id))) request.emit(PROGRESS.drawing);
+  const made = (await early) ?? { art: [] };
+  check(request.signal);
+  const was = request.draft.app, about = subjectOf(request, candidate.header, was ? storedBrief(was) : undefined, style);
+  // An icon the Agent drew for this app in a chat came with the draft.
+  let icon = made.icon ?? (was ? undefined : request.draft.drawn);
+  if (asked.some((a) => a.what === "icon")) {
+    const drawn = await orNull(drawIcon(request.model, { ...about, wish: wish("icon"), ...(was?.header.drawn ? { was: was.header.drawn } : {}) }, request.signal));
+    if (drawn) icon = drawn;
+  }
+  const art = [...made.art];
+  for (const id of wanted) {
+    const old = kept.find((a) => a.id === id);
+    if (art.some((a) => a.id === id) || (old && !asked.some((a) => a.what === id))) continue;
+    const drawn = await orNull(drawPicture(request.model, { ...about, id, wish: wish(id), ...(old ? { was: old.shapes } : {}) }, about.accent, request.signal));
+    if (drawn) art.push(drawn);
+  }
+  check(request.signal);
+  return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
 }
 
 /**
@@ -562,7 +651,7 @@ function withTrace(messages: PromptMessage[], rules: string): PromptMessage[] {
   const last = messages[messages.length - 1];
   if (last?.role !== "user") return messages;
   const traced = [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${reviewTrace(rules)}` }];
-  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= BUILD_PROMPT_TOKEN_BUDGET ? traced : messages;
+  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? traced : messages;
 }
 
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */
@@ -648,6 +737,9 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   const reply = strip ? stripSteps(raw) : raw;
   const whole = base ? preferFullDocument(base.html, reply) : null;
   const parsed = parseReply(whole ?? reply);
+  // A change keeps the app's name and icon unless the reply says so in as many words, whatever a whole new file's header holds.
+  const lines = base ? namingLines(reply) : undefined;
+  const renamed = (header: AppHeader): AppHeader => (base ? { ...header, name: lines?.name ?? base.header.name, icon: lines?.icon ?? base.header.icon } : header);
   // Watch it work: the edits the person said to leave out are dropped before any is applied.
   if (parsed.kind === "edits" && leave.size > 0) {
     const kept = parsed.blocks.filter((b) => !leave.has(b.search));
@@ -657,17 +749,17 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   }
   switch (parsed.kind) {
     case "full":
-      return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [] } };
+      return { ok: true, candidate: { html: parsed.html, header: renamed(parsed.header), say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [], ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
     case "edits": {
       if (!base) return { ok: false, problems: [{ code: "format.no-html", message: "The reply changed an app that does not exist yet." }] };
       const result = applyEdits(base.html, parsed.blocks);
       // An `@@USES` line replaces the list; without one the app keeps what it declared.
-      const header = parsed.uses ? withUses(base.header, parsed.uses) : base.header;
-      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [] } };
+      const header = renamed(parsed.uses ? withUses(base.header, parsed.uses) : base.header);
+      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [], ...(parsed.draws ? { draws: parsed.draws } : {}), ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
       return {
         ok: false,
         problems: result.failures.map(missProblem),
-        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: base.header, html: result.partial } },
+        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: renamed(base.header), html: result.partial } },
       };
     }
     case "error": {
@@ -676,6 +768,17 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
       return parsed.code === "truncated" && !base ? { ok: false, problems, retry: { repair: { kind: "truncated" } } } : { ok: false, problems };
     }
   }
+}
+
+/** What a change did to the app's name and icon, or undefined when it left both. A new symbol replaces one the person had chosen; their colour stays. */
+function newNaming(draft: Draft, was: AppHeader, now: AppHeader, symbol: string | undefined): Turn["naming"] {
+  // A new drawing of the icon takes the place of a symbol or a colour chosen before; a symbol asked for by name takes a drawing's.
+  const redrawn = now.drawn !== was.drawn, overDrawing = symbol !== undefined && faceOf(draft).drawn !== undefined && !redrawn;
+  if (now.name === was.name && now.icon === was.icon && !(redrawn && draft.icon) && !overDrawing) return undefined;
+  const from = namingOf(draft);
+  const icon = redrawn ? undefined : now.icon === was.icon && !overDrawing ? draft.icon
+    : { ...(draft.icon?.colour ? { colour: draft.icon.colour } : {}), ...(draft.icon?.glyph !== undefined || overDrawing ? { glyph: now.icon } : {}) };
+  return { from, to: { name: now.name, ...(icon ? { icon } : {}) } };
 }
 
 function missProblem(miss: EditFailure): RepairProblem {

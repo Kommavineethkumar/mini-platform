@@ -1,10 +1,10 @@
 // Comments to the Agent (Labs): the composer that opens beside a shape, the numbered pins of queued comments, the
 // "N annotations" pill and its tray. The rules (keys, labels, hand-off params, the queue) are in annotate.ts; App.tsx says
 // which shape to comment on, where shapes are, and places the pins on every paint so they follow drags, pans and zooms.
-import type { Ref } from "preact";
+import type { Ref, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, useExit, useListMotion } from "@mini/kit";
 import { AgentReplies, readSent, sentByShape, sentLine, storedSent, type Sent, type SentState } from "./agentReplies";
 import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, renumber, storedQueue, toggle,
@@ -116,6 +116,9 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   try { mini.ui.toast(done); } catch { /* a host without toasts: the Agent opening says enough */ }
   return true;
 }
+
+/** Inside a card: the card fades off the board where it stood when it goes. */
+function Fades({ of }: { of: RefObject<HTMLElement | null> }) { useExit(of); return null; }
 
 export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
   /** Where this person's queue for this board is kept; without it the queue lives only as long as the view. */
@@ -375,6 +378,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
   };
 
+  // A comment taken out of the tray, or sent, leaves it and the rest close up; a card or the whole tray fades as it goes.
+  const tray = useRef<HTMLUListElement>(null), dock = useRef<HTMLDivElement>(null);
+  const composerCard = useRef<HTMLDivElement>(null), answerCard = useRef<HTMLElement>(null);
+  useListMotion(tray, queue.map((a) => a.id));
+
   const at = composeFor !== null ? describe(composeFor) : null;
   const shown = answerFor !== null ? describe(answerFor) : null;
   const answers = answerFor !== null ? sent.get(answerFor) ?? [] : [];
@@ -411,7 +419,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
         })}
       </div>
       {(queueReadFailed || sentReadFailed || queue.length > 0 || earlierAppend) && (
-        <div class="annot-dock">
+        <div ref={dock} class="annot-dock">
+          <Fades of={dock} />
           {earlierAppend && <details class="chat-note">
             <summary>Copy previous annotation draft</summary>
             <textarea class="inp" aria-label="Previous annotation draft" rows={2} readOnly value={earlierAppend.text} />
@@ -441,11 +450,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
                 {queueStatus && <p role="status" class="chat-note">{queueStatus === "pending"
                   ? "Saving this queue on this device…"
                   : "Could not confirm this queue was saved on this device. Copy your text before leaving."}</p>}
-                <ul class="annot-list">
+                <ul ref={tray} class="annot-list">
                   {queue.map((a) => {
                     const gone = !describe(a.shape);
                     return (
-                      <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
+                      <li key={a.id} data-flip-key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
                         <Checkbox checked={a.checked} disabled={appending || trayWrite === "pending" || (!!storage?.kv.compareExchange && !!queueWrite)} onChange={checked => saveTrayEdit(a, { kind: "check", checked })} label={a.text}
                           sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
                         <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending || trayWrite === "pending" || (!!storage && !!queueWrite)} onClick={() => saveTrayEdit(a, { kind: "remove" })} />
@@ -459,7 +468,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
         </div>
       )}
       {shown && cardPos && answers.length > 0 && answerFor !== null && (
-        <section key={answerFor} class="annot-answer" role="dialog" aria-label={`The Agent on ${shown.label}`} style={{ left: cardPos.left, top: cardPos.top, width: ANSWER_W }}>
+        <section key={answerFor} class="annot-answer" role="dialog" aria-label={`The Agent on ${shown.label}`} style={{ left: cardPos.left, top: cardPos.top, width: ANSWER_W }} ref={answerCard}>
+          <Fades of={answerCard} />
           <header class="annot-head">
             <span>The Agent on {shown.label}</span>
             <IconButton icon="x" label="Close the Agent's answers" onClick={() => setAnswerFor(null)} />
@@ -492,7 +502,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
         </section>
       )}
       {at && pos && (
-        <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }}>
+        <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }} ref={composerCard}>
+          <Fades of={composerCard} />
           <textarea class="inp" aria-label="Comment for the Agent" rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
             ref={(el) => { field.current = el; if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => { composerRevision.current++; setAppendMessage(undefined); setDraft(e.currentTarget.value); }}

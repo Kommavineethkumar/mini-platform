@@ -1,8 +1,8 @@
 // The Bots page: every bot as a card (its avatar in the state it is in now, its name, its line, what it is doing in
 // words and the last thing it said), the ones that need the person first; a card opens that bot's chat. Under the
 // cards, the templates a new bot can start from. With no bot yet it says what a bot is, and offers to make one.
-import { Button, Empty, Skeleton } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { Button, Empty, Skeleton, useListMotion } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
@@ -46,9 +46,12 @@ function useBots(c: Controller, s: UiState): Loaded & { retry: () => void } {
 
 export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; onOpen: (id: string) => void; onNew: (template?: string) => void }) {
   const { bots, error, retry } = useBots(c, s);
+  const roster = bots ? botRoster(s, bots) : [];
+  const cards = useRef<HTMLUListElement>(null);
+  useListMotion(cards, roster.map((b) => b.id));
   if (!bots) {
     return (
-      <div class="ag-scroll">
+      <div class="ag-scroll mini-settle-sm">
         <div class="bots-home">
           {error
             ? <div class="bots-bar"><div role="alert" class="bs-error">Your bots could not be read: {error}</div><Button size="sm" icon="refresh" onClick={retry}>Try again</Button></div>
@@ -57,10 +60,9 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
       </div>
     );
   }
-  const roster = botRoster(s, bots);
   const newBot = <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onNew()}>New bot</Button>;
   return (
-    <div class="ag-scroll">
+    <div class="ag-scroll mini-settle-sm">
       <div class="bots-home">
         {error && <div class="bots-bar"><div role="alert" class="bs-error">Your bots could not be read again, so this may be out of date: {error}</div><Button size="sm" icon="refresh" onClick={retry}>Try again</Button></div>}
         {roster.length === 0 ? <Empty icon="agent" title="No bots yet" sub={WHAT_A_BOT_IS} action={newBot} /> : (
@@ -69,9 +71,9 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
               <h2 class="bots-title">Bots</h2>
               {newBot}
             </div>
-            <ul class="bots-roster" aria-label="Your bots">
+            <ul ref={cards} class="bots-roster" aria-label="Your bots">
               {roster.map((b) => (
-                <li key={b.id} class="bots-card" data-bot={b.id} data-state={b.state}>
+                <li key={b.id} data-flip-key={b.id} class="bots-card" data-bot={b.id} data-state={b.state}>
                   <button type="button" class="bots-card-open" onClick={() => onOpen(b.id)}>
                     <BotFace s={s} bot={b.conv} size="lg" />
                     <span class="bots-card-text">

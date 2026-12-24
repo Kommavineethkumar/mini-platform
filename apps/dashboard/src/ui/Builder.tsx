@@ -108,8 +108,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const save = () => {
     if (!sel || !ready) return;
     const base = { title: title.trim(), source: { action: sel.id, ...(Object.keys(built.value).length ? { input: built.value } : {}) }, template, map, refreshSec, appId: sel.appId };
-    if (edit) { store.saveCustom({ ...edit.custom, ...base }); store.say(`${base.title} updated.`); }
-    else { const c = store.newCustomWidget(base); store.add({ ref: { t: "custom", id: c.id }, size }, c); store.say(`${base.title} added to your dashboard.`); }
+    if (edit) { store.saveCustom({ ...edit.custom, ...base }); store.did(`${base.title} updated.`); }
+    else { const c = store.newCustomWidget(base); store.add({ ref: { t: "custom", id: c.id }, size }, c); store.did(`${base.title} added to your dashboard.`); }
     modal.value = null;
   };
   const sendAsk = async () => {

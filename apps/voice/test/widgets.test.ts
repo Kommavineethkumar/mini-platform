@@ -24,7 +24,7 @@ describe("voice widget", () => {
     expect(checkWidgetData(w.preview)).toBeNull();
     expect(JSON.stringify(w.preview).length).toBeLessThanOrEqual(8192);
     expect(manifest.entry.worker).toBe("worker.js");
-    expect(Object.keys(worker)).toEqual(["voice.widget.status.v1", "voice.widget.recent.v1", "voice.message.v1"]);
+    expect(Object.keys(worker)).toEqual(["voice.widget.status.v1", "voice.widget.recent.v1", "voice.message.v1", "voice.widget.messages.v1", "voice.message.send.v1", "voice.message.heard.v1"]);
   });
 
   it("reads the real settings and the chosen bot (only whether one is set, never its id)", async () => {
@@ -32,7 +32,8 @@ describe("voice widget", () => {
     const d = await worker["voice.widget.status.v1"]({}, ctx({ shortcut: "Ctrl+Alt+KeyV", language: "de_DE", autoSend: false, speakReplies: false }, { "voice.target": "conv_secret_42" }, calls));
     expect(checkWidgetData(d)).toBeNull();
     expect(calls).toEqual([{ capability: "storage.kv", op: "get", args: { key: "voice.target" } }]);
-    expect(d.items.map((i) => [i.id, i.subtitle])).toEqual([["shortcut", "Ctrl+Alt+V"], ["target", "A bot you chose"], ["language", "Deutsch"], ["send", "Answers are silent"]]);
+    expect(d.items[0]?.title).toBe("Ctrl+Alt+V"); // all the small size shows of the rows
+    expect(d.items.map((i) => [i.id, i.subtitle])).toEqual([["shortcut", "Talk shortcut"], ["target", "A bot you chose"], ["language", "Deutsch"], ["send", "Answers are silent"]]);
     expect(d.items[1]?.title).toBe("Talk to");
     expect(d.items[3]?.title).toBe("Waits for you to press Send");
     expect(JSON.stringify(d)).not.toContain("conv_secret_42");
@@ -41,11 +42,13 @@ describe("voice widget", () => {
   it("falls back to the defaults for missing or wrong settings", async () => {
     const d = await worker["voice.widget.status.v1"]({}, ctx({}, {}));
     expect(checkWidgetData(d)).toBeNull();
-    expect(d.items.map((i) => i.subtitle)).toEqual(["⌘/Ctrl+Shift+Space", "Your main agent", "Automatic", "Answers are read aloud"]);
+    expect(d.items.map((i) => i.subtitle)).toEqual(["Talk shortcut", "Your main agent", "Automatic", "Answers are read aloud"]);
+    expect(d.items[0]?.title).toBe("⌘/Ctrl+Shift+Space");
     expect(d.items[3]?.title).toBe("Sends when you stop talking");
     const bad = voiceWidget({ settings: { shortcut: 7, language: "<script>", autoSend: "yes", speakReplies: null }, target: 5 });
     expect(checkWidgetData(bad)).toBeNull();
-    expect(bad.items.map((i) => i.subtitle)).toEqual(["⌘/Ctrl+Shift+Space", "Your main agent", "Automatic", "Answers are read aloud"]);
+    expect(bad.items.map((i) => i.title)[0]).toBe("⌘/Ctrl+Shift+Space");
+    expect(bad.items.map((i) => i.subtitle)).toEqual(["Talk shortcut", "Your main agent", "Automatic", "Answers are read aloud"]);
     expect(checkWidgetData(voiceWidget({ settings: null }))).toBeNull();
     // A language the picker does not name shows its code; the preview says what the live widget says.
     expect(voiceWidget({ settings: { language: "nl-NL" } }).items[2]?.subtitle).toBe("nl-NL");

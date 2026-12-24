@@ -89,9 +89,10 @@ export function useSpeakerNotes(host: SpeakerNotesHost): SpeakerNotes {
 
   if (!on) return { panel: null, notesFor: undefined };
   const l = host.layout(), frame = notesFrame(l.doc, host.selection);
+  const written = deckNotes(l.doc, slideOrder(l.doc, l.tree));
   const panel = open ? (
     <NotesPanel
-      frame={frame} frameName={frame ? name(frame) : ""} notes={notesOf(l.doc, frame)} deck={deckWords(deckNotes(l.doc, slideOrder(l.doc, l.tree)))}
+      frame={frame} frameName={frame ? name(frame) : ""} notes={notesOf(l.doc, frame)} deck={deckWords(written)} copyable={written.withNotes > 0}
       readOnly={host.readOnly} ask={open.ask} onCopy={copy} onClose={close}
       onSave={(id, text) => { const h = live.current; if (!h.readOnly) { const ops = setNotesOps(h.layout().doc, id as ShapeId, text); if (ops.length) h.commit(ops); } }}
     />

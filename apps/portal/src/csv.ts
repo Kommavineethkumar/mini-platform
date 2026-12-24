@@ -45,11 +45,11 @@ export function csvFileName(prefix: string, org: string, now = new Date()): stri
   return `${prefix}-${slug}-${now.toISOString().slice(0, 10)}.csv`;
 }
 
-/** Text search over what an audit row is about: its target kind, id, label and detail values. */
-export function auditMatchesTarget(r: AuditRow, q: string): boolean {
+/** Text search over what an audit row is about: its target kind, id, label and detail values, and `about`, the words the page shows for it. */
+export function auditMatchesTarget(r: AuditRow, q: string, about = ""): boolean {
   const t = q.trim().toLowerCase();
   if (!t) return true;
-  const hay = `${r.targetKind} ${r.targetId} ${auditTargetLabel(r)} ${r.detail ? JSON.stringify(r.detail) : ""}`.toLowerCase();
+  const hay = `${r.targetKind} ${r.targetId} ${auditTargetLabel(r)} ${r.detail ? JSON.stringify(r.detail) : ""} ${about}`.toLowerCase();
   return t.split(/\s+/).every((w) => hay.includes(w));
 }
 

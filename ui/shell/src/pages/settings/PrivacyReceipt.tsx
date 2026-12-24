@@ -2,7 +2,7 @@
 // device: each line with how many, where, for how long and a Forget that calls the store's own clear path (state/receiptSources.ts).
 // A Forget the store can take back goes at once, with an Undo; one it cannot asks first. Lines kept inside an app say so and
 // open the app. Shown only while the lab is on.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Toggle } from "@mini/kit";
 import { labReceipt } from "../../state/labs";
 import { amountText, canForget, receiptDate, receiptText, todayText, totals, whereText, type Receipt, type ReceiptLine } from "../../state/receipt";
@@ -12,7 +12,7 @@ import { deviceWord } from "../../state/journalStore";
 import { appById, toast } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { api } from "../../api/client";
-import { useAction } from "../common/hooks";
+import { useAction, useRowMotion } from "../common/hooks";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import { Setting, SettingGroup } from "./SettingsUi";
@@ -63,6 +63,8 @@ function ReceiptBody() {
   const save = () => { if (r) downloadText(`mini-data-receipt-${new Date(r.at).toISOString().slice(0, 10)}.txt`, receiptText(r, { device })); };
 
   const t = r ? totals(r.lines) : undefined;
+  const lines = useRef<HTMLUListElement>(null);
+  useRowMotion(lines, r?.lines.map((l) => l.id));
   return (
     <SettingGroup id="receipt" title="Today's data receipt" sub={`What Mini keeps on ${device}, line by line, with a Forget for each line it can clear.`}>
       {!r ? (readErr ? <ErrorNote error={readErr} /> : <Loading rows={3} />) : (
@@ -73,7 +75,7 @@ function ReceiptBody() {
           </header>
           <div class="rcpt-tear" aria-hidden="true" />
           {r.lines.length === 0 ? <p class="rcpt-empty">Nothing is kept yet.</p> : (
-            <ul class="rcpt-lines">
+            <ul class="rcpt-lines" ref={lines}>
               {r.lines.map((l) => <Line key={l.id} l={l} busy={act.busy} onForget={() => press(l)} />)}
             </ul>
           )}
@@ -112,7 +114,7 @@ function Line({ l, busy, onForget }: { l: ReceiptLine; busy: boolean; onForget: 
   const today = todayText(l);
   const app = l.keptBy ? appById.value.get(l.keptBy.appId) : undefined;
   return (
-    <li class="rcpt-ln" data-line={l.id}>
+    <li class="rcpt-ln" data-line={l.id} data-flip-key={l.id}>
       <div class="rcpt-top">
         <span class="rcpt-label">{l.label}</span>
         <span class="rcpt-amt">{amountText(l)}</span>

@@ -2,7 +2,7 @@
 // Flow SRC-11: where a picked snippet or symbol goes. Into the field the person was typing in when the palette opened (a
 // shell field directly, an app's pane by asking its app), else onto the clipboard, and the toast says which happened.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { caretSpot, deliverText, putAtCaret, snippetSaid, symbolSaid, type DeliverDeps } from "./insert";
+import { caretSpot, deliverText, putAtCaret, snippetSaid, spotForAppText, symbolSaid, type DeliverDeps } from "./insert";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -128,5 +128,17 @@ describe("inserting or copying, and saying which", () => {
     const quiet = deps();
     expect(await deliverText(null, "x", snippetSaid("S"), quiet.d, true)).toBe("copied");
     expect(quiet.said).toEqual([]);
+  });
+});
+
+describe("text an app wrote", () => {
+  const spot = { kind: "pane", frame: document.createElement("iframe"), itemId: "t" } as const;
+  const app = (id: string) => () => id;
+  it("is not typed into a terminal when it has more than one line: each would run", () => {
+    expect(spotForAppText(spot, "ls\nrm -rf x\n", app("dev.mini.terminal"))).toBeNull();
+    expect(spotForAppText(spot, "ls\r", app("dev.mini.terminal"))).toBeNull();
+    expect(spotForAppText(spot, "ls", app("dev.mini.terminal"))).toBe(spot);
+    expect(spotForAppText(spot, "a\nb", app("dev.mini.notes"))).toBe(spot);
+    expect(spotForAppText(null, "a\nb", app("dev.mini.terminal"))).toBeNull();
   });
 });

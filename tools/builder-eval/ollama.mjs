@@ -125,8 +125,7 @@ export function ollamaSdk({ baseUrl, model, numCtx, logDir, callTimeoutMs, conte
           const { value, done: end } = await reader.read();
           if (end) break;
           buf += dec.decode(value, { stream: true });
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) {
+          for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
             const line = buf.slice(0, i).trim();
             buf = buf.slice(i + 1);
             if (line) for (const c of feed(line)) yield c;

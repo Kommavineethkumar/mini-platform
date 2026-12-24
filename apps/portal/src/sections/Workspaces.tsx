@@ -1,11 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who, textPx } from "@mini/kit";
+import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Page, SearchBox, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { bare, plural, workspaceDisplayNames } from "../util";
+import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
 import { NameDialog } from "./dialogs";
 import { AgentServicesDirectory } from "./AgentServicesDirectory";
 import { GoalReviews } from "./GoalReviews";
@@ -17,6 +18,7 @@ import { WorkOrderHistory } from "./WorkOrderHistory";
 import { MembershipEditor } from "./Memberships";
 import "./admin.css";
 import { openBoard } from "./Projects";
+import { isoDay, projectStanding } from "../projects";
 import type { Project, Workspace } from "../types";
 import { Panel, Rows } from "../moves";
 
@@ -29,6 +31,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
+  const [q, setQ] = useState("");
   const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
   const scope = JSON.stringify([s.account, s.me.user.id, org]);
   const currentScope = useRef(scope);
@@ -64,6 +67,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
     try { await list.reload(); } finally { if (checkingCreated.current === created) checkingCreated.current = undefined; }
   };
 
+  const found = useMemo(() => findWorkspaces(list.data ?? [], q, projectNames(s.org.workspaces ?? [])), [list.data, q, s.org.workspaces]);
   const ws = list.data?.find((w) => bare(w.id) === sel);
   const displayNames = useMemo(() => workspaceDisplayNames(list.data ?? []), [list.data]);
   const workspaceName = ws ? displayNames.get(ws.id) ?? ws.name : "";
@@ -99,12 +103,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
     ...(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))
       ? [{ label: "Agent services", sub: "Services other teams offer to this workspace", icon: "agent", open: () => setDirectory(view()) }] : []),
-    ...(canManageSharedActions ? [{ label: "Goal reviews", sub: "Goal proposals shared with this workspace", open: () => setGoalReviews(view()) }] : []),
+    ...(canManageSharedActions ? [{ label: "Goal reviews", sub: "Goal proposals shared with this workspace", icon: "flag", open: () => setGoalReviews(view()) }] : []),
     ...(inWs ? [
-      { label: "Shared Agent actions", sub: "Previews of agent actions shared with this workspace", open: () => setSharedActions(view()) },
-      { label: "Rehearsal reviews", sub: "Practice runs waiting for a decision here", open: () => setRehearsals(view()) },
-      { label: "Work orders", sub: "Work agreed between teams, and its history", icon: "history", open: () => setOrders(view()) },
-      { label: "Pilot checks", sub: "Checks for apps on trial in this workspace", open: () => setPilotChecks(view()) },
+      { label: "Shared Agent actions", sub: "Previews of agent actions shared with this workspace", icon: "zap", open: () => setSharedActions(view()) },
+      { label: "Rehearsal reviews", sub: "Practice runs waiting for a decision here", icon: "eye", open: () => setRehearsals(view()) },
+      { label: "Work orders", sub: "Work agreed between teams, and its history", icon: "note", open: () => setOrders(view()) },
+      { label: "Pilot checks", sub: "Checks for apps on trial in this workspace", icon: "check", open: () => setPilotChecks(view()) },
     ] : []),
   ];
 
@@ -120,25 +124,31 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
       <Async res={list} isEmpty={(d) => d.length === 0} empty={awaitingCreated ? null : missingLinkedWorkspace ? linkedWorkspaceNotice : <EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
         {(items) => (
           <div class="adm-list-detail">
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+            {(items.length >= FIND_FROM || q !== "") && <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>}
+            {found.length === 0 && <p class="muted" aria-live="polite" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>No workspace or project matches “{q.trim()}”.</p>}
             {/* One real button per workspace inside a list item: no clickable wrapper around it. */}
-            <Rows keys={items.map((w) => w.id)} class="portal-list gap" aria-label="Workspaces">
-              {items.map((w) => (
+            <Rows keys={found.map((h) => h.ws.id)} class="portal-list gap" aria-label="Workspaces">
+              {found.map(({ ws: w, project }) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setCreated(undefined); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted ell" title="Short name used in links" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" title={`Short name used in links: ${w.slug}`} style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{displayNames.get(w.id) ?? w.name}</span>{project
+                      ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Project: {project}</span>
+                      : w.description ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description}</span> : null}</span>
                   </button>
                 </li>
               ))}
             </Rows>
+            </div>
 
             {missingLinkedWorkspace && linkedWorkspaceNotice}
             {ws && (
               <Panel shows={ws.id} style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
                 <div class="adm-title">
                   <div class="adm-title-words">
-                    <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{workspaceName}</div>
+                    <div style={{ fontSize: "var(--pt-fs-title)", fontWeight: 650, overflowWrap: "anywhere" }}>{workspaceName}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleUnconfirmed ? "Workspace role not confirmed" : sessionRole ? <>You are {sessionRole === "admin" ? "a workspace admin" : sessionRole === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {/* "New workspace" is the page's primary when the person can create one. */}
@@ -313,23 +323,25 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   // Project homes resolve from this session's workspace tree. A listed project may arrive before that tree refreshes.
   const homes = new Set(s.org.workspaces?.find(w => bare(w.id) === workspace)?.projects?.map(p => bare(p.id)));
   const res = useResource(() => api.projects(workspace), [ws.id]);
+  const today = isoDay();
+  const standing = (p: Project) => projectStanding(p, today);
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
-    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No projects in this workspace yet.</div>}>
+    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet.</div>}>
       {(items) => (
         <Rows as="div" keys={items.map((p) => p.id)} style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
               <div style={{ flex: "1 1 120px", minWidth: 0 }}>
-                <div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
+                <div class="ell" title={`Short name used in links: ${p.slug}`} style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>
                   {homes.has(bare(p.id))
                     ? <button type="button" class="portal-linkbtn ell" style={{ maxWidth: "100%" }} aria-label={`Open ${p.name} project home in ${workspaceName}`}
                         onClick={() => s.go("projects", { workspace, project: bare(p.id) })}>{p.name}</button>
                     : p.name}
                 </div>
-                <div class="muted ell" title="Short name used in links" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div>
+                {standing(p).text && <div class="muted ell" style={{ fontSize: "var(--fs-meta)", color: standing(p).late ? "var(--danger-ink)" : undefined }}>{standing(p).text}</div>}
               </div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <MoreMenu label={`More for ${p.name}`} items={[

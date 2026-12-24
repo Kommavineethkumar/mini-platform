@@ -43,68 +43,7 @@ pub fn risk_for(s: SideEffect) -> Risk {
 }
 
 /// Glob with `*` (any run of chars). `terminal.*` matches `terminal.run.v1`.
-#[inline]
-pub fn glob_match(pattern: &str, text: &str) -> bool {
-    if pattern == "*" {
-        return true;
-    }
-    if !pattern.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
-        return pattern == text;
-    }
-    if let Some(prefix) = pattern.strip_suffix('*') {
-        if !prefix.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
-            return text.starts_with(prefix);
-        }
-    }
-    if pattern.is_ascii() && text.is_ascii() {
-        let p = pattern.as_bytes();
-        let t = text.as_bytes();
-        let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
-        while ti < t.len() {
-            if pi < p.len() && (p[pi] == t[ti] || p[pi] == b'?') {
-                pi += 1;
-                ti += 1;
-            } else if pi < p.len() && p[pi] == b'*' {
-                star = Some(pi);
-                mark = ti;
-                pi += 1;
-            } else if let Some(s) = star {
-                pi = s + 1;
-                mark += 1;
-                ti = mark;
-            } else {
-                return false;
-            }
-        }
-        while pi < p.len() && p[pi] == b'*' {
-            pi += 1;
-        }
-        return pi == p.len();
-    }
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == t[ti] || p[pi] == '?') {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            ti = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
+pub use mini_contract::glob_match;
 
 /// Input keys that say where an action or capability call reaches, in priority order.
 pub const WHERE_KEYS: [&str; 6] = ["url", "href", "path", "cwd", "domain", "host"];
@@ -1280,41 +1219,10 @@ fn decision_label(d: Decision) -> &'static str {
 
 /// Canonical JSON: object keys sorted at every level, no whitespace. `null` input counts as `{}`.
 pub fn canonical_json(v: &Value) -> String {
-    fn write(v: &Value, out: &mut String) {
-        match v {
-            Value::Object(m) => {
-                let mut keys: Vec<&String> = m.keys().collect();
-                keys.sort();
-                out.push('{');
-                for (i, k) in keys.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    out.push_str(&serde_json::to_string(k).unwrap_or_default());
-                    out.push(':');
-                    write(&m[*k], out);
-                }
-                out.push('}');
-            }
-            Value::Array(a) => {
-                out.push('[');
-                for (i, x) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write(x, out);
-                }
-                out.push(']');
-            }
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    let mut out = String::new();
     match v {
-        Value::Null => out.push_str("{}"),
-        other => write(other, &mut out),
+        Value::Null => "{}".to_string(),
+        other => mini_contract::canonical_json(other),
     }
-    out
 }
 
 /// Whether an input or argument of this name looks like it holds a secret: `password`, `apiToken`, `client_secret`,
@@ -1547,7 +1455,7 @@ pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult
 /// `ctx` if it names a context the person has (a local workspace, or a workspace/project in a
 /// connected account's tree), filled in from the tree so `org` and `account` are always right.
 pub fn known_context(state: &HostState, ctx: &Context) -> MiniResult<Option<Context>> {
-    if ctx.workspace.starts_with("local:") {
+    if mini_contract::is_personal_workspace_id(&ctx.workspace) {
         let ok = ctx.account.is_none() && ctx.org.is_none() && ctx.project.is_none() && state.cached_workspace(&ctx.workspace)?.is_some();
         return Ok(ok.then(|| Context { workspace: ctx.workspace.clone(), ..Default::default() }));
     }
@@ -2283,7 +2191,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         None => None,
     };
     let started = now_ms();
-    let result = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation).await;
+    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation);
+    // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
+    let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
+        crate::surfaces::without_claim(work).await
+    } else {
+        work.await
+    };
     if let Some((caller, key, pending)) = &receipt {
         let error_code = result.as_ref().err().and_then(|e| serde_json::to_value(e.code).ok()).and_then(|v| v.as_str().map(String::from));
         crate::receipts::finish(state, caller, key, pending, if result.is_ok() { "ok" } else { "error" }, error_code.as_deref());
@@ -2310,6 +2224,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
             // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
+            if def.side_effect != SideEffect::None {
+                state.widgets.touched(&app.id);
+            }
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);

@@ -1,6 +1,9 @@
 // Shapes gliding to where Align, Distribute or Tidy put them, and a freshly drawn connector growing along its line:
 // the pure arithmetic of both.
+import { rect } from "./fixtures/boards";
 import { describe, expect, it } from "vitest";
+import { movedOnly } from "../src/glideSignal";
+import type { Doc, ShapeId } from "../src/model";
 import { GLIDE_MS, GROW_MS, glideOffset, growth, partLine } from "../src/motion";
 
 describe("glideOffset", () => {
@@ -54,5 +57,20 @@ describe("partLine", () => {
   it("an empty line stays empty; a line of no length is its first point", () => {
     expect(partLine([], 0.5)).toEqual([]);
     expect(partLine([{ x: 3, y: 4 }, { x: 3, y: 4 }], 0.5)).toEqual([{ x: 3, y: 4 }]);
+  });
+});
+
+describe("movedOnly", () => {
+  const id = (n: number) => `a:${n}` as ShapeId;
+  const doc = (...shapes: [number, ReturnType<typeof rect>][]): Doc => new Map(shapes.map(([n, s]) => [id(n), s]));
+
+  it("takes the shapes that are somewhere else, or in another frame, at the same size", () => {
+    const was = doc([1, rect()], [2, rect()], [3, rect()], [4, rect()]);
+    const now = doc([1, rect({ x: 40 })], [2, rect({ parent: { id: id(9), pos: "V" } })], [3, rect({ x: 40, w: 7 })], [4, rect({ fill: "ok" })]);
+    expect(movedOnly(was, now, [id(1), id(2), id(3), id(4)])).toEqual([id(1), id(2)]);
+  });
+
+  it("leaves out a shape that came or went", () => {
+    expect(movedOnly(doc([1, rect()]), doc([2, rect({ x: 9 })]), [id(1), id(2)])).toEqual([]);
   });
 });

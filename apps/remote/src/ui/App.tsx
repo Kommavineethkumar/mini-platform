@@ -2,14 +2,15 @@
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
 import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
-import { layoutFor, resolveTarget, type Layout } from "../model";
+import { isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
 import { watchPointParts } from "../pointParts";
-import { linkStore, miniStore, useRemote, type PrefStore } from "./state";
+import { linkStore, miniStore, useRemote, type PrefStore, type RemoteCtl, type SheetRequest } from "./state";
 import { TouchBar } from "./TouchBar";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload: () => Promise<ComponentType<P>> };
@@ -63,8 +64,33 @@ function useViewport(slot: string | null, stripPref: boolean, link: boolean): La
   return layout;
 }
 
+/** The pairing dialog with its code needs about this much height. */
+const PAIR_MIN_H = 420;
+/** A view opened to pair a phone says when it was asked, so opening Mini again later does not bring the dialog back. */
+const PAIR_PARAM = "pairAt";
+export function asksToPair(params: unknown, now = Date.now()): boolean {
+  const at = isObj(params) ? params[PAIR_PARAM] : undefined;
+  return typeof at === "number" && Math.abs(now - at) < 15_000;
+}
+
 const STRIP_KEY = "mini.remote.stripMode";
 const readStrip = () => { try { return globalThis.localStorage?.getItem(STRIP_KEY) === "1"; } catch { return false; } };
+
+/** The sheet an action opens for its details or its confirmation: a modal dialog, so focus goes in and stays in, Escape cancels it,
+ *  and focus goes back to the action after. */
+function SheetModal({ ctl, sheet, bottom }: { ctl: RemoteCtl; sheet: SheetRequest; bottom: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = () => ctl.setSheet(null);
+  useFocusScope(ref, { onEscape: close, trap: true });
+  return (
+    <div class={`modal-wrap${bottom ? " bottom" : ""}`}>
+      <div class="scrim" aria-hidden="true" onClick={close} />
+      <div ref={ref} class="modal sheet-modal" role="dialog" aria-modal="true" aria-label={sheet.title}>
+        <ActionSheet ctl={ctl} req={sheet} />
+      </div>
+    </div>
+  );
+}
 
 export interface RemoteAppProps {
   source: RemoteSource;
@@ -77,7 +103,8 @@ export interface RemoteAppProps {
 export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProps) {
   const ctl = useRemote({ source, store, slot: slot ?? null, settings: settings ?? null });
   const [stripPref, setStripPrefState] = useState(readStrip);
-  const [pairOpen, setPairOpen] = useState(false);
+  const [pairOpen, setPairOpen] = useState(() => asksToPair(mini?.view?.params));
+  useEffect(() => mini?.on?.("params", (p: unknown) => { if (asksToPair(p)) setPairOpen(true); }), [mini]);
   const link = source.via !== "mini";
   const layout = useViewport(ctl.slot, stripPref, link);
 
@@ -116,7 +143,11 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const inMini = !!mini && !link;
   const openWindow = () => mini?.ui.openView({ view: "main", slot: "window" });
-  const onPair = inMini && source.pairing ? () => setPairOpen(true) : undefined;
+  // The bar at the bottom of the window is too low for the code a phone reads, so it opens the full Remote for it.
+  const onPair = !inMini || !source.pairing ? undefined : () => {
+    if (layout === "strip" && window.innerHeight < PAIR_MIN_H) mini?.ui.openView({ view: "main", slot: "full-page", params: { [PAIR_PARAM]: Date.now() } });
+    else setPairOpen(true);
+  };
   let onExpand: (() => void) | undefined, expandLabel: string | undefined, onDetach: (() => void) | undefined;
   if (inMini && layout === "strip") {
     if (stripPref && ctl.slot !== "dock") { onExpand = () => setStripPref(false); expandLabel = "Show control deck"; }
@@ -126,17 +157,13 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (ctl.slot !== "window") onDetach = openWindow;
   }
 
-  const sheetModal = ctl.sheet && layout !== "strip" ? (
-    <div class={`modal-wrap${layout === "mobile" ? " bottom" : ""}`}>
-      <div class="scrim" aria-hidden="true" onClick={() => ctl.setSheet(null)} />
-      <div class="modal sheet-modal" role="dialog" aria-modal="true" aria-label={ctl.sheet.title}>
-        <ActionSheet key={ctl.sheet.key} ctl={ctl} req={ctl.sheet} />
-      </div>
-    </div>
-  ) : null;
+  const sheetModal = ctl.sheet && layout !== "strip" ? <SheetModal key={ctl.sheet.key} ctl={ctl} sheet={ctl.sheet} bottom={layout === "mobile"} /> : null;
 
+  // The phone layout has its own main part, between its header and its tabs.
+  const Root = layout === "mobile" ? "div" : "main";
   return (
-    <div class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
+    <Root class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
+      {layout !== "mobile" && <h1 class="sr-only">Remote</h1>}
       {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} /> : (
         <>
           <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} />
@@ -147,7 +174,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
-    </div>
+    </Root>
   );
 }
 

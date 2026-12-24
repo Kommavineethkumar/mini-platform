@@ -11,8 +11,9 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export interface Float { gap: number; radius: number }
 /** Liquid Glass's values: `--lg-gap` and `--lg-r` in liquid.css (liquid.ui.test.ts holds the two together). */
 export const LIQUID_FLOAT: Float = { gap: 8, radius: 18 };
-/** `keep` is the width at the band's left edge that stays the shell's while Voice is up (the sidebar button and the title), so the window stays usable. */
-export interface Geometry { bar: Rect; stage: Rect; safeLeft: number; keep: number; float: Float }
+/** `right` is the width at the window's top right that its own buttons cover (Windows, where the shell draws them): the bar ends before it.
+ *  `keep` is the width at the band's left edge that stays the shell's while Voice is up (the sidebar button and the title), so the window stays usable. */
+export interface Geometry { bar: Rect; stage: Rect; safeLeft: number; keep: number; right: number; float: Float }
 
 export interface GeometryInput {
   winW: number;
@@ -25,6 +26,8 @@ export interface GeometryInput {
   sidebarFull: boolean;
   /** Width kept at the band's left for the shell's own controls (0: none). Clamped to a third of the band. */
   keep?: number;
+  /** Width of the window buttons the shell draws at the top right (Windows; 0 elsewhere). Clamped like `keep`. */
+  right?: number;
   /** The look's floating panels (absent: Classic, edge to edge). The gap is clamped so the bar never closes up. */
   float?: Float;
 }
@@ -33,6 +36,7 @@ export function geometry(i: GeometryInput): Geometry {
   const x = Math.max(0, Math.min(i.sbw, i.winW));
   const w = Math.max(0, i.winW - x);
   const keep = Math.max(0, Math.min(Math.round(i.keep ?? 0), Math.floor(w / 3)));
+  const right = Math.max(0, Math.min(Math.round(i.right ?? 0), Math.floor(w / 3)));
   const lights = i.desktop && !i.sidebarFull ? TRAFFIC_LIGHTS_W : 14;
   const finite = (n: number | undefined) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, n) : 0);
   const gap = Math.min(finite(i.float?.gap), BAND_H / 4);
@@ -44,6 +48,7 @@ export function geometry(i: GeometryInput): Geometry {
     // that corner, so anything the app drew there — its orb, the start of its words — was cut off on the left).
     safeLeft: keep > 0 ? Math.max(lights, keep + 12) : lights,
     keep,
+    right,
   };
 }
 
@@ -51,7 +56,7 @@ export function geometry(i: GeometryInput): Geometry {
 export function clipInsets(s: number, g: Geometry): { top: number; right: number; bottom: number; left: number } {
   const k = Math.max(0, Math.min(1, s));
   const gap = g.float.gap;
-  const strip = { top: g.bar.y - g.stage.y, left: g.bar.x - g.stage.x + g.keep, right: g.stage.x + g.stage.w - (g.bar.x + g.bar.w), bottom: g.stage.y + g.stage.h - (g.bar.y + g.bar.h) };
+  const strip = { top: g.bar.y - g.stage.y, left: g.bar.x - g.stage.x + g.keep, right: g.stage.x + g.stage.w - (g.bar.x + g.bar.w) + g.right, bottom: g.stage.y + g.stage.h - (g.bar.y + g.bar.h) };
   return { top: strip.top * (1 - k) + gap, left: strip.left * (1 - k) + gap, right: strip.right * (1 - k) + gap, bottom: strip.bottom * (1 - k) + gap };
 }
 
@@ -76,7 +81,7 @@ export const stageClip = (s: number, g: Geometry): string => (s >= 1 && g.float.
 /** CSS `clip-path` for the settled bar: its whole box minus the corner the shell keeps, and minus the gap when it floats. */
 export function barClip(g: Geometry): string {
   const gap = g.float.gap;
-  return g.keep > 0 || gap > 0 ? inset({ top: gap, right: gap, bottom: gap, left: gap + g.keep }, barRadius(g)) : "";
+  return g.keep > 0 || g.right > 0 || gap > 0 ? inset({ top: gap, right: gap + g.right, bottom: gap, left: gap + g.keep }, barRadius(g)) : "";
 }
 
 export const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;

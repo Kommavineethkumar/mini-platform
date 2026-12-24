@@ -19,11 +19,11 @@
 // (`bootSurfaces`, `appWorkerTable`, `reminderTools`, `widgetDataOf`) may reference anything outside its own body.
 // Everything an app stores is treated as untrusted: it is checked, cut to size and stripped of control characters before
 // it reaches a widget, a notification or the app's own callback.
-// Pure: no DOM at module level, no Preact. The only value import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
+import { OPEN_USE } from "./links";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -63,6 +63,8 @@ export const SURFACE_LIMITS = {
   widgetCaption: 120,
   widgetItems: 8,
   widgetItemText: 80,
+  /** Points of a chart; the newest are kept. */
+  widgetPoints: 31,
 } as const;
 
 /** Which conventions an app uses. */
@@ -72,6 +74,8 @@ export interface AppSurfaces {
   reminders: boolean;
   /** The tables the app keeps records in (records.ts). Absent when it has none. */
   tables?: TableSpec[];
+  /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
+  links?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -115,26 +119,12 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
+    ...(OPEN_USE.test(script) ? { links: true as const } : {}),
   };
 }
 
+/** Whether the app needs a worker and manifest entries. Opening websites needs neither. */
 export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
-
-// ---- the icon -----------------------------------------------------------------------------------
-
-/** The four squares every generated app shipped with before, and the fallback for a name the kit does not have. */
-export const FALLBACK_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
-
-/** Kit icon bodies are plain shapes. Anything else (a script, a handler, a link) falls back, whatever the table holds. */
-const SAFE_ICON_BODY = /^(?:<\/?(?:path|circle|rect|line|polyline|polygon|ellipse|g)\b[^<>]*>)+$/;
-
-/** The package's `icon.svg`: the kit icon the app's header names, drawn on the kit's 24px grid. */
-export function appIcon(name: string): string {
-  const body = Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
-  if (!body || !SAFE_ICON_BODY.test(body) || /\bon[a-z]+\s*=|href\s*=/i.test(body)) return FALLBACK_ICON;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>\n`;
-}
 
 // ---- the widget summary ---------------------------------------------------------------------------
 
@@ -144,6 +134,7 @@ export interface WidgetLimits {
   caption: number;
   items: number;
   itemText: number;
+  points: number;
 }
 
 const WIDGET_LIMITS: WidgetLimits = {
@@ -152,12 +143,14 @@ const WIDGET_LIMITS: WidgetLimits = {
   caption: SURFACE_LIMITS.widgetCaption,
   items: SURFACE_LIMITS.widgetItems,
   itemText: SURFACE_LIMITS.widgetItemText,
+  points: SURFACE_LIMITS.widgetPoints,
 };
 
 /**
  * What the app saved under "app:widget" as the contract's WidgetData (crates/mini-contract/src/widgets.rs `validate_data`):
- * `{ value, label?, caption? }` is a `metric`, `{ items: [{ title, subtitle? }], label?, caption? }` a `list`, and anything
- * else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
+ * `{ value, label?, caption?, delta?, good? }` is a `metric`, `{ progress: { value, max }, … }` a ring, `{ points: [[x, y]…],
+ * chart?, unit?, … }` a chart, `{ items: [{ title, subtitle?, badge?, icon?, tint?, time? }], … }` a `list`, or an agenda (`timeline`)
+ * when every item has a time, and anything else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
  */
 export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits): Record<string, unknown> {
   const clean = (v: unknown, max: number): string => {
@@ -182,20 +175,71 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
   const s = summary as Record<string, unknown>;
   const title = clean(s.label, limits.label) || name;
   const caption = clean(s.caption, limits.caption);
-  if (Array.isArray(s.items)) {
-    const items: Array<{ title: string; subtitle?: string }> = [];
-    for (const it of s.items.slice(0, limits.items)) {
+  const amount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const rowsOf = (): { rows: Array<Record<string, unknown>>; timed: number } => {
+    const rows: Array<Record<string, unknown>> = [];
+    let timed = 0;
+    for (const it of Array.isArray(s.items) ? s.items.slice(0, limits.items) : []) {
       const row: Record<string, unknown> = it && typeof it === "object" && !Array.isArray(it) ? (it as Record<string, unknown>) : { title: it };
       const text = clean(row.title, limits.itemText);
+      if (!text) continue;
+      const out: Record<string, unknown> = { title: text };
       const subtitle = clean(row.subtitle, limits.itemText);
-      if (text) items.push(subtitle ? { title: text, subtitle } : { title: text });
+      const badge = clean(row.badge, 16);
+      if (subtitle) out.subtitle = subtitle;
+      if (badge) out.badge = badge;
+      if (typeof row.icon === "string" && /^[a-z][a-z-]{0,23}$/.test(row.icon)) out.icon = row.icon;
+      if (row.tint === "ok" || row.tint === "warn" || row.tint === "danger" || row.tint === "accent") out.tint = row.tint;
+      if (amount(row.time) && row.time > 0) {
+        out.time = row.time;
+        timed++;
+      }
+      rows.push(out);
     }
-    if (items.length > 0) return { kind: "list", title, items, ...(caption ? { caption } : {}) };
+    return { rows, timed };
+  };
+  const ring = s.progress && typeof s.progress === "object" ? (s.progress as Record<string, unknown>) : null;
+  if (ring && amount(ring.value) && amount(ring.max) && ring.max > 0) {
+    // "3 of 5 done" under a ring that says 3 of 5 is no caption. What is left, by name, is the pane beside it.
+    const said = new RegExp(`^${ring.value} ?(?:of|/) ?${ring.max}(?: [^ ]+)?[.]?$`, "i").test(caption);
+    const left = rowsOf().rows;
+    return { kind: "progress", title, progress: { value: Math.max(0, ring.value), max: ring.max, ...(caption && !said ? { label: caption } : {}) }, ...(left.length ? { items: left } : {}) };
   }
+  if (Array.isArray(s.points)) {
+    const points: Array<[string | number, number]> = [];
+    for (const p of s.points.slice(-limits.points)) {
+      if (!Array.isArray(p) || !amount(p[1])) continue;
+      points.push([amount(p[0]) ? p[0] : clean(p[0], 20), p[1]]);
+    }
+    const unit = clean(s.unit, 12);
+    if (points.length > 1) {
+      // The figure above the chart. Bars are separate days or things, so without one it is what they add up to. A unit may be a level
+      // or a share (kg, %), which has no sum: then Mini shows the newest.
+      const total = s.chart === "bar" && !unit ? Math.round(points.reduce((n, p) => n + p[1], 0) * 100) / 100 : "";
+      const own = typeof s.value === "number" ? (amount(s.value) ? s.value : "") : clean(s.value, limits.value);
+      const figure = own === "" ? total : own;
+      return { kind: "chart", title, ...(figure === "" ? {} : { value: figure }), chart: s.chart === "bar" || s.chart === "line" ? s.chart : "area", series: [{ name: caption, points }], ...(unit ? { unit } : {}), ...(caption ? { caption } : {}) };
+    }
+  }
+  const listed = rowsOf();
+  if (listed.rows.length > 0) return { kind: listed.timed === listed.rows.length ? "timeline" : "list", title, items: listed.rows, ...(caption ? { caption } : {}) };
   const value = typeof s.value === "number" ? (Number.isFinite(s.value) ? s.value : "") : clean(s.value, limits.value);
   if (value === "") return empty;
-  return { kind: "metric", title, value, ...(caption ? { caption } : {}) };
+  const delta = amount(s.delta) && s.delta !== 0 ? { delta: { value: s.delta, ...(typeof s.good === "boolean" ? { good: s.good } : {}) } } : {};
+  return { kind: "metric", title, value, ...(caption ? { caption } : {}), ...delta };
 }
+
+/**
+ * How the writer of an app picks the widget's form, below the page structure (prompt.ts `pageText`): the skill `design-widget` in few
+ * words. A test holds every example here and in the skill to the contract.
+ */
+export const WIDGET_TEXT = `Home widget: one glance answers one question. Save the shape that answers it, as JSON under "${WIDGET_KEY}":
+- how far along, with an end (a budget, a goal, a checklist): {"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}, and when the rest has names, "items":[{"title":"Kim","subtitle":"Roses"}] with what is still to do; the ring says 340 of 500 itself, so no word repeats it
+- up or down (weight, sales, hours): {"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","value":12,"label":"Orders this week","caption":"best on Tuesday"}, value is the figure above it and answers the label: the whole week's total for things that add up, the newest for a level like a weight; "bar" for 5 to 12 separate days or things, "area" for 7 to 30 points that flow
+- what is next: {"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}, soonest first, time in ms
+- which ones need me: {"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}, worst first, tint ok, warn or danger only when it means that
+- one number alone, the last choice: {"value":"$1,240","label":"Owed to you","caption":"3 invoices"}
+label is the question in two to four words, never the app's name; caption is the one fact that gives the number its meaning.`;
 
 /** `widgetDataOf` with the shipped limits: what the widget shows for a saved summary. */
 export const widgetData = (saved: unknown, name: string) => widgetDataOf(saved, name, WIDGET_LIMITS);
@@ -513,6 +557,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
   out.push(...toolNotes(app.html));
+  if (uses.links) out.push("It can open websites in your browser when you press a link.");
   return out;
 }
 

@@ -3,6 +3,7 @@
 // where to look; a pill says the search is running, and what a stop finds lands as cards labelled with their app. With
 // the lab off the palette has no reel and asks every source as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";
@@ -174,7 +175,7 @@ describe("reel: switch on", () => {
       // Narrow to Night and try it on: the window takes its colours after a moment, and nothing is saved.
       await type("night");
       await wait(150);
-      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      expect(pill()).toBe(`Trying Night · ${formatShortcut("Enter")} keep · esc put back`);
       expect(html.getAttribute("data-theme-pack")).toBe("night");
       expect(themePackPref.value).toBeNull();
       // Closing without Return puts Mini's own look back.

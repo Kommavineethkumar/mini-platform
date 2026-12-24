@@ -190,7 +190,7 @@ export const tablesOf = (html: string): TableSpec[] => readTables(html).tables;
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
 export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. There are no roles and no hidden records, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
@@ -202,13 +202,13 @@ Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
-Then, in the script (nothing here is asynchronous, and Mini saves it):
+Then, in the script (nothing here is async; Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). null or "" clears a field that is not required. Removing a record leaves links to it as they are, so clear or remove those too when the app needs it.
 - An edit form keeps const opened = leads.get(id) from when it opens and saves with leads.update(id, values, opened): what the person left alone then does not undo a change made meanwhile.
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
-- leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in survives a redraw.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to. The examples of every table go with the first record of the person's own.
+- leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it; do not call render() after a change. A form being typed in survives a redraw.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
 ${FILES_BUILD_TEXT}
 - Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Changing an app: a new field is empty on old records; to rename or retype a field, add a new one, copy the value once at start where the new one is empty, and leave the old in the declaration. Do not keep a second copy of the records in localStorage.
 - A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange. A shared record also has addedBy (a name) and mine (true for the person here), undefined while the records are private, so a "Mine" filter is r.mine !== false. Declare no fields with those names.
@@ -678,11 +678,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           update: (id: unknown, patch: unknown, opened?: unknown) => {
             const from = live(t.name).get(String(id));
             if (!from) throw new Error(`This ${t.one} is not there any more.`);
-            const made = tools.make(cfg.tables, t, patch, from, rowsOf);
-            if (opened && typeof opened === "object") {
-              const had = opened as Record<string, unknown>;
-              for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
-            }
+            const given = { ...(patch && typeof patch === "object" ? patch : {}) } as Record<string, unknown>;
+            const had = (opened && typeof opened === "object" ? opened : {}) as Record<string, unknown>;
+            // Left alone, so not looked at either: what it points to may be gone by now. A form gives text, also for a number.
+            for (const f of t.fields) if (had[f.name] !== undefined && (JSON.stringify(given[f.name]) === JSON.stringify(had[f.name]) || (f.type === "number" && String(given[f.name]) === String(had[f.name])))) delete given[f.name];
+            const made = tools.make(cfg.tables, t, given, from, rowsOf);
+            for (const f of t.fields) if (had[f.name] !== undefined && JSON.stringify(made[f.name]) === JSON.stringify(had[f.name])) made[f.name] = from[f.name];
             const r = { ...from, ...made, updatedAt: Date.now() } as AppRecord;
             // An example is tried out in place and stays an example: nothing about it is saved.
             if (real) save(t, r);

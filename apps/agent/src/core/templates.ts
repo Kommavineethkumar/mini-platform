@@ -15,7 +15,7 @@ export interface SlashCommandSpec {
 export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "schedule", description: "Run a prompt on a schedule, such as every 30m. Add list to see them, or delete to remove one.", argumentHint: "[when] [what to run]", category: "session" },
   { name: "goal", description: "Set a goal; add success criteria on following lines starting with -. Add pause, resume or clear to manage it.", argumentHint: "[what you want done]", category: "session" },
-  { name: "resume", description: "Resume an interrupted run", argumentHint: "[run id]", category: "session" },
+  { name: "resume", description: "Resume an interrupted run", category: "session" },
   { name: "chat", description: "Chat: answers and looks things up, changes nothing", argumentHint: "[question]", category: "mode" },
   { name: "work", description: "Work: does the job and asks before it changes anything", argumentHint: "[request]", category: "mode" },
   { name: "vibe", description: "Vibe: keeps going in Mini, asks only before something leaves Mini or is deleted", argumentHint: "[request]", category: "mode" },
@@ -166,9 +166,31 @@ export function findTemplate(name: string, templates: readonly PromptTemplate[] 
   return [...templates, ...BUILTIN_TEMPLATES].find((t) => t.name.toLowerCase() === n);
 }
 
+// ---------------------------------------------------------------- saved prompts
+
+/** The words of a saved prompt, as they were kept. */
+export const savedWords = (t: PromptTemplate): string => expandPromptTemplate(t.body, "");
+
+/** The saved prompt that holds this message, if it was kept. */
+export function savedPromptOf(text: string, templates: readonly PromptTemplate[] = []): PromptTemplate | undefined {
+  const words = text.trim();
+  return words ? templates.find((t) => t.saved && savedWords(t) === words) : undefined;
+}
+
+/** A message kept to send again: named after its first words (a number after a name that is taken), its "$" plain text. */
+export function savedPrompt(text: string, taken: readonly string[]): Omit<PromptTemplate, "id" | "createdAt"> {
+  const words = text.trim();
+  const slug = words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 4).join("-").slice(0, 34).replace(/-+$/, "") || "prompt";
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let name = slug;
+  for (let n = 2; used.has(name); n++) name = `${slug}-${n}`;
+  const line = words.replace(/\s+/g, " ");
+  return { name, description: line.length > 100 ? `${line.slice(0, 99).trimEnd()}…` : line, body: words.replace(/\$/g, "$$$$"), saved: true };
+}
+
 // ---------------------------------------------------------------- @ mentions
 
-export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history";
+export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history" | "note";
 export interface AtMention {
   kind: MentionKind;
   query: string;
@@ -178,12 +200,12 @@ export interface AtMention {
   end: number;
 }
 
-const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history"];
-const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
+const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history", "note"];
+const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history|note):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
 const PATH_LIKE = /[/\\]|^\.{1,2}$|\.[A-Za-z0-9]{1,8}$/;
 
 /**
- * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, or a bare `@name` (a file
+ * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, `@note:plan`, or a bare `@name` (a file
  * when it looks like a path, else a bot). A lone `@` at the end is an empty mention, for autocomplete. Email addresses
  * and `@` inside words are not mentions; trailing punctuation is not part of the query.
  */

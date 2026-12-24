@@ -1,5 +1,6 @@
 // Reel's Themes stop: which themes are listed, what a card shows, and what is painted while one is tried on.
 import { describe, expect, it } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import type { GalleryEntry } from "../../pages/themes/themesModel";
 import { BUILTIN_PACKS, type ThemePack } from "../../state/themePack";
 import { themePillText, themeRows, themeSwatch, tryOn } from "./reelThemes";
@@ -46,9 +47,9 @@ describe("trying a theme on", () => {
   });
 
   it("says what is being tried, what is in use, and how to keep it", () => {
-    expect(themePillText({ name: "Night", inUse: false }, false)).toBe("Trying Night · ↵ keep · esc put back");
+    expect(themePillText({ name: "Night", inUse: false }, false)).toBe(`Trying Night · ${formatShortcut("Enter")} keep · esc put back`);
     expect(themePillText({ name: "Night", inUse: true }, false)).toBe("Night is in use");
-    expect(themePillText({ name: "Mini", inUse: false }, true)).toBe("↵ to switch to Mini");
+    expect(themePillText({ name: "Mini", inUse: false }, true)).toBe(`${formatShortcut("Enter")} to switch to Mini`);
     expect(themePillText(null, false)).toBe("No theme matches");
   });
 });

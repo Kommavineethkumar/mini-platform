@@ -24,8 +24,10 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
   createdBy: { id: "ana", name: "Ana" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, ...o,
 });
 let tasks: Task[] = [], fields: FieldDef[] = [], write = true, workflow = false, offline = false;
-/** What the portal does with the next new tasks: "ok" (when empty), "refused", or "lost" (made, but the answer never came). */
-let answers: ("ok" | "refused" | "lost")[] = [];
+/** What the portal does with the next new tasks: "ok" (when empty), "refused", "lost" (made, but the answer never came) or "late" (the same, and it is made later). */
+let answers: ("ok" | "refused" | "lost" | "late")[] = [];
+/** A task whose answer was lost and that gets there only after the board was read. */
+let onItsWay: Task | null = null;
 let gate: Promise<void> | null = null;
 const sent: Record<string, unknown>[] = [];
 const root = document.createElement("div");
@@ -34,7 +36,7 @@ document.body.append(root);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 11, 10) }); // a Wednesday
   h.settings = { labsTasksFromList: true };
-  tasks = [task("one")]; fields = []; write = true; workflow = false; offline = false; answers = []; gate = null; sent.length = 0;
+  tasks = [task("one")]; fields = []; write = true; workflow = false; offline = false; answers = []; onItsWay = null; gate = null; sent.length = 0;
   h.request.mockImplementation(async (_a: string, method: string, path: string, body: Record<string, unknown>) => {
     if (method === "POST" && path.endsWith("/tasks")) {
       sent.push(body);
@@ -42,6 +44,7 @@ beforeEach(() => {
       const answer = answers.shift() ?? "ok";
       if (answer === "refused") throw Object.assign(new Error("That title is not allowed."), { code: "invalid_input" });
       const made = task(`new${sent.length}`, { title: String(body.title), column: String(body.column), due: (body.due as string | undefined) ?? null, notes: String(body.notes ?? ""), assignee: (body.assignee as Task["assignee"]) ?? null });
+      if (answer === "late") { onItsWay = made; throw Object.assign(new Error("x"), { code: "upstream_error" }); }
       tasks = [...tasks, made];
       if (answer === "lost") throw Object.assign(new Error("timeout"), { code: "timeout" });
       return { task: structuredClone(made) };
@@ -169,6 +172,30 @@ it("still looks for a task that may be there after going back to the text", asyn
   expect(names()).toEqual(["One", "Two"]);
 });
 
+it("still looks for it after the box was closed and opened again", async () => {
+  answers = ["lost"];
+  await mount(); await open(); await check("One\nTwo"); offline = true; await press(primary());
+  await press(document.querySelector<HTMLElement>('[role="dialog"] button[aria-label="Close"]')); await open();
+  expect(box()?.value).toBe("One\nTwo");
+  await press(byText("Check the list"));
+  expect(rows()[0]?.textContent).toContain("This one may be on the board already.");
+  expect([rows()[0]?.querySelector<HTMLInputElement>("input.inp")?.readOnly, rows()[1]?.querySelector<HTMLInputElement>("input.inp")?.readOnly, dialog()?.querySelector("select")?.disabled]).toEqual([true, false, true]);
+  offline = false; await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length, dialog()]).toEqual([["One", "Two"], 1, null]);
+  // the next list is a new one, also when it has the same words
+  await open(); await check("One"); await press(primary());
+  expect(names()).toEqual(["One", "Two", "One"]);
+});
+
+it("does not say a task was not added when it may still be on its way", async () => {
+  answers = ["late"];
+  await mount(); await open(); await check("One\nTwo"); await press(primary());
+  expect(document.querySelector('.lst [role="alert"]')?.textContent).toBe("“One” may not have been added. The portal could not be reached. Check your connection and try again. Mini looks for it on the board first.");
+  if (onItsWay) tasks = [...tasks, onItsWay];
+  await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
+});
+
 it("adds the same line twice when the list has it twice, and says when the board already has one", async () => {
   await mount(); await open(); await check("Same\nSame\ntask ONE");
   expect(rows()[2]?.textContent).toContain("already on the board");
@@ -238,4 +265,34 @@ it("closes when the board turns view only, and gives the board its keys back", a
 it("says so when no line has words in it", async () => {
   await mount(); await open(); await check("---\n- ");
   expect(document.querySelector(".lst-note")?.textContent).toBe("There is no line with words in it yet.");
+});
+
+it("adds each line once when the button is pressed twice", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo");
+  const add = primary();
+  await act(async () => { add?.click(); add?.click(); }); await settle();
+  await act(async () => { go(); }); await settle();
+  expect(names()).toEqual(["One", "Two"]);
+});
+
+it("finds a task that a teammate moved on before it was looked for", async () => {
+  answers = ["lost"];
+  await mount(); await open(); await check("One\nTwo"); offline = true; await press(primary());
+  tasks = tasks.map((t) => (t.title === "One" ? { ...t, column: "doing" } : t));
+  offline = false; await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
+});
+
+it("keeps the box shut while one is still being added, so its line is never there to add again", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo"); await press(primary());
+  await setSettings({}); await setSettings({ labsTasksFromList: true });
+  await more(); await press(byText("Add from a list"));
+  expect(dialog()).toBeNull();
+  gate = null; await act(async () => { go(); }); await settle();
+  await open(); await press(byText("Check the list")); await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
 });

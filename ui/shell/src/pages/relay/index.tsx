@@ -5,8 +5,9 @@ import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
 import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { CONNECTION_KINDS, DNS_OPTIONS, NAMED_UNSUPPORTED, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { CONNECTION_KINDS, DNS_OPTIONS, NAMED_UNSUPPORTED, QUICK_TUNNEL_LIMIT, TUNNEL_OPTIONS, accountOptions, pairedSessionsText, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress, type CheckpointState } from "./progressModel";
+import "../settings/settingsPages.css";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
 import { RelaySessions } from "./Sessions";
@@ -84,8 +85,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const namedUnavailable = capabilities.namedSupported === false;
   // A saved named setting on a host that cannot run it stays visible, with the reason, so Start is not a dead end.
   const namedGate = namedUnavailable && config.mode === "named" ? NAMED_UNSUPPORTED : null;
-  // Mini's defaults: automatic tunnel transport, the system's own DNS.
-  const advancedSet = config.tunnelProtocol !== "auto" || config.dnsEnabled || !!config.dnsIpv6 || config.dnsProtocol !== "auto";
+  // Mini's defaults: HTTP/2 (what the host starts with) or automatic tunnel transport, the system's own DNS.
+  const advancedSet = config.tunnelProtocol === "quic" || config.dnsEnabled || !!config.dnsIpv6 || config.dnsProtocol !== "auto";
 
   const prog = deriveRelayProgress(status, config, capabilities);
   const statusText = status.url && status.state === "running" ? "Remote devices reach this Mini at the public URL below."
@@ -97,12 +98,13 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <SettingGroup id="relay-kind" title="How devices reach this computer" sub="Start Relay to connect devices. Pair with a code or sign in through your own address.">
       {/* Arrow keys choose between the cards, as in any radio group, skipping one the host cannot run; the choice is a
           draft until Save or Start, so moving through them costs nothing. */}
-      <ChoiceGroup label="Tunnel mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+      <ChoiceGroup label="Tunnel mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
         {CONNECTION_KINDS.map((k) => (
           <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.value === "named" && namedUnavailable ? NAMED_UNSUPPORTED : k.sub} disabled={blocked || (k.value === "named" && namedUnavailable)}
             onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
         ))}
       </ChoiceGroup>
+      {config.mode === "quick" && <p class="relay-kind-note">{QUICK_TUNNEL_LIMIT}</p>}
       {direct && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <Field label="Public address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address where your own web server or reverse proxy reaches Mini. No tunnel is started." />
         <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={accountOptions(accounts, config.signInAccount ?? "")}
@@ -163,7 +165,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           </div>
         </div>
       </div>}
-      <Setting id="relay-protocol" title="Paired sessions" sub={`${status.sessions ?? 0} paired remote sessions. Stopping the relay revokes all remote sessions.${active ? " Saving connection settings restarts Relay and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions." : ""}`} />
+      <Setting id="relay-protocol" title="Paired sessions" sub={`${pairedSessionsText(status.sessions ?? 0)}${active ? " Saving connection settings restarts Relay and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions." : ""}`} />
     </SettingGroup>
     <SettingGroup id="relay-startup" title="Startup and availability" sub="Mini asks the system to stay awake only while Relay is active. Closing Mini or stopping Relay releases it.">
       <Setting id="relay-autostart" title="Start Relay when Mini starts"
@@ -219,10 +221,11 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         </SettingGroup>
     </MoreOptions>}
     {unsupported && <ErrorNote error="The selected transport is unavailable on this host. Choose a supported transport before saving or starting." />}
-    <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "var(--sp-25)" }}>
-      {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>You have unsaved changes.</span>}
-      <Button kind={dirty ? "primary" : undefined} disabled={blocked || !dirty || unsupported} onClick={() => void save(false)}>Save settings</Button>
-    </div>
+    {/* Only while there is something to save; it then stays in sight at the bottom of the pane, however long the page is. */}
+    {dirty && <div class="relay-save">
+      <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>You have unsaved changes.</span>
+      <Button kind="primary" disabled={blocked || unsupported} onClick={() => void save(false)}>Save settings</Button>
+    </div>}
     <ErrorNote error={act.error} />
     <ErrorNote error={stopAction.error} />
     <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && status.state === "running" && !!status.url} toast={props.toast} />

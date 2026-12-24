@@ -64,11 +64,12 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /packages` | `{package, version, listing}` |
 | `GET /packages/{id}` · `…/versions` | `{package, publisher, latestVersion, isPublisher}` · `{versions}` |
 | `POST /packages/{id}/versions/{v}/listings`, `…/listings/{id}/decide`, `…/withdraw` | `{listing}` |
+| `POST /packages/{id}/unshare` | `{withdrawn, stillSharedBy}` |
 | `GET /catalog` | `{context:{org, workspace, project}, items}` |
 | `GET /listings/pending`, `GET /orgs/{o}/listings` | `{listings}` |
 | `GET/POST /orgs/{o}/templates` · `PUT /templates/{id}` | `{templates}` · `{template}` |
 | `GET /orgs/{o}/templates/effective` | `{orgId, workspaceId, items}` |
-| `GET /orgs/{o}/policies` · `PUT …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
+| `GET /orgs/{o}/policies` · `PUT …/{area}` · `PATCH …/{area}` · `POST …/{area}/publish` | `{policies:[{area, published, draft}]}` · `{policy}` |
 | `GET /orgs/{o}/policy` | `{orgId, policies}` (published, any member; § Effective policy for members) |
 | `GET /orgs/{o}/skills` · `GET …/skills/{name}` · `GET …/skills/{name}/versions` · `POST …/skills` · `DELETE …/skills/{name}` | `{skills}` · `{skill}` · `{versions}` · `{skill}` · `{ok}` (§ Team skills) |
 | `GET/POST /workspaces/{ws}/skills` · `GET …/{name}?version=` · `GET …/{name}/versions` · `DELETE …/{name}` (same routes under `/projects/{p}`) | `{skills}` · `{skill}` · `{versions}` · `{ok}` |
@@ -134,7 +135,9 @@ invites(id, org_id, email, role, workspace_ids_json, project_ids_json (default '
 packages(id (app id), name, description, category, icon_svg NULL, publisher_user_id, publisher_org_id NULL, created_at)
 package_versions(package_id, version, manifest_json, sha256, size, blob_key, scan_json, created_by, created_at, PRIMARY KEY(package_id, version))
 listings(id, package_id, version, scope_kind: user|project|workspace|org|public, scope_id NULL, availability: available|required,
-         status: pending|approved|rejected|blocked|withdrawn, requested_by, requested_at, decided_by NULL, decided_at NULL, note NULL)
+         status: pending|approved|rejected|blocked|withdrawn, requested_by, requested_at, decided_by NULL, decided_at NULL, note NULL,
+         people_json NULL (user ids; NULL: everyone in the scope))
+listing_notices(id, org_id, user_id, listing_id, package_id, kind: app_shared|app_review|app_decided, …, read_at NULL)
 templates(id, org_id, scope_kind: org|workspace, scope_id, name, items_json [{packageId, version?, required}], updated_by, updated_at)
 policies(id, org_id, area: agent|browser|data|models|devices|publishing|dashboard, version, json, published_by, published_at, is_draft)
 agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at, allowed_for NULL)
@@ -194,23 +197,27 @@ docs/design/company-and-federation.md § 1. A workspace is the team; reporting l
 * **Assigning a report.** See § Team board, assignee.
 
 Packages and catalog
-* `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?` → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope).
+* `POST /packages` — multipart: `file` (.minipkg), `scopeKind`, `scopeId?`, `availability?`, `people?` (user ids, comma separated) → creates package (if new; publisher = caller), version, scan, and a listing with status `approved` for `user` scope, else `pending` (auto-approved if the caller can approve that scope, or shares their own app in their own workspace, see `memberShare`).
 * `GET /packages/{id}`, `GET /packages/{id}/versions`, `GET /packages/{id}/versions/{v}/download` → bytes (auth: caller can see a listing of it or is publisher)
 * Block semantics: `decide {decision: "block"}` marks **that listing** `blocked` and nothing else. The same version stays listed and downloadable through listings in other scopes (other orgs, public); the blocked scope cannot list it again. Only the portal operator can block a version everywhere (see Operator).
 * Package ids are claimed by their first publisher. Nobody else can publish a new version of that id (`409 conflict`) or list its versions elsewhere. A package whose first listing was in an org, workspace or project scope is **org-owned** (`packages.publisher_org_id`): its publisher and any other *active* member of that org with publish rights can publish new versions into scopes of that org (the usual approval routing still applies). A member who left the org (including the original publisher) loses that right; user and public scope releases of an org-owned package stay with the publisher.
 * `GET /catalog?org=&workspace=&project=&q=` → approved listings visible in that context (public + org + workspace + project + the caller's own `user` listings), latest approved version per package, with `availability` and `scope`.
 * `GET /listings/pending?org=` → listings the caller can decide (PA6, UF8); `POST /listings/{id}/decide {decision: approve|reject|block, note?, availability?, acknowledged?}`; `POST /listings/{id}/withdraw` (requester)
+* **For chosen people** (`docs/design/builder-share.md`). A workspace or project listing may name who it is for: `people: [userId]`, 1 to 50, each able to see the scope now (`400` with `reason: "not_here"` otherwise), and never with `availability: required`. Only those people, the requester and whoever may decide on it see it in the catalogue, search and downloads. The listing approved last for a package in a scope says who the package is for there, older versions included. A listing carries `people: [{id, name, email}] | null`; a catalogue item for chosen people carries `forPeople: true`. `GET /health` lists `listing.people` in `features`: a client must see it before it names anyone, because an older Portal ignores the field.
+* `POST /packages/{id}/unshare {scopeKind, scopeId}` → `{withdrawn, stillSharedBy}`: withdraws every approved and pending listing the caller made of that package in that scope. `stillSharedBy` names others who still share it there.
 * Project listings carry a review gate (P46-WS1), held by the portal; org, workspace, user and public listings are unchanged.
   * `reject` needs a non-empty `note` (`400 invalid_input`).
   * `approve` needs `acknowledged: [capabilityId]` naming every capability that is new or widened against the newest approved version of the same package in that project (an operator-blocked version does not count; with none, every capability is new). Widened means a host or root that version did not list, or `mode: "rw"` where it did not write; absent `hosts` or `roots` count as none. Narrowing or dropping needs nothing; extra ids are accepted. Otherwise `400 invalid_input` naming the ids, `detail: {missing: [id], against: version|null}`. The audit row `listing.approve` stores `acknowledged` and `against`.
   * Approve or reject by the person who requested the listing is `403`.
   * `GET /listings/pending?scope=project&project={id}` (`scope` may be left out; `org`, if given, must be the project's) → every pending listing of that project, for anyone who can see the project (`404` otherwise). Read only: deciding still needs approval rights. Such a person may also download a pending project listing's version, to try it.
   * Policy area `publishing` takes `reviewOwnPublish: bool` (`400` if not a boolean). When published as `true`, a publish into a project by someone who could approve it is `pending` instead of auto-approved, so another approver decides it.
+* **A member's own app in their own workspace** (D26, D31, D154): a workspace listing by someone who may publish there is approved at once, unless the org's published `publishing` policy says `memberShare: false` (`400` if not a boolean; absent means on). Never for `availability: required`, another workspace, the org or the public, nor for a new version of an app someone else made. Approvers still see it and can `block` it; after a `reject` or `block` there, the app waits for an approver again until one says yes. `GET /workspaces/{ws}/members` and `GET /projects/{p}/members` answer `mayShareAlone` for the caller; the audit row says `memberShare: true`.
 * `GET /orgs/{org}/listings?status=`
 
 Templates, policies, audit, devices, agent requests
 * `GET/POST /orgs/{org}/templates`, `PUT/DELETE /templates/{id}`; `GET /orgs/{org}/templates/effective?workspace=` → apps to install for a member on join/switch
 * `GET /orgs/{org}/policies`, `PUT /orgs/{org}/policies/{area}` (draft), `POST /orgs/{org}/policies/{area}/publish`
+* `PATCH /orgs/{org}/policies/{area}` `{<key>: value, …}` → `{policy}`: changes only these keys of the policy in force and publishes at once, for a single switch such as **Members share their own apps** in Settings (`publishing.memberShare`). Same right as publishing (org owner or admin). A draft is not published: it keeps its other edits and takes the same keys. Nothing new is published when the keys already have these values. Offered where `GET /health` lists the feature `policy.keys`.
 * Agent policy impact preview (Prompt 57; admins with `EditPolicies`, `agent` area only; simulation: nothing is dispatched and no policy changes):
   * `POST /orgs/{org}/policies/agent/previews` body `{ teams?, workOrders? }` (both optional; sample fixtures when omitted: `teams: [{id, label, role?, rules:[{action, appliesTo?, decision, routeTo?, slaMinutes?}]}]`, `workOrders: [{id, teamId, state: "queued"|"running", action, input?}]`) → `{ preview: {id, orgId, area, draftHash, draftVersion, baseVersion, createdBy, createdAt, freshness: "fresh"|"draft_changed"|"draft_gone"|"baseline_moved", stale}, report: {teams:[{teamId, label, role, current:[RuleView], proposed:[RuleView]}], queued:[Case], running:[Case], unevaluated:[orderId], counts:{unchanged, becomesBlocked, newlyAllowed, approverChanged}, warnings:[{code, message}]} }`. `Case` = `{orderId, teamId, state, action, change: "unchanged"|"becomes_blocked"|"newly_allowed"|"approver_changed", current, proposed, guidance, freshAuthorizationRequired}`; `current`/`proposed` = `{decision: {kind: "allowed"|"member"|"blocked"|"admin", route_to?, sla_minutes?}, deciding: {source: "org"|"team"|"none", rule}, conflict?}`. 404 when there is no draft; 400 for malformed fixtures.
   * `GET /orgs/{org}/policies/agent/previews/{id}?team=` → the same shape, with `freshness` recomputed now; `team` narrows the report to one team's own rules and orders.
@@ -295,7 +302,7 @@ A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (
 
 Assignment: creating a task with an `assignee`, or changing it to another address, writes a `task.assign` audit row (`detail: {title, assignee, assigneeLabel, owner, workspaceId, projectId}`, where `owner` is the user who answers for the address) that the org feed announces as `task.assigned` to whoever can see the task's scope (the assignee always can: they, or the bot's owner, can write on the board, or at least read it when a manager assigned a report). It also leaves a `task_assigned` notification for `owner`, unless `owner` assigned it. Unassigning, a new `assigneeLabel` for the same bot, and a free-text agent announce nothing.
 
-`GET /orgs/{o}/notifications` → `{notifications}`: the caller's latest 100 that they can still read, newest first, each `{id, kind, body, title, sender, workspaceId, projectId, createdAt, readAt}` and by `kind`: `task` (a mention in a task comment: `taskId, commentId`), `message` (a mention in a message: `conversationId, messageId`), `task_assigned` (`taskId, assignee`: the address the task went to, the caller's own or one of their bots; `body` is the task's title) or `task_work` (`taskId, assignee, state`: the bot the caller gave the task to is `done`, `failed` or `waiting_owner`). An assignment and a work change are kept once per task and recipient: a newer one refreshes the row (unread again). `POST /orgs/{o}/notifications/{id}/read` marks one read. Types: `OrgNotification` and `TaskAssignedData` in `sdk/types/tasks.ts`.
+`GET /orgs/{o}/notifications` → `{notifications}`: the caller's latest 100 that they can still read, newest first, each `{id, kind, body, title, sender, workspaceId, projectId, createdAt, readAt}` and by `kind`: `task` (a mention in a task comment: `taskId, commentId`), `message` (a mention in a message: `conversationId, messageId`), `task_assigned` (`taskId, assignee`: the address the task went to, the caller's own or one of their bots; `body` is the task's title) or `task_work` (`taskId, assignee, state`: the bot the caller gave the task to is `done`, `failed` or `waiting_owner`). An assignment and a work change are kept once per task and recipient: a newer one refreshes the row (unread again). `POST /orgs/{o}/notifications/{id}/read` marks one read. Types: `OrgNotification` and `TaskAssignedData` in `sdk/types/tasks.ts`. With `?apps=1` the answer also has rows about shared apps (`AppNotification`): `app_shared` (someone shared an app with the caller; once per app), `app_review` (someone asks the caller to let one be shared) and `app_decided` (the caller's own request was answered), each with `listingId, packageId, version, status`; `title` is the app's name. Without it they are left out, so an older Mini never meets a kind it does not know.
 
 Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed; a custom field shows as `field:<id>`), `task.assign`, `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`; written by the legacy `PUT …/board`). Configuration changes write `appconfig.update` and the template actions `board.template.create|delete|apply` (§ App configuration, § Board templates). A request that changes nothing writes no row.
 
@@ -480,7 +487,7 @@ The portal filters **each event** for the asking member, at read time, with the 
 | `snapshot.*` | members the snapshot is shared with (§ Shared snapshots) and its author; org owners/admins see the metadata of all |
 | `member.*`, `invite.*` | org owners/admins; the person it is about (`targetId`) sees their own `member.role` / `member.remove` |
 | `workspace.*`, `project.*` | members of that workspace/project, org owners/admins |
-| `package.*`, `listing.*`, `template.*`, `appconfig.*` | every member for what is visible in their catalog; approvers for pending ones |
+| `package.*`, `listing.*`, `template.*`, `appconfig.*` | every member for what is visible in their catalog; approvers for pending ones (`listing.requested`). A listing for chosen people: those people, the requester and the decider only |
 | `skill.*`, `policy.*` | every member (the same as `GET /orgs/{o}/skills` and `…/policy`) |
 | `device.*`, `agent_request.*`, `auth.*` | never in this feed (admin audit only) |
 
@@ -1111,8 +1118,8 @@ The recipient's portal reports what happened to the recipient:
 
 ## Extensions implemented beyond v1 spec
 
-* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
-* `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?}` — list an existing version in another scope (publisher only).
+* Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool, memberShare: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
+* `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?, people?}` — list an existing version in another scope (publisher only).
 * `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
 * Extra columns: `package_versions.blocked_at`, `package_versions.blocked_by` (operator-wide block), `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).

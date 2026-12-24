@@ -1,5 +1,6 @@
 // Named projects in storage.kv, with migration from blueprint drafts and an in-memory fallback.
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
+import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -18,8 +19,12 @@ export interface ProjectInfo {
   createdAt?: number;
   /** The project this one was copied from with Try another way (core/another.ts), when it is a copy. */
   copyOf?: string;
+  /** What its icon is drawn from (core/appIcon.ts), once there is an app. Absent on apps kept before Builder noted it. */
+  mark?: AppMark;
 }
 const PROJECTS = "builder:projects:v2";
+/** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
+export const changeKey = (projectId: string) => `builder:change:${projectId}`;
 const CURRENT = "builder:current";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;
@@ -72,6 +77,11 @@ export class Store {
   /** Plain-text reason for the latest persistence failure when KV is present and not durable. */
   get persistenceError(): string | null {
     return this.kv !== null && !this.durable ? this.lastError : null;
+  }
+
+  /** Whether something the person made is only in this window, because writing it failed. */
+  get unsaved(): boolean {
+    return this.persistenceError !== null && (this.dirty.size > 0 || this.pendingProjects.size > 0);
   }
 
   subscribe(listener: () => void): () => void {
@@ -151,6 +161,23 @@ export class Store {
     }
   }
 
+  /** Writes everything whose write failed before: the drafts, then the list, then which one Builder opens on. */
+  private async writeWaiting(): Promise<void> {
+    await this.flushDirtyPayloads();
+    await this.commitProjects();
+    const current = this.memory.get(CURRENT);
+    if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) await this.writeKey(CURRENT, current);
+  }
+
+  /** Try again after storage failed: writes what is waiting, and reads the list when that was what failed. */
+  retry(): Promise<void> {
+    return this.enqueue(async () => {
+      await this.writeWaiting();
+      if (this.readFailed) await this.readRaw(PROJECTS);
+      this.notify();
+    });
+  }
+
   private async readProjects(): Promise<ProjectInfo[]> {
     const stored = parseProjects(await this.readRaw(PROJECTS));
     return [...stored.filter((entry) => !this.pendingProjects.has(entry.id)), ...this.pendingProjects.values()];
@@ -213,8 +240,9 @@ export class Store {
     // typing in a file is one write per save instead of four. The cost: `updatedAt` (the list's order) is up to a minute coarse.
     const now = Date.now();
     const known = this.knownProject(id);
-    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
-      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}) });
+    const mark = d.app ? markOf(d) : undefined;
+    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}) });
     }
 
     let payloadOk = true;
@@ -259,6 +287,39 @@ export class Store {
     if (!raw) throw new Error("This project could not be found.");
     return revive(raw, DEFAULT_BLUEPRINT);
   }
+  /**
+   * The project as kept, when another Builder view changed it after this one last read or saved it (`mine`); null when it did not.
+   * Two views can hold one app, and saving an old copy would take back what the other did.
+   */
+  async newerThan(mine: Draft): Promise<Draft | null> {
+    if (!mine.projectId || !this.kv) return null;
+    await this.saves;
+    const key = `project:${mine.projectId}`;
+    if (this.dirty.has(key)) return null;
+    const raw = await this.readRaw(key);
+    if (!raw || this.readFailed) return null;
+    const kept = revive(raw, DEFAULT_BLUEPRINT);
+    return JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(mine)), DEFAULT_BLUEPRINT)) ? null : kept;
+  }
+  /** The app this Mini knows as `appId`: its project, or null when Builder does not keep it here. */
+  async projectOf(appId: string): Promise<string | null> {
+    for (const { id } of [...(await this.projects())].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const raw = await this.readRaw(`project:${id}`);
+      if (raw && typeof raw === "object" && (raw as { id?: unknown }).id === appId) return id;
+    }
+    return null;
+  }
+  /** The change an agent left for an app, once: read and taken away. */
+  async takeChange(id: string): Promise<string | null> {
+    if (!this.kv) return null;
+    try {
+      const raw = await this.kv.get(changeKey(id));
+      const text = raw && typeof raw === "object" ? (raw as { text?: unknown }).text : undefined;
+      if (typeof text !== "string" || !text.trim()) return null;
+      await this.kv.set(changeKey(id), null);
+      return text;
+    } catch { return null; }
+  }
   /** Give a kept project a new name, in its payload and in the list. Which project Builder opens on does not change. */
   rename(id: string, name: string): Promise<void> {
     return this.enqueue(async () => {
@@ -270,7 +331,17 @@ export class Store {
       const known = (await this.readProjects()).find((p) => p.id === id);
       const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
       const copyOf = known?.copyOf ?? (typeof next.copyOf === "string" && next.copyOf ? next.copyOf : undefined);
-      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}) });
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}), ...(known?.mark ? { mark: known.mark } : {}) });
+      await this.commitProjects();
+      this.notify();
+    });
+  }
+  /** Note the icons of apps kept before the list had them. Nothing else about an app changes, its place in the list included. */
+  noteMarks(marks: Readonly<Record<string, AppMark>>): Promise<void> {
+    return this.enqueue(async () => {
+      const lacking = (await this.readProjects()).filter((p) => !p.mark && marks[p.id]);
+      if (!lacking.length) return;
+      for (const p of lacking) this.rememberProject({ ...p, mark: marks[p.id] });
       await this.commitProjects();
       this.notify();
     });
@@ -321,12 +392,7 @@ export class Store {
       }
     }
     if (draftOk && projectOk) {
-      await this.flushDirtyPayloads();
-      await this.commitProjects();
-      const current = this.memory.get(CURRENT);
-      if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) {
-        await this.writeKey(CURRENT, current);
-      }
+      await this.writeWaiting();
     }
     this.notify();
     return fresh;

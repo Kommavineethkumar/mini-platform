@@ -19,7 +19,6 @@ vi.mock("../state", () => ({ settings, searchChoice, tabs, ready, history, bookm
 vi.mock("../mini", () => ({ mini: { kv: {} } }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null }));
-vi.mock("./EngineLens", () => ({ LensRing: () => null }));
 vi.mock("./AskMarks", () => ({ TaskMarks: () => null }));
 
 const { Omnibox } = await import("./Omnibox");

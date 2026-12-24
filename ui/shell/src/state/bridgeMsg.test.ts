@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
+import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFrom, requestFromApp } from "./bridgeMsg";
 
 const win = {};
 const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = {}) => ({ data, source: win, origin: "null", ...over });
@@ -113,6 +113,13 @@ describe("bridge message validation", () => {
       expect(m).not.toHaveProperty("undoName");
     }
     expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("undoName");
+    // `arrive: "glow"`: the new pane arrives with the light. Any other word is left out, the open still goes.
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.canvas", view: "main", slot: "pane", arrive: "glow" })).toMatchObject({ view: "main", arrive: "glow" });
+    for (const bad of ["Glow", "slide", "", true, 1, null, ["glow"], undefined]) {
+      const m = ok({ mini: 1, type: "openView", view: "m", arrive: bad });
+      expect(m).toMatchObject({ view: "m" });
+      expect(m).not.toHaveProperty("arrive");
+    }
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
@@ -154,18 +161,6 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "commandResult", re: "c1", output: { a: 1 } })).toMatchObject({ re: "c1", output: { a: 1 } });
     expect(ok({ mini: 1, type: "commandResult", re: "c1", error: { code: "x", message: "bad" } })).toMatchObject({ error: { code: "x", message: "bad" } });
     expect(ok({ mini: 1, type: "commandResult" })).toBeNull();
-  });
-  it("toolbar.state keeps the engine lens the Browser names, and drops one it can't draw without dropping the state", () => {
-    const state = { v: 1, url: "https://huddle.example/", text: "huddle.example", security: "secure", web: true, items: [], menu: [] };
-    const lens = { id: "engine", kind: "webkit", name: "WebKit", label: "Engine lens: WebKit. WebKit is the engine new tabs use." };
-    const kept = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: { ...lens, pageTitle: "Secret plans" } } });
-    expect(kept).toMatchObject({ type: "toolbar.state", state: { lens } });
-    expect((kept as { state: { lens: object } }).state.lens).toEqual(lens); // a field the contract does not name never reaches the band
-    for (const bad of [{ ...lens, kind: "gecko" }, { ...lens, kind: "WEBKIT" }, { ...lens, name: "" }, { ...lens, id: "back" }]) {
-      const out = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: bad } }) as { state: { lens?: unknown; url: string } } | null;
-      expect(out?.state.url, JSON.stringify(bad)).toBe(state.url);
-      expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
-    }
   });
   it("recognizes only an explicit full-width page declaration", () => {
     const msg = { mini: 1, type: "webview.bounds", pageId: "cef_test", bounds: { x: 3, y: 48, w: 800, h: 600 } };
@@ -268,6 +263,18 @@ describe("an app's own thread: request.review and question.answer", () => {
   });
   const msg = (o: Record<string, unknown> = {}) => ({ requestId: "req_q", decision: "answer" as const, ...o });
 
+  it("Canvas may answer for the Agent, whose board it holds, and for nobody else; and nobody else may", () => {
+    const board = { forAgent: true };
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas", board)).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas")).toMatchObject({ ok: false, reason: expect.stringContaining("another app") });
+    expect(questionDecision(question({ actor: { kind: "agent", runId: "run_2", appId: "dev.mini.browser" } }), msg({ choiceId: "tue" }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.notes", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "never" }), "dev.mini.canvas", board).ok).toBe(false);
+    for (const kind of ["action", "capability", "credential", "install", "update", "agent_connect"] as const) for (const decision of ["answer", "deny"] as const)
+      expect(questionDecision(question({ kind }), msg({ choiceId: "tue", decision }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(requestFrom(question(), "dev.mini.canvas", board)).toBe(true);
+    expect(requestFrom(question(), "dev.mini.canvas")).toBe(false);
+  });
   it("questionDecision answers only a pending question the same app asked", () => {
     expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
     expect(questionDecision(question(), msg({ choiceId: "wed", text: "  after lunch " }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "wed", text: "after lunch" } });

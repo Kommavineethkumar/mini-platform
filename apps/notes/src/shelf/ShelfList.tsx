@@ -88,7 +88,11 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       ? <Empty icon="search" title="No matches" sub={`Nothing in ${entry.label.toLowerCase()} has “${rows.query}”.`} />
       : <Empty icon={entry.icon} title={`Nothing in ${entry.label.toLowerCase()} yet`} sub={entry.private ? `What ${app} keeps shows here as it keeps it.` : `What you keep in ${app} shows here.`} />;
   }
-  const row = (i: KeptItem) => <KeptRow key={i.id} item={i} selected={shelf.selected === i.id} grouped={grouped} onPick={pick} />;
+  const list = (of: readonly KeptItem[], name: string) => (
+    <ul class="rows" aria-label={name}>
+      {of.map((i) => <li key={i.id}><KeptRow item={i} selected={shelf.selected === i.id} grouped={grouped} onPick={pick} /></li>)}
+    </ul>
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <div ref={ref} class={grouped ? "shelf-rows grouped" : "shelf-rows"} onKeyDown={(e) => walkRows(e, ref.current, "button.kept-row")}>
@@ -103,11 +107,11 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
       {grouped
         ? groupByScope(shown).map((g) => (
             <section key={g.label || "-"} aria-label={g.label || entry.label}>
-              {g.label && <h3 class="sec">{g.label}</h3>}
-              {g.items.map(row)}
+              {g.label && <h2 class="sec">{g.label}</h2>}
+              {list(g.items, g.label || entry.label)}
             </section>
           ))
-        : shown.map(row)}
+        : list(shown, entry.label)}
       {(rows.next || rows.moreReason) && (
         <div class="shelf-more">
           {rows.next && !rows.moreReason && <AutoChunkSentinel enabled={!rows.loading} rootMargin="360px 0px" onReach={shelf.more} />}

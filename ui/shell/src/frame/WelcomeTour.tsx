@@ -75,7 +75,7 @@ function WelcomeTourCard({ at }: { at: number }) {
         </div>
         <h2 id="welcome-tour-title" class="welcome-tour-title">{step.title}</h2>
         <p id="welcome-tour-line" class="welcome-tour-line">{step.line}</p>
-        <p class="welcome-tour-fine">Nothing is changed or reinstalled by this tour.</p>
+        {at === 0 && <p class="welcome-tour-fine">Nothing is changed or reinstalled by this tour.</p>}
         <div class="welcome-tour-foot" ref={primary}>
           <Button kind="ghost" size="sm" onClick={() => stepTour("close")}>Close</Button>
           <span class="welcome-tour-sp" />

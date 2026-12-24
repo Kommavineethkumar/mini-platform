@@ -146,7 +146,9 @@ describe("A bot's turns are its own", () => {
     hold.wait = new Promise<void>((r) => { release = r; });
     await act(async () => { void c.send("Hello"); await new Promise((r) => setTimeout(r, 40)); });
     const row = one(".run-working");
-    expect(row?.getAttribute("role")).toBe("status");
+    // Said once by the chat's announcer: the row itself, with its clock, is not a live region.
+    expect(row?.hasAttribute("role")).toBe(false);
+    expect(one("[data-run-said]")?.textContent).toBe("Scout is working.");
     expect(row?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("thinking");
     expect(row?.textContent).toContain("Thinking");
     release();

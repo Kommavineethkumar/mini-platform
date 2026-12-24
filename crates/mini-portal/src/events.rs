@@ -2443,6 +2443,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => {
             "listing.decided"
         }
+        "listing.request" => "listing.requested",
         "snapshot.create" => "snapshot.created",
         "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
@@ -2595,14 +2596,31 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
                 _ => (None, None),
             };
             let decision = a.action.strip_prefix("listing.").unwrap_or("");
-            one(
-                org,
-                kind,
-                audience,
-                w,
-                p,
-                json!({"listingId": a.target_id, "decision": decision, "packageId": detail["packageId"], "version": detail["version"]}),
-            )
+            let data = json!({"listingId": a.target_id, "decision": decision, "packageId": detail["packageId"], "version": detail["version"]});
+            // An app for chosen people is announced to them, to who asked and to who decided, and to nobody else in the scope.
+            if let Some(people) = detail["people"].as_array() {
+                let mut to: Vec<&str> = people.iter().filter_map(Value::as_str).collect();
+                to.extend(str_of(detail, "requestedBy"));
+                to.extend(a.actor_user_id.as_deref());
+                to.sort_unstable();
+                to.dedup();
+                return to
+                    .into_iter()
+                    .map(|u| one(org, kind, Audience::Owner { scope: Box::new(audience.clone()), owner: u.into() }, w.clone(), p.clone(), data.clone()))
+                    .collect();
+            }
+            one(org, kind, audience, w, p, data)
+        }
+        // The people who can let a waiting app through hear that there is one; what it is, their own list says.
+        "listing.requested" => {
+            let (scope, w, p) = match (str_of(detail, "scopeKind"), str_of(detail, "scopeId")) {
+                (Some("workspace"), Some(id)) => (Audience::Workspace(id.into()), Some(id.to_string()), None),
+                (Some("project"), Some(id)) => (Audience::Project(id.into()), None, Some(id.to_string())),
+                _ => return Vec::new(),
+            };
+            return detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                .map(|u| one(org, kind, Audience::Owner { scope: Box::new(scope.clone()), owner: u.into() }, w.clone(), p.clone(), json!({"listingId": a.target_id})))
+                .collect();
         }
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change

@@ -23,7 +23,7 @@ describe("HostLost", () => {
     vi.useFakeTimers();
     const probe = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({});
     const restart = vi.fn();
-    await act(async () => { render(h(HostLost, { error: "Cannot reach Mini on this Mac. Is it still running?", probe, restart }), root); });
+    await act(async () => { render(h(HostLost, { error: "Cannot reach Mini on this computer. Is it still running?", probe, restart }), root); });
     expect(root.querySelector(".mini-fail-title")?.textContent).toContain("Mini cannot reach its host");
     expect(facts()[0]).toEqual(["1What happened", "This window cannot reach Mini’s host, so it cannot open your desk."]);
     expect(facts()[1]).toEqual(["2What is safe", "This window had not opened anything yet, so nothing in it was lost."]);
@@ -45,7 +45,7 @@ describe("HostLost", () => {
   it("starts again by itself once: back on the card with the host answering, it stops and offers Reload", async () => {
     const probe = vi.fn().mockResolvedValue({});
     const restart = vi.fn();
-    const props = { error: "Cannot reach Mini on this Mac. Is it still running?", probe, restart };
+    const props = { error: "Cannot reach Mini on this computer. Is it still running?", probe, restart };
     await act(async () => { render(h(HostLost, props), root); });
     act(() => { must(button("Try again"), "Try again").click(); });
     await flush();
@@ -123,7 +123,7 @@ describe("HostLost", () => {
     vi.useFakeTimers();
     const probe = vi.fn().mockResolvedValue({});
     const restart = vi.fn();
-    await act(async () => { render(h(HostLost, { error: "Mini lost its session with this Mac. Reload the window to reconnect.", probe, restart }), root); });
+    await act(async () => { render(h(HostLost, { error: "Mini lost its session with this computer. Reload the window to reconnect.", probe, restart }), root); });
     expect(root.querySelector(".mini-fail-title")?.textContent).toContain("This window lost its session with Mini");
     await act(async () => { vi.advanceTimersByTime(120_000); }); await flush();
     expect(probe).not.toHaveBeenCalled();

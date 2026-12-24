@@ -1,5 +1,5 @@
 // Due dates ahead (Labs): the strip above the board, one press per day, and what is chosen on it.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Task } from "./core";
 import { AHEAD_DAYS, aheadOf, applyDue, dayLabel, dayNumber, dayTop, onStrip, pastLabel, standsOut, untilTomorrow } from "./dueAhead";
@@ -40,13 +40,28 @@ export function useDueAhead({ on, tasks, today, doneColumn }: { on: boolean; tas
   };
 }
 
-export function DueStrip({ due, part }: { due: DueState; /** Other filters are on, so this counts a part of the board. */ part: boolean }) {
+export function DueStrip({ due, part, quiet = false }: { due: DueState; /** Other filters are on, so this counts a part of the board. */ part: boolean; /** Another line above the board has something to say: only the days show. */ quiet?: boolean }) {
   const { ahead, only } = due;
+  const days = useRef<HTMLOListElement>(null);
+  const shown = !!ahead && (ahead.total > 0 || !!only);
+  // Where days are hidden past an edge, that edge fades, as the board's columns do.
+  const cue = () => {
+    const el = days.current;
+    el?.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el?.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  };
+  useEffect(() => {
+    cue();
+    if (!days.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(cue);
+    ro.observe(days.current);
+    return () => ro.disconnect();
+  }, [shown]);
   if (!ahead || (!ahead.total && !only)) return null;
-  const words = standsOut(ahead, part);
+  const words = quiet ? "" : standsOut(ahead, part);
   return (
     <section class="due-strip" aria-label="Due dates ahead">
-      <ol class="due-days" aria-label={`Open tasks by due date, the next ${AHEAD_DAYS} days`}>
+      <ol ref={days} class="due-days" onScroll={cue} aria-label={`Open tasks by due date, the next ${AHEAD_DAYS} days`}>
         {(ahead.past > 0 || only === "past") && (
           <li class="due-li"><button type="button" class="due-day due-past" aria-pressed={only === "past"} aria-label={pastLabel(ahead.past)} onClick={() => due.toggle("past")}>
             <span class="due-top">Past date</span><b class="due-n num">{ahead.past}</b>

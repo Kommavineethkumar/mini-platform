@@ -85,7 +85,7 @@ function Viewer({ initial }: { initial: string }) {
 }
 const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-// The snapshot filters: "Kind" is always in view, "Where" sits in the "More options" fold (still mounted).
+// The snapshot filters: the kinds are chips over the list, "Where" sits in the "More options" fold (still mounted).
 const whereSelect = () => {
   const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Where");
   return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
@@ -1061,7 +1061,31 @@ it("keeps the Where and Only mine snapshot filters reachable inside More options
   expect(fold.textContent).toContain("More options");
   expect(fold.textContent).toContain("Only mine");
   expect(fold.contains(whereSelect())).toBe(true);
-  expect([...root.querySelectorAll("label")].some(l => l.textContent === "Kind")).toBe(true);
+  // Nothing is shared, so there is nothing to find and no kind to pick.
+  expect(root.querySelector('input[type="search"]')).toBeNull();
+  expect(root.querySelector('[role="group"][aria-label="Kind"]')).toBeNull();
+});
+
+it("finds a shared snapshot by its words and narrows the list to one kind, without asking the portal again", async () => {
+  const row = (id: string, title: string, kind: string, name: string) => ({ id, title, kind, createdAt: 1_760_000_000_000, createdBy: { id: `by_${name}`, name } });
+  fx.request.mockResolvedValue({ snapshots: [row("s1", "Launch checklist", "note", "Jonas Weiss"), row("s2", "Q1 planning", "note", "Tomas Lind"), row("s3", "Launch board", "board", "Tomas Lind")] });
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Q1 planning");
+  const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Kind"] button')];
+  const titles = () => [...root.querySelectorAll('[aria-label="Shared snapshots"] li .ell:first-child')].map(e => e.textContent);
+  expect(chips().map(c => c.textContent)).toEqual(["All3", "Board1", "Note2"]);
+  await act(() => { chips()[2]?.click(); });
+  expect(titles()).toEqual(["Launch checklist", "Q1 planning"]);
+  const find = need(root.querySelector<HTMLInputElement>('input[type="search"]'), "find field");
+  const type = (words: string) => act(() => { find.value = words; find.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("tomas q1");
+  expect(titles()).toEqual(["Q1 planning"]);
+  await type("launch board");
+  expect(titles()).toEqual([]);
+  expect(chips().map(c => c.textContent)).toEqual(["All1", "Board1", "Note0"]);
+  await click("Show everything");
+  expect(titles()).toHaveLength(3);
+  expect(fx.request).toHaveBeenCalledTimes(1);
 });
 
 it("keeps older snapshots and pending pages out of a different filter", async () => {
@@ -1377,7 +1401,7 @@ it("starts one deliberately submitted access review and none from a canceled sta
   const posts = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
   expect(posts()).toEqual([]);
   await click("Start access review");
-  const title = need(root.querySelector<HTMLInputElement>('input[placeholder="Optional, for example Q4 review"]'), "title");
+  const title = need(root.querySelector<HTMLInputElement>('input[placeholder="For example Q4 review"]'), "title");
   await act(() => { title.value = "Quarterly fixture"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const fresh = need(button("Start review"), "start fresh review");
   await act(() => { fresh.click(); fresh.click(); });

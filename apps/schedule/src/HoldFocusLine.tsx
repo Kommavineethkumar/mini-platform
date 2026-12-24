@@ -2,6 +2,7 @@
 // offers one, and a press writes it as an Only me block, in the room the River's planned blocks go to. The undo is the River's
 // too: it takes the block back only while it is exactly as it was written.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { CollabRoom } from "@mini/sdk";
 import { Button, Icon, MenuItem, Popover } from "@mini/kit";
 import { FOCUS_LISTED, FOCUS_TITLE, bestStretch, focusBlock, focusStretches, holdLabel, stretchesSaid } from "./holdFocus";
@@ -21,13 +22,19 @@ export interface HoldFocusProps {
   me: Person;
   /** A local schedule: every event on it is this person's, whatever name its host has. */
   allMine: boolean;
+  /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
+  othersSeeBusy?: boolean;
   now: number;
   hour12: boolean;
   /** Where a held block is written now: the Only me room, or the schedule itself when it is a local one. Null when neither is open. */
   roomNow: () => Room | null;
+  /** Another line has the place above the grid. This one gives way, unless it has something to say about its own last press. */
+  quiet?: boolean;
+  /** That line, when it is drawn in this place. */
+  instead?: ComponentChildren;
 }
 
-export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, now, hour12, roomNow }: HoldFocusProps) {
+export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead }: HoldFocusProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,20 +98,21 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, now
     return { held: null, note: `Took “${FOCUS_TITLE}” back off, ${h.when}.` };
   }, "The block could not be taken back");
 
+  if (quiet && !held && !note) return <>{instead}</>;
   // A week that has passed has nothing left to hold.
   if (!held && !note && weekEnd <= today) return null;
   return (
     <section ref={line} class="hold-line" aria-label={FOCUS_TITLE} tabIndex={-1}>
       <Icon name={held ? "lock" : "clock"} size={13} />
       <span class="hold-said">
-        <span role="status">{held ? `Held ${held.when} as “${FOCUS_TITLE}”, only on this device.` : note}</span>
+        <span role="status">{held ? `Held ${held.when} as “${FOCUS_TITLE}”, only on this device.${othersSeeBusy ? " Others here see that you are busy then." : ""}` : note}</span>
         {!held && weekEnd > today && <span> {stretchesSaid(all.length, week.includes(today) ? "this" : "shown")}</span>}
       </span>
       {held ? <>
         <Button key="undo" size="sm" disabled={busy} onClick={() => undo(held)}>{busy ? "Undoing…" : "Undo"}</Button>
         <Button key="done" size="sm" kind="ghost" disabled={busy} onClick={() => { refocus.current = true; setHeld(null); }}>Done</Button>
       </> : best && <>
-        <Button key="hold" size="sm" disabled={busy} title={`Adds “${FOCUS_TITLE}” as an Only me event. Nobody is told.`} onClick={() => hold(best.hold)}>
+        <Button key="hold" size="sm" disabled={busy} title={`Adds “${FOCUS_TITLE}” as an Only me event. ${othersSeeBusy ? "Others here see only that you are busy then." : "Nobody is told."}`} onClick={() => hold(best.hold)}>
           {busy ? "Holding…" : `Hold ${holdLabel(best.hold, hour12)}`}
         </Button>
         {all.length > 1 && <Button key="other" size="sm" kind="ghost" haspopup="menu" expanded={!!listAt} disabled={busy} onClick={(e) => {

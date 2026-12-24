@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
+import { Button, Checkbox, Chip, Kbd, LinkButton, useExit, useFocusScope, formatShortcut } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, snippetParts, type Snippet } from "./profiles";
 
 /** `autofocus` works once per page, so a form's first field takes the keyboard itself. One function, so only a new field does. */
@@ -56,6 +56,10 @@ export function SnippetPicker(props: {
     if (current?.s === reviewed) setFilling({ ...current, values: { ...current.values, [name]: value } });
   };
   const input = useRef<HTMLInputElement>(null);
+  // The picker floats over the terminal, which answers no key while it is open: Tab stays inside, so Escape always closes it.
+  const root = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useFocusScope(root, { trap: true, restore: false, autofocus: false });
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
 
@@ -94,7 +98,7 @@ export function SnippetPicker(props: {
   };
 
   return (
-    <div class="histpick snippick" role="dialog" aria-label="Snippets" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
+    <div ref={root} class="histpick snippick" role="dialog" aria-label="Snippets" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       {filling ? (
         <form class="snipform" onSubmit={(e) => {
           e.preventDefault();
@@ -159,17 +163,20 @@ export function SnippetPicker(props: {
                 <span class="snipname"><span title={s.name}>{s.name}</span>{s.run && <Chip size="sm">runs</Chip>}{moreLines(s.text) > 0 && <span class="snipmore">{moreLines(s.text) === 1 ? "and 1 more line" : `and ${moreLines(s.text)} more lines`}</span>}</span>
                 <code class="cmd" title={s.text}>{s.text.trim().split("\n")[0]}</code>
                 <span class="snipedit">
-                  <LinkButton onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
-                  <LinkButton tone="danger" onClick={(e) => {
+                  {/* The arrows pick a row; Tab then reaches that row's own buttons, not every row's. */}
+                  <LinkButton tabIndex={n === i ? 0 : -1} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
+                  <LinkButton tone="danger" tabIndex={n === i ? 0 : -1} onClick={(e) => {
                     e.stopPropagation();
                     if (settled.current || !list.current.current.includes(s)) return;
+                    // The row goes, and its button with it: back to the search field, where the arrows and Escape work.
+                    input.current?.focus();
                     changeList(list.current.current.filter(x => x.id !== s.id));
                   }}>Delete</LinkButton>
                 </span>
               </div>
             ))}
           </div>
-          <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
+          <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
         </>
       )}
     </div>

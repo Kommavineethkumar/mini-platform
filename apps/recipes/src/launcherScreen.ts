@@ -1,7 +1,7 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAnswer, LauncherItem } from "@mini/types";
-import { CATEGORIES, describeSchedule, formatWhen, nextRuns, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 150;
@@ -37,10 +37,10 @@ export function recipesScreen(recipes: readonly Recipe[]): LauncherAnswer {
 }
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
-  const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0] : undefined;
+  const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
   const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
   return {
-    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
+    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
       ...(!r.enabled ? [{ text: "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),
@@ -58,7 +58,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
 
 export function routinesScreen(routines: readonly (Routine & { history?: RunRecord[] })[], titleOf: (recipeId: string) => string | undefined, now = Date.now()): LauncherAnswer {
   // What runs next leads; paused ones are last.
-  const at = (r: Routine) => (r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0] ?? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+  const at = (r: Routine) => (r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] ?? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
   const rows = routines.map((r) => ({ r, at: at(r) })).sort((a, b) => a.at - b.at || a.r.createdAt - b.r.createdAt).slice(0, LAUNCHER_ROWS);
   return { screen: "list", placeholder: "Search routines", items: rows.map(({ r }) => routineItem(r, titleOf, now)), empty: { title: "No routines yet", text: "Schedule a recipe and it runs on its own." } };
 }

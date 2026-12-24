@@ -91,12 +91,13 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
           </Rows>
         )}
       {manages && (
-        <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)" }}>
-          <div style={{ flex: 1 }}>
+        <div>
+          <div class="pt-field-go">
             <Field label="Repository or project" value={scope} placeholder="acme/widgets" mono disabled={busy} onInput={setScope} onEnter={() => void connect()}
-              error={shown && invalid ? invalid : undefined} hint="Connecting makes a signing secret, shown once for you to copy." />
+              error={shown && invalid ? invalid : undefined} />
+            <Button kind="primary" disabled={busy} onClick={() => void connect()}>Connect</Button>
           </div>
-          <Button kind="primary" disabled={busy} onClick={() => void connect()}>Connect</Button>
+          <div class="hint">Connecting makes a signing secret, shown once for you to copy.</div>
         </div>
       )}
       {error && <p role="alert">{error}</p>}

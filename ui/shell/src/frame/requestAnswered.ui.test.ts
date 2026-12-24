@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("what counts as answered elsewhere", () => {
-  it("the phone, its lock screen, or the organization; never this Mac's own surfaces", () => {
+  it("the phone, its lock screen, or the organization; never this computer's own surfaces", () => {
     expect(answeredWhere(phone())).toBe("phone");
     expect(answeredWhere(phone({}, "lock"))).toBe("lock");
     expect(answeredWhere(req({ status: "allowed", decidedBy: "org:acme", routedTo: "org:acme" }))).toBe("org");
@@ -134,7 +134,7 @@ describe("the notice, under Tide", () => {
     expect(toasts.value[0].icon).toBe("x");
   });
 
-  it("answers given on this Mac, and lapses, are not told here", () => {
+  it("answers given on this computer, and lapses, are not told here", () => {
     labTide.value = true;
     pendingRequests.value = [req()];
     draw();

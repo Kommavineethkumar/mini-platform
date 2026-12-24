@@ -176,6 +176,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
+  max-width: 100%;
+}
+
+/* The menu cannot put "…" after a box that holds a picture and a name, so the name ends in its own. */
+.mb-who-bot > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mb-hello {
@@ -207,20 +215,21 @@
   border-radius: var(--c-card-r, var(--r-xl));
   background: var(--field);
   box-shadow: var(--ns-composer-shadow);
-  transition: box-shadow var(--dur-fast) var(--ease);
+  /* Always there and seen with the focus, so it eases in step with the shadow. */
+  outline: 2px solid transparent;
+  outline-offset: -1px;
+  transition: box-shadow var(--dur-fast) var(--ease), outline-color var(--dur-fast) var(--ease);
 }
 
 .mb-ask:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -1px;
+  outline-color: var(--focus-ring);
 }
 
 .mb-ask-in {
-  min-height: 1lh;
   display: block;
   width: 100%;
   box-sizing: border-box;
-  min-height: 22px;
+  min-height: 1lh;
   max-height: 120px;
   padding: 0;
   border: 0;
@@ -239,13 +248,17 @@
   color: var(--faint);
 }
 
+/* With a message held, what to do with it goes to a line of its own when it does not fit beside the modes. */
 .mb-ask-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1);
 }
 
 .mb-held {
+  flex: 1 1 auto;
+  text-align: end;
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -291,6 +304,7 @@
   flex: none;
   width: 28px;
   height: 28px;
+  margin-inline-start: auto;
   padding: 0;
   border: 0;
   border-radius: var(--r-round);
@@ -299,7 +313,12 @@
   transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
-.mb-send:active:not(:disabled) {
+/* As the kit's primary button. */
+.mb-send:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.mb-send:active:not(:disabled, :focus-visible) {
   transform: scale(var(--press-scale));
 }
 
@@ -392,6 +411,15 @@ button.mb-stat:hover {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* What reaches the sides of the scrolling middle has its ring inside its own edge: outside, the middle would cut it off. */
+.mb-pop .mb-body :is(.mb-row, .mb-tile, .mb-app, .mb-stat, .chip, .mk-swap-ib):focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-pop .mb-body .mb-tile[data-on]:focus-visible {
+  outline-color: var(--on-accent);
 }
 
 .mb-flow {
@@ -531,6 +559,15 @@ button.mb-stat:hover {
   border-radius: var(--r-md);
   background: var(--fill2);
   color: var(--muted);
+}
+
+/* Two buttons beside a title would leave no room for it: they go under it. */
+.mb-act[data-acts="many"] :is(.mb-act-main, .mb-req-acts) {
+  grid-column: 1 / -1;
+}
+
+.mb-act[data-acts="many"] .mb-req-acts {
+  justify-content: flex-end;
 }
 
 .mb-act.ended {
@@ -730,13 +767,15 @@ button.mb-stat:hover {
 .mb-answer pre {
   margin: 0;
   padding: var(--sp-2);
-  overflow-x: auto;
+  /* In a window this narrow a long line goes on below: a sideways scroll hides its end, and no key reaches it. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* What can be done with the last answer: quiet until the pointer or the keyboard is near. */
 .mb-after {
   flex-basis: 100%;
-  margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-1));
+  margin-top: calc(-1 * var(--sp-1));
   opacity: var(--op-dim);
   transition: opacity var(--dur-fast) var(--ease);
 }
@@ -889,7 +928,7 @@ button.mb-stat:hover {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width var(--dur-slow) var(--ease);
+  transition: transform var(--dur-slow) var(--ease);
 }
 
 /* Amount unknown: a short fill sweeps across the track (the kit's indeterminate line), so it never reads as 35% done. */
@@ -922,6 +961,15 @@ button.mb-stat:hover {
   color: var(--danger-ink, var(--danger));
 }
 
+/* A widget's row keeps its button in sight: it is why the row is worth more than its words. */
+.mb-wg > .mini-lr-actions {
+  opacity: 1;
+}
+
+.mb-wg + .mb-err {
+  padding: 0 var(--sp-2);
+}
+
 .mb-chips,
 .mb-quick {
   display: flex;
@@ -943,7 +991,7 @@ button.mb-stat:hover {
    Opening: the panel drops in from the menu bar and its parts follow one after another. A row that arrives while the
    popover is up rises in the same way. Every duration is a token, so Reduce Motion (tokens.css) shortens them, and the
    rules at the end stop what would still move. */
-@keyframes mb-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes mb-drop { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes mb-rise { from { opacity: 0; transform: translateY(5px); } }
 @keyframes mb-pop-in { from { opacity: 0; transform: scale(.6); } }
 @keyframes mb-turn { to { transform: rotate(360deg); } }
@@ -968,14 +1016,18 @@ button.mb-stat:hover {
   animation: mb-rise var(--dur-slow) var(--ease) backwards;
 }
 
-.mb-pop.is-open .mb-flow > :nth-child(1) { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(2) { animation-delay: calc(4 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(3) { animation-delay: calc(6 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(4) { animation-delay: calc(8 * var(--t-stagger)); }
-.mb-pop.is-open .mb-flow > :nth-child(n + 5) { animation-delay: calc(10 * var(--t-stagger)); }
-.mb-pop.is-open .mb-locked-card { animation-delay: calc(2 * var(--t-stagger)); }
-.mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(3 * var(--t-stagger)); }
-.mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(6 * var(--t-stagger)); }
+/* A section with cards in it comes in card by card. Were it to fade too, their borders would be faded twice and arrive last. */
+.mb-pop.is-open .mb-sec:has(.mb-req, .mb-act) { animation: none; }
+.mb-pop.is-open .mb-sec:has(.mb-req, .mb-act) > .mb-h { animation: mb-rise var(--dur-slow) var(--ease) backwards; }
+
+.mb-pop.is-open .mb-flow > :nth-child(1) { animation-delay: calc(var(--mb-wait, 0ms) + 2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(2) { animation-delay: calc(var(--mb-wait, 0ms) + 4 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(3) { animation-delay: calc(var(--mb-wait, 0ms) + 6 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(4) { animation-delay: calc(var(--mb-wait, 0ms) + 8 * var(--t-stagger)); }
+.mb-pop.is-open .mb-flow > :nth-child(n + 5) { animation-delay: calc(var(--mb-wait, 0ms) + 10 * var(--t-stagger)); }
+.mb-pop.is-open .mb-locked-card { animation-delay: calc(var(--mb-wait, 0ms) + 2 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(3) { animation-delay: calc(var(--mb-wait, 0ms) + 3 * var(--t-stagger)); }
+.mb-pop.is-open .mb-sec > :nth-child(n + 4) { animation-delay: calc(var(--mb-wait, 0ms) + 6 * var(--t-stagger)); }
 
 .mb-pop:not(.is-open) * { animation: none; }
 
@@ -989,6 +1041,9 @@ button.mb-stat:hover {
 :root[data-motion="reduced"] .mb-act,
 :root[data-motion="reduced"] .mb-req,
 :root[data-motion="reduced"] .mb-stat,
+:root[data-motion="reduced"] .mb-send,
+:root[data-motion="reduced"] .mb-tile,
+:root[data-motion="reduced"] .mb-app,
 :root[data-motion="reduced"] .mb-bar > span {
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -1003,6 +1058,9 @@ button.mb-stat:hover {
   :root:not([data-motion="full"]) .mb-act,
   :root:not([data-motion="full"]) .mb-req,
   :root:not([data-motion="full"]) .mb-stat,
+  :root:not([data-motion="full"]) .mb-send,
+  :root:not([data-motion="full"]) .mb-tile,
+  :root:not([data-motion="full"]) .mb-app,
   :root:not([data-motion="full"]) .mb-bar > span {
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
@@ -1041,12 +1099,7 @@ button.mb-stat:hover {
   background: var(--sel);
 }
 
-/* Inside its own edge: the scrolling middle would cut a ring drawn outside. */
-.mb-tile:focus-visible {
-  outline-offset: -2px;
-}
-
-.mb-tile:active {
+.mb-tile:active:not(:focus-visible) {
   transform: scale(var(--press-scale));
 }
 
@@ -1081,7 +1134,7 @@ button.mb-stat:hover {
   flex-direction: column;
   align-items: center;
   gap: var(--sp-1);
-  padding: var(--sp-2) 2px;
+  padding: var(--sp-2) var(--sp-05);
   border: 0;
   border-radius: var(--r-lg);
   background: none;
@@ -1096,11 +1149,7 @@ button.mb-stat:hover {
   background: var(--fill2);
 }
 
-.mb-app:focus-visible {
-  outline-offset: -2px;
-}
-
-.mb-app:active {
+.mb-app:active:not(:focus-visible) {
   transform: scale(var(--press-scale));
 }
 
@@ -1118,9 +1167,14 @@ button.mb-stat:hover {
   place-items: center;
   border-radius: var(--r-lg);
   background: var(--fill2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lead);
   font-weight: var(--fw-semibold);
 }
+
+/* Linux: a solid card with nothing around its corners, as the floating palette (frame/palette.css). */
+html.mini-linux:has(.mb-pop), html.mini-linux:has(.mb-pop) body { background: transparent; }
+/* biome-ignore lint/style/noDescendingSpecificity: only the card's background, which the mood rules above never set */
+html.mini-linux .mb-pop { background: var(--sheet); }
 
 /* Copied text and pictures waiting to go with the next message, and the names of those that went. */
 .mb-files {

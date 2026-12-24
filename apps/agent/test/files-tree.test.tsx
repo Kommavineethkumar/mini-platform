@@ -49,6 +49,17 @@ describe("the inspector's Files tab", () => {
     expect(f.opened[0]).toMatchObject({ view: "main", params: { path: "src/main.ts" } });
   });
 
+  it("says Files is not installed, with the way to Library, when no app answers the listing", async () => {
+    const opened = vi.fn();
+    const invoke = async () => { throw Object.assign(new Error("No installed app provides files.list.v1 here."), { code: "not_found" }); };
+    await act(() => { render(<FilesTree c={{ mini: { invoke, ui: { openView: opened } } } as never} />, root); });
+    await settle();
+    expect(root.textContent).toContain("Files is not installed");
+    expect(root.textContent).not.toContain("files.list");
+    await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Library")?.click(); });
+    expect(opened).toHaveBeenCalledWith({ app: "core", view: "library" });
+  });
+
   it("reloads the Inspector's files and cannot open an old row after a workspace switch", async () => {
     const opened = vi.fn();
     const listeners = new Set<() => void>();

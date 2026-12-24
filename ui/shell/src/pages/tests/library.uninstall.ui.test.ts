@@ -115,10 +115,10 @@ it.each([409, 404])("uses the exact Delete data proof and requires a read after 
   await mount(app.id);
   await openReview();
   await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-  await act(() => press("Uninstall", theDialog()).click());
+  await act(() => press("Uninstall and delete data", theDialog()).click());
   expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
   await vi.waitFor(() => expect(button("Check installation", theDialog())).toBeDefined());
-  expect(button("Uninstall", theDialog())?.disabled).toBe(true);
+  expect(button("Uninstall and delete data", theDialog())?.disabled).toBe(true);
   expect(legacy).not.toHaveBeenCalled();
   await act(() => press("Check installation", theDialog()).click());
   expect(dialog()).toBeNull();
@@ -145,7 +145,7 @@ it.each(["empty response", "generic success", "other app", "other workspace", "o
     await mount(app.id, gone, toast);
     await openReview();
     await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-    const confirm = press("Uninstall", theDialog());
+    const confirm = press("Uninstall and delete data", theDialog());
     await act(() => confirm.click());
     expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
     await vi.waitFor(() => expect(gone.mock.calls.length > 0 || !!button("Check installation", dialog() ?? root)).toBe(true));
@@ -171,7 +171,7 @@ it("confirms the exact reviewed Delete data receipt", async () => {
   await mount(app.id, gone, toast);
   await openReview();
   await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-  await act(() => press("Uninstall", theDialog()).click());
+  await act(() => press("Uninstall and delete data", theDialog()).click());
   expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
   await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   expect(toast).toHaveBeenCalledExactlyOnceWith("First fixture and its data were removed");
@@ -244,7 +244,7 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   expect(replacement.sha256).toBe(initial.sha256);
   await storage("set", "a replacement fixture note");
 
-  await act(() => press("Uninstall", theDialog()).click());
+  await act(() => press("Uninstall and delete data", theDialog()).click());
   await vi.waitFor(() => expect(button("Check installation", theDialog())).toBeDefined());
   expect(writes).toEqual([{ path: guardedPath, purge: true, status: 409 }]);
   expect((await storage("get")).value).toBe("a replacement fixture note");

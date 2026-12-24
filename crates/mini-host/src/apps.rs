@@ -1,7 +1,6 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -24,10 +23,6 @@ pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
-
-pub fn local_packages() -> &'static Dir<'static> {
-    crate::bundled::bundled().local_packages
-}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -760,7 +755,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             // The same words as the shell's install review (ui/shell/src/pages/common/capabilities.ts).
             if mode == "rw" {
-                format!("See and change (stage, commit, worktrees) git repositories in {roots}")
+                format!("See and change (stage, commit, worktrees, fetch and push) git repositories in {roots}")
             } else {
                 format!("See (status, diffs, history) git repositories in {roots}")
             }
@@ -795,7 +790,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
-        "shell.launcher" => "See and arrange your launcher, and add commands to it (you are asked before you first use one it adds)".into(),
+        "shell.launcher" => "Arrange your launcher and add commands to it. You are asked before one first runs".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
@@ -863,6 +858,10 @@ pub fn review_json(r: &PendingReview) -> Value {
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
     });
+    // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
+    if let Some(icon) = package_icon(r) {
+        out["icon"] = json!(icon);
+    }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
         let fp = crate::bgwork::first_party_source(m, &r.source);
@@ -882,6 +881,17 @@ pub fn review_json(r: &PendingReview) -> Value {
         ));
     }
     out
+}
+
+/// The icon file inside a package under review, as the app's icon address will serve it once it is installed. The page draws it as an
+/// image, never as markup. `None` when it is missing, over the size of a layer or not an SVG.
+fn package_icon(r: &PendingReview) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(&r.bytes)).ok()?;
+    let file = zip.by_name(r.manifest.icon.as_deref().unwrap_or("icon.svg")).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    let svg = icon_layer_text(bytes)?;
+    Some(if is_first_party_source(&r.source) { svg } else { crate::icon_tile::tiled(&r.manifest.id, &svg).unwrap_or(svg) })
 }
 
 /// Where a package came from, for takeover checks. Sources are identities, not display names: the bundled catalogue and any
@@ -976,7 +986,8 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        let bundled = crate::bundled::bundled();
+        (bundled.local_package_ids)().into_iter().filter_map(bundled.local_package).map(|bytes| sha256_hex(&bytes)).collect()
     })
 }
 
@@ -1091,15 +1102,15 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
                 }
             }
         }
-        let Ok(slice) = local_package_slice(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(slice);
+        let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
+        let bundled_sha = sha256_hex(&bytes);
         let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
             .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
             .unwrap_or(false);
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        if let Some(id) = refresh_one_with_sha(state, prev, slice.to_vec(), Some(bundled_sha)) {
+        if let Some(id) = refresh_one_with_sha(state, prev, bytes, Some(bundled_sha)) {
             refreshed.push(id);
         }
     }
@@ -2075,20 +2086,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             .iter()
             .find(|d| &d.key == k)
             .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
-        let ok = v.is_null()
-            || match def.kind.as_str() {
-                "string" | "secret" => v.is_string(),
-                "number" => v.is_number(),
-                "boolean" => v.is_boolean(),
-                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
-                _ => true,
-            };
-        if !ok {
-            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
-        }
         if v.is_null() {
             stored.as_object_mut().map(|m| m.remove(k));
         } else {
+            def.check_value(v)?;
             stored[k] = v.clone();
         }
     }
@@ -2125,8 +2126,8 @@ pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     {
         let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
         for row in &mut rows {
-            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
-                row.listing.sha256 = Some(sha256_hex(bytes));
+            if let Ok(bytes) = local_package_bytes(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(&bytes));
             }
         }
         rows
@@ -2211,18 +2212,13 @@ pub fn local_catalog() -> Vec<LocalListing> {
     CACHED.get_or_init(|| parse_local_catalog().into_iter().map(|p| p.listing).collect()).clone()
 }
 
-pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
+/// A bundled package's bytes, exactly as it was packed.
+pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = local_packages()
-        .get_file(format!("{package_id}.minipkg"))
-        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
-    Ok(f.contents())
-}
-
-pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
-    Ok(local_package_slice(package_id)?.to_vec())
+    (crate::bundled::bundled().local_package)(package_id)
+        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))
 }
 
 /// One file under `listing/` of a package in the bundled catalogue (a screenshot), for the Library's cards and pages.
@@ -2237,7 +2233,7 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
         }
     }
     let res = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let mut f = zip.by_name(&format!("listing/{file}")).ok()?;
         if f.size() > crate::listing::MAX_SCREENSHOT_BYTES {
@@ -2299,7 +2295,7 @@ pub fn local_icon_layer(package_id: &str, n: usize) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;
@@ -2331,7 +2327,7 @@ pub fn local_icon(package_id: &str) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;

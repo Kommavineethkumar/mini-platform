@@ -10,7 +10,7 @@
 ol.bsx-list { counter-reset: none; }
 .bsx-fleet-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .bsx-fleet-row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.bsx-fleet-row:focus-visible, .bsx-more:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.bsx-fleet-row:focus-visible, .bsx-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bsx-fleet-row .bd-text, .bsx-archetype .bd-text, .bsx-case .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* AGT-48: the chips that filter the fleet, and its "Next run" column (a fixed width, so the times line up). */
 .bsx-fleet-chips { margin-top: var(--sp-2); }
@@ -49,7 +49,7 @@ ol.bsx-list { counter-reset: none; }
 .bsx-mem-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .bsx-mem-key { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .bsx-mem-when { margin-left: auto; font-size: var(--fs-micro); white-space: nowrap; }
-.bsx-mem-value, .bsx-preview { margin: var(--sp-1) 0 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: calc(11.5px * var(--text-scale)); color: var(--ink2); }
+.bsx-mem-value, .bsx-preview { margin: var(--sp-1) 0 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--ink2); }
 .bsx-preview { display: block; max-height: 48px; }
 .bsx-mem-edit { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); }
 .bsx-next { display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -59,10 +59,10 @@ ol.bsx-list { counter-reset: none; }
 .bsx-check { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .bsx-check-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .bsx-check-line .lbl { margin: 0; white-space: nowrap; }
-.bsx-check-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-meta); color: var(--ink2); }
+.bsx-check-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); }
 .bsx-check-line .muted { flex: 1; min-width: 0; }
 .bsx-check-edit { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
-.bsx-check-input { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.bsx-check-input { font-family: var(--mono); }
 .bsx-scope-search { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .bsx-scope-search .inp { flex: 1; min-width: 0; }
 .bsx-scope-family { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -78,7 +78,7 @@ ol.bsx-list { counter-reset: none; }
 .bsx-home { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 3px var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: pointer; }
 .bsx-home:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .bsx-home[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
-.bsx-home:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.bsx-home:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* The tone presets sit in a card that can be narrower than the five segments (the kit's segmented control never shrinks): fill the card, tighten the padding, and scroll rather than spill if even that is too wide. */
 .ag-seg-fit { max-width: 100%; overflow-x: auto; scrollbar-width: none; }

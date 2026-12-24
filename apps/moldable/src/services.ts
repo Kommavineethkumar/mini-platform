@@ -7,7 +7,7 @@ import type { OpenPages } from "./openPages";
 export type Cap = <T = any>(capability: string, op: string, args?: unknown) => Promise<T>;
 
 /**
- * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `coach`),
+ * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `play:history`, `coach`),
  * and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
  */
 export interface Store {
@@ -49,7 +49,7 @@ export interface Services {
    * Moldable's page in the Library. Absent where Mini sends no word.
    */
   folder?: FolderAccess;
-  /** The notebook pages open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
+  /** The pages, code files and script open in Mini's sidebar (openPages.ts). Absent where there is no sidebar. */
   openPages?: OpenPages;
   /**
    * Tells which storage key another view, the worker or this view changed; no key when any may have (words were missed). Returns
@@ -62,6 +62,8 @@ export interface FolderAccess {
   gate: FolderGate;
   /** Opens Moldable's own page in the Library. It only opens the page; nothing is asked or granted. */
   openLibrary(): void;
+  /** Opens Settings where a workspace gets its folder. */
+  chooseFolder?(): void;
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

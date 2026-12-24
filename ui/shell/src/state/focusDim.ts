@@ -5,12 +5,14 @@
 // when Mini closes, and the prefs (how dark, one pane lit, the length) stay on this device. Nothing is sent to anyone: no status,
 // no message, no "heads-down" sign. Nothing held is ever answered, approved or declined: a request stays pending where it was.
 import { computed, effect, signal } from "@preact/signals";
-import { notificationWords } from "@mini/types";
+import { appNotificationWords, isAppNotification, notificationWords } from "@mini/types";
 import { api } from "../api/client";
 import { labFocusDim } from "./labSignals";
 import { focusedId, islands, itemTitle, layout, pendingRequests, setToastGate, tideActionLeft, type TideItem, type ToastGate, type ToastItem } from "./store";
 import { appName } from "./sidebar";
 import { inboxItems } from "./inbox";
+import { noteTitle } from "./inboxLogic";
+import { noteWords } from "./itemDiscussions";
 import { focusDimActive, focusDimmed, focusHeldRequests, focusLit, focusOnePane } from "./focusDimSignals";
 import { visibleInterval } from "./visibleInterval";
 import {
@@ -121,8 +123,8 @@ export function sortInbox(): void {
     if (seen.has(k) || it.note.readAt !== null) continue;
     seen.add(k);
     const o = inboxOutcome(it.note);
-    const w = notificationWords(it.note);
-    const e: FocusEntry = { id: `i${it.key}`, kind: o.kind, outcome: o.outcome, from: w.who, text: `${w.action}${it.note.title ? ` ${it.note.title}` : ""}`, at: it.note.createdAt || Date.now(), inboxKey: it.key, private: true };
+    const w = isAppNotification(it.note) ? appNotificationWords(it.note) : notificationWords(it.note);
+    const e: FocusEntry = { id: `i${it.key}`, kind: o.kind, outcome: o.outcome, from: w.who, text: `${w.action}${it.note.title ? ` ${noteTitle(it, noteWords)}` : ""}`, at: it.note.createdAt || Date.now(), inboxKey: it.key, private: true };
     if (o.why) e.why = o.why;
     push(e);
   }

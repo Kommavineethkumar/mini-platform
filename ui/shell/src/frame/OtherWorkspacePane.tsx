@@ -20,7 +20,7 @@ const byName = (a: ShellApp, b: ShellApp) => a.manifest.name.localeCompare(b.man
 
 function PickWorkspace({ id, gone }: { id: string; gone: boolean }) {
   const list = otherWorkspaces.value;
-  if (!list.length) return <Empty icon="layers" title="No other workspace yet" sub="Make one in the workspace menu, then show it here beside this one." />;
+  if (!list.length) return <Empty level={2} icon="layers" title="No other workspace yet" sub="Make one in the workspace menu, then show it here beside this one." />;
   return (
     <div class="ow-pick">
       <h2>{gone ? "That workspace is not one of yours any more" : "Which workspace?"}</h2>

@@ -82,7 +82,7 @@ describe("Capture on the phone", () => {
     await press(q(".sl-send"));
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ sayland: 1, kind: "capture", line: "Compare the two ferry fares", room: "rm_ferry001", roomName: "Ferry research", to: "agent" });
-    expect(q(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    expect(q(".sl-item")?.textContent).toContain("Sent to your computer.");
     expect(q<HTMLTextAreaElement>("textarea")?.value).toBe("");
     const id = sent[0]?.id ?? "";
     await show({ d: digest({ results: [{ id, state: "landed", roomName: "Ferry research", to: "agent" }] }), online: true });
@@ -92,7 +92,7 @@ describe("Capture on the phone", () => {
     expect(sent[1]).toEqual({ sayland: 1, kind: "undo", id });
   });
 
-  it("Undo while the capture is still on its way stays undone, and the Mac is told to take it back", async () => {
+  it("Undo while the capture is still on its way stays undone, and your computer is told to take it back", async () => {
     let letGo: () => void = () => {};
     hold = new Promise<void>((r) => { letGo = r; });
     await show({ d: digest(), online: true });
@@ -118,8 +118,8 @@ describe("Capture on the phone", () => {
     expect(q(".sl-why")?.textContent).toBe("Will land in Weekly plan › Notes, because you said “weekly plan”.");
     await press(q(".sl-send"));
     expect(sent).toHaveLength(0);
-    expect(q(".sl-item")?.textContent).toContain("Saved on this phone. It lands in Weekly plan when the Mac is reachable.");
-    expect(say).toHaveBeenCalledWith("Saved on this phone. It lands in Weekly plan when the Mac is reachable.", "info");
+    expect(q(".sl-item")?.textContent).toContain("Saved on this phone. It lands in Weekly plan when your computer is reachable.");
+    expect(say).toHaveBeenCalledWith("Saved on this phone. It lands in Weekly plan when your computer is reachable.", "info");
     expect(readQueue("rs_test").map((x) => x.state)).toEqual(["waiting"]);
     await show({ d: digest(), online: true });
     expect(sent).toHaveLength(1);
@@ -127,7 +127,7 @@ describe("Capture on the phone", () => {
     expect(readQueue("rs_test").map((x) => x.state)).toEqual(["sent"]);
   });
 
-  it("with the lab off on the Mac nothing is sent, and the tab says how to turn it on", async () => {
+  it("with the lab off on your computer nothing is sent, and the tab says how to turn it on", async () => {
     await show({ d: null, online: true });
     expect(q(".sl-note")?.textContent).toContain("Settings › Labs");
     await type("buy milk");

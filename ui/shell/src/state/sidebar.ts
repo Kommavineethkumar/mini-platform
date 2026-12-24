@@ -7,11 +7,11 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, layout, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
-import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
@@ -164,11 +164,18 @@ const SEED_FRESH_MS = 10_000;
 let seeded: { workspace: string; at: number } | null = null;
 /**
  * The entries `GET /api/v1/bootstrap` carried for `workspace` (the host's active one), in the shape of `GET /api/v1/sidebar`.
- * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
+ * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one. The
+ * sidebar may be mounted later than that (it is closed or hidden), and until then nothing follows the changes: one that is heard
+ * meanwhile makes them stale.
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
   seeded = { workspace, at: Date.now() };
+  if (!wired) eventTaps.add(seedChanged);
   resetRows(workspace, Array.isArray(body.entries) ? body.entries as SbEntry[] : []);
+}
+
+function seedChanged(ev: MiniEvent) {
+  if (ev.type === "events.lagged" || (ev.type === "sidebar.changed" && (typeof ev.workspace !== "string" || ev.workspace === seeded?.workspace))) seeded = null;
 }
 
 function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
@@ -188,7 +195,8 @@ function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
 function takeSeed(workspace: string | undefined): boolean {
   const s = seeded;
   seeded = null;
-  return !!s && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
+  // A window of its own is opened as a tab moves into it, so its rows may tell of the tab before the move was heard of at all.
+  return !!s && !isRuntimeWindow && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
 }
 
 /** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
@@ -299,6 +307,9 @@ const published = computed<SbEntry[]>(() => {
  * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
+
+/** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
+export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
 /** Changing tab placement must never look like a tab closing to activity or permission tracking. */
 export const sidebarLayoutEntries = computed(() => {
@@ -520,6 +531,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  eventTaps.delete(seedChanged);
   watchUsedViews();
   // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
   startAskPulse(entries);

@@ -9,7 +9,7 @@ export const FADE_MS = 5000;
 /** A refusal stays by the cursor this long. */
 export const TIP_MS = 3500;
 /** What the phone reads while Mini is locked on the Mac: no remote clicks then. */
-export const LOCKED_SAY = "Mini is locked on the Mac. Unlock it there to use your phone's cursor.";
+export const LOCKED_SAY = "Mini is locked on your computer. Unlock it there to use your phone's cursor.";
 
 /** The person's own second cursor, from their paired phone. Never a guest's, never the agent's. */
 export interface HandCursor {

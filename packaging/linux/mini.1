@@ -1,6 +1,6 @@
-.TH MINI 1 "November 2026" "Mini" "User Commands"
+.TH MINI 1 "December 2026" "Mini" "User Commands"
 .SH NAME
-mini \- desktop workspace with mini apps, a headless host, a Portal server and an MCP bridge
+mini \- a browser, an AI agent, a terminal and notes in one window
 .SH SYNOPSIS
 .B mini
 [\fB\-\-profile\fR \fIDIR\fR] [\fB\-\-dev\fR]
@@ -44,13 +44,32 @@ mini \- desktop workspace with mini apps, a headless host, a Portal server and a
 .B mini skills
 [\fBlist\fR [\fB\-\-builtin\fR] | \fBget\fR \fIname\fR | \fBstub\fR \fIname\fR | \fBstub\fR \fB\-\-dir\fR \fIDIR\fR [\fB\-\-force\fR]] [\fB\-\-json\fR]
 .br
+.B mini activity
+[\fB\-\-limit\fR \fIN\fR] [\fB\-\-changes\fR] [\fB\-\-json\fR]
+.br
+.B mini doctor
+[\fB\-\-json\fR] [\fB\-\-egress\fR]
+.br
+.B mini backup \-\-out
+\fIfile.minibackup\fR
+.br
+.B mini restore
+\fIfile.minibackup\fR
+.br
+.B mini completions
+\fIbash\fR|\fIzsh\fR|\fIfish\fR
+.br
 .B mini app install
 \fIfile.minipkg\fR [\fB\-\-scope\fR \fIuser\fR|\fIworkspace\fR] [\fB\-\-yes\fR]
 .br
+.B mini \-\-help
+|
 .B mini \-\-version
 .SH DESCRIPTION
-Mini is one binary. Without a command it opens the desktop app: a native window (WebKitGTK on Linux) with the host
-inside.
+Without a command,
+.B mini
+opens the Mini window. When Mini is already open, it brings that window to the front. The commands below run without a
+window or talk to the Mini that is open. This page lists the ones most people use; \fBmini \-\-help\fR lists them all.
 .TP
 .B serve
 Run the host without a window, on 127.0.0.1.
@@ -96,6 +115,19 @@ List the skills in Mini, or with \fB\-\-builtin\fR the guides inside this progra
 running host is needed for a built-in one), and \fBstub \-\-dir\fR \fIDIR\fR writes \fIDIR\fR/mini\-cli/SKILL.md, a
 short file that tells another agent to run \fBmini skills get mini\-cli\fR.
 .TP
+.B activity
+Show the activity log. \fB\-\-changes\fR keeps the actions that changed something.
+.TP
+.B doctor
+Check the Mini that is open and the model providers and MCP servers you set up, without contacting them. Try this first
+when something does not work.
+.TP
+.B backup\fR, \fBrestore
+Save an encrypted backup of your data, or add one to this computer. You approve both in the Mini window.
+.TP
+.B completions
+Print the tab completion script for your shell. The packages install it for you.
+.TP
 .B app install
 Install a packaged app after showing what it asks for.
 .SH AGENT COMMANDS
@@ -129,4 +161,26 @@ With \fB1\fR, the Portal refuses self-service sign-up and organisation creation 
 .SH FILES
 .TP
 .I ~/.local/share/mini
-The default profile folder.
+Your notes, tabs, apps and settings. Uninstalling Mini keeps this folder.
+.TP
+.I ~/.local/state/mini/logs
+Log files. \fBmini logs \-\-path\fR prints this folder.
+.TP
+.I ~/.config/autostart/mini.desktop
+There while \(lqStart Mini at login\(rq is on in Settings.
+.SH EXAMPLES
+.TP
+.B mini
+Open Mini.
+.TP
+.B mini serve
+Run Mini with no window, and open the address it prints in a browser on the same computer.
+.TP
+.B mini ask \(dqWhat changed in my notes today?\(dq
+Ask the agent and print the answer.
+.TP
+.B mini logs \-\-tail 50
+Show the last 50 lines of the log, for a problem report.
+.SH REPORTING PROBLEMS
+.UR https://github.com/Kommavineethkumar/mini-releases/issues
+.UE

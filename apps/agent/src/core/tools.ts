@@ -202,8 +202,8 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
       const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk;
       if (!ownTool) return false;
     }
-    // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, and how agents from outside draw.
-    if (/^canvas\.(live)?board\./.test(a.id)) return false;
+    // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
+    if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
     if (isConnectAction(a)) {
       // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.
       // So read mode never offers it and an allowlist has to name it, or a bot or mail run would get it for free.

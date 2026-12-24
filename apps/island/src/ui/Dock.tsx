@@ -4,7 +4,7 @@
 // what the person did. The size it needs goes to the shell (`island.dock`), which puts this frame's box over the bar's middle slot.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Icon } from "@mini/kit";
+import { Icon, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { DOCK, cardRows, describe, dockSize, iconFor, needsTick, percentOnly, pill, rowEnd, split } from "../model/present";
 import { PillHold, pillPress } from "../model/hold";
@@ -15,6 +15,8 @@ export interface DockProps {
   voiceUp: boolean;
   voiceButton: boolean;
   onStartVoice(): void;
+  /** Keep this entry's app off the island from now on (urgent entries still show). */
+  onKeepOff?(a: PresentedActivity): void;
   /** Lets the shell (Esc, a click outside) close the card. */
   collapse: { current: (() => void) | null };
   /** The shell says a press and hold on the pill opens its island control centre (`island.state` `hold`, the lab `labs.islandcc`). */
@@ -118,6 +120,20 @@ export function Dock(p: DockProps) {
   } : {};
   const onPill = () => { if (holdOn) pp.onClick(); else setOpen((o) => !o); };
   const card = cardRows(all, showAll);
+  // A dismissed entry fades and the others close up; a row's details and "Show more" push the rows under them. An entry that
+  // comes, goes or changes places by itself moves nothing.
+  const cardBox = useRef<HTMLDivElement>(null);
+  const cardKeys = [...card.rows.map((a) => a.key), ...(card.hidden > 0 ? ["rest"] : [])];
+  const cardLayout = [...openDetail].join("\u0001");
+  useListMotion(cardBox, cardKeys, { layout: cardLayout });
+  // The entry the pill shows was dismissed or ended by a press: the next one settles in its place.
+  const face = useRef<HTMLElement | null>(null);
+  const faceKey = useRef(top?.key);
+  useLayoutEffect(() => {
+    if (faceKey.current === top?.key) return;
+    faceKey.current = top?.key;
+    if (face.current && personActed()) settle(face.current, SETTLE_SM);
+  }, [top?.key]);
   const revealFocus = useRef<{ from: HTMLButtonElement; key: string; shown: number } | null>(null);
   const revealed = useRef<HTMLButtonElement>(null);
   const reveal = (event: MouseEvent) => {
@@ -146,7 +162,7 @@ export function Dock(p: DockProps) {
         {/* Under Liquid Glass the pill is a glass capsule like the band's others (main.tsx tracks it; the card is opaque). */}
         <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1" data-mini-region="pill" data-mini-region-label="Activity pill">
           {top ? (
-            <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity${holdOn ? `. ${HOLD_HINT}` : ""}`}
+            <button type="button" ref={(el) => { face.current = el; }} class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity${holdOn ? `. ${HOLD_HINT}` : ""}`}
               title={holdOn ? `Click for every entry. ${HOLD_HINT}.` : undefined} data-urgent={top.priority === "urgent" ? "1" : undefined} data-hold={holdOn ? "1" : undefined}
               {...holdProps} onClick={onPill}>
               <Face a={top} now={now} />
@@ -160,13 +176,13 @@ export function Dock(p: DockProps) {
           ) : (
             holdOn
               // Idle, the pill is still the island: with the shell's controls on it is a button whose only press is the hold.
-              ? <button type="button" class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
-              : <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
+              ? <button type="button" ref={(el) => { face.current = el; }} class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
+              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
           )}
           {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && all.length > 0 && (
-          <div class="card" role="dialog" aria-label="Activity">
+          <div ref={cardBox} class="card" role="dialog" aria-label="Activity">
             {card.rows.map((a, i) => {
               const pl = pill(a, now);
               const actions = a.endedAt ? [] : a.actions ?? [];
@@ -175,7 +191,7 @@ export function Dock(p: DockProps) {
               const hasDetail = !!(a.expanded?.body || a.expanded?.rows?.length);
               const detail = i === 0 || openDetail.has(a.key);
               return (
-                <div class="row" key={a.key} data-stale={a.stale ? "1" : undefined} data-ended={a.endedAt ? "1" : undefined}>
+                <div class="row" key={a.key} data-flip-key={a.key} data-stale={a.stale ? "1" : undefined} data-ended={a.endedAt ? "1" : undefined}>
                   <button type="button" class="row-main" ref={a.key === revealFocus.current?.key && i >= revealFocus.current.shown ? revealed : undefined} onClick={() => act("open", a)} aria-label={describe(a, now)} title={a.subtitle ? `${a.title}\n${a.subtitle}` : a.title}>
                     <span class="d-ic" style={{ color: tintVar(pl.tint) }}><Icon name={iconFor(a)} size={14} /></span>
                     <span class="row-text"><span class="row-app">{a.appName}</span><span class="row-title">{a.title}</span>{a.subtitle && <span class="row-sub">{a.subtitle}</span>}</span>
@@ -186,13 +202,14 @@ export function Dock(p: DockProps) {
                   {hasDetail && i > 0 && (
                     <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}
+                  {p.onKeepOff && a.priority !== "urgent" && <button type="button" class="row-more" aria-label={`Keep ${a.appName} off the island`} title={`Keep ${a.appName} off the island`} onClick={() => p.onKeepOff?.(a)}><Icon name="eyeoff" size={12} /></button>}
                   <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
                   {detail && a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
                   {detail && a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}
                 </div>
               );
             })}
-            {card.hidden > 0 && <button type="button" class="row-rest" onClick={reveal}>Show {card.hidden} more</button>}
+            {card.hidden > 0 && <button type="button" class="row-rest" data-flip-key="rest" onClick={reveal}>Show {card.hidden} more</button>}
           </div>
         )}
       </div>

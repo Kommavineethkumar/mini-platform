@@ -4,6 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { Button, Field, Select } from "@mini/kit";
 import * as api from "../portal";
 import { run, useBusy, useResource } from "../kitx";
+import { Reveal } from "../moves";
 
 const AT_START = "Set where this server is started, so it is changed there.";
 
@@ -48,6 +49,6 @@ export function PortalSettings({ account }: { account: string }) {
       hint={s.signUp.fixed ? AT_START : signUp === "open" ? "They can also start organisations of their own." : "Only you can start organisations."} />
     <Field label="Address people use" value={url} disabled={busy || s.publicUrl.fixed} onInput={(v) => setDraft((d) => ({ ...d, url: v }))} placeholder="https://portal.example.com" mono
       error={problem || undefined} hint={s.publicUrl.fixed ? AT_START : "Used in invitation links. Without one, invitations are codes that people type in Mini."} onEnter={() => void save()} />
-    {dirty && <div><Button kind="primary" disabled={busy || !!problem} onClick={() => void save()}>Save settings</Button></div>}
+    <Reveal shows={dirty ? "save" : ""}>{dirty && <div><Button kind="primary" disabled={busy || !!problem} onClick={() => void save()}>Save settings</Button></div>}</Reveal>
   </section>;
 }

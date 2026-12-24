@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
 import { useCustomsPaste } from "./CustomsPaste";
+import { keptWords } from "./keptWords";
+import { messageBox } from "./keyFocus";
 import { Markdown } from "./markdown";
+import { answerSaid } from "./runSaid";
 
 export interface SideAsker {
   askAside(question: string, o?: { signal?: AbortSignal; onText?: (text: string) => void }): Promise<SideAnswer>;
@@ -15,17 +18,23 @@ export interface SideAsker {
    * same check as the message box's (controller `customsPaste`); it reads only and the model never sees it.
    */
   customsPaste?(paste: string): Promise<PasteCrossing | undefined>;
-  /** Whether the Customs lab is on (the shell told this window a Room or the hallway). */
-  state?: { customsLab?: boolean };
+  /** `customsLab`: whether the Customs lab is on (the shell told this window a Room or the hallway). `conv`: the open chat. */
+  state?: { customsLab?: boolean; conv?: { id: string } };
 }
 interface Turn { id: number; q: string; a: string; error?: string; busy?: boolean }
+
+/** Questions typed and not asked when the panel closed, by chat. */
+const unaskedQuestions = keptWords<string>();
 
 export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const stop = useRef<AbortController | null>(null);
   const nextTurn = useRef(0);
-  const [q, setQ] = useState("");
+  const chatId = c.state?.conv?.id ?? "";
+  const [q, setQ] = useState(() => unaskedQuestions.get(c, chatId) ?? "");
+  /** Every change to the box: what is in it is there again when the panel is closed and opened, until it is asked or cleared. */
+  const write = (value: string) => { setQ(value); unaskedQuestions.set(c, chatId, value.trim() ? value : undefined); };
   const [composing, paintComposition] = useState(false);
   const composingNow = useRef(false);
   const setComposition = (active: boolean) => { composingNow.current = active; paintComposition(active); };
@@ -37,14 +46,19 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
   // carries another Room's words says so under the box, as the message box does. Nothing is blocked or sent for it.
   const pasteOn = !!c.state?.customsLab && typeof c.customsPaste === "function";
   const pasteCheck = useCustomsPaste(pasteOn, "aside", q, (w) => c.customsPaste?.(w) ?? Promise.resolve(undefined), (next) => {
-    setQ(next);
+    write(next);
     if (box.current) {
       box.current.value = next;
       box.current.focus();
     }
   }, "aside");
+  // What had the keyboard before: Escape gives it back.
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
-    box.current?.focus();
+    opener.current = document.activeElement;
+    const el = box.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
     return () => {
       const pending = stop.current;
       stop.current = null;
@@ -78,7 +92,7 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     };
     setTurns((all) => [...all, { id, q: question, a: "", busy: true }]);
     input.value = "";
-    setQ("");
+    write("");
     pasteCheck.clear();
     try {
       const out = await c.askAside(question, { signal: ctl.signal, onText: (a) => put({ a }) });
@@ -94,10 +108,11 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
     // The DOM value and composition ref are current even if the rendered button has not updated.
     if (!input || !turn.error || input.value !== "" || stop.current || composingNow.current) return;
     input.value = turn.q;
-    setQ(turn.q);
+    write(turn.q);
     pasteCheck.clear();
     input.focus();
   };
+  const latest = turns[turns.length - 1];
   return (
     <div ref={ref} class="ag-look-pop ag-aside" role="dialog" aria-label="Side question" onKeyDown={(e) => {
       if (e.key !== "Escape") return;
@@ -105,11 +120,16 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       // Let the input method cancel its candidate; only a separate Escape dismisses the draft.
       if (e.isComposing || e.keyCode === 229 || composingNow.current || e.repeat) return;
       onClose();
+      const back = opener.current;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true });
+      else messageBox()?.focus({ preventScroll: true });
     }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
       {held && <div class="muted ag-aside-held">{held}</div>}
+      {/* The answer streams in: only that it started and that it is there is said. A failure is its own alert. */}
+      <div class="visually-hidden" role="status">{latest?.busy ? "Thinking…" : latest?.a && !latest.error ? answerSaid(latest.a, "The agent") : ""}</div>
       {turns.length > 0 && (
-        <div class="ag-aside-turns" aria-live="polite">
+        <div class="ag-aside-turns">
           {turns.map((t) => (
             <div key={t.id} class="ag-aside-turn">
               <div class="ag-aside-q">{t.q}</div>
@@ -126,9 +146,9 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       )}
       <form class="ag-aside-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <textarea ref={box} class="inp" rows={2} aria-label="Side question" placeholder="A quick question…" value={q}
-          onInput={(e) => setQ(e.currentTarget.value)}
+          onInput={(e) => write(e.currentTarget.value)}
           onCompositionStart={() => setComposition(true)}
-          onCompositionEnd={(e) => { setComposition(false); setQ(e.currentTarget.value); }}
+          onCompositionEnd={(e) => { setComposition(false); write(e.currentTarget.value); }}
           onPaste={(e) => {
             const words = e.clipboardData?.getData("text/plain");
             if (words) pasteCheck.check(words, e.currentTarget);

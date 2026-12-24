@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote } from "@mini/kit";
+import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
@@ -19,6 +19,7 @@ import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
 import { placeSeams, seamTabNote, watchSeams } from "./seams";
 import { goToPassage, passageParams, seamPassages } from "./seamPassage";
+import { watchReaderSelection } from "./readerSelection";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
@@ -35,6 +36,7 @@ import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
+import { watchSiteCards } from "./siteCards";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { postShell } from "./shell";
@@ -46,6 +48,8 @@ import { watchKinPage } from "./kinPage";
 watchPremended(mini);
 // The same for Closed tabs in the sidebar (closedTabsLab.ts): until the shell says it is on, no closed tab is published.
 watchClosedTabs(mini);
+// And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
+watchSiteCards(mini);
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
@@ -55,6 +59,8 @@ watchPagePlaceUndo(mini);
 const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);
+// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page.
+watchProjectHere(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -118,6 +124,7 @@ async function start() {
     render(<Main />, root);
     watchSeams();
     placeSeams();
+    watchReaderSelection(mini);
     watchPointParts();
     startOrgPolicy();
     startSiteLayout();

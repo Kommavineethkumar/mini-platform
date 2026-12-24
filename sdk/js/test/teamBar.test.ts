@@ -48,6 +48,31 @@ it("only a person can press it: the app's own script cannot share the records", 
   expect(team.join).toHaveBeenCalledOnce();
 });
 
+describe("opened from Mini's Share window", () => {
+  it("opens on the question, and shares nothing before a person presses Share", async () => {
+    const { team } = fakeTeam({}, 2);
+    let ask = () => {};
+    off = mountTeamBar(team, document, (cb) => { ask = cb; }); await tick();
+    expect(bar()?.textContent).toContain("Only you can see these records");
+    ask(); await tick();
+    expect(bar()?.textContent).toContain("Share this app's records with Design?");
+    expect(team.share).not.toHaveBeenCalled();
+    await press("Share with my 2 records");
+    expect(team.share).toHaveBeenCalledWith({ copy: true });
+  });
+  it("waits until sharing is possible, and asks nothing where the records are shared already or the person may not", async () => {
+    const waiting = fakeTeam({ available: false });
+    off = mountTeamBar(waiting.team, document, (cb) => cb()); await tick();
+    expect(bar()).toBeNull();
+    waiting.to({ available: true }); await tick();
+    expect(bar()?.textContent).toContain("Share this app's records with Design?");
+    for (const s of [{ shared: true, using: "team" as const, canStop: true }, { canShare: false }]) {
+      off?.(); off = mountTeamBar(fakeTeam(s).team, document, (cb) => cb()); await tick();
+      expect(bar()?.textContent ?? "").not.toContain("Share this app's records");
+    }
+  });
+});
+
 describe("what the line says", () => {
   it("is not there when there is nobody to share with, or nothing this person may do", () => {
     expect(says({ available: false })).toBeNull();

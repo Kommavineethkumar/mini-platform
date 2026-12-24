@@ -97,6 +97,7 @@ it("with the labs off there is no menu row, no shortcut, no button and no list",
   const items = [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent);
   expect(items.length).toBeGreaterThan(4);
   expect(items.join()).not.toContain("Commands in this session");
+  expect(items.join()).not.toContain("Filter the last output");
   await chord("O");
   expect(root.querySelector(".spanel")).toBeNull();
   expect(by("button", /to open/)).toBeUndefined();
@@ -111,7 +112,7 @@ it("lists commands newest first in the place of the sessions, and the keyboard m
   await vi.waitFor(() => expect(panel()).not.toBeNull());
   expect(root.querySelector('aside[aria-label="Sessions"]')).toBeNull();
   expect(rows()).toEqual(["npm test", "npm ci"]);
-  expect(panel()?.querySelector(".mini-lr-sub")?.textContent).toMatch(/^Failed · under 1s · Just now$/);
+  expect(panel()?.querySelector(".mini-lr-sub")?.textContent).toMatch(/^Failed · under 1s · just now$/);
   expect(document.activeElement?.textContent).toContain("npm test");
   await key(document.activeElement, "ArrowDown");
   expect(document.activeElement?.textContent).toContain("npm ci");
@@ -323,6 +324,17 @@ it("follows the session in front, and closes when its lab is turned off", async 
   expect(rows()).toEqual([]); // what was known before is gone
 });
 
+it("keeps the start and the last two names of a long folder in sight, and writes it whole in its tip", async () => {
+  await boot({ labsCommandList: true });
+  await feed(ran("cd deep", "", 0, "/w/clients/site/packages/kit"));
+  await feed(ran("ls"));
+  await chord("o");
+  const head = root.querySelector(".spanel h3");
+  expect(head?.querySelector(".from")?.textContent).toBe("/w/clients/site");
+  expect(head?.querySelector(".end")?.textContent).toBe("/packages/kit");
+  expect(head?.getAttribute("title")).toBe("/w/clients/site/packages/kit");
+});
+
 it("offers the errors of a failed command, opens each at its line, and goes when the next command starts", async () => {
   await boot({ labsOpenErrors: true });
   await feed(ran("make", "ok\r\n"));
@@ -331,14 +343,14 @@ it("offers the errors of a failed command, opens each at its line, and goes when
   const button = () => by<HTMLButtonElement>("button", /^2 errors to open$/);
   await vi.waitFor(() => expect(button()).toBeDefined());
   await press(button());
-  await vi.waitFor(() => expect(panel("Errors to open")).not.toBeNull());
+  await vi.waitFor(() => expect(panel("Problems to open")).not.toBeNull());
   expect(rows()).toEqual(["first", "later", "second"]);
   expect([...root.querySelectorAll(".spanel h3")].map((h) => h.textContent)).toEqual(["lib/a.c", "lib/b.c"]);
   await press(root.querySelector<HTMLElement>(".spanel [data-prow]") ?? undefined);
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/a.c", page: { line: 3, column: 5 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/a.c", mime: "text/plain", page: { line: 3, column: 5 } } });
   expect(by(".spanel-note", "1 of 3")).toBeDefined();
   await press(by("button", "Open the next one")); await press(by("button", "Open the next one"));
-  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/b.c", page: { line: 1, column: 2 } } });
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/lib/b.c", mime: "text/plain", page: { line: 1, column: 2 } } });
   expect(by<HTMLButtonElement>("button", "Open the next one")?.disabled).toBe(true);
   await feed(start("make"));
   expect(button()).toBeUndefined();
@@ -380,4 +392,125 @@ it("shows nothing for a failure with no place in it, and drops an open list with
   await setLabs({});
   expect(root.querySelector(".spanel")).toBeNull();
   expect(by("button", /to open/)).toBeUndefined();
+});
+
+it("opens what a running command started through Mini, shows no token, and lists the other addresses", async () => {
+  await boot({ labsLocalSite: true });
+  await feed(ran("ls", "http://localhost:1/\r\n"));
+  expect(by("button", /^Open localhost/)).toBeUndefined();
+  await feed(`${start("jupyter lab")}http://localhost:8888/lab?token=s3cret\r\n`); await pause(200);
+  expect(by("button", /^Open localhost:8888$/)?.getAttribute("aria-label")).toBe("Open localhost:8888");
+  expect(root.innerHTML.split('class="tabs"')[1]?.split('class="screen-area"')[0]).not.toContain("s3cret");
+  expect(by("button", "Other addresses")).toBeUndefined();
+  expect(f.sent).not.toHaveBeenCalled(); // never by itself
+  await press(by("button", /^Open localhost:8888$/));
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "http://localhost:8888/lab?token=s3cret", kinFrom: "one" } });
+  await feed("http://0.0.0.0:9000/\r\n"); await pause(200);
+  await press(by("button", "Other addresses"));
+  await press(by('[role="menuitem"]', "Open localhost:9000"));
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "http://localhost:9000/", kinFrom: "one" } });
+  await press(by('[role="tab"]', "Second"));
+  expect(by("button", /^Open localhost/)).toBeUndefined();
+  await press(by('[role="tab"]', "First"));
+  expect(by("button", /^Open localhost:8888$/)).toBeDefined();
+  await setLabs({});
+  expect(by("button", /^Open localhost/)).toBeUndefined();
+});
+
+it("takes the address away when its command ends", async () => {
+  f.slot = "dock";
+  await boot({ labsLocalSite: true });
+  await feed(`${start("npm run dev")}  Local: http://localhost:5173/\r\n`); await pause(200);
+  expect(by("button", "Open localhost:5173")?.textContent).toBe("localhost:5173");
+  await feed(`${osc("133;D;130")}${prompt()}`);
+  expect(by("button", "Open localhost:5173")).toBeUndefined();
+});
+
+const filterPanel = () => root.querySelector<HTMLElement>('section[aria-label="Filter the output"]');
+const filterRows = () => [...root.querySelectorAll(".ofil-row code")].map((c) => c.textContent);
+
+it("filters the last output from More, gives the keyboard back, and closes with its lab or its session", async () => {
+  await boot({ labsOutputFilter: true });
+  const openIt = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Filter the last output…")); };
+  await openIt();
+  expect(f.toast).toHaveBeenLastCalledWith("There is no output to filter yet. Run a command first");
+  await feed(ran("npm test", "one\r\ntwo\r\nthree\r\n", 1));
+  await openIt();
+  await vi.waitFor(() => expect(filterRows()).toEqual(["one", "two", "three"]));
+  expect(document.activeElement).toBe(filterPanel()?.querySelector("input"));
+  await press(filterPanel()?.querySelector<HTMLElement>(".ofil-count") ?? undefined);
+  expect(filterPanel()?.contains(document.activeElement)).toBe(true); // a press inside does not hand the keyboard to the shell
+  await key(document.activeElement, "Escape");
+  expect(filterPanel()).toBeNull();
+  expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+  expect(socket("one").typed()).toBe("");
+  await openIt();
+  await vi.waitFor(() => expect(filterPanel()).not.toBeNull());
+  await press(by('[role="tab"]', "Second"));
+  expect(filterPanel()).toBeNull();
+  await press(by('[role="tab"]', "First"));
+  expect(filterPanel()).toBeNull();
+  await openIt();
+  await vi.waitFor(() => expect(filterPanel()).not.toBeNull());
+  await setLabs({ labsCommandList: true });
+  expect(filterPanel()).toBeNull();
+  expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true); // not left on the page
+  await press(by("button", "More"));
+  expect(by('[role="menuitem"]', "Filter the last output…")).toBeUndefined();
+});
+
+it("filters any command's output from its row in the list, only while both labs are on", async () => {
+  await boot({ labsCommandList: true });
+  await feed(ran("npm ci", "alpha\r\nbeta\r\n") + ran("npm test", "gamma\r\n"));
+  await chord("O");
+  await vi.waitFor(() => expect(panel()).not.toBeNull());
+  await press(by("button", "More for npm ci"));
+  expect(by('[role="menuitem"]', "Copy output")).toBeDefined();
+  expect(by('[role="menuitem"]', "Filter the output…")).toBeUndefined();
+  await key(document.activeElement, "Escape");
+  await setLabs({ labsCommandList: true, labsOutputFilter: true });
+  await menuFor("npm ci", "Filter the output…");
+  await vi.waitFor(() => expect(filterRows()).toEqual(["alpha", "beta"]));
+  expect(panel()).not.toBeNull(); // beside the terminal, both stay
+});
+
+it("covers secrets, says so in More, stops and starts there for one session, and covers the filtered lines too", async () => {
+  await boot({ labsCoverSecrets: true, labsOutputFilter: true });
+  const covers = () => root.querySelectorAll(".pane-term:not(.hidden) .secret-cover").length;
+  const more = async (item: string) => { await press(by("button", "More")); await press(by('[role="menuitem"]', item)); };
+  await feed(ran("cat .env", "API_TOKEN=abc\r\nPORT=3000\r\n"));
+  expect(covers()).toBe(1);
+  await more("Filter the last output…");
+  await vi.waitFor(() => expect(filterRows()).toEqual(["API_TOKEN=███", "PORT=3000"]));
+  await key(document.activeElement, "Escape");
+  await more("Secrets covered");
+  expect(covers()).toBe(0);
+  expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+  await press(by('[role="tab"]', "Second"));
+  await feed("API_TOKEN=abc\r\n", "two");
+  expect(covers()).toBe(1); // the other session still covers
+  await press(by('[role="tab"]', "First"));
+  await more("Cover secrets in this session");
+  expect(covers()).toBe(1);
+  await setLabs({ labsOutputFilter: true });
+  expect(covers()).toBe(0);
+  await press(by("button", "More"));
+  expect(by('[role="menuitem"]', /ecrets/)).toBeUndefined();
+  expect(document.querySelector(".has-covers, .secret-covers")).toBeNull();
+});
+
+it("covers secrets in the lists about commands too, and still copies the real one", async () => {
+  await boot({ labsCoverSecrets: true, labsCommandList: true, labsOutputFilter: true });
+  const token = `ghp_${"aB3dE6gH9".repeat(4)}`;
+  await feed(ran(`gh repo clone ${token}`, "ok\r\n"));
+  await chord("O");
+  await vi.waitFor(() => expect(panel()?.textContent).toContain("gh repo clone █"));
+  expect(panel()?.innerHTML).not.toContain(token);
+  await press([...root.querySelectorAll<HTMLElement>("[data-prow-more]")][0]);
+  await press(by('[role="menuitem"]', "Filter the output…"));
+  await vi.waitFor(() => expect(filterPanel()?.querySelector("h2")?.textContent).toContain("gh repo clone █"));
+  expect(filterPanel()?.innerHTML).not.toContain(token);
+  await press([...root.querySelectorAll<HTMLElement>("[data-prow-more]")][0]);
+  await press(by('[role="menuitem"]', "Copy command"));
+  expect(f.copied).toHaveBeenLastCalledWith(`gh repo clone ${token}`);
 });

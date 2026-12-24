@@ -10,6 +10,7 @@ import type { Session, Tool } from "../core/session";
 import type { Tone, ViewSpec } from "../core/views";
 import { Cell, GroupHead, RowNote } from "./BasicViews";
 import { ChartView } from "./ChartViews";
+import { useFocusAfter } from "./hooks";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
 type TableRow = Table["rows"][number];
@@ -102,6 +103,16 @@ export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; se
     const ready = p.hunks.length ? `${plural(p.hunks.length, "1 change", "{n} changes")} to look at. ` : "";
     setStatus(p.reason ?? (asks.length ? `${ready}Pick the column you mean. Nothing has changed yet.` : ready ? `${ready}Nothing has changed yet.` : "No change to propose."));
   };
+  // Accept and Reject leave with their change: the keyboard goes to the same button of the next one, or back to the field.
+  const root = useRef<HTMLElement>(null);
+  const focusAfter = useFocusAfter();
+  const toNext = (h: Change, name: "Accept" | "Reject") => {
+    const i = hunks.indexOf(h), last = hunks.length === 1;
+    focusAfter(() => {
+      const left = [...(root.current?.querySelectorAll<HTMLElement>(`.sf-hunk button[aria-label^="${name}:"]:not(:disabled)`) ?? [])];
+      return left[Math.min(i, left.length - 1)] ?? (last ? root.current?.querySelector<HTMLElement>(".sf-talk-ask input") : null);
+    });
+  };
   // The column picked: its change joins the ones to look at, and the keyboard goes to it (the button pressed is gone).
   const picked = useRef<Change | null>(null);
   const hunkList = useRef<HTMLOListElement>(null);
@@ -122,6 +133,7 @@ export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; se
   const accept = async (h: Change) => {
     if (saving.current.has(h) || !spec || !changePreview(spec, h, { changes: latest(session, tool).changes, plain })) return;
     saving.current.add(h);
+    toNext(h, "Accept");
     try {
       const now = latest(session, tool);
       const next = acceptChange(now.changes, h), change = next.added;
@@ -143,6 +155,7 @@ export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; se
     }
   };
   const reject = (h: Change) => {
+    toNext(h, "Reject");
     setHunks((hs) => hs.filter((x) => x !== h));
     setStatus(`Left out: ${h.says}. Nothing changed.`);
   };
@@ -150,7 +163,7 @@ export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; se
   const ideas = spec ? suggestions(spec) : [];
 
   return (
-    <section class="sf-talk" aria-label="Change this view by talking">
+    <section ref={root} class="sf-talk" aria-label="Change this view by talking">
       <h3 class="sf-sub">Say what to change</h3>
       <form class="sf-talk-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <div class="sf-grow">
@@ -212,9 +225,12 @@ export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; se
 export function TalkedChanges({ tool, session }: { tool: Tool; session: Session }) {
   const [status, setStatus] = useState("");
   const changes = tool.changes ?? [];
+  const root = useRef<HTMLElement>(null);
+  const focusAfter = useFocusAfter();
   if (!changes.length && !status) return null;
   const undo = async (c: Change) => {
-    const now = latest(session, tool);
+    const now = latest(session, tool), i = changes.indexOf(c);
+    focusAfter(() => { const left = [...(root.current?.querySelectorAll<HTMLElement>("button") ?? [])]; return left[Math.min(i, left.length - 1)] ?? root.current; });
     const back = (now.changes ?? []).find((x) => x.id === c.id)?.replaced?.map((x) => x.change.says) ?? [];
     try {
       await session.saveTool({ ...now, changes: undoChange(now.changes, c.id) });
@@ -224,7 +240,7 @@ export function TalkedChanges({ tool, session }: { tool: Tool; session: Session 
     }
   };
   return (
-    <section class="sf-talked" aria-label="Changes made by talking">
+    <section ref={root} class="sf-talked" aria-label="Changes made by talking" tabIndex={-1}>
       <h3 class="sf-sub">Changes made by talking</h3>
       {changes.length > 0 && (
         <ul>

@@ -41,8 +41,8 @@ describe("an install request for a bundled app on the Requests page", () => {
     const front = [...must(root.querySelector("ul.req-perms")).querySelectorAll("li.req-perm")];
     expect(front.map((li) => li.textContent)).toEqual([
       "NetworkSensitiveSend and receive data with any websiteWhy: Fetch the web addresses an agent asks for. Private network addresses are refused, and you can be asked before each request",
-      "Run programsSensitiveRun programs on this Mac: git, node, npm and 14 moreWhy: Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout",
-      `Git (read and change)SensitiveSee and change (stage, commit, worktrees) git repositories in ${WORKSPACE}Why: Show what changed in your workspace's git repository and commit when you ask`,
+      "Run programsSensitiveRun programs on this computer: git, node, npm and 14 moreWhy: Run a program from this fixed list in your workspace folder when an agent asks, with no shell, bounded output and a timeout",
+      `Git (read and change)SensitiveSee and change (stage, commit, worktrees, fetch and push) git repositories in ${WORKSPACE}Why: Show what changed in your workspace's git repository and commit when you ask`,
       "Activity logSensitiveRead the activity logWhy: Let an agent check what already happened before it repeats work",
     ]);
     expect(front.every((li) => li.hasAttribute("data-sensitive"))).toBe(true);

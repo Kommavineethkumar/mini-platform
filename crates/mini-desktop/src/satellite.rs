@@ -210,6 +210,8 @@ pub enum ShellMessage {
     Zoom,
     /// Follow the shell's theme (the window's light or dark look, the traffic lights, Mica).
     Appearance(crate::ipc::Appearance),
+    /// The shell painted a new ground: Linux gives a client-side title bar that colour.
+    Ground(crate::window_state::Ground),
 }
 
 /// The largest message the satellite reads.
@@ -243,6 +245,7 @@ pub fn parse_shell_message(raw: &str) -> Option<ShellMessage> {
         ShellIpc::Window(WindowOp::Zoom) => Some(ShellMessage::Zoom),
         ShellIpc::Window(WindowOp::Close) => Some(ShellMessage::Close),
         ShellIpc::Window(WindowOp::Appearance(a)) => Some(ShellMessage::Appearance(a)),
+        ShellIpc::Window(WindowOp::Ground(g)) => Some(ShellMessage::Ground(g)),
         _ => None,
     }
 }
@@ -577,6 +580,8 @@ mod imp {
         // app's id too, so a `.desktop` file's StartupWMClass matches either half.
         #[cfg(target_os = "linux")]
         gtk::gdk::set_program_class(&linux_app_id(&slug));
+        #[cfg(target_os = "linux")]
+        crate::icon::set_default_window_icons();
 
         let saved = load_window_state(&profile, &app_id);
         let monitors: Vec<crate::window_state::MonitorRect> = event_loop
@@ -608,10 +613,11 @@ mod imp {
         if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
             wb = wb.with_position(LogicalPosition::new(x, y));
         }
-        if let Some(icon) = read_icon_rgba(&profile, &app_id).and_then(|rgba| tao::window::Icon::from_rgba(rgba, ICON_SIDE, ICON_SIDE).ok()) {
+        let own_icon = read_icon_rgba(&profile, &app_id);
+        if let Some(icon) = own_icon.clone().and_then(|rgba| tao::window::Icon::from_rgba(rgba, ICON_SIDE, ICON_SIDE).ok()) {
             wb = wb.with_window_icon(Some(icon));
         } else {
-            wb = wb.with_window_icon(crate::icon::window_icon());
+            wb = wb.with_window_icon(Current::builder_icon());
         }
         // Mini's own title bar (titlebar.rs), as its pop-out windows have it: on macOS transparent over glass with the
         // traffic lights in the shell's slim bar, on Windows no native frame (the shell draws the caption buttons), on
@@ -621,6 +627,14 @@ mod imp {
         let window = Rc::new(wb.build(&event_loop)?);
         let effects = effects.apply(&window);
         let vibrant = effects.vibrant();
+        if let Some(ground) = crate::window_state::Ground::load(&profile) {
+            Current::ground(ground);
+        }
+        Current::dress(&window);
+        #[cfg(target_os = "linux")]
+        if let Some(rgba) = &own_icon {
+            crate::gtk_window::set_icons(&window, rgba, ICON_SIDE);
+        }
         window_chrome(&window, vibrant);
         #[cfg(target_os = "macos")]
         let lights = crate::macos::watch_traffic_lights(&window, true);
@@ -690,10 +704,10 @@ mod imp {
                     let maximized = window.is_maximized();
                     if !maximized && !window.is_minimized() {
                         let sf = window.scale_factor();
-                        let size = window.inner_size().to_logical::<f64>(sf);
+                        let size = Current::content_size(&window);
                         normal.width = size.width;
                         normal.height = size.height;
-                        if let Ok(p) = window.outer_position() {
+                        if let Some(p) = Current::places_windows().then(|| window.outer_position().ok()).flatten() {
                             let p = p.to_logical::<f64>(sf);
                             normal.x = Some(p.x);
                             normal.y = Some(p.y);
@@ -710,6 +724,7 @@ mod imp {
                     // On macOS also puts the traffic lights back where the title change moved them.
                     ShellMessage::Title(t) => Current::set_pop_title(&window, &t),
                     ShellMessage::Appearance(a) => set_appearance(&window, a, backdrop),
+                    ShellMessage::Ground(g) => Current::ground(g),
                     // Moving and sizing ran in the IPC handler already ([`window_now`]).
                     other => {
                         window_now(&window, &other);
@@ -894,7 +909,10 @@ mod imp {
         let view = {
             use tao::platform::unix::WindowExtUnix;
             let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
-            builder.build_gtk(vbox)?
+            let view = builder.build_gtk(vbox)?;
+            crate::gtk_compositing::guard(&view);
+            crate::gtk_window::enable_spell_checking(&view);
+            view
         };
         #[cfg(windows)]
         let view = builder.build(&**window)?;
@@ -928,7 +946,7 @@ mod imp {
             ShellMessage::Minimize => window.set_minimized(true),
             ShellMessage::Zoom => window.set_maximized(!window.is_maximized()),
             ShellMessage::TitleDoubleClick => Current::title_double_click(window),
-            ShellMessage::Close | ShellMessage::Title(_) | ShellMessage::Appearance(_) => return false,
+            ShellMessage::Close | ShellMessage::Title(_) | ShellMessage::Appearance(_) | ShellMessage::Ground(_) => return false,
         }
         true
     }

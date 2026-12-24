@@ -12,6 +12,8 @@ const act = async (action, input) => {
   return body.output;
 };
 const saved = async (id) => (await act("notes.get.v1", { id })).note.text;
+/** Waits for the note as saved to read `want`: "Saved" on the screen may still be the save before. */
+const savedAs = async (id, want) => { for (let i = 0; i < 50 && (await saved(id)).trim() !== want.trim(); i++) await new Promise((r) => setTimeout(r, 100)); assert.equal((await saved(id)).trim(), want.trim()); };
 const count = (frame, want) => frame.waitForFunction((w) => document.querySelector(".find-count")?.textContent === w, want);
 const value = (frame) => frame.locator("textarea.body").inputValue();
 const marks = (frame) => frame.evaluate(() => ({ all: CSS.highlights.get("note-find")?.size ?? 0, here: [...(CSS.highlights.get("note-find-here") ?? [])].map(String)[0] ?? null }));
@@ -97,8 +99,7 @@ try {
     await frame.waitForSelector("text=Replaced 6");
     const all = plan.replaceAll("studio", "workshop");
     assert.equal(await value(frame), all);
-    await frame.waitForSelector("text=Saved");
-    assert.equal((await saved(id)).trim(), all.trim());
+    await savedAs(id, all);
     await page.waitForTimeout(400);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Control+z");
@@ -108,8 +109,7 @@ try {
     await page.keyboard.press("Control+Shift+z"); await page.keyboard.press("Control+Shift+z");
     assert.equal(await value(frame), all);
     await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
-    await frame.waitForSelector("text=Saved");
-    assert.equal((await saved(id)).trim(), plan.trim());
+    await savedAs(id, plan);
   });
   await check("replacing with nothing takes the words out, with one Undo", async () => {
     await page.keyboard.press("Control+f");

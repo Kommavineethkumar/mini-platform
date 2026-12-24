@@ -762,7 +762,7 @@ fn begin(state: &S, w: &Work, tid: &str, why: Why) -> Result<JoinHandle<()>, Ski
 
 fn background_surface(needs: Vec<String>) -> SurfaceDef {
     SurfaceDef {
-        id: "background".into(),
+        id: crate::surfaces::BACKGROUND.into(),
         kind: "activity".into(),
         title: "Background work".into(),
         description: None,

@@ -5,18 +5,20 @@
 // of typing read once it has gone quiet.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab, UiHandlerCtx } from "@mini/sdk";
-import type { Measure as CardMeasure } from "@mini/boardkit";
+import type { BoardKit, Measure as CardMeasure } from "@mini/boardkit";
 import type { CollabScope } from "@mini/types";
 import { chatBoard, chatBooks, isChatBoard } from "./chatBoard";
 import { ChatBoards } from "./chatBoards";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation, EditRevision } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, focusKey, frameLabel, isFocusEntry, isOutsideEntry, isTaskEntry, markSent,
-  outsideKey, planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, cutShort, detect, editBatches, filmKey, filmOfDoc, focusKey, frameLabel, isFilmEntry, isFocusEntry, isNowEntry, isOutsideEntry, isTaskEntry, markSent,
+  nowKey, outsideKey, planApply, readFrames, readResolves, stamp, sumOf, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type Detected, type FocusEntry, type LiveBoardDoc, type LiveEntry, type OutsideEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
+import type { LiveFilm } from "./film";
+import { isLive, validNow } from "./run";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 import { isAgentApp,
   DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
@@ -35,6 +37,8 @@ export const RETRIES = 3;
 /** The Agent's cursor is shown while its last move is newer than this. */
 export const FOCUS_FRESH_MS = 15 * 60_000;
 const GONE_MAX = 500;
+/** Films kept beside a board: the newest tasks' only. */
+const FILMS_KEPT = 5;
 /** Less than the Agent's 4 s flush window; the original call is never retained for a future open. */
 const FINAL_OPEN_MS = 1800;
 
@@ -75,6 +79,8 @@ export interface LiveboardHost {
   openingHidden?: () => boolean;
   /** Whether agents from outside Mini may draw (Labs). Absent: they may not. */
   outside?: () => boolean;
+  /** The board kit in use on this device (kits.ts), for what agents from outside draw. Absent: the base kit. */
+  kit?: () => Promise<BoardKit | undefined>;
   /** A link that opens the board on this frame. */
   link: (frame: ShapeId) => string | null;
   /** `mini.call`: another app's action. Absent on a host that has none; edits are then kept, undelivered. */
@@ -222,14 +228,15 @@ export class LiveboardEngine {
   private async drawNow(input: DrawInput, who: Drawing, board: string, ref: ApplyInput["board"]): Promise<DrawOutput> {
     const { task, owner } = this.outsideOf(who, board);
     await this.next(() => this.look(task));
-    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now() });
+    const kit = await this.host().kit?.().catch(() => undefined);
+    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now(), ...(kit ? { kit } : {}) });
     if ("guide" in plan) { const changes = changesOf(this.entry(task)?.edits); return { applied: false, guide: plan.guide, note: `Send "picture" as the guide describes it. ${noteOn(changes)}`, ...(changes.length ? { changes } : {}) }; }
     if ("problems" in plan) return { applied: false, problems: plan.problems, note: `Nothing was changed. Put this right and send it again. ${noteOn(changesOf(this.entry(task)?.edits))}`, changes: changesOf(this.entry(task)?.edits) };
     const out = await this.apply({ doc: outsideDoc(plan.entry, task, owner), resolve: plan.resolve, ...(ref ? { board: ref } : {}) });
     if (!out.applied) return { applied: false, note: "The board could not take the drawing: it may be read only, full, or was just closed. Nothing was kept; try once more." };
     const kept = await this.keep(outsideKey(task), plan.entry), changes = changesOf(this.entry(task)?.edits);
     return {
-      applied: true, note: `${kept ? "Drawn." : "Drawn, but Canvas could not keep the description: send the whole picture next time."} ${noteOn(changes)}`,
+      applied: true, note: `${kept ? "Drawn." : "Drawn, but Canvas could not keep the description: send the whole picture next time."} ${plan.scene ? `${plan.scene}\n` : ""}${noteOn(changes)}`,
       ...(out.link ? { link: out.link } : {}), ...(plan.fixed.length ? { fixed: plan.fixed } : {}), ...(changes.length ? { changes } : {}),
     };
   }
@@ -327,6 +334,8 @@ export class LiveboardEngine {
         if (JSON.stringify(entry) !== JSON.stringify(this.entry(task)) && !(await this.keep(taskKey(task), entry))) return { applied: false };
         if (!current()) return { applied: false };
         await this.point(doc);
+        await this.keepFilm(doc);
+        await this.keepNow(doc);
       }
       if (!current()) return { applied: false };
       this.docs.set(task, doc);
@@ -348,6 +357,23 @@ export class LiveboardEngine {
     if (!on) { if (was !== undefined) await this.keep(key, null); return; }
     if (isFocusEntry(was) && was.step === on && this.now() - was.at < FOCUS_FRESH_MS / 2) return;
     await this.keep(key, { v: 1, kind: "focus", step: on, at: this.now() });
+  }
+
+  /** The film beside the shapes. Losing one costs no drawing, so a refusal is not the apply's. Only the newest few are kept. */
+  private async keepFilm(doc: LiveBoardDoc): Promise<void> {
+    const key = filmKey(doc.task), was = this.room.get(key)?.value, next = filmOfDoc(doc, isFilmEntry(was) ? was : undefined, this.now());
+    if (!next || (isFilmEntry(was) && was.at === next.at)) return;
+    if (!(await this.keep(key, next))) return;
+    const old = [...this.room.entries()].flatMap((e) => (isFilmEntry(e.value) && e.id !== key ? [{ id: e.id, at: e.value.at }] : [])).sort((a, b) => b.at - a.at);
+    for (const e of old.slice(FILMS_KEPT - 1)) { const stands = nowKey(e.id.slice(2)); await this.keep(e.id, null); if (this.room.get(stands)) await this.keep(stands, null); }
+  }
+
+  /** How the run stands, beside the shapes: on a chat's own board only. A question and a pause are not for others to see. */
+  private async keepNow(doc: LiveBoardDoc): Promise<void> {
+    if (!isChatBoard(this.canvas.name)) return;
+    const key = nowKey(doc.task), was = this.room.get(key)?.value, now = validNow(doc.now) ? doc.now : undefined;
+    if (!now) { if (was !== undefined) await this.keep(key, null); return; }
+    await this.keep(key, { v: 1, kind: "now", at: this.now(), now });
   }
 
   /** `canvas.liveboard.read.v1`. */
@@ -414,7 +440,26 @@ export class LiveboardEngine {
   }
 }
 
+/** The film to show on a board: its newest task's, or `stay`, the one that is showing, for as long as that task is at work. */
+export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc, stay?: string): LiveFilm | null {
+  const all = [...entries];
+  const working = (task: string): boolean => { const t = task === stay ? all.find((e) => e.id === taskKey(task))?.value : undefined; if (!isTaskEntry(t) || t.status !== "active") return false; const now = all.find((e) => e.id === nowKey(task))?.value; return !isNowEntry(now) || isLive(now.now); };
+  const films = all.flatMap((e) => (isFilmEntry(e.value) ? [{ task: e.id.slice(2), film: e.value }] : [])).sort((a, b) => Number(working(b.task)) - Number(working(a.task)) || b.film.at - a.film.at);
+  for (const { task, film } of films) {
+    const t = all.find((e) => e.id === taskKey(task))?.value;
+    if (!isTaskEntry(t) || !board.has(t.frame[0])) continue;
+    const now = all.find((e) => e.id === nowKey(task))?.value;
+    const shapes: Record<string, ShapeId> = {};
+    for (const [id, w] of Object.entries(t.steps)) shapes[id] = w[0];
+    for (const [id, w] of Object.entries(t.extra ?? {})) if (id.startsWith("k:")) shapes[id.slice(2)] = w[0];
+    return { task, title: t.title, active: t.status === "active", scenes: film.scenes, said: film.said ?? [], frame: t.frame[0], shapes, ...(isNowEntry(now) ? { now: { at: now.at, now: now.now } } : {}) };
+  }
+  return null;
+}
+
 export interface Liveboard {
+  /** The newest task's film, or null when nothing here has one. */
+  film: LiveFilm | null;
   /** Where the Agent is, for everyone on the board. */
   cursors: AgentCursor[];
   error: string | null;
@@ -466,6 +511,8 @@ export function useLiveboard(
     return () => { off(); chats.current = null; void boards.release(); };
   }, [collab]);
   const [cursors, setCursors] = useState<AgentCursor[]>([]);
+  const [film, setFilm] = useState<LiveFilm | null>(null);
+  const showing = useRef<string>();
   const [rev, setRev] = useState(0);
 
   useEffect(() => {
@@ -483,6 +530,9 @@ export function useLiveboard(
     const now = hostRef.current.now?.() ?? Date.now();
     const next = room && canvas ? agentCursors(room.entries(), hostRef.current.board(), now) : [];
     setCursors((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    const played = room && canvas ? liveFilm(room.entries() as Iterable<{ id: string; value: LiveEntry }>, hostRef.current.board(), showing.current) : null;
+    showing.current = played?.task;
+    setFilm((was) => (JSON.stringify(was) === JSON.stringify(played) ? was : played));
     // A quiet board may receive no more changes after an Agent goes away. Wake at the
     // first visible cursor's expiry, even when a refresh leaves it on the same step.
     if (!room || !next.length) return;
@@ -569,5 +619,5 @@ export function useLiveboard(
     return () => { pending.current?.(null); for (const off of offs) off(); };
   }, [handle, collab]);
 
-  return { cursors, error, makeWay };
+  return { cursors, film, error, makeWay };
 }

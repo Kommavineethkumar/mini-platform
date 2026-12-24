@@ -1,7 +1,9 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
+import type { WidgetData } from "@mini/types";
 import type { KinLink } from "@mini/types/sidebar";
 import { agentSidebarState, agentTitle, parseAgent, statusText, type AgentInfo, type WatchedSession } from "./agents";
+import { tidyPath, tildePath } from "@mini/kit/src/nativePath";
 import { fileName } from "./paths";
 
 export interface SessionView {
@@ -21,15 +23,36 @@ export const basename = (p: string) => fileName(p) || p.slice(0, 1) || "/";
 /** The "bash · " of a name the shell and its folder made: a narrow tab leaves it out. Empty for any other name. */
 export function shellPrefix(v: SessionView | undefined): string {
   if (!v || v.customName || v.agent || !v.shell) return "";
-  const lead = `${basename(v.shell).replace(/\.exe$/i, "")} · `;
+  const lead = `${shellName(v.shell)} · `;
   return v.title.startsWith(lead) && v.title.length > lead.length ? lead : "";
 }
 
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
-  if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
-  return cwd;
+  return cwd ? tildePath(cwd, home) : "";
+}
+
+const WINDOWS_SHELLS: Record<string, string> = { cmd: "Command Prompt", powershell: "PowerShell", pwsh: "PowerShell", wsl: "WSL" };
+
+/** The name people know a shell by. Only a Windows program (`…\cmd.exe`) has a second name: `/bin/zsh` stays `zsh`. */
+export function shellName(shell: string): string {
+  const file = basename(shell);
+  const bare = file.replace(/\.exe$/i, "");
+  if (bare !== file && bare.toLowerCase() === "bash") return /\\git\\/i.test(shell) ? "Git Bash" : "Bash";
+  return (bare !== file && WINDOWS_SHELLS[bare.toLowerCase()]) || bare;
+}
+
+/**
+ * What a program set as the window title, as a tab should say it, or "" when it says nothing. On Windows the console sets the
+ * title itself: `C:\WINDOWS\system32\cmd.exe` at the prompt (nothing the tab needs) and `C:\…\cmd.exe - npm run dev` while a
+ * command runs (the command is the news). `Administrator:` is kept in front, since it matters.
+ */
+export function oscTitleShown(raw: string): string {
+  const t = raw.trim();
+  const m = /^((?:Administrator|Select):\s+)?(?:[A-Za-z]:\\[^"<>|?*]*\\)?(?:cmd|powershell|pwsh)\.exe\s*(?:-\s+(.+))?$/i.exec(t);
+  if (!m) return t;
+  const admin = /^admin/i.test(m[1] ?? "") ? "Administrator: " : "";
+  return m[2] ? `${admin}${m[2].trim()}` : admin ? `${admin}${shellName(t.replace(/^\w+:\s+/, "").replace(/\s+$/, ""))}` : "";
 }
 
 /** The name of the program in the foreground, when it is not the shell and the host could tell. */
@@ -44,8 +67,9 @@ export function titleFor(s: PtySession): string {
   if (typeof s.title === "string" && s.title.trim()) return s.title.trim();
   const fg = foregroundName(s);
   if (fg) return fg;
-  if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
-  const shell = s.shell ? basename(String(s.shell)).replace(/\.exe$/i, "") : "shell";
+  const osc = typeof s.oscTitle === "string" ? oscTitleShown(s.oscTitle) : "";
+  if (osc) return osc.slice(0, 80);
+  const shell = s.shell ? shellName(String(s.shell)) : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 
@@ -71,7 +95,7 @@ function plainView(s: PtySession): SessionView {
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
   const fg = foregroundName(s);
   return {
-    id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
+    id: s.id, title: titleFor(s), cwd: tidyPath(String(s.cwd ?? "")), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
     ...(fg ? { fg } : {}),
@@ -99,14 +123,47 @@ export function endedAlert(v: SessionView | undefined, code: number | null, now:
   };
 }
 
-/** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
-export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}) {
-  const running = list.map((s) => toView(s, opts)).filter((v) => !v.ended);
-  if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
+/** "under a minute", "12 min", "3 h", "2 days". */
+function howLong(ms: number): string {
+  const min = Math.floor(Math.max(0, ms) / 60_000), h = Math.floor(min / 60);
+  return min < 1 ? "under a minute" : min < 60 ? `${min} min` : h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
+}
+type WidgetTint = "agent" | "ok" | "warn" | "danger";
+/** What a session is doing, for a widget row: `rank` puts what waits for the person first, then what failed, runs, finished, is idle, ended. */
+function widgetState(v: SessionView, now: number): { rank: number; words: string; badge?: string; tint?: WidgetTint } {
+  const forLong = v.startedAt ? `open ${howLong(now - v.startedAt)}` : "";
+  if (v.ended) return typeof v.exitCode === "number" && v.exitCode !== 0 ? { rank: 5, words: `Ended with an error (exit code ${v.exitCode})`, badge: "Ended" } : { rank: 5, words: "Ended", badge: "Ended" };
+  if (v.agent) {
+    const a = v.agent, words = [agentLine(a), a.since ? howLong(now - a.since) : ""].filter(Boolean).join(" · ");
+    if (a.status === "waiting") return { rank: 0, words, badge: "Needs you", tint: "warn" };
+    if (a.status === "failed") return { rank: 1, words, badge: "Failed", tint: "danger" };
+    if (a.status === "working") return { rank: 2, words, badge: "Working", tint: "agent" };
+    if (a.status === "done") return { rank: 3, words, badge: "Finished", tint: "ok" };
+    return { rank: 4, words };
+  }
+  // The host names the program and not when it started, so the time is the session's.
+  if (v.fg || v.running) return { rank: 2, words: [v.fg ? `Running ${v.fg}` : "Running a command", forLong].filter(Boolean).join(" · "), badge: "Running", tint: "ok" };
+  if (typeof v.lastExit === "number" && v.lastExit !== 0) return { rank: 1, words: `Last command failed (exit code ${v.lastExit})`, badge: "Failed", tint: "danger" };
+  return { rank: 4, words: ["Ready", forLong].filter(Boolean).join(" · ") };
+}
+
+/** The terminal sessions as a widget list (AK8): what each is doing and for how long, the ones that wait for the person first, with a button for a new one. */
+export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}): WidgetData {
+  const title = "Terminals", fresh = { id: "terminal.start.v1", label: "New session", icon: "plus", input: {}, done: "Session started" };
+  const home = { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } };
+  const rows = list.map((s, i) => { const v = toView(s, opts); return { v, i, state: widgetState(v, now) }; }).sort((a, b) => a.state.rank - b.state.rank || a.i - b.i);
+  if (!rows.length) return { kind: "empty", title, updatedAt: now, empty: { text: "No terminal is open." }, actions: [fresh], footer: home, glance: { text: "No sessions", icon: "term" } };
+  const waits = rows.filter((r) => r.state.rank === 0).length, busy = rows.filter((r) => r.state.rank === 2).length, open = rows.filter((r) => !r.v.ended).length;
+  const need = `${waits > 99 ? "99+" : waits} ${waits === 1 ? "needs" : "need"} you`;
   return {
-    kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
-    items: running.slice(0, 8).map((v) => ({ id: v.id, title: v.title, ...(v.cwd ? { subtitle: v.cwd } : {}), icon: "term", ...(v.startedAt ? { time: v.startedAt } : {}), open: { app: "dev.mini.terminal", view: "main" } })),
-    footer: { text: "Open Terminal", open: { app: "dev.mini.terminal", view: "main" } },
+    kind: "list", title, updatedAt: now, ...(waits ? { value: waits, subtitle: waits === 1 ? "needs you" : "need you" } : busy ? { value: busy, subtitle: "running" } : { value: open, subtitle: "open" }),
+    items: rows.slice(0, 8).map(({ v, state }) => ({
+      id: v.id, title: v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
+      ...(state.badge ? { badge: state.badge } : {}), ...(state.tint ? { tint: state.tint } : {}),
+      open: { app: "dev.mini.terminal", view: "main", params: { sessionId: v.id } },
+    })),
+    actions: [fresh], footer: home,
+    glance: waits ? { text: need, icon: "term", tint: "warn" } : { text: busy ? `${busy} running` : `${open} open`, icon: "term" },
   };
 }
 
@@ -159,6 +216,17 @@ export function dotState(v: SessionView | undefined): "ended" | "failed" | "busy
 export function inTabOrder(sessions: readonly SessionView[], shown: readonly string[]): SessionView[] {
   const at = new Map(shown.map((id, i) => [id, i]));
   return [...sessions].sort((a, b) => (at.get(a.id) ?? shown.length) - (at.get(b.id) ?? shown.length));
+}
+
+/** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean }): string {
+  return [
+    t.name,
+    t.sessions > 1 ? `${t.sessions} sessions` : "",
+    t.agent || { ended: "ended", failed: "last command failed", busy: "running a command", idle: "" }[t.state],
+    t.broadcast ? "typing goes to every pane" : "",
+    t.bell ? "rang the bell" : "",
+  ].filter(Boolean).join(", ");
 }
 
 /** The side row's dot: an agent's own state while one runs (it would otherwise pulse as one long command), else the shell's. */
@@ -214,10 +282,16 @@ export function rowName(v: SessionView): string {
 /**
  * Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). A session with a coding agent is
  * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
- * (`unseen`) finished while its tab was not being looked at.
+ * (`unseen`) finished while its tab was not being looked at. `placed` says which tab a session is in, so a row reads as its tab
+ * does: the tab's name and number, and the pane when the tab is split.
  */
-export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined): SidebarEntry[] {
-  const running = list.filter((v) => !v.ended), names = running.map(rowName);
+export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set(), openedFrom: (id: string) => KinLink | undefined = () => undefined, placed: (id: string) => { name: string; dup: number; pane?: number } | undefined = () => undefined): SidebarEntry[] {
+  const running = list.filter((v) => !v.ended), names = running.map((v) => {
+    const at = placed(v.id), own = rowName(v);
+    if (!at) return own;
+    const name = at.pane ? own : at.name;
+    return `${name}${at.dup && at.name === name ? ` ${at.dup}` : ""}${at.pane ? ` · Pane ${at.pane}` : ""}`;
+  });
   const twice = (name: string) => names.indexOf(name) !== names.lastIndexOf(name);
   return running.map((v, i) => {
     const name = names[i] ?? v.title;

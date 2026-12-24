@@ -3,7 +3,7 @@
 // as it will land, then Return inserts it at the cursor (when the person was typing in Mini) or copies it. Escape or Back goes
 // back to the list. `{date}`, `{time}` and `{datetime}` are filled from the device and shown in the preview.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, keyWord } from "@mini/kit";
 import { expandSnippet, type Snippet } from "./content";
 
 export interface SnippetFillProps {
@@ -32,7 +32,7 @@ export function SnippetFill({ snippet, fields, clipboard, target, onBack, onDone
     <form class="pal-fill" aria-label={`Fill in ${snippet.title}`} onSubmit={(e) => { e.preventDefault(); onDone(values); }}>
       <div class="pal-fill-head">
         <span class="pal-fill-title">{snippet.title}</span>
-        <span class="muted">Fill in the blanks. Return {target === "insert" ? "puts it at the cursor" : "copies it"}; Escape goes back.</span>
+        <span class="muted">Fill in the blanks. {keyWord("Enter")} {target === "insert" ? "puts it at the cursor" : "copies it"}; Escape goes back.</span>
       </div>
       {fields.map((f, i) => (
         <label key={f} class="pal-fill-row">

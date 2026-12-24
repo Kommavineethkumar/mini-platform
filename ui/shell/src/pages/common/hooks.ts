@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, useSettle } from "@mini/kit";
+import { SETTLE_SM, personActed, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -212,4 +212,25 @@ export function useVisiblePoll(fn: () => unknown, ms: number, active = true): vo
  */
 export function useSettleSm(ref: RefObject<HTMLElement | null>, key: unknown): void {
   useSettle(ref, key, SETTLE_SM);
+}
+
+/**
+ * A detail beside its list settles into place when another item is shown because of a press: the picked one, or the next one after
+ * the shown one was removed. An item that comes up while the person types in a search, or by itself, is simply there.
+ */
+export function useSettlePicked(ref: RefObject<HTMLElement | null>, id: string | undefined): void {
+  const last = useRef({ id, n: 0 });
+  if (last.current.id !== id) last.current = { id, n: last.current.n + (personActed() ? 1 : 0) };
+  useSettleSm(ref, last.current.n);
+}
+
+const NO_ROWS: readonly string[] = [];
+
+/**
+ * The kit's `useListMotion` for a page of the shell. `keys` is undefined until the rows have been read once: a page opens on a
+ * press in this same document, so its first rows would otherwise arrive as if they had been added (`ready`). `off` keeps one
+ * change still (a request that came by itself).
+ */
+export function useRowMotion(ref: RefObject<HTMLElement | null>, keys: readonly string[] | undefined, { off, ...opts }: ListMotionOptions & { off?: boolean } = {}): void {
+  useListMotion(ref, keys ?? NO_ROWS, { ...opts, ready: keys !== undefined, still: off });
 }

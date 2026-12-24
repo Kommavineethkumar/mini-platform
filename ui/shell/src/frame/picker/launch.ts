@@ -10,12 +10,14 @@ import { PIN_KEY, isPinnable } from "../palette/pins";
 import type { RowAction } from "./Actions";
 import { aliasPlace, commandPlace } from "./customize";
 import type { Place, PlaceHost } from "./Place";
-import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, type LaunchData } from "./rows";
+import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
 
 export interface LaunchDeps {
   host: PlaceHost;
   settings: LauncherSettings;
   actions: readonly ActionInfo[];
+  /** A command is being looked up: a second press waits for nothing and does nothing. */
+  busy: { current: boolean };
   /** The palette is still on screen. */
   live: () => boolean;
   push: (p: Place) => void;
@@ -26,6 +28,8 @@ export interface LaunchDeps {
   notice: (text: string) => void;
   fail: (e: unknown) => void;
   change: (...c: LauncherChange[]) => Promise<string | null>;
+  /** A screen was opened: counted on this device, as a run action is (state/usage.ts). */
+  used: (appId: string, action: string) => void;
 }
 
 const asText = (v: unknown): string | boolean => (typeof v === "boolean" ? v : typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -44,7 +48,7 @@ export function launcher(d: LaunchDeps) {
   /** The same, with the action's own form first when something it needs is missing. */
   const runOrFill = (a: ActionInfo, title: string, icon: string | undefined, input: Record<string, unknown> | undefined) => {
     const fields = schemaToFields(a.input), values = formOf(fields, input);
-    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => runAction(a, { ...input, ...given }) });
+    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => runAction(a, { ...unasked(input, fields), ...given }) });
     else runAction(a, input ?? {});
   };
 
@@ -52,14 +56,14 @@ export function launcher(d: LaunchDeps) {
     const a = c.mode === "open" ? null : await host.action(appId, c.action!);
     if (!d.live()) return;
     if (c.mode !== "open" && (!a || (c.mode === "screen" && !launcherActionAllowed(host.manifest(appId), { do: "screen", title: c.title, action: a.id })))) { d.notice(`${appName} no longer offers that.`); return; }
+    const fields = argumentFields(c.arguments ?? [], a ? schemaToFields(a.input) : []);
     const go = (given: Record<string, unknown>) => {
-      const input = { ...c.input, ...given };
+      const input = { ...unasked(c.input, fields), ...given };
       if (c.mode === "open") { host.close(); host.open(appId, c.view!, Object.keys(input).length ? input : undefined); }
-      else if (c.mode === "screen") d.replace({ kind: "screen", title: c.title, icon: c.icon, appId, action: a!.id, input });
+      else if (c.mode === "screen") { d.used(appId, a!.id); d.replace({ kind: "screen", title: c.title, icon: c.icon, appId, action: a!.id, input }); }
       else runAction(a!, input);
     };
     if (!c.arguments?.length) { if (c.mode === "run") runOrFill(a!, c.title, c.icon, c.input); else go({}); return; }
-    const fields = argumentFields(c.arguments, a ? schemaToFields(a.input) : []);
     const values: FormValues = Object.fromEntries(fields.map((f) => [f.key, c.input?.[f.key] === undefined ? "" : String(c.input[f.key])]));
     const first = fields[0]!;
     if (rest) values[first.key] = first.type === "enum" ? first.options?.find((o) => o.label.toLowerCase().startsWith(rest.toLowerCase()))?.value ?? "" : rest;
@@ -72,15 +76,15 @@ export function launcher(d: LaunchDeps) {
   };
 
   /** A command of the person's own. One made for them says what it does and asks, the first time (CONTRACT § 3.17). */
-  const launchOwn = (o: LauncherOwnCommand, rest: string) => {
+  const launchOwn = async (o: LauncherOwnCommand, rest: string): Promise<void> => {
     if (o.madeBy) {
       const { madeBy, ...mine } = o;
-      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.name} made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
-        done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else launchOwn(mine, rest); }); } });
+      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
+        done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else void launchOwn(mine, rest); }); } });
       return;
     }
     if (ownHasInput(o) && !rest) {
-      push({ kind: "form", title: o.title, icon: o.icon ?? (o.do === "ask" ? "agent" : "link"), note: o.subtitle, fields: [{ key: "input", label: o.do === "ask" ? "What about" : "What for", type: "string", required: true }], values: { input: "" }, submit: o.title, done: ({ input }) => launchOwn(o, String(input)) });
+      push({ kind: "form", title: o.title, icon: o.icon ?? (o.do === "ask" ? "agent" : "link"), note: o.subtitle, fields: [{ key: "input", label: o.do === "ask" ? "What about" : "What for", type: "string", required: true }], values: { input: "" }, submit: o.title, done: ({ input }) => { void launchOwn(o, String(input)); } });
       return;
     }
     const f = fillInput(o, rest);
@@ -95,23 +99,25 @@ export function launcher(d: LaunchDeps) {
       const row = d.actions.find((x) => x.id === f.action);
       const gone = "No app in Mini offers that action any more.";
       if (!row) { d.notice(gone); return; }
-      void host.action(row.appId, row.id).then((a) => { if (!d.live()) return; if (a) runOrFill(a, f.title, f.icon, f.input); else d.notice(gone); }, d.fail);
+      await host.action(row.appId, row.id).then((a) => { if (!d.live()) return; if (a) runOrFill(a, f.title, f.icon, f.input); else d.notice(gone); }, d.fail);
     }
   };
 
   return {
     launch: (data: LaunchData, rest = "") => {
-      if (data.from === "own") launchOwn(data.own, rest);
-      else void launchApp(data, rest).catch((e) => { if (d.live()) d.fail(e); });
+      if (d.busy.current) return;
+      d.busy.current = true;
+      void (data.from === "own" ? launchOwn(data.own, rest) : launchApp(data, rest)).catch((e) => { if (d.live()) d.fail(e); }).finally(() => { d.busy.current = false; });
     },
     newCommand: () => push(commandPlace(null, d.settings.commands, d.change, pop)),
     /** What the person may set on a row: pin, alias, hide; edit and delete for a command of their own. */
-    rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void }): RowAction[] => {
+    rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
       const section = "Your launcher", data = launchOf(it), alias = d.settings.aliases[it.id];
       const out: RowAction[] = [
         { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "star", key: PIN_KEY, run: more.flipPin },
         { id: "alias", section, title: alias ? `Change its alias, ${alias}` : "Give it an alias", icon: "tag", run: () => push(aliasPlace(it, alias ?? "", d.change, pop)) },
+        ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
       if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "x", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,

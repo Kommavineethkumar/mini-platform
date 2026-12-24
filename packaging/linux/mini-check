@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Read-only Linux desktop checks that work even when Mini cannot load."""
+"""Checks that this computer can open Mini's window, and says what to do when it cannot. Changes nothing."""
 import argparse
 import json
 import os
 import subprocess
 import sys
+import textwrap
 
 
 def probe(command):
@@ -15,8 +16,33 @@ def probe(command):
         return None
 
 
-def check(env, run=probe):
+def install_command(os_release="/etc/os-release"):
+    """The command that installs both libraries on this distribution (the same ones as in install.sh)."""
+    ids = []
+    try:
+        with open(os_release, encoding="utf-8") as lines:
+            for line in lines:
+                key, _, value = line.strip().partition("=")
+                if key in ("ID", "ID_LIKE"):
+                    ids += value.strip("\"'").split()
+    except OSError:
+        pass
+    for name in ids:
+        if name in ("debian", "ubuntu"):
+            return "sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0"
+        if name in ("fedora", "rhel", "centos"):
+            return "sudo dnf install webkit2gtk4.1 gtk3"
+        if name == "arch":
+            return "sudo pacman -S --needed webkit2gtk-4.1 gtk3"
+        if name == "suse" or name.startswith("opensuse"):
+            return "sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0"
+    return None
+
+
+def check(env, run=probe, os_release="/etc/os-release"):
     results = []
+    command = install_command(os_release)
+    install = "Install it: " + command if command else "Install WebKitGTK 4.1 and GTK 3 from your distribution's packages."
 
     def record(name, ok, advice, required=True):
         results.append(dict(name=name, status="ok" if ok else ("error" if required else "warning"),
@@ -29,8 +55,8 @@ def check(env, run=probe):
 
     gtk = python("import ctypes; ctypes.CDLL('libgtk-3.so.0')")
     webkit = python("import ctypes; ctypes.CDLL('libwebkit2gtk-4.1.so.0')")
-    record("GTK 3", gtk, "Check GTK 3 and its dependencies (Ubuntu 24.04 package libgtk-3-0t64).")
-    record("WebKitGTK 4.1", webkit, "Check WebKitGTK and its dependencies (Ubuntu package libwebkit2gtk-4.1-0).")
+    record("GTK 3", gtk, "Missing or damaged. " + install)
+    record("WebKitGTK 4.1", webkit, "Missing or damaged. " + install)
     x11 = bool(env.get("DISPLAY"))
     wayland = bool(env.get("WAYLAND_DISPLAY") or env.get("WAYLAND_SOCKET"))
     backend = env.get("GDK_BACKEND", "")
@@ -43,18 +69,33 @@ def check(env, run=probe):
             code += "os.environ['GDK_BACKEND']='x11'; "
         code += "sys.exit(0 if ctypes.CDLL('libgtk-3.so.0').gtk_init_check(None, None) else 1)"
         record("GTK display", python(code),
-               "Run in a graphical login and check GDK_BACKEND and the display connection."
-               if x11 or wayland else "No display advertised. Use the headless build for a server.")
+               "The display did not answer. Run this in a terminal on your desktop, and unset GDK_BACKEND if you set it."
+               if x11 or wayland else
+               "There is no desktop here. Run this in a terminal on your desktop, or use `mini serve` (the headless build on a server).")
     for name, service, advice in [
-        ("Desktop portal", "org.freedesktop.portal.Desktop", "Check xdg-desktop-portal and the desktop backend."),
-        ("Notifications", "org.freedesktop.Notifications", "Check the session notification service."),
-        ("Tray watcher", "org.kde.StatusNotifierWatcher", "Keep the window accessible if the tray is unavailable."),
+        ("Desktop portal", "org.freedesktop.portal.Desktop", "Shortcuts that work outside Mini need it. Install xdg-desktop-portal and the part for your desktop."),
+        ("Notifications", "org.freedesktop.Notifications", "Mini's notifications have nowhere to show."),
+        ("Tray watcher", "org.kde.StatusNotifierWatcher", "This panel has no tray, so Mini's icon does not show there. On GNOME the AppIndicator extension adds one."),
     ]:
         answer = run(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
                       "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", service])
-        record(name, answer == b"(true,)", "No active owner detected. " + advice if answer is not None
-               else "Could not query the session bus. Check gdbus and the desktop login.", False)
+        record(name, answer == b"(true,)", "Not running. " + advice if answer is not None
+               else "Could not ask. Run this in a terminal on your desktop, with gdbus installed.", False)
     return results
+
+
+def report(results, failed):
+    labels = dict(ok="ok", warning="note", error="problem")
+    lines = ["Can this computer open Mini's window?", ""]
+    for item in results:
+        lines.append("  {:<8} {}".format(labels[item["status"]], item["name"]))
+        if item["advice"]:
+            lines += textwrap.wrap(item["advice"], 88, initial_indent=" " * 11, subsequent_indent=" " * 11,
+                                   break_long_words=False, break_on_hyphens=False)
+    notes = any(item["status"] == "warning" for item in results)
+    return "\n".join(lines + ["", "Not yet. Fix each problem above, then run this again." if failed
+                              else "Yes. The notes are about extras; Mini works without them." if notes
+                              else "Yes. Everything Mini uses is here."])
 
 
 def main():
@@ -64,12 +105,12 @@ def main():
     if not sys.platform.startswith("linux"):
         parser.error("run this on Linux")
     results = check(os.environ)
+    failed = any(item["status"] == "error" for item in results)
     if args.json:
         print(json.dumps(results))
     else:
-        for item in results:
-            print("[{status}] {name} {advice}".format(**item).rstrip())
-    return int(any(item["status"] == "error" for item in results))
+        print(report(results, failed))
+    return int(failed)
 
 
 if __name__ == "__main__":

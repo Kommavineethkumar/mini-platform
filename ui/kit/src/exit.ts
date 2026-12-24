@@ -13,6 +13,7 @@
 // (fixed or absolute) leave one: a copy of an in-flow element would push its neighbours about.
 import type { RefObject } from "preact";
 import { useLayoutEffect } from "preact/hooks";
+import { copyLeaves } from "./flight";
 import { motionLevel } from "./motion";
 
 const FALLBACK_MS = 100;
@@ -120,17 +121,43 @@ export function leaveGhost(el: HTMLElement): HTMLElement | null {
   return ghost;
 }
 
+/** Where a row stood, in window coordinates; `cells` are the widths of its cells when it is a table's row. */
+export interface RowPlace { x: number; y: number; w: number; h: number; cells?: number[] }
+
 /**
- * Leave a fading copy of a row that has just gone from a list, where it stood (`at`, in window coordinates). The row is
- * no longer in the document, so its place was measured before; the copy is out of flow, so the rows close the gap under it.
- * A table row leaves none: out of flow, its cells would lose their widths.
+ * A table's row on its own: a small table with the classes of the one it came from (`body` is its old tbody, thead or tfoot, which
+ * may be gone too), so it looks the same, and with every cell held to the width the columns gave it.
  */
-export function leaveRow(row: HTMLElement, parent: HTMLElement, at: { x: number; y: number; w: number; h: number }): HTMLElement | null {
+function rowAlone(row: HTMLElement, body: HTMLElement | null, at: RowPlace): HTMLElement {
+  const table = (body?.closest("table")?.cloneNode(false) ?? document.createElement("table")) as HTMLElement;
+  const group = table.appendChild((body && body.tagName !== "TABLE" ? body.cloneNode(false) : document.createElement("tbody")) as HTMLElement);
+  const copy = group.appendChild(row.cloneNode(true) as HTMLElement);
+  copy.style.height = `${at.h}px`;
+  // The row's own fill, line and cells stay; what frames the whole table does not belong around one row.
+  Object.assign(table.style, { tableLayout: "fixed", borderSpacing: "0", minWidth: "0", maxWidth: "none", border: "0", padding: "0", background: "none", boxShadow: "none" });
+  [...copy.children].forEach((n, i) => {
+    const w = at.cells?.[i];
+    if (w === undefined) return;
+    Object.assign((n as HTMLElement).style, { boxSizing: "border-box", width: `${w}px`, minWidth: "0", maxWidth: `${w}px`, height: `${at.h}px` });
+  });
+  return table;
+}
+
+/**
+ * Leave a fading copy of a row that has just gone from a list, where it stood (`at`). The row is no longer in the document, so its
+ * place was measured before; the copy is out of flow, so the rows close the gap under it. `parent` is what held the row and `root`
+ * the list, for when the parent went with it. A table's row leaves a table of one row beside its table.
+ */
+export function leaveRow(row: HTMLElement, parent: HTMLElement | null, at: RowPlace, root: HTMLElement | null = parent): HTMLElement | null {
   const level = motionLevel();
-  if (level === "off" || document.visibilityState === "hidden" || typeof row.animate !== "function" || row.tagName === "TR") return null;
-  const copy = row.cloneNode(true) as HTMLElement;
+  if (level === "off" || document.visibilityState === "hidden" || typeof row.animate !== "function") return null;
+  const cell = row.tagName === "TR";
+  const near = parent?.isConnected ? parent : root;
+  const host = cell ? near?.closest("table")?.parentElement ?? near : near;
+  if (!host) return null;
+  const copy = cell ? rowAlone(row, parent, at) : row.cloneNode(true) as HTMLElement;
   neuter(copy);
-  copy.removeAttribute("data-flip-key");
+  for (const n of [copy, ...copy.querySelectorAll("[data-flip-key]")]) n.removeAttribute("data-flip-key");
   copy.setAttribute("data-exit", "");
   copy.setAttribute("aria-hidden", "true");
   copy.setAttribute("inert", "");
@@ -138,7 +165,7 @@ export function leaveRow(row: HTMLElement, parent: HTMLElement, at: { x: number;
   copy.style.setProperty("animation", "none", "important");
   copy.style.setProperty("transition", "none", "important");
   Object.assign(copy.style, { position: "absolute", left: "0", top: "0", right: "auto", bottom: "auto", margin: "0", boxSizing: "border-box", width: `${at.w}px`, height: `${at.h}px` });
-  parent.appendChild(copy);
+  host.appendChild(copy);
   // Whatever it is positioned against, measuring where it landed says how far it still has to go.
   const r = copy.getBoundingClientRect();
   copy.style.left = `${at.x - r.left}px`;
@@ -154,7 +181,9 @@ export function leaveRow(row: HTMLElement, parent: HTMLElement, at: { x: number;
     clearTimeout(timer);
     if (anim) { anim.onfinish = null; anim.oncancel = null; }
     copy.remove();
+    gone();
   };
+  const gone = copyLeaves(copy);
   ghosts.set(copy, done);
   try { anim = copy.animate([{ opacity: "1", transform: "none" }, { opacity: "0", transform: level === "full" ? `scale(${token("--motion-pop", ".97")})` : "none" }], { duration, easing: token("--ease", "cubic-bezier(.2,.8,.2,1)"), fill: "forwards" }); } catch { anim = null; }
   if (!anim) { done(); return null; }

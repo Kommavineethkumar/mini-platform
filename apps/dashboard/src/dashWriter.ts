@@ -148,6 +148,7 @@ export class DashWriter {
     const d = p.decl;
     const r = this.store.place({ app: p.app, widget: p.widget, size: d.sizes.includes(d.defaultSize) ? d.defaultSize : d.sizes[0] ?? "m" });
     if (!r.ok) return false;
+    this.store.toastOffer.value = undefined; // the row's own Undo stands for it, and counts as Not now
     this.why.value = null;
     this.recent.value = {
       text: `Added ${d.title} from ${d.appName}.`, at: this.now(),

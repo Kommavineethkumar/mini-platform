@@ -13,6 +13,9 @@
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added 2026-12-24 with going on with a published app (docs/design/builder-updates.md): three people, a stand-in model and one Portal, in
+# 11 checks. Needs node_modules (Vite) and the built apps (`pnpm build`).
+builder-update.e2e.mjs
 # Added 2026-12-24 with records a workspace shares (docs/design/builder-team-data.md): a built app, three people and one Portal, in 13
 # checks. Needs node_modules (Vite) and the built sdk (`pnpm build`).
 team-records.e2e.mjs
@@ -196,6 +199,7 @@ canvas.e2e.mjs
 checkin.e2e.mjs
 dashboard.e2e.mjs
 files.e2e.mjs
+files-tidy.e2e.mjs
 island.e2e.mjs
 portal-members.e2e.mjs
 recipes.e2e.mjs
@@ -233,3 +237,12 @@ mention-history.e2e.mjs
 # lighting a row, one inside the closed fold). 8 of 8 checks, twice in a row against a debug binary built from the same tree.
 # About 40 seconds.
 settings-tabs.e2e.mjs
+
+# Added 2026-12-24: giving an app made in Builder to other people: one portal, a workspace admin, two members and someone with no
+# account, each in Mini's real shell, with a stand-in model on this computer. Share with one person, add from the inbox, a newer
+# version, records, stopping, asking an admin, and the app as a file. 9 of 9 checks against a debug binary built from the same
+# tree. About a minute.
+builder-share.e2e.mjs
+# Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
+# Needs packed apps (`pnpm build`), and no browser.
+widgets-in-place.e2e.mjs

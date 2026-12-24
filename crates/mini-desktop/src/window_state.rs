@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const MIN_WIDTH: f64 = 960.0;
+/// Half of a 1440 pt laptop screen, so Mini can stand beside another window there. Under 1100 the shell folds its sidebar away.
+pub const MIN_WIDTH: f64 = 720.0;
 pub const MIN_HEIGHT: f64 = 600.0;
 pub const DEFAULT_WIDTH: f64 = 1280.0;
 pub const DEFAULT_HEIGHT: f64 = 820.0;
@@ -211,6 +212,10 @@ pub type MonitorRect = (f64, f64, f64, f64);
 pub struct Ground {
     pub rgb: [u8; 3],
     pub dark: bool,
+    /// The colour along the shell's top edge, where a Linux title bar meets it (the sidebar's, not the stage's).
+    /// Only a shell on Linux says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<[u8; 3]>,
 }
 
 impl Ground {
@@ -702,6 +707,15 @@ pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width:
     (x.round(), y.round(), w, h)
 }
 
+/// The point the menu bar window comes out of: how far along its edge, in points from its left, and whether that is its lower edge (an
+/// icon under the window, in a taskbar at the bottom of the screen). `anchor` as for [`popover_rect`], which gave `rect`.
+pub fn popover_origin(anchor: (f64, f64, f64, f64), rect: (f64, f64, f64, f64)) -> (f64, bool) {
+    let ((ax, ay, aw, ah), (x, y, w, h)) = (anchor, rect);
+    // Not in the round corner.
+    let along = (ax + aw / 2.0 - x).clamp(24.0_f64.min(w / 2.0), (w - 24.0).max(w / 2.0));
+    (along.round(), ay + ah / 2.0 > y + h / 2.0)
+}
+
 /// Where a menu bar popover hangs when there is no icon to hang from (opened by its key with the icon hidden or absent): the
 /// corner of `work_area` where `os` keeps its icons. A point, for [`popover_rect`] to clamp inside the screen.
 pub fn corner_anchor(work_area: MonitorRect, os: mini_host::os::Os) -> (f64, f64, f64, f64) {
@@ -721,6 +735,15 @@ pub fn kept_rect(at: (f64, f64), (w, h): (f64, f64), work_areas: &[MonitorRect])
 mod tests {
     use super::*;
 
+    /// Windows: the icon is in the taskbar at the bottom of a 1920 x 1080 screen, and what is left above it is 1032 high.
+    #[test]
+    fn the_popover_stays_above_a_taskbar_at_the_bottom() {
+        let icon = (1700.0, 1040.0, 24.0, 40.0);
+        let (x, y, w, h) = popover_rect(icon, (0.0, 0.0, 1920.0, 1032.0), 360.0, 480.0);
+        assert!(y + h <= 1032.0, "it would cover the icon that was pressed: {y} + {h}");
+        assert!(x + w <= 1920.0 && x > 1400.0, "near the icon: {x}");
+    }
+
     #[test]
     fn a_kept_window_comes_back_where_it_was_left_while_that_screen_is_there() {
         let screens: [MonitorRect; 2] = [(0.0, 25.0, 1440.0, 875.0), (1440.0, 0.0, 1920.0, 1080.0)];
@@ -729,6 +752,17 @@ mod tests {
         assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens), Some((2000.0, 692.0, 360.0, 380.0)), "on the second screen");
         assert_eq!(kept_rect((2000.0, 700.0), (360.0, 380.0), &screens[..1]), None, "that screen was unplugged");
         assert_eq!(kept_rect((-300.0, 100.0), (360.0, 380.0), &screens), None);
+    }
+
+    #[test]
+    fn the_popover_comes_out_of_its_icon_whichever_edge_that_is_on() {
+        let mac: MonitorRect = (0.0, 25.0, 1440.0, 875.0);
+        let icon = (900.0, 0.0, 24.0, 24.0);
+        assert_eq!(popover_origin(icon, popover_rect(icon, mac, 360.0, 380.0)), (180.0, false), "in the middle of the upper edge");
+        let last = (1410.0, 0.0, 24.0, 24.0);
+        assert_eq!(popover_origin(last, popover_rect(last, mac, 360.0, 380.0)), (336.0, false), "at the edge of the screen, clear of the corner");
+        let taskbar = (1300.0, 1045.0, 24.0, 24.0);
+        assert_eq!(popover_origin(taskbar, popover_rect(taskbar, (0.0, 0.0, 1920.0, 1040.0), 360.0, 380.0)), (180.0, true), "out of the taskbar");
     }
 
     #[test]
@@ -745,8 +779,8 @@ mod tests {
     fn the_ground_round_trips_and_only_plain_hex_is_taken() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Ground::load(dir.path()), None);
-        Ground { rgb: [235, 235, 234], dark: false }.save_with(dir.path(), &Saver::inline());
-        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false }));
+        Ground { rgb: [235, 235, 234], dark: false, edge: None }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false, edge: None }));
         assert_eq!(Ground::parse_hex("#131314"), Some([19, 19, 20]));
         for bad in ["131314", "#13131", "#13131g", "rgb(1,2,3)", "#1313141"] {
             assert_eq!(Ground::parse_hex(bad), None, "{bad}");
@@ -1042,7 +1076,7 @@ mod tests {
     fn the_strip_has_its_own_minimum_and_the_full_stage_comes_back() {
         assert_eq!(strip_width(Some(300.0), MIN_WIDTH), 300.0);
         assert_eq!(strip_width(None, MIN_WIDTH), STRIP_DEFAULT_WIDTH);
-        assert_eq!(strip_width(Some(50.0), MIN_WIDTH), STRIP_MIN_WIDTH, "the strip minimum is 200, not 960");
+        assert_eq!(strip_width(Some(50.0), MIN_WIDTH), STRIP_MIN_WIDTH, "the strip minimum is 200, not the full stage's");
         assert_eq!(strip_width(Some(5000.0), MIN_WIDTH), MIN_WIDTH, "wider than the full-stage minimum is no strip");
         assert_eq!(strip_width(Some(f64::NAN), MIN_WIDTH), STRIP_DEFAULT_WIDTH);
         assert_eq!(strip_width(Some(600.0), POP_MIN_WIDTH), POP_MIN_WIDTH);
@@ -1052,7 +1086,7 @@ mod tests {
         assert_eq!(full_stage_width(None, 1200.0, MIN_WIDTH, None), 1200.0, "already full: unchanged");
         assert_eq!(full_stage_width(Some(700.0), 300.0, MIN_WIDTH, None), MIN_WIDTH);
         assert_eq!(full_stage_width(Some(3000.0), 300.0, MIN_WIDTH, Some(1920.0)), 1920.0, "the screen got smaller");
-        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(800.0)), 800.0, "a screen narrower than the minimum");
+        assert_eq!(full_stage_width(Some(1400.0), 300.0, MIN_WIDTH, Some(700.0)), 700.0, "a screen narrower than the minimum");
         assert_eq!(full_stage_width(Some(f64::NAN), f64::NAN, MIN_WIDTH, None), MIN_WIDTH);
     }
 

@@ -7,7 +7,7 @@ import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
-import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
 import { TEAM_PLAN_TEXT, tablesOf } from "./records";
 import { toolsOf } from "./tools";
 
@@ -128,10 +128,10 @@ WHAT MINI GIVES THE APP (nothing else exists for it)
 - One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
 ${platformPromptLines().join("\n")}
 ${TEAM_PLAN_TEXT}
-- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
+- Not there: accounts, sign-in, roles or records only some people may see, APIs that need a key, camera and microphone, running programs, work while the app is closed other than reminders and scheduled jobs.
 
 TOKEN BUDGET
-The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 250 words; anything longer is cut from the end.
+The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${EDIT_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 250 words; anything longer is cut from the end.
 
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). CHANGE, DOES and DONE WHEN are shown to the person, so write them in everyday words with no key names or code.
 CHANGE: <what is added or changed, one sentence>
@@ -191,7 +191,7 @@ RULES
 - Fix only what a statement needs. Do not restyle, rename, reorder or add anything that is not asked for.
 - SEARCH text must match the file character for character and be unique in it; keep each block small; use several blocks. Do not rewrite the whole file. Do not write a header.
 - Keep the app's rules: everything inline, no external requests, records through mini.table() as the page declares them and settings under "app:" keys, events attached in the script, every function called, colours only through the CSS variables, no emoji and no alert(), the file no larger than the change needs.
-- This whole prompt is kept inside a ${BUILD_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
+- This whole prompt is kept inside a ${EDIT_PROMPT_TOKEN_BUDGET}-token budget, and your reply must be short: at most a few small edit blocks.`;
 
 export function reviewSystemPrompt(): string {
   return REVIEW_SYSTEM_PROMPT;
@@ -204,7 +204,7 @@ export function reviewSystemPrompt(): string {
 export function reviewMessages(statements: readonly string[], html: string): PromptMessage[] | null {
   if (statements.length === 0) return null;
   const user = `These must be true of the app:\n${statements.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nThe app's file:\n${html}\n\nReply with ${REVIEW_OK}, or with edit blocks that fix what is missing.`;
-  if (estimateTokens(REVIEW_SYSTEM_PROMPT) + estimateTokens(user) > BUILD_PROMPT_TOKEN_BUDGET) return null;
+  if (estimateTokens(REVIEW_SYSTEM_PROMPT) + estimateTokens(user) > EDIT_PROMPT_TOKEN_BUDGET) return null;
   return [
     { role: "system", content: REVIEW_SYSTEM_PROMPT },
     { role: "user", content: user },

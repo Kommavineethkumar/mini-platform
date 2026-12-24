@@ -179,7 +179,7 @@ describe("the Agents list", () => {
     expect(all(".ag-agent-acts button").filter((b) => b.getAttribute("aria-label")?.startsWith("Stop")).map((b) => b.getAttribute("aria-label"))).toEqual(["Stop Researcher"]);
     await click(byLabel("Stop Researcher"));
     expect(stop).toHaveBeenCalledWith("sub_res");
-    await click(byLabel("Open trace of Relay"));
+    await click(byLabel("See steps of Relay"));
     expect(opened.at(-1)).toEqual({ view: "run", params: { runId: "sub_bot" }, slot: "pane" });
   });
 
@@ -259,7 +259,7 @@ describe("the Agents list", () => {
       expect(steps().textContent).not.toContain("Loading its steps");
       const retry = must(all("button", steps()).find(b => b.textContent === "Retry steps"));
       const heading = the(".cap", steps());
-      const elsewhere = must(byLabel("Open trace of Researcher", the(".ag-agent-detail")));
+      const elsewhere = must(byLabel("See steps of Researcher", the(".ag-agent-detail")));
       const usingKeyboard = issue === "read failed";
       (usingKeyboard ? retry : elsewhere).focus();
       const previouslyRead = read.mock.calls.map(([id]) => id);
@@ -603,7 +603,7 @@ describe("the transcript cards", () => {
     expect(the(".sub-name", card).textContent).toBe("Researcher");
     expect(card.hasAttribute("data-going")).toBe(true);
     // In the order they are drawn (no CSS `order`), so Tab meets them left to right and View, at the line's end, last.
-    expect(text(".sub-acts button", card)).toEqual(["Cancel sub-agent", "Open trace", "View"]);
+    expect(text(".sub-acts button", card)).toEqual(["Cancel sub-agent", "See steps", "View"]);
     expect(the(".sub-acts", card).lastElementChild?.textContent).toBe("View");
     await click(byLabel("View Researcher in the agents list", card));
     expect(seen).toEqual([["r1", "st_res"]]);
@@ -613,7 +613,7 @@ describe("the transcript cards", () => {
     const { c, steps } = await setup();
     await act(() => render(<SubagentCard step={nth(steps, 0)} c={c} />, root));
     expect(text(".sub-card button")).not.toContain("View");
-    expect(text(".sub-card button")).toContain("Open trace");
+    expect(text(".sub-card button")).toContain("See steps");
   });
 
   it("a fan-out child shows a face and a readable name, and View leads to that child", async () => {
@@ -638,8 +638,8 @@ describe("the transcript cards", () => {
     // The bot is working on this piece, whatever its own chat is doing: the shared dot says so.
     expect(nth(kids, 1).querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("working");
     expect(the(".fan-card").textContent).not.toContain("bot:");
-    // Open trace then View, as drawn: View ends the line and is the last tab stop of the child.
-    expect(kids.map((k) => text(".fan-acts button", k))).toEqual([["Open trace", "View"], ["Open trace", "View"]]);
+    // See steps then View, as drawn: View ends the line and is the last tab stop of the child.
+    expect(kids.map((k) => text(".fan-acts button", k))).toEqual([["See steps", "View"], ["See steps", "View"]]);
     await click(byLabel("View Relay in the agents list", nth(kids, 1)));
     expect(seen).toEqual([["r2", "fan:k2"]]);
   });

@@ -3,15 +3,15 @@
    outside the kit: each sets the kit's four agent tokens, light and dark. */
 
 /* ---- accent */
-:root[data-ag-accent="shell"] { --agent: var(--accent); --agent-ink: var(--accent); }
-:root[data-ag-accent="blue"] { --agent: #1f5fd1; --agent-ink: #1a4fb0; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root.dark[data-ag-accent="blue"] { --agent: #7aa7ff; --agent-ink: #9dbdff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root[data-ag-accent="green"] { --agent: #1f8a4c; --agent-ink: #17663a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root.dark[data-ag-accent="green"] { --agent: #4cc27d; --agent-ink: #7fd9a3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root[data-ag-accent="violet"] { --agent: #7a4fd6; --agent-ink: #5f38b3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root.dark[data-ag-accent="violet"] { --agent: #a98bff; --agent-ink: #c2adff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root[data-ag-accent="rose"] { --agent: #d1325f; --agent-ink: #a8254a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
-:root.dark[data-ag-accent="rose"] { --agent: #ff7096; --agent-ink: #ff9ab4; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="shell"], .ag-look-dot[data-accent="shell"] { --agent: var(--accent); --agent-ink: var(--accent); }
+:root[data-ag-accent="blue"], .ag-look-dot[data-accent="blue"] { --agent: #1f5fd1; --agent-ink: #1a4fb0; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="blue"], .dark .ag-look-dot[data-accent="blue"] { --agent: #7aa7ff; --agent-ink: #9dbdff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="green"], .ag-look-dot[data-accent="green"] { --agent: #1f8a4c; --agent-ink: #17663a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="green"], .dark .ag-look-dot[data-accent="green"] { --agent: #4cc27d; --agent-ink: #7fd9a3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="violet"], .ag-look-dot[data-accent="violet"] { --agent: #7a4fd6; --agent-ink: #5f38b3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="violet"], .dark .ag-look-dot[data-accent="violet"] { --agent: #a98bff; --agent-ink: #c2adff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="rose"], .ag-look-dot[data-accent="rose"] { --agent: #d1325f; --agent-ink: #a8254a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="rose"], .dark .ag-look-dot[data-accent="rose"] { --agent: #ff7096; --agent-ink: #ff9ab4; } /* style-ok: the accent presets are the one place colours are named (see the header) */
 :root[data-ag-accent]:not([data-ag-accent="agent"]) {
   --agent-wash: color-mix(in srgb, var(--agent) 11%, transparent);
   --agent-line: color-mix(in srgb, var(--agent) 38%, transparent);
@@ -25,9 +25,9 @@
 :root[data-ag-density="roomy"] .msg-agent { line-height: 1.65; }
 
 /* ---- conversation width */
-:root[data-ag-width="narrow"] .ag-main .ag-thread, :root[data-ag-width="narrow"] .ag-main .composer-inner { max-width: 620px; }
-:root[data-ag-width="wide"] .ag-main .ag-thread, :root[data-ag-width="wide"] .ag-main .composer-inner { max-width: 940px; }
-:root[data-ag-width="full"] .ag-main .ag-thread, :root[data-ag-width="full"] .ag-main .composer-inner { max-width: none; }
+:root[data-ag-width="narrow"] .ag-main .ag-thread, :root[data-ag-width="narrow"] .ag-main :is(.composer-inner, .ag-strip, .ag-sched) { max-width: 620px; }
+:root[data-ag-width="wide"] .ag-main .ag-thread, :root[data-ag-width="wide"] .ag-main :is(.composer-inner, .ag-strip, .ag-sched) { max-width: 940px; }
+:root[data-ag-width="full"] .ag-main .ag-thread, :root[data-ag-width="full"] .ag-main :is(.composer-inner, .ag-strip, .ag-sched) { max-width: none; }
 
 /* ---- messages: flat puts a person's words on the left, under a rule in the agent's colour. The message sits in a
    row with its hover actions, and the row is what the thread places: it moves left, actions after the words. */
@@ -73,11 +73,16 @@
 .ag-look-seg button, .ag-look-reset { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .ag-look-seg button:hover, .ag-look-reset:hover:not(:disabled) { background: var(--hover); }
 .ag-look-seg button[aria-pressed="true"] { border-color: var(--agent-ink); background: var(--agent-wash); color: var(--agent-ink); }
-.ag-look-seg button:focus-visible, .ag-look-reset:focus-visible { outline: 2px solid var(--agent-ink); outline-offset: 1px; }
+.ag-look-seg button:focus-visible, .ag-look-reset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ag-look-reset:disabled { opacity: 0.5; cursor: default; }
 .ag-look-acts { display: inline-flex; gap: var(--sp-15); flex: none; }
-.ag-look-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+.ag-look-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+.ag-look-foot > :first-child { flex: 1 1 100%; }
 .ag-look-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; } /* style-ok: a 50% radius makes the status dot round */
+/* Each dot shows its own accent (the presets above), not the ink of its label. "Agent" is the kit's own colour, named here so its dot keeps it while another accent is on. */
+.ag-look-dot[data-accent] { background: var(--agent); }
+.ag-look-dot[data-accent="agent"] { background: #db660f; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+.dark .ag-look-dot[data-accent="agent"] { background: #ff7a45; } /* style-ok: the accent presets are the one place colours are named (see the header) */
 @media (pointer: coarse) { .ag-resizer::after { left: -8px; width: 17px; } .ag-look-seg button, .ag-look-reset { min-height: 36px; } }
 
 /* ---- side chat: a question about the chat that is not added to it (SideChat.tsx). The Appearance panel's shell. */
@@ -88,7 +93,8 @@
 .ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
 .ag-aside-held { font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
-.ag-aside-form textarea { flex: 1; min-width: 0; resize: vertical; }
+/* Two lines tall (the kit's field is one), so the words sit inside it; it has no grip, which covered them. */
+.ag-aside-form textarea { flex: 1; min-width: 0; height: 52px; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
 
 /* ---- inspector Files tab: the workspace as folders and files (FilesTree.tsx) */
 .ag-tree-tools { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2) 0; font-size: var(--fs-meta); }
@@ -96,7 +102,7 @@
 .ag-tree { display: flex; flex-direction: column; padding: var(--sp-15) 0; font-size: var(--fs-sm); }
 .ag-tree-row { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 26px; padding: 0 var(--sp-2); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .ag-tree-row:hover { background: var(--hover); }
-.ag-tree-row:focus-visible { outline: 2px solid var(--agent-ink); outline-offset: -2px; }
+.ag-tree-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ag-tree-file { padding-left: calc(var(--sp-2) + 12px + var(--sp-1)); } /* style-ok: indent past the chevron and icon */
 .ag-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-tree-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }

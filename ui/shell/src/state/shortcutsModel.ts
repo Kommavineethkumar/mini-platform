@@ -7,6 +7,7 @@
 // Mac, and `Hyper` is ⌃⌥⇧⌘ held together, treated as one modifier. The key is read from the physical key
 // (`KeyboardEvent.code`), so Shift and the keyboard layout do not change which chord a press is.
 
+import { launcherRowOk } from "@mini/types/launcherSettings";
 import type { RunChord } from "@mini/types/shellKeys";
 
 export type Os = "mac" | "windows" | "linux";
@@ -238,6 +239,8 @@ export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
+/** The launcher on the list of every open view (frame/palette/openNow.ts). */
+export const GO_TO_OPEN = "openapps.goto";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -269,6 +272,7 @@ export const HYPER_DEFAULTS: Readonly<Record<string, string>> = {
   "quickStyle.toggle": "Hyper+G",
   openInbox: "Hyper+I",
   "rooms.next": "Hyper+R",
+  [GO_TO_OPEN]: "Hyper+E",
   openShortcuts: "Hyper+/",
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), `Hyper+${i + 1}`])),
 };
@@ -283,6 +287,9 @@ export const SHORTCUTS_KEY = "shortcuts";
 export const EMPTY_PREFS: ShortcutPrefs = { overrides: {}, capsHyper: false };
 const MAX_OVERRIDES = 400;
 
+/** A name a key may be bound to: a command, `open:<appId>`, or `row:<launcher row id>` with an id the launcher itself takes. */
+export const bindable = (cmd: string): boolean => (cmd.startsWith("row:") ? launcherRowOk(cmd.slice(4)) : /^[\w.:/-]{1,120}$/.test(cmd));
+
 /** Read the saved value defensively: unknown slots, malformed chords and odd names are dropped. */
 export function parsePrefs(v: unknown): ShortcutPrefs {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { ...EMPTY_PREFS, overrides: {} };
@@ -290,7 +297,7 @@ export function parsePrefs(v: unknown): ShortcutPrefs {
   const overrides: Overrides = {};
   const raw = o.bindings && typeof o.bindings === "object" && !Array.isArray(o.bindings) ? (o.bindings as Record<string, unknown>) : {};
   for (const [cmd, val] of Object.entries(raw).slice(0, MAX_OVERRIDES)) {
-    if (!/^[\w.:/-]{1,120}$/.test(cmd) || !val || typeof val !== "object" || Array.isArray(val)) continue;
+    if (!bindable(cmd) || !val || typeof val !== "object" || Array.isArray(val)) continue;
     const slots = val as Record<string, unknown>;
     const out: { key?: string | null; hyper?: string | null } = {};
     for (const slot of ["key", "hyper"] as const) {
@@ -435,7 +442,7 @@ const ARRANGE_SPARE: readonly string[] = ["Ctrl+Alt+ArrowUp", "Ctrl+Alt+ArrowDow
 export function reservedChords(os: Os): Reserved[] {
   const r = (chord: string, owner: string, note: string): Reserved => ({ chord: canonical(chord, os) ?? chord, owner, note });
   const text = ["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", ...(os === "mac" ? [] : ["Mod+Y"])].map((c) => r(c, TEXT, "Every text field uses it."));
-  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
+  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Shift+B", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
     .map((c) => r(c, BROWSER, "Mini does not change another app's keys."));
   const arrange = [...ARRANGE_CHORDS.map((c) => c.chord), ...ARRANGE_SPARE].map((c) => r(c, ARRANGE, "Ctrl and Alt with a key moves panes."));
   const workspace = ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"].map((c) => r(c, "workspace switching", "It switches workspaces outside text fields."));
@@ -443,7 +450,7 @@ export function reservedChords(os: Os): Reserved[] {
     ? [["Mod+Q", "Quit"], ["Mod+H", "Hide"], ["Mod+Alt+H", "Hide others"], ["Mod+M", "Minimize"], ["Mod+Tab", "Switch apps"], ["Mod+Space", "Spotlight"], ["Mod+`", "Switch windows"], ["Mod+Shift+3", "Screenshot"], ["Mod+Shift+4", "Screenshot"], ["Mod+Shift+5", "Screenshot"], ["Ctrl+Mod+Q", "Lock screen"], ["Ctrl+Space", "Input source"], ["Ctrl+Mod+Space", "Emoji and symbols"], ["Mod+Alt+Escape", "Force quit"], ["Ctrl+ArrowLeft", "Mission Control"], ["Ctrl+ArrowRight", "Mission Control"], ["Ctrl+ArrowUp", "Mission Control"], ["Ctrl+ArrowDown", "App windows"]]
     : os === "windows"
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
-      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
+      : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Alt+Shift+Tab", "Switch windows"], ["Alt+`", "Switch windows of one app"], ["Alt+F1", "App menu"], ["Alt+F2", "Run a command"], ["Alt+F3", "Window menu"], ["Alt+F7", "Move window"], ["Alt+F8", "Resize window"], ["Alt+Space", "Window menu or search"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
   return [...sys.map(([c, what]) => r(c!, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
 }
@@ -465,14 +472,13 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   if (!c || !parsed) return { kind: "invalid", reason: "That key cannot start an action." };
   const mods = new Set(parsed.mods);
   const fkey = /^F\d+$/.test(parsed.key);
-  const alt = o.os === "mac" ? "⌥" : "Alt";
   const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
   if (slot === "hyper" && !mods.has("Hyper")) return { kind: "invalid", reason: "A Hyper chord needs Hyper." };
   if (!fkey && (mods.size === 0 || (mods.size === 1 && mods.has("Shift")))) return { kind: "invalid", reason: `Add ${main} or Hyper, so typing never sets it off.` };
-  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: `${alt} on its own types characters, and holding it is kept for Copy as call. Add ${main} or Hyper.` };
+  if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${o.os === "mac" ? "⌥ on its own types characters, and holding it is kept for Copy as call" : "Alt with a key opens menus"}. Add ${main} or Hyper.` };
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
   if (bindingOf(overrides, cmd, slot, o) === c) return { kind: "same", chord: c };
-  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: "The system keeps the Windows and Super key chords." } : undefined);
+  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: o.os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." } : undefined);
   if (res) return { kind: "reserved", ...res };
   const other = bindings(overrides, o).find((b) => b.chord === c && !(b.cmd === cmd && b.slot === slot));
   if (other) return { kind: "taken", chord: c, by: { cmd: other.cmd, slot: other.slot } };
@@ -482,7 +488,7 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
 // ---------------------------------------------------------------- the action catalog, by app
 
 export interface CatalogEntry {
-  /** The command it runs (`runCommand` name), or `open:<appId>` to open an app. */
+  /** The command it runs (`runCommand` name), `open:<appId>` to open an app, or `row:<id>` to press a row of the launcher. */
   cmd: string;
   title: string;
   sub?: string;
@@ -507,6 +513,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: "focusMode", title: "Focus mode", sub: "Hide the sidebar to give panes the room", keywords: ["focus", "zen"] },

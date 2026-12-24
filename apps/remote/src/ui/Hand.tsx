@@ -107,14 +107,14 @@ export function Hand({ send, digest, online, device, onUnpair, haptic, now = Dat
   const last = digest?.last && digest.last.pad === pad && digest.last.seq === clickSeq ? digest.last : null;
   return (
     <section class="rh" aria-label="Hand">
-      <p class="sl-note rh-state">{!online ? "Offline" : paused ? "Paused" : `${label} · cursor on the Mac`}</p>
+      <p class="sl-note rh-state">{!online ? "Offline" : paused ? "Paused" : `${label} · cursor on your computer`}</p>
       {paused && <p class="sl-note" role="status">{paused}</p>}
       <div
         class={`rh-pad${usable ? "" : " off"}`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the trackpad is a keyboard widget of its own (arrows move, Enter clicks), so it must take focus
         tabIndex={0}
         role="application"
-        aria-label="Trackpad for the Mac. Arrow keys move your phone cursor, Shift moves further, Enter or Space clicks."
+        aria-label="Trackpad for your computer. Arrow keys move your phone cursor, Shift moves further, Enter or Space clicks."
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space"
         aria-disabled={usable ? undefined : "true"}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { touch.current = null; }}
@@ -124,7 +124,7 @@ export function Hand({ send, digest, online, device, onUnpair, haptic, now = Dat
         <span class="rh-dot" aria-hidden="true" style={{ left: `${(pos.x * 100).toFixed(1)}%`, top: `${(pos.y * 100).toFixed(1)}%` }} />
       </div>
       <p class={`rh-last${last ? ` st-${last.state}` : ""}`} role="status" aria-live="polite">{last ? lastLine(last) : ""}</p>
-      <p class="sl-note">A pointer, not a key: it can say no to the Agent, but Allow, send, pay and delete need your hand on the Mac.</p>
+      <p class="sl-note">A pointer, not a key: it can say no to the Agent, but Allow, send, pay and delete need your hand on your computer.</p>
       {onUnpair && <button type="button" class="tb-btn danger" onClick={unpair}><Icon name="logout" size={14} />Unpair this phone</button>}
     </section>
   );

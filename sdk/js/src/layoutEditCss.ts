@@ -66,7 +66,7 @@ export function editCss(o: Overrides): string {
 export const OVERLAY_CSS = `
 :host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483646!important;pointer-events:none!important;display:block!important;contain:strict!important;
   --ed:rgb(${ED});--ed-badge:#1d63d8;--on-ed:#fff;--ground:#fff;--raised:#fff;--ed-wash:rgba(${ED},.06);--ed-fill:rgba(${ED},.09);--ed-hatch:rgba(${ED},.34);
-  font:500 11px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color-scheme:light}
+  font:500 11px/1.2 -webkit-system-font,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color-scheme:light}
 @media (prefers-color-scheme:dark){:host{--ed:#60a5fa;--ed-badge:#2f6fe4;--ground:#0c0c0e;--raised:#1c1c20;--ed-wash:rgba(96,165,250,.08);--ed-fill:rgba(96,165,250,.12);--ed-hatch:rgba(96,165,250,.42)}}
 *{box-sizing:border-box}
 canvas{position:absolute;left:0;top:0;pointer-events:none}
@@ -93,7 +93,7 @@ canvas{position:absolute;left:0;top:0;pointer-events:none}
   font:600 10px/16px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;white-space:nowrap;pointer-events:none;box-shadow:0 0 0 1.5px var(--ground),0 1px 3px rgba(0,0,0,.18);font-variant-numeric:tabular-nums;z-index:2}
 .layer>.badge{transform:translate(-50%,0)}
 .badge.lg{height:18px;line-height:18px;padding:0 7px;font-size:10.5px}
-.tag{height:18px;padding:0 4px 0 4px;border-radius:5px;background:var(--ed-badge);color:var(--on-ed);font:600 10.5px/18px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;white-space:nowrap;
+.tag{height:18px;padding:0 4px 0 4px;border-radius:5px;background:var(--ed-badge);color:var(--on-ed);font:600 10.5px/18px -webkit-system-font,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;white-space:nowrap;
   display:flex;align-items:center;gap:3px;pointer-events:auto;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .tag .grab,.tag .hide{width:14px;height:14px;display:grid;place-items:center;border-radius:3px;opacity:.85}
 .tag .grab{cursor:grab}
@@ -110,9 +110,9 @@ canvas{position:absolute;left:0;top:0;pointer-events:none}
 .ins.x::before{left:-4px;top:-3px}.ins.x::after{right:-4px;top:-3px}
 .ins.y::before{top:-4px;left:-3px}.ins.y::after{bottom:-4px;left:-3px}
 .ghostrow{opacity:.9;outline:1.5px solid var(--ed);background:color-mix(in srgb,var(--ed) 10%,transparent);border-radius:7px;box-shadow:0 12px 30px -10px rgba(0,0,0,.35)}
-.restore{pointer-events:auto;display:flex;align-items:center;gap:6px;height:20px;padding:0 3px 0 6px;border-radius:6px;font:500 11px/20px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--ed);
+.restore{pointer-events:auto;display:flex;align-items:center;gap:6px;height:20px;padding:0 3px 0 6px;border-radius:6px;font:500 11px/20px -webkit-system-font,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--ed);
   background:var(--raised);box-shadow:0 0 0 1px color-mix(in srgb,var(--ed) 35%,transparent);transform:translateY(-50%);white-space:nowrap}
-.restore button{all:unset;height:16px;padding:0 6px;border-radius:4px;background:var(--ed-badge);color:var(--on-ed);font:600 10.5px/16px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;cursor:pointer}
+.restore button{all:unset;height:16px;padding:0 6px;border-radius:4px;background:var(--ed-badge);color:var(--on-ed);font:600 10.5px/16px -webkit-system-font,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;cursor:pointer}
 `;
 
 /** One stylesheet the runtime owns. */

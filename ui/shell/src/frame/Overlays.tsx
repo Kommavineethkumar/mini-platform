@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
+import { pathExample, typedPath } from "../state/typedPath";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
@@ -24,12 +25,14 @@ import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
+import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
-import { watchLapsedRequests } from "../state/requestLapsed";
+import { DONT_ALLOW } from "../pages/requests/logic";
+import { agentAskerName, watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -38,11 +41,14 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
+import { validateWorkspace } from "../pages/settings/workspacesLogic";
+import { current as environment } from "../state/environments";
 import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord } from "../state/shortcutsModel";
+import { SaidWhenSettled } from "../pages/common/said";
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
@@ -160,9 +166,10 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
-      const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+      // The line under the title does not repeat a name the title starts with ("Claude Code wants to connect to Mini").
+      const sub = seen.reduced ? seen.sub : `${seen.text.startsWith(`${actorName(r.actor)} `) ? "" : `${actorName(r.actor)} · `}${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
+        ? [{ label: DONT_ALLOW, run: () => decide("deny") }, { label: "Allow once", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       // It never runs past the request's own expiry, and is not offered when the request expires too soon for one.
@@ -287,6 +294,8 @@ export function Toasts() {
     const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(tall, toWindowRect(f.getBoundingClientRect())));
     return over ? occlude("toast") : undefined;
   }, [n]);
+  // They rest above an app's message box, never on it (state/keepClear.ts).
+  useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
     <div ref={ref} class="toasts">
       <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
@@ -361,7 +370,7 @@ function useRegistry(): Registry {
 const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
 
 /** A key drawn the platform's way. */
-const keyCap = (chord: string): ComponentChildren => <Kbd>{formatChord(chord, shortcutOs)}</Kbd>;
+const keyCap = (chord: string): ComponentChildren => <span role="img" aria-label={spokenChord(chord, shortcutOs)}><Kbd>{formatChord(chord, shortcutOs)}</Kbd></span>;
 function rowKeys(r: SheetRow): ComponentChildren {
   if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
   if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
@@ -377,6 +386,8 @@ function jumpExists(cmd: string): boolean {
   return n === null || n <= orderedWorkspaces(contexts.value).length;
 }
 
+const found = (n: number) => `${n} ${n === 1 ? "action matches" : "actions match"}`;
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const reg = useRegistry();
@@ -391,15 +402,17 @@ export function ShortcutsSheet() {
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
-      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
+      {groups.length === 0 && <p class="muted" role="status" style={{ margin: 0 }}>No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap((r) => [<span key={`${g}${r.name}`}>{r.name}</span>, <span key={`${g}${r.name}k`} class="k">{rowKeys(r)}</span>]),
+          // A list of pairs, so each action is read with its keys and the list with its length; the grid still places the cells.
+          <dl key={`${g}-rows`} class="sc-pairs">{rows.flatMap((r) => [<dt key={r.name}>{r.name}</dt>, <dd key={`${r.name}k`} class="k">{rowKeys(r)}</dd>])}</dl>,
           ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
             ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>
+      <SaidWhenSettled text={query.trim() && groups.length ? found(groups.reduce((n, [, rows]) => n + rows.length, 0)) : ""} />
     </Dialog>
   );
 }
@@ -409,7 +422,7 @@ const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
     case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return `Agent (${appById.value.get(a.appId)?.manifest.name ?? a.appId})`;
+    case "agent": return agentAskerName(appById.value.get(a.appId)?.manifest.name ?? a.appId);
     case "external": return a.name;
     default: return "Mini";
   }
@@ -648,7 +661,7 @@ export function MoveDialog({ id }: { id: string }) {
   const item = findItem(layout.value, id);
   const close = () => { moveDialogFor.value = null; };
   const targets: { id: string; name: string; sub: string }[] = [];
-  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Local" });
+  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Personal" });
   for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) targets.push({ id: w.id, name: w.name, sub: o.name });
   const here = t?.active?.workspace;
   return (
@@ -667,18 +680,23 @@ export function NewWorkspaceDialog() {
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errs, setErrs] = useState<ReturnType<typeof validateWorkspace>>({});
+  const at = environment.value;
   const close = () => { newWorkspaceOpen.value = false; };
   const go = async () => {
-    if (!name.trim()) { setErr("Give the workspace a name."); return; }
-    setBusy(true); setErr("");
+    // The same rules as Settings › Workspaces, said beside the field they are about.
+    const e = validateWorkspace({ name, folder }, contexts.value?.local.map((w) => w.name));
+    setErrs(e); setErr("");
+    if (Object.keys(e).length) return;
+    setBusy(true);
     try { await createWorkspace(name.trim(), folder.trim() || undefined); close(); }
     catch (e) { setErr(explain(e)); setBusy(false); }
   };
   return (
-    <Dialog title="New local workspace" sub="Local workspaces stay on this Mac." width={440} onClose={close}
+    <Dialog title="New personal workspace" sub={at.kind === "remote" ? `Only you use it. It stays on ${at.name.trim() || "the remote computer"}.` : "Only you use it. It stays on this computer."} width={440} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
-      <Field label="Name" value={name} onInput={setName} placeholder="Mini planning" autoFocus onEnter={go} />
-      <Field label="Folder (optional)" value={folder} onInput={setFolder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />
+      <Field label="Name" value={name} onInput={setName} error={errs.name} placeholder="Mini planning" autoFocus onEnter={go} />
+      <Field label="Folder (optional)" value={folder} onInput={(v) => setFolder(typedPath(v))} error={errs.folder} placeholder={pathExample("~/projects/mini")} mono hint="Apps that work with files start here." onEnter={go} />
       <ErrorNote error={err} />
     </Dialog>
   );

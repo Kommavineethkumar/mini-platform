@@ -113,14 +113,14 @@ const ONLY_NO = /^(?:(?:don['’]t|do not|never) (?:allow|connect)(?: this| it)?
 
 /** A name cut for a sentence ("Allow once needs your hand on the Mac."). */
 const shortName = (name: string) => (name.length > 32 ? `${name.slice(0, 31).trimEnd()}…` : name);
-const needs = (t: HandTarget, fallback: string) => `${t.name ? `“${shortName(t.name)}”` : fallback} needs your hand on the Mac.`;
+const needs = (t: HandTarget, fallback: string) => `${t.name ? `“${shortName(t.name)}”` : fallback} needs your hand on your computer.`;
 
 /** Whether a name says no and nothing else (Don't allow, Deny, Cancel). */
 export const saysOnlyNo = (name: string): boolean => ONLY_NO.test(handWords(name).replace(/[.!]+$/, ""));
 
 /** Whether the remote hand may press this target, and what the press does. Pure: the shell and the SDK both call it. */
 export function handVerdict(t: HandTarget): HandVerdict {
-  if (t.nested) return { ok: false, why: "nested", say: "Pages inside a pane need your hand on the Mac." };
+  if (t.nested) return { ok: false, why: "nested", say: "Pages inside a pane need your hand on your computer." };
   // A control that only says no (Don't allow, Deny, Cancel), or an approval card's own Don't allow, may be pressed anywhere.
   const denies = t.interactive && (t.decision === "deny" || saysOnlyNo(t.name));
   // Inside an approval card nothing but its no is pressed, not even its text (a card's own handlers are its business).
@@ -139,10 +139,10 @@ export function handVerdict(t: HandTarget): HandVerdict {
   if (t.disabled) return { ok: true, act: "none" };
   if (t.decision === "deny") return { ok: true, act: "click" };
   if (t.danger) return { ok: false, why: "danger", say: needs(t, "That control") };
-  if (t.file) return { ok: false, why: "file", say: "Choosing a file needs your hand on the Mac." };
-  if (t.choice) return { ok: false, why: "choice", say: `Changing ${t.name ? `“${shortName(t.name)}”` : "a setting"} needs your hand on the Mac.` };
+  if (t.file) return { ok: false, why: "file", say: "Choosing a file needs your hand on your computer." };
+  if (t.choice) return { ok: false, why: "choice", say: `Changing ${t.name ? `“${shortName(t.name)}”` : "a setting"} needs your hand on your computer.` };
   if (t.submit) return { ok: false, why: "submit", say: needs(t, "Submitting a form") };
-  if (t.away) return { ok: false, why: "away", say: "That link opens outside Mini, so it needs your hand on the Mac." };
+  if (t.away) return { ok: false, why: "away", say: "That link opens outside Mini, so it needs your hand on your computer." };
   if (!denies && RISKY.test(t.name)) return { ok: false, why: "words", say: needs(t, "That control") };
   return { ok: true, act: t.editable ? "caret" : "click" };
 }

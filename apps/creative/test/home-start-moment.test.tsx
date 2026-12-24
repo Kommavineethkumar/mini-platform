@@ -49,7 +49,7 @@ it("keeps every hint in one line and shows the chosen one; the title suggests th
 
 it("fades the hint with opacity only, and not at all under either reduced-motion switch", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  expect(css).toContain(".creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--dur-base) var(--ease); }");
+  expect(css).toContain(".creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; text-wrap: pretty; transition: opacity var(--dur-base) var(--ease); }");
   const media = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(media).toMatch(/\.creative-app \.kind-pick-hint > span \{ transition: none; \}/);
   expect(css).toMatch(/:root\[data-motion="reduced"\] \.creative-app \.kind-pick-hint > span \{ transition: none; \}/);

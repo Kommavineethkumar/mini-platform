@@ -67,11 +67,11 @@ export function Diagnostics(props: PageProps) {
       </SettingGroup>}
       <SettingGroup id="services-link" title="Services and background tasks">
         <Setting id="open-running" title="Background tasks" sub="What runs in the background and what it costs." help="When it last ran and runs next. Pause or turn off any of it there."
-          control={<Button icon="refresh" onClick={() => props.navigate("settings", { section: "running" })}>Open Background tasks</Button>} />
+          control={<Button onClick={() => props.navigate("settings", { section: "running" })}>Open Background tasks</Button>} />
       </SettingGroup>
       <WidgetCosts />
       <SettingGroup id="logs" title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-15)" }}><LogActions /></div>
+        <LogActions />
         <VerboseLogs />
       </SettingGroup>
       {/* Simple first: a recording for support is wanted rarely, so it waits under "More options". Search and the command bar open it. */}

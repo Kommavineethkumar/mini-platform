@@ -1,4 +1,5 @@
 // SLA countdown for agent requests waiting on an admin.
+import { plural } from "./util";
 
 export type SlaLevel = "ok" | "warn" | "overdue";
 export interface Sla { level: SlaLevel; remainingMs: number; label: string }
@@ -22,10 +23,12 @@ export function slaCountdown(createdAt: number, expiresAt: number, now: number =
   const window = Math.max(1, expiresAt - createdAt);
   const warnAt = Math.max(5 * MIN, window * 0.2);
   const level: SlaLevel = remainingMs <= warnAt ? "warn" : "ok";
-  return { level, remainingMs, label: `SLA ${formatDuration(remainingMs)}` };
+  return { level, remainingMs, label: `${formatDuration(remainingMs)} left` };
 }
 
-/** "6 min", "1 h" age of a request. */
-export function waited(createdAt: number, now: number = Date.now()): string {
-  return formatDuration(Math.max(0, now - createdAt));
+/** How long something has waited, for a row: "Waiting 35 minutes", "Waiting 3 days". Nothing when nobody recorded since when. */
+export function waitingWords(since: number | null | undefined, now: number = Date.now()): string {
+  if (!since) return "";
+  const m = Math.floor(Math.max(0, now - since) / MIN), h = Math.floor(m / 60);
+  return m < 1 ? "Just asked" : `Waiting ${m < 60 ? plural(m, "minute") : h < 24 ? plural(h, "hour") : plural(Math.floor(h / 24), "day")}`;
 }

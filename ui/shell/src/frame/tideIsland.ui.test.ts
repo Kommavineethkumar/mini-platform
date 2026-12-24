@@ -94,18 +94,18 @@ describe("the island's request row under Tide", () => {
     expect(r.querySelector("[data-tide-cells]")?.textContent).toContain("Edit 3 lines in Q3 plan");
     expect(r.querySelector("[data-tide-cells]")?.textContent).toContain("Notes · Finance notebook");
     expect(r.querySelector("[data-tide-cells]")?.textContent).toContain("Rewind restores it");
-    expect(labels(r)).toEqual(["Not now", "Deny", "Approve"]);
+    expect(labels(r)).toEqual(["Not now", "Don't allow", "Allow once"]);
   });
 
   it("keeps Approve disabled for the click-through guard, then allows once on a press", async () => {
     draw();
-    const approve = button(row(), "Approve");
+    const approve = button(row(), "Allow once");
     expect(approve?.disabled).toBe(true);
     await press(approve);
     expect(decide).not.toHaveBeenCalled();
     wait(CLICK_GUARD_MS);
-    expect(button(row(), "Approve")?.disabled).toBe(false);
-    await press(button(row(), "Approve"));
+    expect(button(row(), "Allow once")?.disabled).toBe(false);
+    await press(button(row(), "Allow once"));
     expect(decide).toHaveBeenCalledTimes(1);
     expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["a", "allow_once"]);
     expect(toasts.value.some((t) => t.text === "Allowed once: Edit the note a")).toBe(true);
@@ -113,7 +113,7 @@ describe("the island's request row under Tide", () => {
 
   it("denies on a press, with no guard", async () => {
     draw();
-    await press(button(row(), "Deny"));
+    await press(button(row(), "Don't allow"));
     expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["a", "deny"]);
     expect(toasts.value.some((t) => t.text === "Declined: Edit the note a")).toBe(true);
   });
@@ -122,11 +122,11 @@ describe("the island's request row under Tide", () => {
     pendingRequests.value = [ask("a"), ask("b")];
     draw();
     wait(CLICK_GUARD_MS);
-    expect(button(row(1), "Approve")?.disabled).toBe(false);
+    expect(button(row(1), "Allow once")?.disabled).toBe(false);
     act(() => { pendingRequests.value = [ask("b")]; });
-    expect(button(row(0), "Approve")?.disabled).toBe(true);
+    expect(button(row(0), "Allow once")?.disabled).toBe(true);
     wait(CLICK_GUARD_MS);
-    expect(button(row(0), "Approve")?.disabled).toBe(false);
+    expect(button(row(0), "Allow once")?.disabled).toBe(false);
   });
 
   it("keeps Review for a card that can't be answered in place", () => {
@@ -151,7 +151,7 @@ describe("the island's request row under Tide", () => {
     glanceManual.value = "beside";
     draw();
     expect(row().querySelector("[data-tide-cells]")).toBeNull();
-    expect(labels(row())).not.toContain("Approve");
+    expect(labels(row())).not.toContain("Allow once");
     expect(row().textContent).not.toContain("Edit the note a");
   });
 
@@ -160,7 +160,7 @@ describe("the island's request row under Tide", () => {
     draw();
     const l = labels(row());
     expect(l[0]).toMatch(/^Snooze/);
-    expect(l.slice(1)).toEqual(["Deny", "Approve"]);
+    expect(l.slice(1)).toEqual(["Don't allow", "Allow once"]);
   });
 });
 

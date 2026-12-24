@@ -106,6 +106,33 @@ describe("installSelection", () => {
     expect(posts).toHaveLength(3);
     stop();
   });
+  it("leaves alone a name an app selected whole to be typed over, until the person selects in it", () => {
+    const { posts, bridge } = fakeBridge();
+    const handlers = new Map<string, (e?: unknown) => void>();
+    const field = { tagName: "INPUT", type: "text", value: "Trip plan", selectionStart: 0, selectionEnd: 9, getBoundingClientRect: () => box };
+    const doc = {
+      activeElement: field,
+      defaultView: { addEventListener() {}, removeEventListener() {} },
+      addEventListener: (t: string, f: () => void) => { handlers.set(t, f); },
+      removeEventListener: (t: string) => { handlers.delete(t); },
+    } as unknown as Document;
+    const said = () => posts.map((p) => p.payload.text).filter(Boolean);
+    const stop = installSelection(bridge, doc);
+    // F2 opened the field: it got the keyboard with its name selected, and the key came up.
+    handlers.get("focusin")?.();
+    handlers.get("keyup")?.();
+    expect(said()).toEqual([]);
+    // A word of it is the person's own choice; so is all of it, once they ask for it.
+    field.selectionEnd = 4;
+    handlers.get("mouseup")?.();
+    expect(said()).toEqual(["Trip"]);
+    handlers.get("focusin")?.();
+    field.selectionEnd = 9;
+    handlers.get("keydown")?.({ key: "a", ctrlKey: true });
+    handlers.get("keyup")?.();
+    expect(said()).toEqual(["Trip", "Trip plan"]);
+    stop();
+  });
   it("Escape dismisses the selection until it changes or is made again", () => {
     const { posts, bridge } = fakeBridge();
     const handlers = new Map<string, (e?: unknown) => void>();

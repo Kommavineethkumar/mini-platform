@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { Dock, type DockProps } from "../src/ui/Dock";
 
@@ -60,4 +61,47 @@ it.each(["keyboard", "pointer", "removed row"] as const)("reveals Activity rows 
   expect(sdk.act).not.toHaveBeenCalled();
   expect(sdk.hold).not.toHaveBeenCalled();
   expect(props.onStartVoice).not.toHaveBeenCalled();
+});
+
+it("closes the card up when the person dismisses an entry, and not when one ends by itself", async () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const moved: string[] = [];
+  proto.animate = function (this: HTMLElement) { moved.push(this.hasAttribute("data-exit") ? "left" : this.dataset.flipKey ?? this.className); return { cancel() {} }; };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const y = [...document.querySelectorAll("[data-flip-key]")].indexOf(this) * 40;
+    return { left: 0, top: y, right: 400, bottom: y + 40, width: 400, height: 40, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  try {
+    applyMotion("full");
+    let items = entries().slice(0, 3);
+    const props: DockProps = { items, max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn() };
+    const show = () => act(() => render(<Dock {...props} items={items} />, root));
+    await show();
+    await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+    moved.length = 0;
+    await act(() => need(root.querySelector<HTMLButtonElement>('button[aria-label="Dismiss Run 1"]')).click());
+    items = items.slice(1);
+    await show();
+    // The row fades, the two under it move up, and the next entry settles into the pill.
+    expect(moved).toEqual(["left", "fixture/run-2", "fixture/run-3", "pill"]);
+    moved.length = 0;
+    const box = document.createElement("input");
+    root.append(box);
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); // long after any press
+    box.remove();
+    items = items.slice(1);
+    await show();
+    expect(moved).toEqual([]);
+  } finally { clearGhosts(); delete proto.animate; vi.restoreAllMocks(); }
+});
+
+it("offers to keep an entry's app off the island, except on an urgent one", async () => {
+  const onKeepOff = vi.fn();
+  const items = entries().slice(0, 2).map((e, i) => (i ? { ...e, appName: "Phone", priority: "urgent" as const } : e));
+  await act(() => render(<Dock items={items} max={3} voiceUp={false} voiceButton={false} collapse={{ current: null }} onStartVoice={vi.fn()} onKeepOff={onKeepOff} />, root));
+  await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
+  const off = [...root.querySelectorAll<HTMLButtonElement>('button[aria-label$="off the island"]')];
+  expect(off.map((b) => b.getAttribute("aria-label"))).toEqual(["Keep Fixture off the island"]);
+  await act(() => off[0]?.click());
+  expect(onKeepOff).toHaveBeenCalledWith(items[0]);
 });

@@ -206,13 +206,15 @@ describe("the manifest", () => {
     expect(m.actions[0].sideEffect).toBe("external");
   });
 
-  it("gives a job that reads from another app no trigger, and says so", () => {
+  it("lets a job that reads from another app do so while the app is closed, with the actions its code names", () => {
     const html = page(block('const r = await mini.use("notes.list.v1", {}); return "ok";'));
     const m = draftToManifest(draft(html)) as Json;
     expect(m.actions).toHaveLength(1);
-    expect(m.background).toBeUndefined();
+    expect(m.background.triggers.map((t: Json) => t.on)).toEqual(["schedule", "startup"]);
+    expect(m.background.capabilities).toEqual(["storage.kv", "actions.invoke"]);
+    expect(m.capabilities.find((c: Json) => c.id === "actions.invoke").actions).toEqual(["notes.list.v1"]);
     expect(manifestProblems(m)).toEqual([]);
-    expect(jobNotes(html)).toEqual(["It works by itself while it is open, or the next time you open it: Write the daily summary (every day at 08:30)."]);
+    expect(jobNotes(html)[0]).toContain("also while it is closed: Write the daily summary (every day at 08:30)");
   });
 
   it("shares the background block with reminders", () => {
@@ -291,6 +293,9 @@ describe("a run while the app is closed", () => {
     expect((await run({ why: "start" }, m)).text).toBe(String(at(8, 30, 24)));
     vi.setSystemTime(at(7, 5, 25));
     expect((await run({}, m)).text).toBe(String(at(7, 5, 25)));
+    // "Run now" in Mini's Settings sends what its timer sends; nothing was waiting.
+    vi.setSystemTime(at(7, 10, 25));
+    expect((await run({ why: "time" }, m)).text).toBe(String(at(7, 10, 25)));
   });
 
   it("runs a monthly job on its day, and one for the last day only on the last day", async () => {

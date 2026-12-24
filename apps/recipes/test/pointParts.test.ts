@@ -12,7 +12,7 @@ import { RECIPES_POINT_PARTS, watchPointParts } from "../src/pointParts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(resolve(here, p), "utf8");
-const app = read("../src/ui/App.tsx") + read("../src/ui/Week.tsx");
+const app = read("../src/ui/App.tsx") + read("../src/ui/Gallery.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
 const main = read("../src/main.tsx");
 const manifest = JSON.parse(read("../manifest.json")) as { settings?: { key: string; type: string }[] };
 
@@ -21,7 +21,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 describe("Recipes' part map", () => {
   it("names the regions Recipes marks, tied to its own settings, and reaches every setting", () => {
     const keys = new Set((manifest.settings ?? []).map((s) => s.key));
-    expect(Object.keys(RECIPES_POINT_PARTS)).toEqual(["routine-list", "routine-week", "recipe-grid"]);
+    expect(Object.keys(RECIPES_POINT_PARTS)).toEqual(["routine-list", "routine-week", "recipe-grid", "recipe-ideas"]);
     for (const [id, def] of Object.entries(RECIPES_POINT_PARTS)) {
       expect(isPointPartId(id)).toBe(true);
       expect(app).toContain(`data-mini-region="${id}" data-mini-region-label="${def.label}"`);

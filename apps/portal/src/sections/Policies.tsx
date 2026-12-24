@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
 import { Fold, ShowMore } from "../fold";
-import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -25,7 +25,7 @@ export function Policies() {
 
   return (
     <Page>
-      <PageHead more={more} title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
+      <PageHead more={more} title="Policies" sub="Rules for organisation workspaces. A change stays a draft until you publish it." />
       {/* The areas are a list beside the editor (a labelled select in a narrow pane), never a second row of tabs under the page's own. */}
       <div class="portal-policy">
         <nav class="portal-policy-nav" aria-label="Policy areas">
@@ -48,6 +48,7 @@ export function Policies() {
           <div>
             <h2 class="portal-policy-title">{a.label}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{a.blurb}</div>
+            <div class="portal-policy-affects"><span class="muted">Who it affects:</span> {a.affects}</div>
           </div>
           {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
           {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
@@ -92,7 +93,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   const current = formToJson(area, values, initial.extra);
   const baseline = formToJson(area, initial.values, initial.extra);
   const dirty = JSON.stringify(current) !== JSON.stringify(baseline);
-  const changes = diffPolicy(area, published?.json, current);
+  const changes = policyDelta(area, published?.json, current);
   const set = (key: string, v: Values[string]) => {
     if (!savingDraft.current) setValues({ ...currentValues.current, [key]: v });
   };
@@ -144,7 +145,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   }, [editable, dirty, canRestore, area]);
   useEffect(() => () => onMore([]), []);
 
-  const fieldRows = FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} hideNote />);
+  const fieldRows = FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} hideNote changes={changes.filter((c) => c.key === f.key)} />);
   // Only the long Data list is shortened, and never while a field needs fixing.
   const fieldsShort = area === "data" && !(showErrors && Object.keys(errors).length > 0);
   const pending = (dirty || !!draft) && changes.length > 0;
@@ -172,6 +173,13 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
         {fieldsShort ? <ShowMore items={fieldRows} limit={5} /> : fieldRows}
       </div>
 
+      {/* After the settings, so that it never pushes the one being changed. Each changed setting says the same beside itself. */}
+      {editable && pending && <section class="portal-policy-changes" aria-label="What will change">
+        <h3>What will change</h3>
+        <ChangeList changes={changes} />
+        <p class="muted">{dirty ? "Not saved yet. " : ""}People keep the rules in force now until you publish.</p>
+      </section>}
+
       <Fold id={`policies.enforced.${area}`} title="How this is enforced" sub="Who applies each setting.">
         {FIELDS[area].map((f) => <div key={f.key} style={{ padding: "var(--sp-1) 0" }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div>{enforceNote(area, f.key)}</div>)}
       </Fold>
@@ -189,7 +197,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   );
 }
 
-function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: string[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
+function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: PolicyDelta[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
   const [note, paintNote] = useState("");
   const currentNote = useRef("");
   const closed = useRef(false);
@@ -217,26 +225,35 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
       </div>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
-        {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: textPx(12.5) }}>No differences from the defaults.</div>}
+        {changes.length ? <ChangeList changes={changes} /> : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No differences from the defaults.</div>}
       </div>
       <TextArea label="Note for the activity log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }
 
+/** "Off, was on": what a setting becomes, then what it is now. */
+const changeWords = (c: PolicyDelta) => <>{c.next}{c.was && <span class="muted">, was {c.was}</span>}</>;
+
+function ChangeList({ changes }: { changes: PolicyDelta[] }) {
+  return <ul class="portal-list portal-policy-delta">{changes.map((c) => <li key={`${c.key} ${c.title}`}><span class="portal-policy-delta-what">{c.title}</span><span class="portal-policy-delta-how">{changeWords(c)}</span></li>)}</ul>;
+}
+
 function enforceNote(area: PolicyArea, key: string) {
-  return <div class="muted" style={{ fontSize: textPx(11.5), marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, key)}>{enforcementNote(area, key)}</div>;
+  return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, key)}>{enforcementNote(area, key)}</div>;
 }
 
 /** One setting. The "who enforces this" line shows under it unless `hideNote` moves it to the editor's "How this is enforced" fold. */
-export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean }) {
-  const note = hideNote ? null : enforceNote(area, f.key);
+export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false, changes = [] }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean; /** What this setting will be once published, where that differs from now. */ changes?: PolicyDelta[] }) {
+  // A setting that nothing applies yet says so beside itself: turning it on would look like it worked.
+  const idle = hideNote && enforcerOf(area, f.key) === "none";
+  const note = <>{!hideNote && enforceNote(area, f.key)}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
   const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
   if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
-  else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "select") control = <Select ariaLabel={f.title} width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
   else if (f.kind === "number") control = (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -245,7 +262,7 @@ export function FieldRow({ area, f, first, value, onChange, error, disabled, hid
       {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
-  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
+  else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
   else if (f.kind === "multi") control = (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
@@ -310,17 +327,17 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
         <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>{note}</div>
         {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
       </div>
-      {rules.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
+      {rules.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
         <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
           <table class="tbl" aria-label="High-risk action rules">
-            <thead><tr><th>Action</th><th>Applies to</th><th>Decision</th><th>Goes to</th><th>SLA (min)</th><th /></tr></thead>
+            <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">SLA (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
             <tbody>
               {rules.map((r, i) => (
                 <tr key={i}>
                   <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
                   <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
-                  <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td><Select ariaLabel="Decision" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
+                  <td>{r.decision === "admin" ? <Select ariaLabel="Goes to" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
                   <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>

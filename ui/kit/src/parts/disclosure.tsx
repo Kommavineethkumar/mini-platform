@@ -4,9 +4,11 @@
 // while closed, so a field the person filled in keeps its value when the row is folded and opened again.
 // Uncontrolled by default (`defaultOpen`); pass `open` to control it, and `onToggle` hears every request either way.
 // The chevron is the kit's "right" icon, turned a quarter when open. CSS in disclosure.css.
+// Pressed, what it opens fades in under it and what stands below slides the distance it was pushed (unfold.ts).
 import type { ComponentChildren, JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Icon, useFieldId } from "../components";
+import { useUnfold } from "../unfold";
 import "./disclosure.css";
 
 export interface DisclosureProps {
@@ -32,13 +34,16 @@ export function Disclosure({ title, sub, defaultOpen = false, open, onToggle, id
   const base = id ?? auto;
   const controlled = open !== undefined;
   const isOpen = controlled ? open : own;
+  const root = useRef<HTMLDivElement>(null);
+  const pressed = useUnfold(root, isOpen);
   const toggle = () => {
+    pressed();
     const next = !isOpen;
     if (!controlled) setOwn(next);
     onToggle?.(next);
   };
   return (
-    <div class={["mini-disc", cls].filter(Boolean).join(" ")} id={id} data-open={isOpen ? "true" : undefined}>
+    <div ref={root} class={["mini-disc", cls].filter(Boolean).join(" ")} id={id} data-open={isOpen ? "true" : undefined}>
       <button type="button" class="mini-disc-head" id={`${base}-btn`} aria-expanded={isOpen} aria-controls={`${base}-body`} onClick={toggle}>
         <span class="mini-disc-chev" aria-hidden="true"><Icon name="right" size={12} /></span>
         <span class="mini-disc-text">

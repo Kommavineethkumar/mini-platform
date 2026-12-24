@@ -39,7 +39,7 @@ describe("the digest", () => {
     expect(d.rooms).toEqual([{ id: "rm_a0000001", name: "Ferry research", words: ["fare", "timetable", "harbour"] }]);
     expect(d.current).toBe("rm_a0000001");
   });
-  it("leaves the words out when asked (the Mac is locked) and drops a current Room it does not list", () => {
+  it("leaves the words out when asked (your computer is locked) and drops a current Room it does not list", () => {
     const d = buildDigest([{ id: "rm_a0000001", name: "Plan", titles: ["Secret thing"] }], "rm_gone0001", [], { words: false });
     expect(d.rooms[0]?.words).toEqual([]);
     expect(d.current).toBeNull();
@@ -101,10 +101,10 @@ describe("matching a thought to a Room", () => {
     const u = understand({ text: "buy milk" }, digest({ current: "rm_trip0001" }), NOW);
     const where = u.chips.find((c) => c.key === "where");
     expect(where?.pick).toBe(-1);
-    expect(where?.choices.map((c) => c.label)).toEqual(["Ferry booking", "Weekly plan", "Ferry research", "What is open on the Mac"]);
+    expect(where?.choices.map((c) => c.label)).toEqual(["Ferry booking", "Weekly plan", "Ferry research", "What is open on your computer"]);
     const none = understand({ text: "buy milk" }, digest({ rooms: [], current: null }), NOW);
-    expect(landing(none)).toEqual({ line: "Buy milk", room: null, roomName: "what is open on the Mac", to: "notes" });
-    expect(none.chips.find((c) => c.key === "where")?.choices).toEqual([{ value: HERE, label: "What is open on the Mac" }]);
+    expect(landing(none)).toEqual({ line: "Buy milk", room: null, roomName: "what is open on your computer", to: "notes" });
+    expect(none.chips.find((c) => c.key === "where")?.choices).toEqual([{ value: HERE, label: "What is open on your computer" }]);
   });
   it("words the speech engine was unsure of become a Heard chip; picking one re-reads the Room", () => {
     const input = { text: "add to the weekly plan the venue", alts: ["add to the ferry research the venue"] };
@@ -148,19 +148,19 @@ describe("the phone's queue", () => {
     expect(r.map((x) => x.id)).not.toContain("sl_old");
     expect(r.length).toBe(MAX_QUEUE);
   });
-  it("follows what the Mac reports, and sends again one it never reported on", () => {
+  it("follows what your computer reports, and sends again one it never reported on", () => {
     const q = [item("sl_a", "sent", { sentAt: 0 }), item("sl_b", "sent", { sentAt: 0 }), item("sl_c", "sent", { sentAt: 0 }), item("sl_d", "undone")];
-    const d = digest({ results: [{ id: "sl_a", state: "landed", roomName: "Weekly plan", to: "notes" }, { id: "sl_b", state: "waiting", roomName: "Weekly plan", to: "notes", reason: "It lands when Weekly plan is open on the Mac." }, { id: "sl_d", state: "landed", roomName: "Weekly plan", to: "notes" }] });
+    const d = digest({ results: [{ id: "sl_a", state: "landed", roomName: "Weekly plan", to: "notes" }, { id: "sl_b", state: "waiting", roomName: "Weekly plan", to: "notes", reason: "It lands when Weekly plan is open on your computer." }, { id: "sl_d", state: "landed", roomName: "Weekly plan", to: "notes" }] });
     const early = mergeResults(q, d, RESEND_MS - 1);
     expect(early.map((x) => x.state)).toEqual(["landed", "parked", "sent", "undone"]);
-    expect(early[1]?.reason).toBe("It lands when Weekly plan is open on the Mac.");
+    expect(early[1]?.reason).toBe("It lands when Weekly plan is open on your computer.");
     expect(mergeResults(q, d, RESEND_MS)[2]?.state).toBe("waiting");
     expect(mergeResults(q, null, RESEND_MS)).toEqual(q);
   });
   it("says where each capture stands", () => {
-    expect(queueLine(item("sl_a", "waiting"), "the Mac")).toBe("Saved on this phone. It lands in Weekly plan when the Mac is reachable.");
-    expect(queueLine(item("sl_a", "landed", { to: "agent" }), "the Mac")).toBe("In the Agent in Weekly plan, as a draft. Nothing was sent.");
-    expect(queueLine(item("sl_a", "held", { reason: "This note is view only." }), "the Mac")).toBe("Not landed: This note is view only.");
+    expect(queueLine(item("sl_a", "waiting"), "your computer")).toBe("Saved on this phone. It lands in Weekly plan when your computer is reachable.");
+    expect(queueLine(item("sl_a", "landed", { to: "agent" }), "your computer")).toBe("In the Agent in Weekly plan, as a draft. Nothing was sent.");
+    expect(queueLine(item("sl_a", "held", { reason: "This note is view only." }), "your computer")).toBe("Not landed: This note is view only.");
   });
   it("is stored and read back, dropping what is malformed", () => {
     const q = [item("sl_a", "waiting"), { ...item("sl_b", "landed"), to: "elsewhere" }, { id: "x y", line: "a", to: "notes", state: "waiting" }];
@@ -171,9 +171,9 @@ describe("the phone's queue", () => {
 
 describe("the wire", () => {
   it("goes as a core focus to the host that opens nothing, and only these shapes are read back", () => {
-    const x: QueueItem = { id: "sl_a", line: "Buy milk", room: null, roomName: "what is open on the Mac", to: "notes", at: 5, state: "waiting" };
+    const x: QueueItem = { id: "sl_a", line: "Buy milk", room: null, roomName: "what is open on your computer", to: "notes", at: 5, state: "waiting" };
     const cmd = wireCommand(toCaptureWire(x));
-    expect(cmd).toEqual({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", id: "sl_a", line: "Buy milk", room: null, roomName: "what is open on the Mac", to: "notes", at: 5 } });
+    expect(cmd).toEqual({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", id: "sl_a", line: "Buy milk", room: null, roomName: "what is open on your computer", to: "notes", at: 5 } });
     expect(parseWire(cmd.params)).toEqual(cmd.params);
     expect(parseWire({ sayland: 1, kind: "undo", id: "sl_a", extra: true })).toEqual({ sayland: 1, kind: "undo", id: "sl_a" });
     expect(parseWire({ sayland: 1, kind: "capture", id: "sl_a", line: "x", to: "run", room: null })).toBeNull();

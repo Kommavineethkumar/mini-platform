@@ -1,7 +1,6 @@
 # Point at your app (Builder, Labs)
 
-**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". Off by default. The no-code
-view (`labsNoCode`) brings it too, as **Select a part** in [Edit mode](builder-no-code.md#edit-mode).
+**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". On while the no-code view (`labsNoCode`) is on, until the person moves this switch, as **Select a part** in [Edit mode](builder-no-code.md#edit-mode).
 
 ## What it does
 

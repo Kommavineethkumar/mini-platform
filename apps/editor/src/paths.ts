@@ -55,26 +55,7 @@ export function folderHints(paths: readonly string[]): Map<string, string> {
 /** Prose files soft-wrap (a sentence shouldn't need sideways scrolling in a narrow pane); code keeps its lines. */
 export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|text)$/i.test(path);
 
-export type Lang = "javascript" | "jsx" | "typescript" | "tsx" | "rust" | "markdown" | "json" | "css" | "html" | null;
-export function langOf(name: string): Lang {
-  switch (extname(name)) {
-    case "js": case "mjs": case "cjs": return "javascript";
-    case "jsx": return "jsx";
-    case "ts": case "mts": case "cts": return "typescript";
-    case "tsx": return "tsx";
-    case "rs": return "rust";
-    case "md": case "markdown": return "markdown";
-    case "json": case "jsonc": case "webmanifest": return "json";
-    case "css": return "css";
-    case "html": case "htm": case "svg": case "xml": return "html";
-    default: return null;
-  }
-}
-export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", jsx: "JSX", typescript: "TypeScript", tsx: "TSX", rust: "Rust", markdown: "Markdown", json: "JSON", css: "CSS", html: "HTML" };
-
-/** Kinds of file the Editor has no colours for, by their ending: still named in the status bar, not all called plain text. */
-const KIND_LABEL: Record<string, string> = { py: "Python", rb: "Ruby", go: "Go", java: "Java", kt: "Kotlin", swift: "Swift", c: "C", h: "C", cc: "C++", cpp: "C++", hpp: "C++", cs: "C#", php: "PHP", lua: "Lua", sh: "Shell script", bash: "Shell script", zsh: "Shell script", sql: "SQL", scss: "SCSS", less: "Less", vue: "Vue", svelte: "Svelte", yaml: "YAML", yml: "YAML", toml: "TOML", csv: "CSV", log: "Log" };
-export const kindLabel = (name: string, lang: Lang): string => (lang && LANG_LABEL[lang]) || KIND_LABEL[extname(name)] || "Plain text";
+export { kindLabel, LANG_EXT, LANG_LABEL, type Lang, langNamed, langOf } from "./langs/names";
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
 export const looksBinary = (text: string): boolean => text.includes("\0");
@@ -101,9 +82,11 @@ export function fileUrlPath(url: unknown): string | null {
  */
 export function relCandidates(abs: string, rootName: string): string[] {
   const p = abs.replace(/\\/g, "/");
-  const marker = `/${rootName}/`;
+  // Windows does not tell `C:\Users\Pat\Mini` from `c:\users\pat\mini`.
+  const any = /^[a-zA-Z]:\//.test(p) || abs.startsWith("\\\\");
+  const [text, marker] = any ? [p.toLowerCase(), `/${rootName.toLowerCase()}/`] : [p, `/${rootName}/`];
   const out: string[] = [];
-  for (let i = p.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : p.lastIndexOf(marker, i - 1)) {
+  for (let i = text.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : text.lastIndexOf(marker, i - 1)) {
     try { const r = relPath(p.slice(i + marker.length)); if (r && !out.includes(r)) out.push(r); } catch { /* has .. */ }
   }
   return out;

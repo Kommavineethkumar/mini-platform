@@ -1,0 +1,140 @@
+/* Projects in the sidebar (Projects.tsx, ProjectPanels.tsx; docs/design/projects.md). A project's own colour is `--pj`; an app's colour
+   in a band is the same in every project (state/projects.ts `appColor`), so what is inside reads at a glance. */
+
+/* ---- the tile: the project's colour, with a line per app as long as its share */
+.pj-tile { --pj-size: 18px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--pj-size) * .09); width: var(--pj-size); height: var(--pj-size); padding: 0 calc(var(--pj-size) * .22); border-radius: 30%; background: var(--pj); /* style-ok: a corner that keeps its proportion at every size of the tile */ }
+.pj-tile > i { flex: 0 0 calc(var(--pj-size) * .09); border-radius: var(--r-pill); background: #fff; opacity: .92; } /* style-ok: white lines on the project's own colour, in either theme */
+.pj-tile[data-empty] { background: color-mix(in srgb, var(--pj) 14%, transparent); box-shadow: inset 0 0 0 1.5px var(--pj); /* style-ok: the outline of an empty tile, not an elevation shadow */ }
+
+/* ---- the shelf */
+.pj-shelf { flex: 0 0 auto; margin-bottom: var(--sp-1); }
+.pj-shelf .sb-secrow, .pj-list .sb-secrow { position: relative; }
+.pj-new { position: absolute; right: var(--sp-25); bottom: 0; opacity: .7; }
+.pj-new:hover, .pj-new:focus-visible { opacity: 1; }
+.pj-names { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-05); }
+.pj-names .t { flex: none; }
+.pj-layers { display: flex; gap: 1px; width: 100%; max-width: 96px; height: 2px; }
+.pj-layers > i { flex: 1 1 0; min-width: 4px; border-radius: var(--r-pill); }
+.pj-shelf .sb-sechead, .pj-list .sb-sechead { padding-right: calc(var(--hit-sm, 24px) + var(--sp-4)); }
+.pj-row .sb-right { margin-left: auto; }
+.pj-apps { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: .85; }
+.pj-plus { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 30%; background: var(--sb-fill2); color: var(--sb-label2); /* style-ok: the same proportional corner as the tile beside it */ }
+:is(.pj-row, .pj-first)[data-drop="into"] { background: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-fill2)); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.pj-new[data-drop="into"] { opacity: 1; background: var(--accent-fill); color: var(--on-accent); }
+.pj-link { display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.pj-shelf > .pj-link { margin-left: var(--sp-3); }
+.pj-link:hover { color: var(--sb-label); background: var(--sb-fill); }
+.pj-note { margin: var(--sp-1) var(--sp-4); color: var(--sb-label2); font-size: var(--fs-meta); }
+.sidebar.rail .pj-rail { margin-top: var(--sp-1); }
+
+/* ---- what is in no project: an outline where a project has its colour */
+.pj-loose-tile { flex: none; box-sizing: border-box; width: var(--pj-size, 18px); height: var(--pj-size, 18px); border: 1.5px dashed var(--sb-label2); border-radius: 30%; opacity: .7; } /* style-ok: the tile's proportional corner */
+.pj-name-fixed { display: flex; align-items: center; }
+.pj-title .pj-loose-tile { margin-right: var(--sp-1); }
+.pj-sort { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.pj-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--sb-fill); color: var(--sb-label); font: inherit; font-size: var(--fs-meta); }
+.pj-chip .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-chip:hover { background: var(--sb-fill2); }
+.pj-sort[data-dragging] .pj-chip { box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.pj-chip[data-drop="into"] { background: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-fill2)); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.pj-hint { margin: var(--sp-2) var(--sp-4); color: var(--sb-dim); font-size: var(--fs-meta); }
+
+/* ---- in a project: its colour washes down from the top of the list */
+.pj-head { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: linear-gradient(color-mix(in srgb, var(--pj) 16%, transparent), color-mix(in srgb, var(--pj) 5%, transparent)); }
+.pj-head-loose { background: var(--sb-fill); }
+.pj-back { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm, 24px); margin-left: calc(-1 * var(--sp-1)); padding: 0 var(--sp-15) 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.pj-back .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-back:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.pj-title { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.pj-title .pj-tile { margin-right: var(--sp-1); }
+.pj-name, .pj-rename { flex: 1; min-width: 0; min-height: var(--hit, 28px); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-title, 15px); font-weight: var(--fw-semibold); color: var(--sb-label); text-align: left; }
+.pj-name { background: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-name:disabled { color: var(--sb-label); }
+.pj-name:not(:disabled):hover { background: var(--sb-fill); }
+.pj-rename { background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-accent); outline: none; }
+.pj-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin: 0 var(--sp-1); color: var(--sb-label2); font-size: var(--fs-meta); white-space: pre-line; overflow-wrap: anywhere; }
+.pj-about-edit { width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-accent); outline: none; resize: none; font: inherit; font-size: var(--fs-meta); color: var(--sb-label); }
+
+/* The band: the same layers laid on their side, wide enough to press. */
+.pj-band { display: flex; flex-wrap: wrap; gap: var(--sp-05); border-radius: var(--r-md); overflow: hidden; }
+.pj-app { position: relative; flex: 1 1 34px; min-width: 34px; min-height: max(34px, var(--hit, 28px)); display: grid; place-items: center; padding: 0 0 var(--bw-strong); border: 0; background: color-mix(in srgb, var(--app) 15%, var(--sb-fill)); }
+.pj-app::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--app); }
+.pj-app:hover { background: color-mix(in srgb, var(--app) 26%, var(--sb-fill)); }
+.pj-app[data-front] { background: color-mix(in srgb, var(--app) 32%, var(--sb-fill)); }
+.pj-app:focus-visible { outline-offset: -2px; }
+
+/* ---- its environment: asked once, then a line that opens it */
+.pj-env { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--sb-label2); font: inherit; font-size: var(--fs-meta); }
+.pj-env:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.pj-env .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-env-n { flex: none; color: var(--sb-dim); }
+.pj-ask { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sb-fill); font-size: var(--fs-meta); }
+.pj-ask p { margin: 0 0 var(--sp-15); color: var(--sb-label); }
+.pj-start { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.pj-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.pj-env-form { display: flex; flex-direction: column; gap: var(--sp-35); }
+/* In a dialog, outside the sidebar, so its hover is the page's and not --sb-*. */
+.pj-env-more { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-1)); color: var(--accent-text); }
+.pj-env-more:hover { background: var(--hover); color: var(--accent-text); }
+
+/* ---- its things */
+.pj-list { animation: pj-in var(--dur-med, 220ms) var(--ease); }
+.pj-list[data-drop="into"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+@keyframes pj-in { from { opacity: 0; transform: translateY(6px); } }
+.pj-site { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-xs); background: var(--sb-fill3); color: var(--sb-label2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.pj-kept .sb-fw { opacity: .75; }
+
+
+/* ---- shared with the team */
+.pj-shared { position: relative; }
+.pj-shared-mark { position: absolute; left: calc(var(--sp-2) + 16px); bottom: var(--sp-05); display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--sb-accent); color: var(--sb-on-accent, #fff); pointer-events: none; } /* style-ok: the ink on the accent, as in rooms.css */
+.pj-team { margin-top: var(--sp-1); }
+.pj-give { overflow: hidden; border-radius: var(--r-lg); background: var(--fill); padding: var(--sp-3); }
+.pj-give-h { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-medium); }
+.pj-give-h .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-give-url { margin: var(--sp-1) 0 0; color: var(--ink2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pj-give-text { max-height: 200px; overflow: auto; margin: var(--sp-2) 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.pj-read { max-height: calc(60 * var(--dvh)); margin: 0; color: var(--ink); user-select: text; }
+.pj-give-who { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); font-size: var(--fs-meta); }
+.pj-give-who > svg { flex: none; margin-top: var(--sp-05); }
+
+.pj-offer { margin: var(--sp-3) var(--sp-2) var(--sp-2); padding: var(--sp-1) 0; border-radius: var(--r-lg); outline: 1px dashed var(--sb-sep); outline-offset: -1px; }
+.pj-offer-h { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1) 0 var(--sp-25); color: var(--sb-dim); font-size: var(--fs-meta); }
+.pj-offer-h .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-offer .sb-item { margin: 0 var(--sp-1); }
+.pj-offer .sb-item .sb-r { padding-right: calc(2 * var(--hit, 28px) + var(--sp-3)); }
+.pj-acts { position: absolute; right: var(--sp-05); top: 50%; transform: translateY(-50%); display: flex; align-items: center; }
+.pj-acts .sb-x { opacity: var(--sb-actions-opacity, 0); }
+.pj-put { min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-fill2); color: var(--sb-label); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.pj-put:hover { background: var(--accent-fill); color: var(--on-accent); }
+
+.pj-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-3) var(--sp-4); color: var(--sb-label2); font-size: var(--fs-meta); }
+.pj-empty p { margin: 0; }
+.pj-empty .lead { color: var(--sb-label); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.pj-go { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit, 28px); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
+.pj-go:hover { filter: brightness(1.07); }
+
+/* ---- pop-ups */
+.pj-mi { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; } /* the name in it is a .t, cut by the menu row's own rule */
+.pj-cant { margin: 0; padding: var(--sp-1) var(--sp-25) var(--sp-2); color: var(--ink2); font-size: var(--fs-meta); }
+.pj-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-05); margin: 0; padding: var(--sp-1) var(--sp-2); border: 0; }
+.pj-colors button { display: grid; place-items: center; min-height: var(--hit, 28px); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; }
+.pj-colors button::after { content: ""; width: 16px; height: 16px; border-radius: 30%; background: var(--pj); /* style-ok: the tile's proportional corner */ }
+.pj-colors button:hover { background: var(--hover); }
+.pj-colors button[aria-checked="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--pj); }
+.pj-find { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25); min-height: var(--hit-lg, 34px); border-bottom: 1px solid var(--hair); color: var(--ink2); }
+.pj-find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: inherit; color: var(--ink); }
+.pj-pickl { max-height: 340px; overflow-y: auto; padding: var(--sp-1); }
+.pj-pick { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: max(30px, var(--hit, 28px)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; }
+.pj-pick .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pj-pick:hover, .pj-pick:focus-visible { background: var(--hover); }
+.pj-pick > svg { flex: none; color: var(--accent); }
+
+/* ---- names in rows: cut with an ellipsis, so the end of a short name is not faded */
+.pj-row .sb-r .t, .pj-kept .sb-r .t, .pj-offer .sb-r .t { text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none; }
+.pj-kept .sb-r .t { flex: 0 1 auto; }
+.pj-row .sb-r .t { color: var(--sb-label); }
+.pj-first .sb-r .t { color: var(--sb-label2); }
+
+:root[data-motion="reduced"] .pj-list { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pj-list { animation: none; } }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceNoun, defaultKey, fitting, handlerApp, linkChoices, linkKind, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentVerb, linkAddress, linkChoices, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -48,6 +49,12 @@ describe("intent chooser logic", () => {
     expect(summarize("ask.agent", { prompt: "Why\n does   it fail?" })).toBe("Why does it fail?");
     expect(summarize("create.note", { text: "x".repeat(200) }).length).toBe(90);
   });
+  it("gives the whole address of a web link being opened, and of nothing else", () => {
+    expect(linkAddress("open.url", { url: "https://Example.com/a?note=my%20secret" })).toBe("https://example.com/a?note=my%20secret");
+    expect(linkAddress("open.url", { url: "file:///tmp/a.rs" })).toBeNull();
+    expect(linkAddress("open.url", { url: "https://" })).toBeNull();
+    expect(linkAddress("share.url", { url: "https://example.com/a" })).toBeNull();
+  });
   it("reads ⌘1–9", () => {
     expect(pickIndex({ key: "1", metaKey: true })).toBe(0);
     expect(pickIndex({ key: "9", ctrlKey: true })).toBe(8);
@@ -82,6 +89,8 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(defaultKey("share.url", { url: "https://a.example" })).toBe("share.url");
     expect(choiceNoun("open.url", { url: "https://a.example" })).toBe("web links");
     expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
+    expect(choiceNoun("recipe.run", { kind: "file" })).toBe("recipes");
+    expect(intentVerb("recipe.run")).toBe("Run a recipe on this");
   });
   it("uses the kind's choice first, then a choice made for every link before kinds", () => {
     const list = [h("dev.mini.browser/view:main"), h("dev.mini.preview/view:main")];
@@ -106,5 +115,51 @@ describe("links from other apps (flow BRW-24)", () => {
       ]);
     expect(linkChoices(null)).toEqual([]);
     expect(linkChoices([])).toEqual([]);
+  });
+});
+
+describe("files, folders and terminals from other apps", () => {
+  it("tells the kind of a file by its type, else by the ending of its name", () => {
+    const kind = (path: string, mime?: string) => fileKind({ path, ...(mime ? { mime } : {}) });
+    expect([kind("/w/a.pdf"), kind("/w/download", "application/pdf")]).toEqual(["pdf", "pdf"]);
+    expect([kind("/w/a.rs"), kind("/w/Makefile"), kind("C:\\w\\a.ts"), kind("/w/x", "text/plain"), kind("/w/x", "application/json"), kind("/w/x", "application/x-sh")]).toEqual(Array(6).fill("text"));
+    expect([kind("/w/a.PNG"), kind("/w/a.mp4"), kind("/w/a.zip"), kind("/w/a", "application/zip")]).toEqual(["picture", "media", "other", "other"]);
+    // The type wins over the ending, and a type that says nothing does not.
+    expect([kind("/w/a.ts", "video/mp4"), kind("/w/a.ts", "application/octet-stream")]).toEqual(["media", "text"]);
+  });
+  it("remembers the app for one kind of file only, and an older choice for all files still counts", () => {
+    const reader = h("reader/view:main", { intent: "open.file" }), editor = h("editor/view:main", { intent: "open.file" });
+    const pdf = { path: "/w/a.pdf" }, code = { path: "/w/a.ts" };
+    const d = withDefault({}, defaultKey("open.file", pdf), reader.id);
+    expect(d).toEqual({ "open.file:pdf": "reader/view:main" });
+    expect(rememberedChoice(d, "open.file", pdf, [editor, reader])?.id).toBe("reader/view:main");
+    expect(rememberedChoice(d, "open.file", code, [editor, reader])).toBeUndefined();
+    expect(rememberedChoice({ "open.file": editor.id }, "open.file", code, [editor, reader])?.id).toBe("editor/view:main");
+    expect([choiceNoun("open.file", pdf), choiceNoun("open.file", code)]).toEqual(["PDFs", "text and code files"]);
+    expect(linkChoices(d)).toEqual([]); // the Settings card is about links
+  });
+  it("opens at once with one app that shows it, and never an action", () => {
+    for (const intent of ["open.file", "show.file", "open.terminal"]) {
+      expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
+      expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
+      expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
+    }
+    expect(opensDirectly("share.file", [h("a/view:main")])).toBe(false);
+  });
+  it("tells the host the file's path, name and type, and never what is in it", () => {
+    expect(fileFacts("open.file", { path: "/w/a.ts", mime: "text/plain", page: { line: 2 } })).toEqual({ path: "/w/a.ts", mime: "text/plain" });
+    expect(fileFacts("share.file", { name: "a.txt", mime: "text/plain", base64: "aGk=" })).toEqual({ name: "a.txt", mime: "text/plain" });
+    expect(fileFacts("open.url", { path: "/w/a.ts" })).toEqual({});
+  });
+  it("says what is sent in a person's words", () => {
+    expect(summarize("open.file", { path: `${WORKSPACE}/src/a.ts` })).toBe("src/a.ts");
+    expect(summarize("show.file", { path: WORKSPACE })).toBe("Workspace folder");
+    expect(summarize("open.file", { path: `/w/${"deep/".repeat(40)}name.ts` })).toMatch(/^….{80,89}$/);
+    expect(summarize("open.file", { path: `/w/${"deep/".repeat(40)}name.ts` })).toMatch(/name\.ts$/); // the name stays
+    expect(summarize("open.terminal", { cwd: `${WORKSPACE}/web`, command: "npm test" })).toBe("npm test · web");
+    expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
+    expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
+    expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");
+    expect(noAppWords("share.text", {})).toBe("No app here takes text yet. Get one in the Library.");
   });
 });

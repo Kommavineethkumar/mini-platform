@@ -45,7 +45,7 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
     for (const s of r.steps) {
       const waiting = s.status === "waiting" && live;
       if (s.cause) {
-        out.push({ id: `${r.id}:${s.id}`, kind: s.virtual === "ask" ? "question" : s.request || s.status === "waiting" || s.status === "denied" ? "approval" : s.status === "error" ? "error" : "run", live: waiting, at: s.startedAt, itemId: it.id, runId: r.id, label: s.title, cause: s.cause, detail: s.summary ?? s.error });
+        out.push({ id: `${r.id}:${s.id}`, kind: s.virtual === "ask" ? "question" : s.request || s.status === "waiting" || s.status === "denied" ? "approval" : s.status === "error" ? "error" : "run", live: waiting, at: s.startedAt, itemId: it.id, runId: r.id, label: s.title === "Model" ? "The model replied" : s.title, cause: s.cause, detail: s.summary ?? s.error });
         continue;
       }
       if (s.kind !== "tool") continue;

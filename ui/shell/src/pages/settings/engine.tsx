@@ -9,16 +9,18 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
-import { recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { offerFor, recentUpdates, refreshUpdates, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updatesModel";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
-  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineOffer, engineStatus, engineUpdateState, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
+  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineOffer, engineStatus, engineUpdateState, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, runningTabsText, shortName,
   sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type EngineUpdateState, type ProgressMap, type StaleHow,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
+import { AppMissing } from "./AppMissing";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import "./settingsPages.css";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
@@ -104,7 +106,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   };
   /** What the row and the card say and do about updating `e`. */
   const updateView = (e: EngineInfo): EngineUpdateView => {
-    const offer = engineOffer(e, updateOffers.value);
+    const listed = engineOffer(e, updateOffers.value);
+    const offer = listed && offerFor(e.id, listed);
     const working = updating === e.id || updatingApps.value.has(e.id);
     const recent = recentUpdates.value[e.id];
     // A check's answer ("nothing yet", "offline") is about the moment it was made: an offer that has arrived since replaces it.
@@ -181,8 +184,8 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
               </div>
             )}
 
-            <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="The browser engines this computer can run (WebKit, Chromium or CEF). Others are not listed.">
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+            <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="Only the browser engines this computer can run are listed.">
+              <div class="eng-list">
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
@@ -199,11 +202,13 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             {labEngineSites.value && (browserApp?.enabled
               ? <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />
               : <SettingGroup id="engine-sites" title="Engine per site" data-testid="engine-sites"
-                  sub={installed ? "Enable the Browser app to manage site rules." : "Install the Browser app to manage site rules."} />)}
+                  sub="Sites you chose to always open in one engine.">
+                  <AppMissing id="engine-sites-missing" appId={BROWSER_APP} name="The Browser" to="see and change them here" navigate={props.navigate} />
+                </SettingGroup>)}
 
             <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={!installed ? "Install the Browser app to use this." : browser.error ?? "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "Asks first when a site you set to another engine is visited."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
             </SettingGroup>
@@ -244,9 +249,9 @@ export function EngineRow(p: {
   const frac = progressFraction(p.progress);
   const stale = stalenessOf(e);
   const pill = stale?.level === "refused" && status === "unavailable" ? undefined : PILL[status];
-  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "0 MB to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
+  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "Nothing to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
   return (
-    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+    <div class="eng-row" data-engine={e.id} data-status={status}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -267,7 +272,7 @@ export function EngineRow(p: {
           </span>
         ))}
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(e.running ?? []).reduce((n, r) => n + r.pages, 0)} running tabs · changing the default applies to new tabs</div>
+      {runningTabsText(e) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runningTabsText(e)}</div>}
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       {googleNotice(e) && <div class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>

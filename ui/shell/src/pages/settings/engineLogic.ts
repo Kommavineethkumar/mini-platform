@@ -62,6 +62,12 @@ export function ramNote(e: EngineInfo): string {
   return "About the same memory as Built-in.";
 }
 
+/** "2 tabs use it now. A new default applies to new tabs." Nothing with no tab running: a count of none helps nobody. */
+export function runningTabsText(e: Pick<EngineInfo, "running">): string | undefined {
+  const n = (e.running ?? []).reduce((sum, r) => sum + r.pages, 0);
+  return n > 0 ? `${n} ${n === 1 ? "tab uses" : "tabs use"} it now. A new default applies to new tabs.` : undefined;
+}
+
 export function sellingPoint(e: EngineInfo): string {
   if (e.builtIn) return "The simple option. Nothing to download.";
   if (e.family === "chromium") {
@@ -164,13 +170,13 @@ export interface FeatureRow { label: string; value: string; on: boolean }
 export function featureRows(e: EngineInfo): FeatureRow[] {
   const f: EngineFeatures = e.features ?? {};
   const cap = (x: string) => `${x[0]!.toUpperCase()}${x.slice(1)}`;
-  const ext = typeof f.extensions === "string" && f.extensions ? `${cap(f.extensions)} extensions` : f.extensions ? "Supported" : "Not supported";
+  const ext = typeof f.extensions === "string" && f.extensions ? `${cap(f.extensions)} extensions` : f.extensions ? "yes" : "no";
   // An installed pack may not have been probed yet. No row promises that another engine will play protected video.
   const keys = f.drmProbed !== false && Array.isArray(f.drm) ? f.drm : undefined;
-  const drm = f.drmProbed === false ? "Not checked" : keys?.length ? keys.join(", ") : keys ? "No key systems reported" : "No result reported";
+  const drm = f.drmProbed === false ? "not checked yet" : keys?.length ? keys.join(", ") : keys ? "no" : "not known";
   return [
     { label: "Extensions", value: ext, on: !!f.extensions },
-    { label: "DevTools", value: f.devtools ? "Supported" : "Not supported", on: !!f.devtools },
+    { label: "DevTools", value: f.devtools ? "yes" : "no", on: !!f.devtools },
     { label: "DRM video", value: drm, on: !!keys?.length },
   ];
 }

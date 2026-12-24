@@ -13,8 +13,10 @@
 //      attributes with look.ts `styleElements` and `attrsOf`, which read tags as a browser does.
 //   6. a script gets the kit helpers it calls and does not declare (kit.ts `helpersFor`).
 // The kit's tokens.css is injected before the model's <style> by the preview/package step, not here.
+//   7. the app's pictures (draw/pictureArt.ts) are read as plain shapes and written again, so nothing else can be in that block.
 // Running `sanitize` on its own output changes nothing. Pure: no DOM, no Preact.
 
+import { applyArt } from "../draw/pictureArt";
 import { isPagelessType } from "./jobs";
 import { helpersFor } from "./kit";
 import { applyStyle, attrsOf, editStyles, readStyle, styleElement } from "./look";
@@ -57,7 +59,7 @@ export function sanitize(input: string): Sanitized {
   html = appendBridge(html, notes);
   html = stripHeadOverrides(html, notes);
   html = html.replace(MASK_RE, (_, i: string) => scripts[Number(i)] ?? "");
-  return { html, notes };
+  return { html: applyArt(html), notes };
 }
 
 /**

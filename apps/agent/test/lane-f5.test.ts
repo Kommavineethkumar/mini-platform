@@ -329,7 +329,7 @@ describe("pausing and taking over in the Tasks view", () => {
       const owner = new HeadlessControl(async () => ({ ctl: await kv.get<RemoteCommand>(K.ctl("r1")) }), () => {});
       await owner.poll();
       await owner.poll();
-      expect(owner.takeSteers()).toEqual([{ text: "Keep the newer draft." }]);
+      expect(owner.takeSteers()).toEqual([{ id: "st_one", text: "Keep the newer draft." }]);
       expect(owner.paused).toBe(cmd === "pause" || cmd === "takeover");
     } finally { c.dispose(); }
   });
@@ -357,7 +357,7 @@ describe("pausing and taking over in the Tasks view", () => {
       await owner.poll();
       await owner.poll();
       expect(owner.paused).toBe(true);
-      expect(owner.takeSteers()).toEqual([{ text: "Use only the agreed figures." }]);
+      expect(owner.takeSteers()).toEqual([{ id: "st_race", text: "Use only the agreed figures." }]);
     } finally { release(); await pending; c.dispose(); }
   });
 

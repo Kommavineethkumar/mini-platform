@@ -1,24 +1,32 @@
 // Settings › Shortcuts (design hub settings.html#hyper, flow SET-04): every action the bar can search, with its key,
 // grouped by app. Find an action, record a new chord (a conflict is resolved while you press it), remove or reset a key.
 // With the Hyper key lab on: a Hyper chord per action, Caps Lock as Hyper inside this window, and the Hyper map.
+// A row of the launcher can have a key too: the person's own commands and the rows they gave an alias or a pin are listed first,
+// under "Launcher", and "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Field, Kbd, Section, Segmented, Toggle, textPx } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, textPx } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
 import {
-  activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs,
+  activeBindings, mapButtonHeld, mapKeepLit, recordingChord, rowWantsKey, saveShortcutPrefs, shortcutOs, shortcutPrefs,
 } from "../../state/shortcuts";
 import {
-  assign, bindingOf, buildCatalog, checkChord, chordFromEvent, chordKeys, conflicts, eventKey, findActions, formatChord, groupCatalog,
-  hyperKeys, isModifierKey, resetTo, spokenChord, type CatalogEntry, type Check, type Os, type Slot,
+  assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, defaultKeyOf, eventKey, findActions, formatChord, groupCatalog,
+  hyperKeys, isModifierKey, resetTo, spokenChord, type BindOpts, type CatalogEntry, type Check, type Os, type Overrides, type Slot,
 } from "../../state/shortcutsModel";
+import { keyForms, looksLikeKeys } from "../../state/shortcutsSheetModel";
 import { loadCommands } from "../../frame/commandsLoader";
+import { LAUNCHER_GROUP, cmdForRow, rowEntries } from "../../frame/picker/rowKeys";
+import { launcherSettings, wireLauncherSettings } from "../../state/launcherSettings";
+import { isTab } from "../common/rowKeys";
 import type { PageProps } from "../common/shell";
-import { RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { Gestures } from "./Gestures";
+import { useLauncherTitles } from "./launcherTitles";
 import { isTyping, useSlashFind } from "./slashFind";
+import { useRowMotion } from "../common/hooks";
 import "./shortcuts.css";
 
 const OS_NAME: Record<Os, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
@@ -43,7 +51,7 @@ export { isTyping };
 
 /** The chips under Find: every action, only the ones with a key you changed, only the ones with no key. */
 export type ShowOnly = "all" | "changed" | "noKey";
-export const SHOW_ONLY: [ShowOnly, string][] = [["all", "All"], ["changed", "Changed"], ["noKey", "No key"]];
+export const SHOW_ONLY: [ShowOnly, string][] = [["all", "All"], ["changed", "Changed by you"], ["noKey", "No key"]];
 
 export function keepFor(only: ShowOnly, f: { changed: boolean; hasKey: boolean }): boolean {
   return only === "all" || (only === "changed" ? f.changed : !f.hasKey);
@@ -64,6 +72,35 @@ export function countText(shown: number, total: number, q: string, filtered = fa
   return shown ? `${shown} of ${total} ${total === 1 ? "action" : "actions"} match` : "";
 }
 
+/** Do the keys typed in Find ("cmd k", "ctrl+shift+a", "⌘K") name one of these chords? Words never do. */
+export function keysMatch(q: string, chords: readonly string[], os: Os): boolean {
+  if (!looksLikeKeys(q)) return false;
+  const typed = q.toLowerCase().replace(/[\s+]+/g, "");
+  return chords.some((c) => keyForms(c, os).some((f) => f.includes(typed)));
+}
+
+/** What a pressed chord does, in a sentence: the actions it runs, who has it instead, or that it is free. */
+export function lookText(chord: string, runs: readonly string[], check: Check, titleOf: (cmd: string) => string, os: Os): string {
+  const c = formatChord(chord, os);
+  if (runs.length) return `${c} is the key for ${runs.join(" and ")}.`;
+  if (check.kind === "reserved") return `${c} belongs to ${check.owner}. ${check.note}`;
+  if (check.kind === "taken") return `${c} is the key for ${titleOf(check.by.cmd)}.`;
+  return check.kind === "invalid" ? `No action uses ${c}. ${check.reason}` : `No action uses ${c}. It is free.`;
+}
+
+/** Two actions trade keys: `cmd` takes `chord` from `by`, which gets the key `cmd` had. */
+export function swapKeys(before: Overrides, cmd: string, slot: Slot, chord: string, by: { cmd: string; slot: Slot }, o: BindOpts): Overrides {
+  const had = bindingOf(before, cmd, slot, o);
+  return assign(assign(before, cmd, slot, chord, o, by), by.cmd, by.slot, had, o);
+}
+
+/** What putting one action back would give it, for the row's menu: "Put back ⌘D", or that it had no key. */
+export function putBackText(cmd: string, os: Os, own: Overrides[string] = {}): string {
+  if (own.key === undefined && own.hyper !== undefined) return "Put back the Hyper chord";
+  const def = defaultKeyOf(cmd, "key", os);
+  return def ? `Put back ${formatChord(canonical(def, os) ?? def, os)}` : "Put back to no key";
+}
+
 function Keys({ chord, os }: { chord: string | null; os: Os }) {
   if (!chord) return <span class="muted sc-none">No key</span>;
   return <span class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
@@ -76,10 +113,14 @@ export function Shortcuts(props: PageProps) {
   const hyper = labHyper.value;
   const prefs = shortcutPrefs.value;
   const list = activeBindings.value;
-  const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
+  const [actions, setCatalog] = useState<CatalogEntry[] | null>(null);
+  const [asked, setAsked] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<ShowOnly>("all");
   const [rec, setRec] = useState<Recording | null>(null);
+  // Find by key: waiting for a press, then the chord that was pressed.
+  const [looking, setLooking] = useState(false);
+  const [pressed, setPressed] = useState<string | null>(null);
   const [notesOs, setNotesOs] = useState<Os>(os);
   const [status, setStatus] = useState("");
   const box = useRef<HTMLSpanElement>(null);
@@ -93,16 +134,55 @@ export function Shortcuts(props: PageProps) {
     }, () => { if (live) setCatalog(buildCatalog([], () => true, [])); });
     return () => { live = false; };
   }, []);
+  useEffect(() => { wireLauncherSettings(); }, []);
+  const entries = (names: ReadonlyMap<string, string>) => (actions ? rowEntries(launcherSettings.value, prefs.overrides, asked, actions, names) : []);
+  const titles = useLauncherTitles(entries(new Map()).length > 0);
+  const catalog = actions && [...entries(titles), ...actions];
+  // A row's Actions menu asked for a key: list the row and record one, a moment later, once the launcher has closed and given the
+  // keyboard back.
+  const wanted = rowWantsKey.value;
+  const recordSoon = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(recordSoon.current), []);
+  useEffect(() => {
+    if (!wanted || !actions) return;
+    rowWantsKey.value = null;
+    setAsked((l) => (l.includes(wanted) ? l : [...l, wanted]));
+    setQ(""); setOnly("all"); setRec(null); setLooking(false); setPressed(null);
+    const cmd = cmdForRow(wanted, (c) => actions.some((e) => e.cmd === c));
+    clearTimeout(recordSoon.current);
+    recordSoon.current = setTimeout(() => { setRec({ cmd, slot: "key" }); say("Press the new chord. Esc cancels."); }, 80);
+  }, [wanted, actions]);
   // No key runs anything while a chord is being recorded; leaving the page ends recording and the lit map.
-  useEffect(() => { recordingChord.value = !!rec; }, [rec]);
+  useEffect(() => { recordingChord.value = !!rec || looking; }, [rec, looking]);
   useEffect(() => () => { recordingChord.value = false; mapKeepLit.value = false; mapButtonHeld.value = false; }, []);
   // "/" anywhere on the page jumps to Find an action. Typing in a field keeps its "/".
   useSlashFind(findBox, () => recordingChord.peek());
   useEffect(() => { if (rec && !rec.taken) box.current?.focus(); else if (rec?.taken) moveBtn.current?.focus(); }, [rec?.cmd, rec?.slot, !!rec?.taken]);
+  // Recording over (saved, cancelled, or the same key again): the box goes, so the keyboard returns to the row's Record button. Not
+  // when it is already on something else, as after a Tab out of the box.
+  const recWas = useRef<string>();
+  useLayoutEffect(() => {
+    const was = recWas.current;
+    recWas.current = rec?.cmd;
+    if (rec || !was) return;
+    const row = findBox.current?.closest(".set-group")?.querySelector<HTMLElement>(`.sc-row[data-cmd="${CSS.escape(was)}"]`), a = document.activeElement;
+    if (row && (!a || a === document.body || row.contains(a))) row.querySelector<HTMLElement>(".sc-ctl button")?.focus();
+  }, [rec?.cmd]);
+
+  // Find by key takes the keyboard while it waits, and gives it back to its button afterwards.
+  const lookWas = useRef(false);
+  useLayoutEffect(() => {
+    const was = lookWas.current;
+    lookWas.current = looking;
+    if (looking) { findBox.current?.querySelector<HTMLElement>(".sc-look-box")?.focus(); return; }
+    const a = document.activeElement;
+    if (was && (!a || a === document.body)) findBox.current?.querySelector<HTMLElement>(".sc-look-btn")?.focus();
+  }, [looking]);
 
   const opts = { os, hyper };
   const titleOf = (cmd: string) => catalog?.find((e) => e.cmd === cmd)?.title ?? cmd;
-  const keyText = (cmd: string) => [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c).map((c) => formatChord(c, os)).join(" ");
+  const chordsOf = (cmd: string) => [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c);
+  const keyText = (cmd: string) => chordsOf(cmd).map((c) => formatChord(c, os)).join(" ");
   const say = (text: string) => setStatus(text);
 
   const save = async (overrides: typeof prefs.overrides, done: string, undo?: typeof prefs.overrides) => {
@@ -120,12 +200,20 @@ export function Shortcuts(props: PageProps) {
     void save(next, `${titleOf(r.cmd)} is now ${formatChord(chord, os)}.${moved}`, moveFrom ? before : undefined);
   };
 
+  /** The key asked for goes here, and the action that had it takes this one's old key, so neither is left without. */
+  const swap = (r: Recording, chord: string, by: { cmd: string; slot: Slot }, had: string) => {
+    const before = shortcutPrefs.peek().overrides;
+    setRec(null);
+    void save(swapKeys(before, r.cmd, r.slot, chord, by, opts), `${titleOf(r.cmd)} is now ${formatChord(chord, os)}, and ${titleOf(by.cmd)} is ${formatChord(had, os)}.`, before);
+  };
+
+  const cancelRecord = () => { setRec(null); say("Recording cancelled. The key did not change."); };
   const onRecordKey = (e: KeyboardEvent) => {
     if (!rec) return;
-    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
+    if (isTab(e) && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
     e.preventDefault(); e.stopPropagation();
     if (e.repeat || isModifierKey(e)) return;
-    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { setRec(null); say("Recording cancelled. The key did not change."); return; }
+    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { cancelRecord(); return; }
     const key = eventKey(e);
     const chord = rec.slot === "hyper" ? (key ? `Hyper+${key}` : null) : chordFromEvent(e, os, false);
     if (!chord) return;
@@ -138,21 +226,50 @@ export function Shortcuts(props: PageProps) {
       setRec({ ...rec, message: m, taken: undefined }); say(m);
     } else {
       const m = `${formatChord(c.chord, os)} is set for ${titleOf(c.by.cmd)}.`;
-      setRec({ ...rec, message: m, taken: c }); say(`${m} Move it here, or pick another.`);
+      setRec({ ...rec, message: m, taken: c }); say(`${m} Move it here${c.by.slot === rec.slot && bindingOf(shortcutPrefs.peek().overrides, rec.cmd, rec.slot, opts) ? ", swap the two" : ""}, or pick another.`);
     }
   };
 
-  const startRecord = (cmd: string, slot: Slot) => { setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper chord for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new chord. Esc cancels.`); };
+  const stopLooking = () => { setLooking(false); say("Find by key cancelled."); };
+  const toggleLook = () => {
+    if (looking) { stopLooking(); return; }
+    setQ(""); setOnly("all"); setPressed(null); setRec(null); setLooking(true);
+    say("Press the keys to find what they do. Esc cancels.");
+  };
+  const onLookKey = (e: KeyboardEvent) => {
+    if (isTab(e) && !e.ctrlKey && !e.metaKey && !e.altKey) return; // Tab moves on, as everywhere
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat || isModifierKey(e)) return;
+    if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { stopLooking(); return; }
+    const chord = chordFromEvent(e, os, false);
+    if (!chord) return;
+    const c = canonical(chord, os) ?? chord;
+    setPressed(c); setLooking(false); say(saidOf(c));
+  };
+
+  const startRecord = (cmd: string, slot: Slot) => { setLooking(false); setRec({ cmd, slot }); say(slot === "hyper" ? `Recording a Hyper chord for ${titleOf(cmd)}. Press a key. Esc cancels.` : `Recording a key for ${titleOf(cmd)}. Press the new chord. Esc cancels.`); };
   const removeKey = (cmd: string, slot: Slot) => { const before = prefs.overrides; void save(assign(before, cmd, slot, null, opts), `${titleOf(cmd)} has no ${slot === "hyper" ? "Hyper chord" : "key"} now.`, before); };
-  const resetOne = (cmd: string) => { const before = prefs.overrides; void save(resetTo(before, cmd), `${titleOf(cmd)} is back to its default key.`, before); };
+  const resetOne = (cmd: string) => {
+    const before = prefs.overrides, next = resetTo(before, cmd);
+    // Its default may be someone else's key by now: said at once, and listed under Conflicts, where it can be put right.
+    const key = bindingOf(next, cmd, "key", opts);
+    const also = key ? bindings(next, opts).find((b) => b.chord === key && b.cmd !== cmd) : undefined;
+    void save(next, `${titleOf(cmd)} is back to its default key.${also ? ` ${titleOf(also.cmd)} uses it too: see Conflicts.` : ""}`, before);
+  };
   const resetAll = () => { const before = prefs.overrides; void save(resetTo(before), "Every key is back to its default.", before); };
 
   const clash = conflicts(list);
-  const found = catalog ? findActions(catalog, q, keyText) : [];
+  const runsOf = (chord: string) => (catalog ?? []).filter((e) => chordsOf(e.cmd).includes(chord));
+  const saidOf = (chord: string) => lookText(chord, runsOf(chord).map((e) => e.title), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
+  const byWords = new Set(catalog ? findActions(catalog, q, keyText) : []);
+  const found = pressed ? runsOf(pressed) : (catalog ?? []).filter((e) => byWords.has(e) || keysMatch(q, chordsOf(e.cmd), os));
   const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
   const tally = countShowOnly(found.map(facts));
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
+  // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
+  const rowsBox = useRef<HTMLDivElement>(null);
+  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
   const copyList = async () => {
@@ -162,7 +279,7 @@ export function Shortcuts(props: PageProps) {
       const n = shown.length;
       say(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
       props.toast(`Copied ${n} ${n === 1 ? "action" : "actions"} and their keys.`);
-    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard."); }
+    } catch { say("Mini could not copy to the clipboard."); props.toast("Mini could not copy to the clipboard.", undefined, "error"); }
   };
 
   const recorder = (r: Recording) => (
@@ -183,16 +300,21 @@ export function Shortcuts(props: PageProps) {
     const changed = !!prefs.overrides[e.cmd];
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
     const recHere = rec?.cmd === e.cmd ? rec : null;
+    const had = recHere?.slot === "hyper" ? hk : key;
     return (
-      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
+      <div key={e.cmd} class="set-row sc-row" data-flip-key={e.cmd} data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
           <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
           {recHere?.message && <div class="su sc-msg" id="sc-rec-help">{recHere.message}</div>}
           {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new chord. Esc cancels."}</div>}
           {recHere?.taken && (
-            <div class="sc-taken" role="group" aria-label="Resolve the conflict">
+            // No key runs anything while this waits (recordingChord), so Escape and leaving the row end it, as they do in the box.
+            <div class="sc-taken" role="group" aria-label="Resolve the conflict"
+              onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancelRecord(); } }}
+              onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (to && !e.currentTarget.closest(".sc-row")?.contains(to)) setRec((cur) => (cur?.taken ? null : cur)); }}>
               <button type="button" class="btn primary sm" ref={moveBtn} onClick={() => finish(recHere, recHere.taken!.chord, recHere.taken!.by)}>Move it here</button>
+              {had && recHere.taken.by.slot === recHere.slot && <Button size="sm" title={`${titleOf(recHere.taken.by.cmd)} gets ${formatChord(had, os)}`} onClick={() => { if (recHere.taken) swap(recHere, recHere.taken.chord, recHere.taken.by, had); }}>Swap keys</Button>}
               <Button size="sm" onClick={() => setRec({ cmd: recHere.cmd, slot: recHere.slot })}>Pick another</Button>
             </div>
           )}
@@ -207,7 +329,7 @@ export function Shortcuts(props: PageProps) {
               ...(hyper ? [{ text: "Record a Hyper chord", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
               ...(key ? [{ text: "Remove key", icon: "x", run: () => removeKey(e.cmd, "key") }] : []),
               ...(hyper && hk ? [{ text: "Remove Hyper chord", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
-              ...(changed ? [{ text: "Reset to default", icon: "refresh", run: () => resetOne(e.cmd) }] : []),
+              ...(changed ? [{ text: putBackText(e.cmd, os, prefs.overrides[e.cmd]), icon: "refresh", run: () => resetOne(e.cmd) }] : []),
             ]} />}
             {!(hyper || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
           </div>
@@ -217,16 +339,24 @@ export function Shortcuts(props: PageProps) {
   };
 
   return (
-    <Section title="Shortcuts" sub="Every action the bar can search, with its key. Changing a key changes only the key: the action still asks what it always asked.">
+    <>
+      <SectionHead title="Shortcuts" sub="Every action the command bar can search, with its key. Changing a key changes nothing else." />
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{status}</span>
       {clash.length > 0 && (
         <SettingGroup id="shortcut-conflicts" title="Conflicts" sub="One chord, more than one action. The one you set wins.">
-          {clash.map((c) => (
-            <div key={c.chord} class="set-row">
-              <div class="tx"><div class="ti"><Keys chord={c.chord} os={os} /></div><div class="su">{titleOf(c.winner.cmd)} wins over {c.others.map((o) => titleOf(o.cmd)).join(", ")}.</div></div>
-              <Button size="sm" onClick={() => { setQ(""); startRecord(c.others[0]!.cmd, c.others[0]!.slot); }}>Record a new key for {titleOf(c.others[0]!.cmd)}</Button>
-            </div>
-          ))}
+          {clash.map((c) => {
+            // One at a time: with this one settled, the next is offered.
+            const lost = c.others[0];
+            return (
+              <div key={c.chord} class="set-row">
+                <div class="tx"><div class="ti"><Keys chord={c.chord} os={os} /></div><div class="su">{titleOf(c.winner.cmd)} wins over {c.others.map((o) => titleOf(o.cmd)).join(", ")}.</div></div>
+                {lost && <div class="set-acts">
+                  <Button size="sm" onClick={() => { setQ(""); setOnly("all"); setPressed(null); startRecord(lost.cmd, lost.slot); }}>Record a new key for {titleOf(lost.cmd)}</Button>
+                  <Button size="sm" kind="ghost" label={`Clear the key of ${titleOf(lost.cmd)}`} onClick={() => removeKey(lost.cmd, lost.slot)}>Clear it</Button>
+                </div>}
+              </div>
+            );
+          })}
         </SettingGroup>
       )}
 
@@ -239,10 +369,10 @@ export function Shortcuts(props: PageProps) {
               <Segmented<Os> label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />
               <div class="muted" style={{ fontSize: textPx(12.5) }}>
                 {HYPER_NOTES[notesOs].map((n) => <p key={n}>{n}</p>)}
-                <p>Mini never changes another app's keys, and holding {notesOs === "mac" ? "⌥" : "Alt"} alone is never used: it belongs to Copy as call.</p>
+                <p>Mini never changes another app's keys, and {notesOs === "mac" ? "holding ⌥ alone is never used: it belongs to Copy as call" : notesOs === "linux" ? "holding Alt alone is never used: desktops move windows with it" : "Alt alone is never used: apps open their menus with it"}.</p>
               </div>
             </div>
-            <Setting id="hyper-hold" title="Show the shortcut map" sub="While you hold the Hyper key or this button, every Hyper shortcut lights up on the part of this window it acts on."
+            <Setting id="hyper-hold" title="Show the shortcut map" sub="Every Hyper shortcut lights up on the part of this window it acts on, while you hold this or the Hyper key."
               control={<button type="button" class="btn sm" aria-pressed={mapButtonHeld.value}
                 onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); mapButtonHeld.value = true; }}
                 onPointerUp={() => { mapButtonHeld.value = false; }} onPointerCancel={() => { mapButtonHeld.value = false; }}
@@ -253,43 +383,74 @@ export function Shortcuts(props: PageProps) {
               control={<Toggle label="Keep the map lit" on={mapKeepLit.value} onChange={(v) => { mapKeepLit.value = v; say(v ? "The Hyper map is lit." : "The Hyper map is off."); }} />} />
           </>
         ) : (
-          <Setting id="hyper-lab" title="A spare key for shortcuts" sub="The Hyper key: Caps Lock as one extra key, a shortcut on it for every action, and a map of the window. It is an experiment in Labs."
+          <Setting id="hyper-lab" title="A spare key for shortcuts" sub="Caps Lock as one extra key, with a shortcut on it for every action. An experiment, in Labs."
             control={<Button onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
         )}
       </SettingGroup>
 
       <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
-      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too. A workspace or group key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
+      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Press Record, then the keys you want.">
         <div class="sc-find" data-setting="find-action" ref={findBox}
-          onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
-          <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}
-            trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
-          {catalog && (
-            <div class="sc-count-row">
-              <div class="sc-count muted" aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>
-              {shown.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyList()}>{q.trim() || only !== "all" ? "Copy these" : "Copy list"}</Button>}
-            </div>
-          )}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            if (looking) { e.preventDefault(); e.stopPropagation(); stopLooking(); }
+            else if ((q || pressed) && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); setPressed(null); say("Find cleared."); }
+          }}
+          onMouseDown={(e) => { if (looking && (e.target as HTMLElement).closest(".sc-look-btn")) e.preventDefault(); /* Cancel takes the press before the box loses the keyboard */ }}
+          onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setLooking(false); }}>
+          <div class="sc-find-f">
+            {looking ? (
+              // biome-ignore lint/a11y/useSemanticElements: it hears a chord, which a text field would type or act on
+              <span class="inp sc-rec-box sc-look-box" tabIndex={0} role="textbox" aria-readonly="true" aria-label="Press the keys to find what they do" onKeyDown={onLookKey as never}>Press the keys</span>
+            ) : (
+              <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={(v) => { setQ(v); setPressed(null); }}
+                trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
+            )}
+          </div>
+          <Button class="sc-look-btn" title="Press a key to see what it does" onClick={toggleLook}>{looking ? "Cancel" : "Find by key"}</Button>
         </div>
-        {catalog && (tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
-          <ChipGroup label="Show" class="sc-chips">
-            {SHOW_ONLY.filter(([v]) => v === "all" || v === only || tally[v] > 0).map(([v, label]) => (
-              <Chip key={v} pressed={only === v} count={tally[v]} onClick={() => { setOnly(v); say(v === "all" ? "Showing every action." : `Showing only actions with ${v === "changed" ? "a key you changed" : "no key"}.`); }}>{label}</Chip>
-            ))}
-          </ChipGroup>
+        {pressed && catalog && (
+          <div class="sc-look">
+            <Chip onRemove={() => { setPressed(null); say("Showing every action."); }} removeLabel="Show every action">{formatChord(pressed, os)}</Chip>
+            <span>{saidOf(pressed)}</span>
+          </div>
         )}
-        {!catalog && <div class="muted sc-pad" role="status">Loading the actions…</div>}
-        {catalog && !shown.length && (q.trim() || only === "all"
+        {catalog && !pressed && (
+          <div class="sc-count-row">
+            {(tally.changed > 0 || tally.noKey > 0 || only !== "all") && (
+              <ChipGroup label="Show" class="sc-chips">
+                {SHOW_ONLY.filter(([v]) => v === "all" || v === only || tally[v] > 0).map(([v, label]) => (
+                  <Chip key={v} pressed={only === v} count={tally[v]} onClick={() => { setOnly(v); say(v === "all" ? "Showing every action." : `Showing only actions with ${v === "changed" ? "a key you changed" : "no key"}.`); }}>{label}</Chip>
+                ))}
+              </ChipGroup>
+            )}
+            <div class={`sc-count muted${q.trim() || only !== "all" ? "" : " sr-only"}`} aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>
+            {shown.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyList()}>{q.trim() || only !== "all" ? "Copy these" : "Copy list"}</Button>}
+          </div>
+        )}
+        {/* Where a key works is worth knowing once, not every time the list is read: one press away. */}
+        <details class="set-disc sc-where">
+          <summary>Where a key works</summary>
+          <ul>
+            <li>The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too.</li>
+            <li>A workspace, group or sidebar key you change works inside an app and on a web page too.</li>
+            <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
+          </ul>
+        </details>
+        {catalog && !pressed && !shown.length && (q.trim() || only === "all"
           ? <div class="muted sc-pad" role="status">No action matches “{q.trim()}”{only === "all" ? "" : " here"}. Try “pane”, “agent” or “room”.</div>
           : <div class="muted sc-pad" role="status">{only === "changed" ? "No key is changed." : "Every action has a key."} <button type="button" class="btn ghost sm" onClick={() => setOnly("all")}>Show all</button></div>)}
-        {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span></div>}
+        {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span><span class="btn sm sc-head-rec">Record</span><span class="sc-menu-gap" /></div>}
+        <div ref={rowsBox}>
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>
             <h3 class="sc-gt">{g}</h3>
+            {g === LAUNCHER_GROUP && <div class="muted sc-pad">Rows you made or changed. A key opens the launcher and picks the row, which still asks what it always asks.</div>}
             {rows.map(row)}
           </div>
         ))}
+        </div>
       </SettingGroup>
 
       <SettingGroup id="shortcuts-reset">
@@ -297,6 +458,6 @@ export function Shortcuts(props: PageProps) {
           control={<Button disabled={!Object.keys(prefs.overrides).length} onClick={resetAll}>Reset all</Button>} />
       </SettingGroup>
       {hyper && !prefs.capsHyper && <Banner role="note">Hold {hyperKeys(os)} together for Hyper, or turn on Caps Lock is Hyper above.</Banner>}
-    </Section>
+    </>
   );
 }

@@ -27,7 +27,7 @@ const open = async (name: string) => {
   const row = () => root.querySelector<HTMLElement>(`.trow[title="${name}"]`);
   await vi.waitFor(() => expect(row()).not.toBeNull());
   await click(row());
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs [data-on="true"][title="${name}"]`)).not.toBeNull());
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).not.toBeNull());
 };
 const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);

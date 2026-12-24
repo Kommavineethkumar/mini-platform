@@ -216,6 +216,7 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
                 "sideEffect": a.side_effect,
                 "handler": a.handler,
                 "input": a.input,
+                "previewed": a.preview.is_some(),
             })
         })
         .collect();
@@ -235,11 +236,13 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
         })
         .collect();
 
-    let secret_keys: std::collections::HashSet<&str> = app
+    // Left out of the remote deck: a secret, and a `json` setting, which the deck would draw as one line of text and save that
+    // text over (its value may also be as large as the rest of the snapshot).
+    let off_deck: std::collections::HashSet<&str> = app
         .manifest
         .settings
         .iter()
-        .filter(|s| s.kind == "secret")
+        .filter(|s| matches!(s.kind.as_str(), "secret" | "json"))
         .map(|s| s.key.as_str())
         .collect();
 
@@ -247,7 +250,7 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
         .manifest
         .settings
         .iter()
-        .filter(|s| s.kind != "secret")
+        .filter(|s| !off_deck.contains(s.key.as_str()))
         .map(|s| {
             json!({
                 "key": s.key,
@@ -256,6 +259,8 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
                 "description": s.description,
                 "options": if s.options.is_empty() { Value::Null } else { json!(s.options) },
                 "default": s.default,
+                "min": s.min,
+                "max": s.max,
             })
         })
         .collect();
@@ -264,7 +269,7 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
         .ok()
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
-    settings_values.retain(|k, _| !secret_keys.contains(k.as_str()));
+    settings_values.retain(|k, _| !off_deck.contains(k.as_str()));
 
     Some(json!({
         "id": app.id,

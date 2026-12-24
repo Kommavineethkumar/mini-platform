@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
-import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
+import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isLiveCardWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
-import { postDesktop } from "./state/popWindows";
+import { onLinuxDesktop, postDesktop } from "./state/popWindows";
 import { themePackPref } from "./state/themePack";
 import { transparencyPref } from "./state/appearance";
-import { groundHex } from "./state/ground";
+import { edgeHex, groundHex } from "./state/ground";
 import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
 import { effect } from "@preact/signals";
@@ -21,9 +21,11 @@ import { bootWords, keepBootSwitch, readBootSwitch } from "./frame/hostLostModel
 const loadPalette = () => import("./frame/Palette").then((m) => m.Palette);
 const loadMenuBarPopover = () => import("./pages/menubar/MenuBarPopover").then((m) => m.MenuBarPopover);
 const loadNotchIsland = () => import("./pages/island/NotchIsland").then((m) => m.NotchIsland);
+const loadLiveCard = () => import("./pages/livecard/LiveCardWindow").then((m) => m.LiveCardWindow);
 const Palette = lazyComponent(loadPalette);
 const MenuBarPopover = lazyComponent(loadMenuBarPopover);
 const NotchIsland = lazyComponent(loadNotchIsland);
+const LiveCardWindow = lazyComponent(loadLiveCard);
 
 /** Start fetching this window's own chunk. main.tsx calls it before the first render, so it overlaps the host bootstrap. */
 export function preloadWindow() {
@@ -31,6 +33,7 @@ export function preloadWindow() {
   if (isPaletteWindow) quiet(loadPalette());
   else if (isMenubarWindow) quiet(loadMenuBarPopover());
   else if (isIslandWindow) quiet(loadNotchIsland());
+  else if (isLiveCardWindow) quiet(loadLiveCard());
   else quiet(loadWindowModule());
 }
 
@@ -68,7 +71,7 @@ function FailedLine({ detail, code }: { detail?: string; code?: boolean }) {
       <div style={{ maxWidth: 420 }}>
         <div>{w.happened}</div>
         {w.details && (
-          <details class="muted" style={{ marginTop: "var(--sp-2)" }}>
+          <details class="muted tech-disc" style={{ marginTop: "var(--sp-2)" }}>
             <summary>Technical details</summary>
             <div class="mono" style={{ overflowWrap: "anywhere" }}>{w.details}</div>
           </details>
@@ -97,13 +100,22 @@ export function App() {
   // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
   useEffect(() => {
     if (isAuxiliaryWindow || PREVIEW) return;
-    const hex = groundHex();
-    if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value });
-  }, [resolvedTheme.value, themePackPref.value]);
+    const tell = () => {
+      const hex = groundHex();
+      // Linux: the title bar above the page takes the colour of the edge it meets.
+      const edge = onLinuxDesktop() ? edgeHex() : null;
+      if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value, ...(edge ? { edge } : {}) });
+    };
+    tell();
+    if (!onLinuxDesktop()) return;
+    const settled = setTimeout(tell, 400); // once the fade between two looks is over
+    return () => clearTimeout(settled);
+  }, [resolvedTheme.value, themePackPref.value, b.state]);
   // Every kind of window is covered while the device is locked, so the hook stays here rather than with the frame.
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;
   if (isIslandWindow) return <NotchIsland />;
+  if (isLiveCardWindow) return <LiveCardWindow />;
   if (b.state === "error") return <Failed detail={b.error} />;
   if (isPaletteWindow) return b.state === "loading" ? <Connecting /> : <Palette standalone />;
   // A main or runtime window: its code arrives alongside the host's answer, and the frame needs both.

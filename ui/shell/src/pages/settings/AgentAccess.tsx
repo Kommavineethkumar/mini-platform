@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Rule, RuleDecision } from "@mini/types";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { useContexts } from "../common/data";
 import { rulesTick } from "../../state";
@@ -12,8 +13,9 @@ import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
-import { Choice, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { TrustLedger } from "./TrustLedger";
+import "./settingsPages.css";
 import { ledgerAreasFrom } from "./trustLogic";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
@@ -40,11 +42,12 @@ export function AgentAccess(props: PageProps) {
     <>
       <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
       <SettingGroup id="agent-mode" title="Default mode" sub="The most any chat may do. A chat can be stricter, never looser.">
-        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+        {/* A mode is saved as soon as it is chosen, so the arrows only move between the cards; Space or Return chooses. */}
+        <ChoiceGroup label="Default agent mode" selectOnMove={false} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           {AGENT_MODES.map((m) => (
             <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
           ))}
-        </div>
+        </ChoiceGroup>
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
@@ -60,7 +63,7 @@ export function AgentAccess(props: PageProps) {
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        <div class="set-list">
           {rules.error && !rules.data ? <ErrorState error={rules.error} cause={rules.cause} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
@@ -113,7 +116,7 @@ function RuleDialog({ id, initial, others, onClose, onSaved }: { id?: string; in
       <Field label="Action" value={d.actionPattern} onInput={(v) => setD({ ...d, actionPattern: v })} placeholder="terminal.* or cap:vault.fill" mono error={errs.actionPattern} autoFocus
         hint="An action id with * as a wildcard. Capabilities start with cap:." />
       <Select label="Applies to" value={d.actorKind} onChange={(v) => setD({ ...d, actorKind: v })} options={ACTOR_KINDS} />
-      <Field label="Where" value={d.where} onInput={(v) => setD({ ...d, where: v })} placeholder="github.com, ~/projects or *" error={errs.where} hint="A site, a folder, or * for anywhere." />
+      <Field label="Where" value={d.where} onInput={(v) => setD({ ...d, where: v })} placeholder={`github.com, ${pathExample("~/projects")} or *`} error={errs.where} hint="A site, a folder, or * for anywhere." />
       <Select label="Then" value={d.decision} onChange={(v) => setD({ ...d, decision: v })} options={DECISIONS} />
       <ErrorNote error={act.error} />
     </Dialog>

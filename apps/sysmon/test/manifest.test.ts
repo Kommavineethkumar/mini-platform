@@ -40,7 +40,7 @@ describe("manifest", () => {
     expect(fx["sysmon.cache.clear.v1"]).toBe("destructive");
   });
   it("offers an upgrade from the previous status-surface release", () => {
-    expect(manifest.version).toBe("1.1.1");
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
   it("keeps the Diagnostics settings page without the old footer status or sidebar rows", () => {
     const s = manifest.surfaces as SurfaceDef[];

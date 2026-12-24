@@ -17,7 +17,7 @@
 #   --version X     install Mini X (for example 0.2.0 or v0.2.0-rc.1) instead of the latest release
 #   --uninstall     remove what this script installed
 #   --dir DIR       macOS: the folder that holds the app (default /Applications if writable, else ~/Applications)
-#   --prefix DIR    Linux: install under DIR (default ~/.local)
+#   --prefix DIR    Linux: install under DIR (default ~/.local, or /usr/local with sudo)
 #   -h, --help      this text
 #
 # Environment
@@ -91,6 +91,106 @@ with open(sys.argv[1], "rb") as f:
   fi
 }
 
+# ---- what a person reads on Linux: the same lines in packaging/linux/install.sh and scripts/install.sh (tested) ----
+# A path under the home folder with ~ in front.
+short() {
+  case $1 in
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# The command that installs the two libraries Mini's window needs, for the distribution in /etc/os-release.
+libraries_command() {
+  ids=$(sed -n 's/^ID\(_LIKE\)\{0,1\}=//p' "${MINI_OS_RELEASE:-/etc/os-release}" 2>/dev/null | tr -d "\"'" | tr '\n' ' ') || ids=
+  for id in $ids; do
+    case $id in
+      debian|ubuntu) echo "sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0"; return ;;
+      fedora|rhel|centos) echo "sudo dnf install webkit2gtk4.1 gtk3"; return ;;
+      arch) echo "sudo pacman -S --needed webkit2gtk-4.1 gtk3"; return ;;
+      suse|opensuse*) echo "sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0"; return ;;
+    esac
+  done
+}
+
+# Says so when a library is missing. $1: the installed program.
+check_libraries() {
+  if cache=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null) &&
+     printf '%s\n' "$cache" | grep -q 'libwebkit2gtk-4\.1\.so' && printf '%s\n' "$cache" | grep -q 'libgtk-3\.so'; then return 0; fi
+  # Without ldconfig (or on a system whose libraries it does not list) the program itself is the check.
+  if "$1" --version >/dev/null 2>&1; then return 0; fi
+  say ""
+  say "Before you open it: Mini's window needs WebKitGTK 4.1 and GTK 3, and this computer does not have them."
+  fix=$(libraries_command)
+  if [ -n "$fix" ]; then say "  $fix"
+  else say "  Install both from your distribution's package manager. The names vary: look for webkit2gtk 4.1 and gtk3."; fi
+}
+
+# How to start Mini. $1: the prefix. A desktop only watches the menu folders that were there when the person signed in,
+# so $new_menu (this install made the folder) adds a line. The line for the PATH is one to paste, for the shell the person uses.
+say_how_to_open() {
+  say ""
+  case ":$PATH:" in
+    *":$1/bin:"*) name=mini ;;
+    *) name=$(short "$1/bin/mini") ;;
+  esac
+  say "Open it from your applications menu, or type: $name"
+  [ -z "$new_menu" ] || say "If Mini is not in the menu yet, log out and in once."
+  [ "$name" != mini ] || return 0
+  case $1 in
+    *[!A-Za-z0-9/._+@,:=-]*) return ;;   # quoted differently in every shell: the full path above always works
+    "$HOME"/*) dir="\$HOME${1#"$HOME"}/bin" ;;
+    *) dir=$1/bin ;;
+  esac
+  login_shell=${SHELL:-}
+  case ${login_shell##*/} in
+    fish) line="fish_add_path \"$dir\"" ;;
+    zsh) line="echo 'export PATH=\"$dir:\$PATH\"' >> ~/.zshrc" ;;
+    bash) line="echo 'export PATH=\"$dir:\$PATH\"' >> ~/.bashrc" ;;
+    *) line="echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile" ;;
+  esac
+  say "To type just mini, run this once and open a new terminal:"
+  say "  $line"
+}
+
+# Tells menus and docks about the new files. $1: the prefix.
+refresh_desktop() {
+  if command -v update-desktop-database >/dev/null 2>&1 && [ -d "$1/share/applications" ]; then
+    update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
+  fi
+  if [ -d "$1/share/icons/hicolor" ]; then
+    for tool in gtk-update-icon-cache gtk4-update-icon-cache; do
+      command -v "$tool" >/dev/null 2>&1 || continue
+      "$tool" -q -t -f "$1/share/icons/hicolor" >/dev/null 2>&1 || true
+      break
+    done
+  fi
+  # KDE keeps its own index of the menu. It belongs to the person, so root leaves it alone.
+  if [ "$(id -u)" != 0 ]; then
+    for tool in kbuildsycoca6 kbuildsycoca5; do
+      command -v "$tool" >/dev/null 2>&1 || continue
+      "$tool" >/dev/null 2>&1 || true
+      break
+    done
+  fi
+}
+
+# The "Start Mini at login" entry, if Mini wrote it.
+remove_login_entry() {
+  autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/mini.desktop
+  if [ -f "$autostart" ] && grep -q '^X-Mini-Login=1' "$autostart"; then rm -f "$autostart"; fi
+}
+
+say_data_kept() {
+  say "Your notes, tabs and settings are still in $(short "${MINI_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/mini}"). Delete that folder to remove them too."
+}
+
+# sudo without --prefix would install into root's own home folder, where nobody finds it.
+default_prefix() {
+  if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then echo /usr/local; else echo "$HOME/.local"; fi
+}
+# ---- end of the shared lines ----
+
 # ------------------------------------------------------------------ uninstall
 uninstall_macos() {
   removed=
@@ -111,26 +211,21 @@ uninstall_macos() {
 }
 
 uninstall_linux() {
-  p=${prefix:-$HOME/.local}
+  p=${prefix:-$(default_prefix)}
   removed=
-  for f in "$p/bin/mini" "$p/share/applications/mini.desktop" "$p/share/metainfo/dev.mini.Mini.metainfo.xml"; do
-    if [ -e "$f" ]; then rm -f "$f"; say "Removed $f"; removed=1; fi
+  for f in "$p/bin/mini" "$p/share/applications/mini.desktop" "$p/share/metainfo/dev.mini.Mini.metainfo.xml" \
+    "$p"/share/icons/hicolor/*/apps/mini.png "$p"/share/icons/hicolor/scalable/apps/mini.svg \
+    "$p"/share/icons/hicolor/symbolic/apps/mini-symbolic.svg "$p/share/man/man1/mini.1" \
+    "$p/share/bash-completion/completions/mini" "$p/share/zsh/site-functions/_mini" "$p/share/fish/vendor_completions.d/mini.fish"; do
+    if [ -e "$f" ]; then
+      rm -f "$f" 2>/dev/null || die "could not remove $(short "$f"). Run this again with sudo."
+      removed=1
+    fi
   done
-  for f in "$p"/share/icons/hicolor/*/apps/mini.png "$p"/share/icons/hicolor/scalable/apps/mini.svg; do
-    if [ -e "$f" ]; then rm -f "$f"; removed=1; fi
-  done
-  refresh_linux_caches "$p"
-  [ -n "$removed" ] || say "Mini was not found under $p - nothing to remove."
-  say "Your data in ~/.local/share/mini was not touched."
-}
-
-refresh_linux_caches() {
-  if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$1/share/applications" >/dev/null 2>&1 || true
-  fi
-  if command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d "$1/share/icons/hicolor" ]; then
-    gtk-update-icon-cache -q -t -f "$1/share/icons/hicolor" >/dev/null 2>&1 || true
-  fi
+  remove_login_entry
+  refresh_desktop "$p"
+  if [ -n "$removed" ]; then say "Mini was removed from $(short "$p")."; else say "Mini is not installed in $(short "$p"). There was nothing to remove."; fi
+  say_data_kept
 }
 
 if [ -n "$uninstall" ]; then
@@ -317,21 +412,31 @@ install_macos() {
 # ------------------------------------------------------------------ Linux
 install_linux() {
   command -v tar >/dev/null 2>&1 || die "tar is not installed"
-  p=${prefix:-$HOME/.local}
+  p=${prefix:-$(default_prefix)}
   stage=$tmp/unpack
   mkdir -p "$stage"
   tar -xzf "$tmp/$asset" -C "$stage" || die "could not unpack $asset"
   tree=$(find "$stage" -mindepth 1 -maxdepth 1 -type d | head -n 1)
   [ -n "$tree" ] && [ -f "$tree/bin/mini" ] || die "$asset does not contain bin/mini"
 
-  mkdir -p "$p/bin" "$p/share/applications" || die "could not create folders under $p"
+  before=
+  [ ! -e "$p/bin/mini" ] || before=1
+  new_menu=
+  [ -d "$p/share/applications" ] || new_menu=1
+  mkdir -p "$p/bin" "$p/share/applications" 2>/dev/null && [ -w "$p/bin" ] ||
+    die "$(short "$p") cannot be written to. Use sudo, or pick another folder with --prefix. Nothing was installed."
   # Stage next to the installed binary so the verified executable can replace it atomically.
   newbin=$(mktemp "$p/bin/.mini.new.XXXXXX") || die "could not stage the binary in $p/bin"
   trap 'rm -f "$newbin"; cleanup' EXIT
   cp "$tree/bin/mini" "$newbin" || die "could not copy the staged binary"
   chmod 755 "$newbin" || die "could not make the staged binary executable"
-  bin_version=$("$newbin" --version 2>/dev/null) ||
-    die "Mini $rel_version could not run (--version failed). Check for glibc 2.39+, GTK 3 and WebKitGTK 4.1. Nothing was installed."
+  if ! bin_version=$("$newbin" --version 2>"$tmp/run-error"); then
+    if grep -q 'GLIBC_' "$tmp/run-error"; then
+      die "Mini $rel_version needs a newer system: glibc 2.39, as in Ubuntu 24.04 or Fedora 40. Nothing was installed."
+    fi
+    fix=$(libraries_command)
+    die "Mini $rel_version could not run (--version failed). It needs WebKitGTK 4.1 and GTK 3${fix:+: $fix}. Nothing was installed."
+  fi
   [ "$bin_version" = "mini $rel_version" ] ||
     die "The staged executable reports '$bin_version', expected 'mini $rel_version'. Nothing was installed."
   mv -f "$newbin" "$p/bin/mini" || die "could not write $p/bin/mini"
@@ -367,29 +472,22 @@ install_linux() {
       *%*) warn "$p has a % in it: GNOME-based desktops cannot start Mini from the menu or from a mini:// link there. Install under a folder without one (--prefix DIR) if you need that." ;;
     esac
   fi
-  # Icons and metadata: every file the release carries under share/icons and share/metainfo.
+  # Icons, metadata, the manual page and tab completion: every file the release carries under these folders.
   if [ -d "$tree/share" ]; then
-    (cd "$tree/share" && find icons metainfo -type f 2>/dev/null) | while IFS= read -r f; do
+    (cd "$tree/share" && find icons metainfo man bash-completion zsh fish -type f 2>/dev/null) | while IFS= read -r f; do
       mkdir -p "$p/share/$(dirname "$f")"
       cp "$tree/share/$f" "$p/share/$f"
     done
   fi
-  refresh_linux_caches "$p"
+  refresh_desktop "$p"
 
   say ""
-  say "Mini $rel_version is installed: $p/bin/mini"
+  if [ -n "$before" ]; then say "Mini was updated to $rel_version in $(short "$p"). If it is open, quit it and open it again."
+  else say "Mini $rel_version is installed in $(short "$p")."; fi
+  check_libraries "$p/bin/mini"
+  say_how_to_open "$p"
   say ""
-  say "Next:"
-  case ":$PATH:" in
-    *":$p/bin:"*) say "  mini" ;;
-    *) say "  $p/bin/mini      ($p/bin is not on your PATH; add it to ~/.profile to type just 'mini')" ;;
-  esac
-  say "  - Mini is also in your application menu (log out and in if it does not show up at once)."
-  if ! (PATH="$PATH:/sbin:/usr/sbin"; ldconfig -p 2>/dev/null) | grep -q 'libwebkit2gtk-4.1'; then
-    say "  - The window needs WebKitGTK 4.1 and GTK 3 and they were not found."
-    say "    Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0     Fedora: sudo dnf install webkit2gtk4.1 gtk3"
-  fi
-  say "  - Update: run this script again. Remove: re-run it with --uninstall."
+  say "To update Mini, run this script again. To remove it, add --uninstall."
 }
 
 if [ "$os" = macos ]; then install_macos; else install_linux; fi

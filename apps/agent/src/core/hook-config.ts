@@ -149,7 +149,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         const code = (e as { code?: unknown } | undefined)?.code;
         const builtinReader = (reader.id === "editor.read.v1" && reader.appId === "dev.mini.editor")
           || (reader.id === "files.read.v1" && reader.appId === "dev.mini.files");
-        if (builtinReader && context.scope?.workspace && !context.scope.workspace.startsWith("local:") && unboundWorkspace(e, context.scope.workspace)) return true;
+        if (builtinReader && context.scope?.workspace && unboundWorkspace(e, context.scope.workspace)) return true;
         // Only a code-less legacy error can use the message fallback. A typed refusal is never absence.
         if (code !== undefined) return code === "not_found";
         return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));

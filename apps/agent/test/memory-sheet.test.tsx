@@ -117,13 +117,13 @@ describe("the Memory sheet's Files and History tabs", () => {
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
       await show(ui);
-      await act(() => { must(button("Export"), "Export").click(); must(button("JSON"), "JSON").click(); });
+      await act(() => { must(button("Export"), "Export").click(); must(button("Export as JSON"), "JSON").click(); });
       expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
-      expect(button("JSON")?.disabled).toBe(true);
+      expect(button("Export as JSON")?.disabled).toBe(true);
       await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
       expect(root.textContent).toContain("Could not export memory");
       expect(download).not.toHaveBeenCalled();
-      await click(button("JSON"));
+      await click(button("Export as JSON"));
       expect(c.exportMemory.mock.calls).toEqual([["markdown"], ["json"]]);
       expect(download).toHaveBeenCalledTimes(1);
     } finally { download.mockRestore(); }

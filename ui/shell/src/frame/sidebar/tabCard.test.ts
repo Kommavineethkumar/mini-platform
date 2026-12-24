@@ -9,7 +9,10 @@ const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
 describe("tabCardOf", () => {
   it("shows the title, site and picture of a tab", () => {
-    expect(tabCardOf(tab({ thumbnail: PNG }), calm)).toEqual({ title: "Docs", site: "example.com", thumbnail: PNG });
+    expect(tabCardOf(tab({ thumbnail: PNG }), calm)).toEqual({ title: "Docs", site: "example.com", engine: "", thumbnail: PNG });
+  });
+  it("names the engine as the row's tooltip would, when it is not the usual one", () => {
+    expect(tabCardOf(tab({ appId: "dev.mini.browser", badge: "Chromium" }), calm)?.engine).toBe("Opened in Chromium");
   });
   it("has no card for a row that is not a tab", () => {
     expect(tabCardOf(tab({ kind: "session" }), calm)).toBeNull();

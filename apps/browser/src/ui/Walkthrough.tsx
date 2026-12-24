@@ -5,7 +5,7 @@
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon, useListMotion } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
@@ -990,7 +990,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
               {candidateList.moreMatches && <p>Enter more of the name or the exact ID to narrow the matches.</p>}
             </>}
           </section>}
-          {presentationFence && manageGuests && guestReview && <section aria-label="Confirm guest change">
+          {presentationFence && manageGuests && guestReview && <section class="mini-settle-sm" aria-label="Confirm guest change">
             {guestReview.mode === "remove" ? <p>Remove {guestReview.label} from this walkthrough? This does not change project membership.</p>
               : <p>Invite {guestReview.label} to this walkthrough? This does not send a message or change project membership.</p>}
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation(guestReview.mode === "remove" ? "remove-guest" : "invite-guest")}>
@@ -998,13 +998,13 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             </Button>
             <Button disabled={savedBusy || busy} onClick={() => setGuestReview(undefined)}>{guestReview.mode === "remove" ? "Keep invited" : "Do not invite"}</Button>
           </section>}
-          {presentationFence && shareReview && <section aria-label="Confirm sharing page">
+          {presentationFence && shareReview && <section class="mini-settle-sm" aria-label="Confirm sharing page">
             <p>Share <b>{shareReview.page.title}</b><br />{shareReview.page.url}</p>
             {shareReview.page.highlight && <p>Selected text: {shareReview.page.highlight}</p>}
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation("share")}>Confirm share current page</Button>
             <Button disabled={savedBusy || busy} onClick={() => setShareReview(undefined)}>Do not share</Button>
           </section>}
-          {presentationFence && reviewEnd && <section aria-label="Confirm ending presentation">
+          {presentationFence && reviewEnd && <section class="mini-settle-sm" aria-label="Confirm ending presentation">
             <p>This ends the walkthrough for everyone. It does not open a page.</p>
             <Button disabled={savedBusy || busy} onClick={() => void doPresentation("end")}>Confirm end presentation</Button>
             <Button disabled={savedBusy || busy} onClick={() => setReviewEnd(false)}>Keep presentation active</Button>
@@ -1167,9 +1167,13 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     } finally { setEnding(false); }
   }
 
+  // Someone who was invited goes from the people waiting to the people in the room.
+  const people = useRef<HTMLUListElement>(null);
+  useListMotion(people, [...waiting, ...followers].map((p) => p.id));
+
   return (
     <section aria-label="Live walkthrough">
-      <div class="prompt-bar">
+      <div class="prompt-bar wt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
@@ -1179,16 +1183,16 @@ function PresenterBar({ s }: { s: PresenterSession }) {
       </div>
       {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
       {(waiting.length > 0 || followers.length > 0) && (
-        <ul aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
+        <ul ref={people} aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
           {waiting.map((p) => (
-            <li key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+            <li key={p.id} data-flip-key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{p.name} <span class="muted">wants to join</span></span>
               <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => void changeGuest(p.id, () => presenter.invite([p]))}>Invite</Button>
               {Object.hasOwn(guestNotes, p.id) && <span role="status">{guestNotes[p.id]}</span>}
             </li>
           ))}
           {followers.map((f) => (
-            <li key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+            <li key={f.id} data-flip-key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{f.name} <span class="muted">{followerText(f)}</span></span>
               <Button size="sm" label={`Remove ${f.name}`} onClick={() => void changeGuest(f.id, () => presenter.revoke(f.id))}>Remove</Button>
               {Object.hasOwn(guestNotes, f.id) && <span role="status">{guestNotes[f.id]}</span>}
@@ -1270,7 +1274,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   };
   return (
     <section aria-label="Live walkthrough">
-      <div class="prompt-bar">
+      <div class="prompt-bar wt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
         {canFollow && <button ref={modeControl} type="button" class={exploring ? "btn primary sm" : "btn sm"}

@@ -8,6 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { api } from "../../api/client";
+import { forgetLedgerPicks } from "./trustPick";
 import { TrustLedger } from "./TrustLedger";
 
 const download = vi.hoisted(() => vi.fn());
@@ -321,9 +322,15 @@ describe("Export", () => {
     expect(v.lines[0].sentence).toMatch(/^Let the agent edit/);
   });
 
-  it("can't export an empty list", async () => {
+  it("offers no search, sort or export while there is no line of any kind", async () => {
+    forgetLedgerPicks();
+    // Opened twice: the first opening paints the lines the test before left in the read cache.
+    await mount(); act(() => { render(null, root); });
     await mount();
-    expect(button("Export lines")!.disabled).toBe(true);
+    expect(button("Export lines")).toBeUndefined();
+    expect(root.querySelector('input[aria-label="Search the ledger"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Sort"]')).toBeNull();
+    expect(button("Add a line")).toBeDefined();
   });
 });
 

@@ -1,7 +1,7 @@
 /* Moving day (start.html#moving): labelled boxes, a strip of tape on each, and one Move in press. Tokens only. */
 .mv-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 
-.mv-boxes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-3); }
+.mv-boxes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-3); }
 .mv-box {
   position: relative; display: flex; flex-direction: column; gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-4) var(--sp-3); border-radius: var(--r-xl);
@@ -32,6 +32,7 @@
 .mv-why svg, .mv-fine svg { flex: none; margin-top: var(--sp-05); }
 .mv-note { color: var(--ink); }
 
+.mv-act:empty { display: none; }
 .mv-act { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
 .mv-bring { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .mv-file { display: none; }

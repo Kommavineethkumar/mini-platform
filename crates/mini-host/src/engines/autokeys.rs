@@ -70,6 +70,9 @@ impl Action {
             Action::Drag => "drag",
         }
     }
+    pub fn as_str(self) -> &'static str {
+        self.name()
+    }
     /// Sent as native events; the rest are value changes done by the page script (`trusted: false`).
     pub fn is_native(self) -> bool {
         !matches!(self, Action::Fill | Action::Select | Action::Check | Action::Uncheck | Action::Focus)
@@ -227,6 +230,12 @@ pub struct Key {
     pub vk: u32,
 }
 
+impl Key {
+    pub fn is_modifier(&self) -> bool {
+        matches!(self.key.as_str(), "Shift" | "Control" | "Alt" | "Meta")
+    }
+}
+
 const NAMED: &[(&str, &str, u32, Option<&str>)] = &[
     ("Enter", "Enter", 13, Some("\r")),
     ("Tab", "Tab", 9, None),
@@ -257,7 +266,7 @@ const NAMED: &[(&str, &str, u32, Option<&str>)] = &[
     ("F12", "F12", 123, None),
 ];
 
-fn canonical(name: &str) -> Option<&'static str> {
+pub fn canonical(name: &str) -> Option<&'static str> {
     Some(match name.to_ascii_lowercase().as_str() {
         "ctrl" | "control" => "Control",
         "cmd" | "command" | "meta" | "super" | "win" => "Meta",
@@ -282,13 +291,13 @@ fn canonical(name: &str) -> Option<&'static str> {
     })
 }
 
-fn named(name: &str, mods: u8) -> Option<Key> {
+pub fn named(name: &str, mods: u8) -> Option<Key> {
     let (key, code, vk, text) = NAMED.iter().find(|n| n.0 == name)?;
     let text = if mods & (CTRL | ALT | META) != 0 { None } else { text.map(String::from) };
     Some(Key { key: key.to_string(), code: code.to_string(), text, vk: *vk })
 }
 
-fn modifier_key(bit: u8) -> Key {
+pub fn modifier_key(bit: u8) -> Key {
     let (key, code, vk) = match bit {
         SHIFT => ("Shift", "ShiftLeft", 16),
         CTRL => ("Control", "ControlLeft", 17),

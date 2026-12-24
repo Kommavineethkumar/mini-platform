@@ -1,0 +1,369 @@
+// @vitest-environment happy-dom
+// Projects in the sidebar (labs.projects, off by default; docs/design/projects.md): off it draws and keeps nothing; on, a row
+// goes into a project by drag, by P and from its menu, the sidebar becomes the project, and nothing is ever closed by it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { labProjects } from "../../state/labSignals";
+import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
+import { emptyProjects } from "../../state/projects";
+import { presenting } from "../../state/audience";
+import { apps, boot, contexts, focusedId, layout, toasts } from "../../state/store";
+import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
+import { keyOf, type SbEntry } from "../../state/sidebarModel";
+import { paletteCommands, runCommand } from "../commands";
+import { Sidebar } from "../Sidebar";
+import { sidebarCommand } from "./commands";
+import { ProjectPickMount } from "./ProjectPanels";
+import { EnvironmentSheetMount } from "./ProjectEnvironment";
+import { sbDrag, sbDragAll } from "./dnd";
+import { api } from "../../api/client";
+
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn() }));
+const B = "dev.mini.browser", N = "dev.mini.notes", TERM = "dev.mini.terminal", AGENT = "dev.mini.agent";
+const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
+const tab = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Page ${id}`, url: `https://${id}.test/`, ...x });
+const note = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: N, id, kind: "item", title: `Note ${id}`, ...x });
+const tree = (active: object, team: { id: string; name: string }[] = []) => ({ active, local: [{ id: "local:w1", name: "Personal" }], accounts: [{ id: "a1", user: { name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", workspaces: [{ id: "a1/w2", name: "Design", projects: team }] }] }] }) as never;
+
+let root: HTMLElement;
+const draw = () => act(() => render(h("div", {}, h(Sidebar, {} as never), h(ProjectPickMount, {})), root));
+const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s) ?? document.querySelector<T>(s);
+const press = (el: Element | null | undefined) => act(() => { if (!el) throw new Error("not there"); (el as HTMLElement).click(); });
+const saved = (ws = "local:w1") => JSON.parse(localStorage.getItem(projectsKey(ws)) ?? "null") as { projects: { name: string; items: { id: string }[] }[] } | null;
+const rows = (sel: string) => [...root.querySelectorAll(`${sel} .sb-r .t`)].map((e) => e.textContent);
+
+beforeEach(() => {
+  localStorage.clear(); sessionStorage.clear();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  root = document.createElement("div"); document.body.appendChild(root);
+  boot.value = { state: "ready" } as never;
+  contexts.value = tree({ workspace: "local:w1" });
+  apps.value = [app(B, "Browser"), app(N, "Notes")];
+  layout.value = { mode: 1, items: [] }; focusedId.value = null; folded.value = new Set(); sidebarLayout.value = "browser";
+  projectsState.value = emptyProjects(); projectsLocked.value = false; leaveProject();
+  sidebarEntries.value = [tab("a"), tab("b"), note("n")];
+  labProjects.value = true;
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  projectPick.value = null; envSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
+  sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+describe("with the switch off", () => {
+  it("draws nothing, offers nothing, and keeps what was saved", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    const was = localStorage.getItem(projectsKey("local:w1"));
+    labProjects.value = false;
+    draw();
+    expect($(".pj-shelf")).toBeNull();
+    expect($(".pj-head")).toBeNull();
+    expect(paletteCommands().filter((c) => c.name.startsWith("projects.") && c.available())).toEqual([]);
+    const row = root.querySelector<HTMLElement>(`[data-entry="${keyOf(tab("a"))}"] .sb-r`);
+    act(() => { row?.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true })); });
+    expect(projectPick.value).toBeNull();
+    act(() => { sidebarEntries.value = [tab("a", { title: "Renamed" })]; });
+    expect(localStorage.getItem(projectsKey("local:w1"))).toBe(was);
+    labProjects.value = true;
+    expect(projects.value.map((p) => p.name)).toEqual(["Trip"]);
+  });
+});
+
+describe("making and filling a project", () => {
+  it("starts from the shelf, goes in at once and asks for its name", () => {
+    draw();
+    press($(".pj-first .sb-r"));
+    expect(currentProject.value?.name).toBe("Untitled project");
+    const field = $<HTMLInputElement>(".pj-rename");
+    if (!field) throw new Error("no name field");
+    act(() => { field.value = "  Lisbon   in March "; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect($(".pj-name")?.textContent).toBe("Lisbon in March");
+    expect(saved()?.projects[0]?.name).toBe("Lisbon in March");
+  });
+
+  it("P on a row asks which project, and a press puts it in with an Undo", () => {
+    newProject([], { name: "Trip" });
+    draw();
+    act(() => { root.querySelector(`[data-entry="${keyOf(note("n"))}"] .sb-r`)?.dispatchEvent(new KeyboardEvent("keydown", { key: "p", bubbles: true })); });
+    press([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("Trip")));
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["n"]);
+    expect(projectPick.value).toBeNull();
+    act(() => { toasts.value.at(-1)?.onAction?.(); });
+    expect(saved()?.projects[0]?.items).toEqual([]);
+  });
+
+  it("a row dropped on a project goes in, and a private one is not even taken", () => {
+    newProject([], { name: "Trip" });
+    draw();
+    const drop = () => act(() => { $(".pj-row")?.dispatchEvent(new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true })); });
+    act(() => { sbDrag.value = tab("p", { private: true }); sbDragAll.value = [tab("p", { private: true }), { appId: B, id: "q", kind: "tab", title: "Private tab", subtitle: "Private" }]; });
+    drop();
+    expect(saved()?.projects[0]?.items).toEqual([]);
+    act(() => { sbDrag.value = tab("a"); sbDragAll.value = [tab("a"), tab("b")]; });
+    drop();
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(localStorage.getItem(projectsKey("local:w1"))).not.toContain("Private");
+  });
+});
+
+describe("in a project", () => {
+  it("the sidebar is the project: its things by app, open or not, and the way back", () => {
+    newProject([tab("a"), note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [tab("a"), tab("b")];
+    draw();
+    expect($(".pj-shelf")).toBeNull();
+    expect(rows(".pj-list")).toEqual(["Page a", "Note n"]);
+    expect($(".pj-kept .sb-r")?.getAttribute("aria-label")).toBe("Note n, not open");
+    press($(".pj-kept .sb-r"));
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ appId: N, id: "n" }), "activate");
+    press($(".pj-back"));
+    expect(currentProject.value).toBeNull();
+    expect(rows(".pj-row:not(.pj-loose)")).toEqual(["Trip"]);
+  });
+
+  it("offers what is in front and what was opened since, and adds it only on a press", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), tab("b"), tab("c", { openedAt: Date.now() + 5 })]; });
+    expect(rows(".pj-offer")).toEqual(["Page c"]);
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    press($(".pj-offer .pj-put"));
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "c"]);
+    expect($(".pj-offer")).toBeNull();
+  });
+
+  it("something made from inside it goes in once it has a page", () => {
+    const id = newProject([tab("a")], { name: "Trip", enter: true });
+    if (!id) throw new Error("no project");
+    expectMade(id, B);
+    act(() => { sidebarEntries.value = [tab("a"), { appId: B, id: "new", kind: "tab", title: "New tab" }]; });
+    expect(saved()?.projects[0]?.items).toHaveLength(1);
+    act(() => { sidebarEntries.value = [tab("a"), tab("new")]; });
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "new"]);
+    act(() => { sidebarEntries.value = [tab("a"), tab("new"), tab("later")]; });
+    expect(saved()?.projects[0]?.items).toHaveLength(2);
+  });
+
+  it("does not say the names of closed things while presenting", () => {
+    newProject([note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [];
+    presenting.value = true;
+    draw();
+    expect(rows(".pj-list")).toEqual(["An item"]);
+    expect(root.querySelector(".pj-list")?.innerHTML).not.toContain("Note n");
+  });
+
+  it("taking out and deleting close nothing, and can be undone", () => {
+    newProject([tab("a"), note("n")], { name: "Trip", enter: true });
+    draw();
+    press($('[aria-label="More for Trip"]'));
+    press([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("Delete project")));
+    expect(projects.value).toEqual([]);
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    act(() => { toasts.value.at(-1)?.onAction?.(); });
+    expect(saved()?.projects.map((p) => [p.name, p.items.length])).toEqual([["Trip", 2]]);
+  });
+});
+
+describe("workspaces", () => {
+  it("keeps the panel open while the first things go into a team's project", () => {
+    contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]);
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), note("m")]; });
+    act(() => enterProject("team:p1"));
+    press($('.pj-title [aria-label^="Add to"]'));
+    press(document.querySelectorAll(".pj-pick")[0]);
+    press(document.querySelectorAll(".pj-pick")[1]);
+    expect(document.querySelectorAll('.pj-pick[aria-pressed="true"]').length).toBe(2);
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["a", "m"]);
+    expect(saved("a1/w2")?.projects.length).toBe(1);
+  });
+
+  it("each has its own, and a team's projects are there without being made", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    act(() => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]); });
+    draw();
+    expect(currentProject.value).toBeNull();
+    expect(rows(".pj-row:not(.pj-loose)")).toEqual(["Website"]);
+    // Looking at it keeps nothing; putting something in does, on this device only.
+    act(() => enterProject("team:p1"));
+    expect(saved("a1/w2")).toBeNull();
+    act(() => { sidebarEntries.value = [tab("a"), note("m", { openedAt: Date.now() + 5 })]; });
+    press($(".pj-offer .pj-put"));
+    expect(saved("a1/w2")?.projects).toMatchObject([{ name: "Website", team: "p1", items: [{ id: "m" }] }]);
+    expect(currentProject.value).toMatchObject({ name: "Website", team: "p1" });
+    act(() => { contexts.value = tree({ workspace: "local:w1" }); });
+    expect(projects.value.map((p) => p.name)).toEqual(["Trip"]);
+  });
+
+  it("leaves alone what a newer Mini saved", () => {
+    const raw = '{"v":9,"projects":[{"x":1}]}';
+    localStorage.setItem(projectsKey("a1/w2"), raw);
+    act(() => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }); });
+    draw();
+    expect($(".pj-note")?.textContent).toContain("newer Mini");
+    expect(newProject([], { name: "No" })).toBeNull();
+    expect(localStorage.getItem(projectsKey("a1/w2"))).toBe(raw);
+  });
+});
+
+it("the palette opens a project by name and leaves it", () => {
+  newProject([tab("a")], { name: "Trip" });
+  const open = paletteCommands().find((c) => c.title === "Open project: Trip");
+  if (!open) throw new Error("no command");
+  expect(open.sub).toBe("1 page");
+  act(() => { runCommand(open.name); });
+  expect(currentProject.value?.name).toBe("Trip");
+  expect(paletteCommands().find((c) => c.name === "projects.leave")?.title).toBe("Leave Trip");
+  act(() => { runCommand("projects.leave"); });
+  expect(currentProject.value).toBeNull();
+});
+
+describe("a project's pages, the Agent, and things that are not open", () => {
+  const more = () => { press($('.pj-title button[aria-haspopup="menu"]') ?? $('.pj-title [aria-label^="More"]')); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
+
+  it("closes its open pages together and keeps them in it, but not a pinned one", async () => {
+    newProject([tab("a"), tab("b"), tab("c", { pinned: true }), note("n")], { name: "Trip", enter: true });
+    sidebarEntries.value = [tab("a"), tab("b"), tab("c", { pinned: true }), note("n")];
+    draw();
+    const item = more().find((e) => e.textContent?.includes("Close its 2 pages"));
+    press(item);
+    await act(async () => { await Promise.resolve(); });
+    expect(vi.mocked(sidebarCommand).mock.calls.filter((c) => c[1] === "close").map((c) => c[0].id).sort()).toEqual(["a", "b"]);
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "b", "c", "n"]);
+  });
+
+  it("offers its closed pages back in one press", () => {
+    newProject([tab("a"), tab("b")], { name: "Trip", enter: true });
+    sidebarEntries.value = [tab("b")];
+    draw();
+    expect(more().some((e) => e.textContent?.includes("Open its closed page"))).toBe(true);
+  });
+
+  it("offers the Agent only while nobody else may be looking", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    const ask = () => { const on = more().some((e) => e.textContent?.includes("Ask the Agent")); act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); return on; };
+    expect(ask()).toBe(false); // no Agent here
+    act(() => { apps.value = [app(B, "Browser"), app(N, "Notes"), app("dev.mini.agent", "Agent")]; });
+    expect(ask()).toBe(true);
+    act(() => { presenting.value = true; });
+    expect(ask()).toBe(false);
+  });
+
+  it("finds a note that is not open, adds it, and takes it out again", async () => {
+    vi.spyOn(api, "actions").mockResolvedValue([]);
+    const search = await import("../../state/crossSearch");
+    const spy = vi.spyOn(search, "searchWorkspace").mockResolvedValue({ hits: [{ id: "note:z", kind: "note", title: "Ferry times", sub: "Notes", appId: N, ref: "z", hay: "" }], failed: [] } as never);
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    press($('.pj-title button[aria-label^="Add"]'));
+    const field = document.querySelector<HTMLInputElement>('[placeholder="Find a page, note, chat or app"]');
+    if (!field) throw new Error("no field");
+    act(() => { field.value = "ferry"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    const hit = () => [...document.querySelectorAll<HTMLElement>(".pj-pick")].find((e) => e.textContent?.includes("Ferry times"));
+    await vi.waitFor(() => { expect(hit()).toBeTruthy(); });
+    press(hit());
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "z"]);
+    expect(hit()?.getAttribute("aria-pressed")).toBe("true");
+    press(hit());
+    expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a"]);
+    spy.mockRestore();
+  });
+});
+
+describe("what is in no project", () => {
+  it("is a place of its own, with or without projects, and a thing leaves it when it is put in one", () => {
+    draw();
+    expect($(".pj-loose .num")?.textContent).toBe("3"); // no project yet: everything is loose
+    act(() => { newProject([tab("a")], { name: "Trip" }); });
+    press($(".pj-loose .sb-r"));
+    expect(currentProject.value).toBeNull();
+    expect(rows(".pj-list")).toEqual(["Page b", "Note n"]);
+    act(() => { sbDrag.value = note("n"); sbDragAll.value = [note("n")]; });
+    act(() => { $(".pj-chip")?.dispatchEvent(new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true })); });
+    expect(rows(".pj-list")).toEqual(["Page b"]);
+    act(() => { addToProject(projects.value[0]?.id ?? "", [tab("b")]); });
+    expect($(".pj-list")?.textContent).toContain("Everything is in a project.");
+    press($(".pj-back"));
+    expect($(".pj-shelf")).not.toBeNull();
+  });
+});
+
+describe("the environment of a project", () => {
+  const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === words);
+  const drawAll = () => act(() => render(h("div", {}, h(Sidebar, {} as never), h(EnvironmentSheetMount, {})), root));
+  it("is asked for once there is something in it, never of a team's project, and Not now ends it", () => {
+    newProject([], { name: "Trip", enter: true });
+    drawAll();
+    expect($(".pj-ask")).toBeNull();
+    act(() => { addToProject(currentProject.value?.id ?? "", [tab("a")]); });
+    expect($(".pj-ask")).not.toBeNull();
+    press(button("Not now"));
+    expect($(".pj-ask")).toBeNull();
+    expect(currentProject.value?.envAsked).toBe(true);
+  });
+  it("starts from words to change, is kept on Save, and brings the apps it leans on", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    drawAll();
+    press(button("Research"));
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Environment for Trip");
+    expect(currentProject.value?.env).toBeUndefined();
+    press(button("Save"));
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(currentProject.value?.env).toMatchObject({ kind: "research", setup: [] });
+    expect(currentProject.value?.apps).toEqual([B, N]);
+    expect($(".pj-env")?.textContent).toContain("Research");
+  });
+  it("opens with what the Agent proposed, and nothing is saved until the person saves", () => {
+    const id = newProject([tab("a")], { name: "Site", enter: true }) ?? "";
+    drawAll();
+    act(() => openEnvSheet(id, { kind: "development", vars: [], setup: ["npm ci"] }, true));
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("The Agent proposed this");
+    expect(currentProject.value?.env).toBeUndefined();
+    press(button("Save"));
+    expect(currentProject.value?.env?.setup).toEqual(["npm ci"]);
+  });
+  it("starts a terminal in its folder with its variables set, runs no setup, and puts it in the project", async () => {
+    apps.value = [app(B, "Browser"), app(N, "Notes"), app(TERM, "Terminal")];
+    const id = newProject([tab("a")], { name: "Site", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "development", folder: "~/site", vars: [{ name: "PORT", value: "3000" }], setup: ["npm ci"] }); });
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { sessionId: "s2" } } as never);
+    drawAll();
+    await act(async () => { button("New terminal")?.click(); });
+    expect(invoke.mock.calls.map(([c]) => [c.action, c.input])).toEqual([
+      ["terminal.start.v1", { name: "Site", cwd: "~/site" }],
+      ["terminal.run.v1", { sessionId: "s2", command: "export PORT='3000'", waitSeconds: 1 }],
+    ]);
+    // The view's own first shell comes too: only the one that was started goes in, whichever is listed first.
+    const shell = (sid: string): SbEntry => ({ appId: TERM, id: sid, kind: "session", title: sid });
+    act(() => { sidebarEntries.value = [tab("a"), shell("s1")]; });
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["a"]);
+    act(() => { sidebarEntries.value = [tab("a"), shell("s1"), shell("s2")]; });
+    expect(currentProject.value?.items.map((i) => i.id).sort()).toEqual(["a", "s2"]);
+    invoke.mockRestore();
+  });
+  it("starts a chat with the project attached, and the chat goes in it", () => {
+    apps.value = [app(B, "Browser"), app(N, "Notes"), app(AGENT, "Agent")];
+    const id = newProject([tab("a")], { name: "Trip", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "research", guide: "Name the source.", vars: [], setup: [] }); });
+    drawAll();
+    expect(button("New terminal")).toBeUndefined();
+    expect(button("New note")).toBeDefined();
+    press(button("New chat"));
+    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string } } | undefined;
+    expect(view?.params?.attachments).toHaveLength(1);
+    expect(view?.params?.attachments?.[0]?.text).toContain("How to work here: Name the source.");
+    expect(view?.params?.prefill).toBeUndefined();
+    act(() => { sidebarEntries.value = [tab("a"), { appId: AGENT, id: "c1", kind: "chat", title: "Where to stay" }]; });
+    expect(currentProject.value?.items.map((i) => i.id).sort()).toEqual(["a", "c1"]);
+  });
+  it("offers no chat while someone else may be looking", () => {
+    apps.value = [app(B, "Browser"), app(AGENT, "Agent")];
+    const id = newProject([tab("a")], { name: "Trip", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "research", vars: [], setup: [] }); presenting.value = true; });
+    drawAll();
+    expect(button("New chat")).toBeUndefined();
+  });
+});

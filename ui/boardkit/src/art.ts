@@ -44,3 +44,7 @@ const GLYPHS: Record<string, (c: string) => string> = {
 export const PICTURES: readonly string[] = Object.keys(GLYPHS);
 export const glyph = (name: string, x: number, y: number, c: string, z = 1): string =>
   `<g transform="translate(${x} ${y}) scale(${z})">${(Object.hasOwn(GLYPHS, name) ? GLYPHS[name] : GLYPHS.text)(c)}</g>`;
+/** The colours of those who help it. The agent itself is orange. */
+export const HELPERS: readonly string[] = ["#c9b5ff", "#a6d5ff", "#7fdcae", "#ffb27a"];
+/** The agent's face as a picture of its own, or one of its helpers'. */
+export const faceSvg = (mood: Mood, shell: string = C.shell): string => `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-2 -4 100 100">${face(0, 4, 1, shell, mood)}</svg>`;

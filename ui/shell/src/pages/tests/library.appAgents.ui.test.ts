@@ -79,7 +79,7 @@ describe("which of an app's actions agents may run without asking, the data", ()
     expect(weightText(list)).toBe("");
     expect(appAgentSummary(yeses(), "Notes", 4)).toBe("Agent and Claude Code may run all of Notes' actions without asking you first, from 3 yeses you gave.");
     expect(appAgentSummary([del], "Notes", 4)).toBe("Agent may run 1 of Notes' 4 actions without asking you first, from a yes you gave.");
-    expect(appAgentSummary([], "Notes", 4)).toBe("No yes you gave lets an agent use Notes without asking. Each action asks as listed above.");
+    expect(appAgentSummary([], "Notes", 4)).toBe("You haven’t let any agent use Notes without asking. The rule for each action is under Technical details.");
     expect(appRevokedText(del, "Notes")).toBe("Agent will ask before it runs Delete note again");
     expect(appRestoredText(all, "Notes")).toBe("Put back. Claude Code can use Notes without asking");
     expect(revokeLabel(del, "Notes")).toBe("Revoke Agent's yes for Delete note");
@@ -192,7 +192,7 @@ describe("Agents in this app", () => {
 
   it("says so when nothing lets an agent skip asking, and when the ledger can't be read", async () => {
     await mount(fakeApi({ lines: [line("rule:r4", { action: "mail.send.v1" })] }));
-    expect(root.querySelector('[data-testid="app-agents-summary"]')?.textContent).toBe("No yes you gave lets an agent use Notes without asking. Each action asks as listed above.");
+    expect(root.querySelector('[data-testid="app-agents-summary"]')?.textContent).toBe("You haven’t let any agent use Notes without asking. The rule for each action is under Technical details.");
     expect(root.querySelector('[data-testid="app-agent"]')).toBeNull();
     act(() => render(null, root));
     await mount(fakeApi({ failRead: true }));

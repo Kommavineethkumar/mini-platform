@@ -192,7 +192,7 @@ describe("Widget preview in Glass or Flat (LIB-20)", () => {
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("glass");
     act(() => { (group.querySelectorAll("button")[1] as HTMLButtonElement).click(); });
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("flat");
-    expect(root.querySelector(".wg-stage")?.getAttribute("aria-label")).toBe("Preview, Small, flat");
+    expect(root.querySelector(".wg-stage")?.getAttribute("aria-label")).toBe("Preview of Recent notes with sample content, Small, flat");
   });
 });
 

@@ -5,6 +5,8 @@
 .sb-status .bar { flex: none; width: 34px; height: 4px; border-radius: var(--r-2xs); background: var(--sb-fill2); overflow: hidden; }
 .sb-status .bar i { display: block; height: 100%; background: var(--accent); }
 .sb-status.t-ok .bar i { background: var(--ok); }
-.sb-status.t-warn .bar i, .sb-status.t-warn { color: var(--warn-ink); }
-.sb-status.t-danger .bar i, .sb-status.t-danger { color: var(--danger-ink); }
+.sb-status.t-warn { color: var(--warn-ink); }
+.sb-status.t-warn .bar i { background: var(--warn); }
+.sb-status.t-danger { color: var(--danger-ink); }
+.sb-status.t-danger .bar i { background: var(--danger); }
 .rail .sb-statuses { padding: 0; align-items: center; }

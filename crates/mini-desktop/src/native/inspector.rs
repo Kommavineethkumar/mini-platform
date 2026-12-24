@@ -141,6 +141,9 @@ impl Native {
         if let Some(m) = &self.menubar {
             set_view_devtools(&m.view, enabled);
         }
+        if let Some(c) = &self.live_card {
+            set_view_devtools(&c.view, enabled);
+        }
         for c in self.children.values() {
             set_view_devtools(&c.view, enabled);
         }

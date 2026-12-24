@@ -5,8 +5,8 @@
 // site's room is used. One entry can be removed, and everything for the site can be cleared after a confirmation. It reads again
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
 // agents keep nothing there. Values are the agent's own and are shown only here, to the person.
-import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, useListMotion } from "@mini/kit";
 import { AGENT_STORAGE_SITE_MAX, clearSiteStorage, removeSiteEntry } from "../agentStorage";
 import {
   AGENT_EMPTY_NOTE, AGENT_NOT_WEB_NOTE, AGENT_PRIVATE_NOTE, AGENT_READ_FAILED, AGENT_STALE_NOTE, agentSiteOf, entryCount, rowScopeWords, rowsOf, savedWords,
@@ -40,6 +40,8 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const count = store ? entryCount(store) : 0;
   const searchable = count >= AGENT_FILTER_FROM;
   const rows = store ? rowsOf(store).filter((r) => !searchable || matchesAgentRow(r, query)) : [];
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((r) => r.id), { view: query });
   const change = async (work: () => Promise<unknown>, done: string) => {
     if (busy) return;
     setBusy(true);
@@ -90,9 +92,9 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
           )}
           {searchable && rows.length === 0 && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Nothing saved matches “{query.trim()}”.</div>}
           {rows.length > 0 && (
-            <ul aria-label={`Saved by agents for ${site.host}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+            <ul ref={list} aria-label={`Saved by agents for ${site.host}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               {rows.map((r) => (
-                <li key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+                <li key={r.id} data-flip-key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{r.key}</span>
                     <span class="muted"> · {rowScopeWords(r)} · {sizeWords(r.bytes)} · saved {savedWords(r.at, Date.now())}</span>

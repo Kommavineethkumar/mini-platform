@@ -258,26 +258,47 @@ pub fn callbacks(delivery: &Delivery, backend_name: &'static str, ids: &Arc<Mute
     (click, perm)
 }
 
+/// Draw local and remote notices with `b` from now on.
+fn start_backend(delivery: Delivery, b: Arc<dyn Backend>, remote: Option<Remote>, ids: Arc<Mutex<RemoteIds>>, rt: &tokio::runtime::Handle) {
+    let health = ShowHealth::default();
+    if let Some(remote) = remote {
+        run_remote(delivery.clone(), remote, ids, b.clone(), health.clone(), rt);
+    }
+    run(delivery, b, health, rt);
+}
+
 /// Start notifications for this process: pick the platform backend, connect it to the host and, on a desktop that is the
 /// client of remote environments, to their notices. A failure is logged and means "no native notifications"; nothing
 /// else in Mini depends on it. Call on the main thread (macOS needs it for the delegate).
 pub fn start(delivery: Delivery, remote: Option<Remote>, rt: &tokio::runtime::Handle) {
     let ids = Arc::new(Mutex::new(RemoteIds::default()));
-    let connect = |delivery: Delivery, b: Arc<dyn Backend>, rt: &tokio::runtime::Handle| {
-        let health = ShowHealth::default();
-        if let Some(remote) = remote.clone() {
-            run_remote(delivery.clone(), remote, ids.clone(), b.clone(), health.clone(), rt);
-        }
-        run(delivery, b, health, rt);
-    };
+    let connect = |delivery: Delivery, b: Arc<dyn Backend>, rt: &tokio::runtime::Handle| start_backend(delivery, b, remote.clone(), ids.clone(), rt);
     #[cfg(target_os = "linux")]
     {
         let (click, _perm) = callbacks(&delivery, "freedesktop", &ids, remote.as_ref());
-        match linux::LinuxBackend::connect_session(click) {
+        match linux::LinuxBackend::connect_session(click.clone()) {
             Ok(b) => connect(delivery, Arc::new(b), rt),
             Err(e) => {
                 tracing::warn!("native notifications: {e}");
                 delivery.report_platform(json!({ "backend": "freedesktop", "state": "unavailable", "reason": e, "hint": "Install a notification service (most desktops have one)." }));
+                // A service that starts after Mini is used from then on.
+                let (remote, ids, rt) = (remote.clone(), ids.clone(), rt.clone());
+                let waited = std::thread::Builder::new().name("mini-notify-wait".into()).spawn(move || {
+                    let Ok(conn) = zbus::blocking::Connection::session() else { return };
+                    if !linux::LinuxBackend::wait_for_service(&conn) {
+                        return;
+                    }
+                    match linux::LinuxBackend::connect(conn, click) {
+                        Ok(b) => {
+                            tracing::info!("native notifications: a notification service is running now");
+                            start_backend(delivery, Arc::new(b), remote, ids, &rt);
+                        }
+                        Err(e) => tracing::warn!("native notifications: {e}"),
+                    }
+                });
+                if let Err(e) = waited {
+                    tracing::debug!("not waiting for a notification service: {e}");
+                }
             }
         }
     }

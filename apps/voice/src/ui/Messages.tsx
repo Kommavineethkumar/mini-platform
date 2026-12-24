@@ -3,7 +3,7 @@
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton, LinkButton, Spinner, ago } from "@mini/kit";
+import { Button, Icon, IconButton, LinkButton, Spinner, ago, useListMotion } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
 import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
 import { replayMessage } from "../core/liveBits";
@@ -30,11 +30,16 @@ export function MessageList({ list: kept, call, busy, saying = "" }: { list: rea
   const undo = useRef<HTMLLIElement>(null);
   // Deleting takes the row's button away with the keyboard on it: Undo is what comes next.
   useEffect(() => { if (gone && (!document.activeElement || document.activeElement === document.body)) undo.current?.querySelector("button")?.focus(); }, [gone]);
-  if (list.length === 0 && !gone) return null;
   const rows = all ? list : shownFirst(list);
   // The line with Undo stands where the message was, so it is next to the pointer.
   const wasAt = gone ? rows.filter((m) => m.at >= gone.at).length : -1;
-  const deleted = gone && <li key="deleted" ref={undo} class="msg-gone"><span role="status">Message deleted.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
+  // A message that is deleted leaves, and the ones under it close up. One that arrives by itself does not move anything.
+  const listEl = useRef<HTMLUListElement>(null);
+  const keys = rows.map((m) => m.id);
+  if (gone) keys.splice(wasAt, 0, "deleted");
+  useListMotion(listEl, keys);
+  if (list.length === 0 && !gone) return null;
+  const deleted = gone && <li key="deleted" data-flip-key="deleted" ref={undo} class="msg-gone"><span role="status">Message deleted.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const hidden = list.length - rows.length;
   const n = unheardCount(list);
   const change = (id: string, fn: (m: VoiceMessage) => VoiceMessage | null) => changeMessage(mini.kv, id, () => true, fn).catch(() => { setMsg("That did not work. Try again."); return false; });
@@ -54,13 +59,13 @@ export function MessageList({ list: kept, call, busy, saying = "" }: { list: rea
   return (
     <>
       <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
-      <ul class="history messages" aria-label="Voice messages">
+      <ul ref={listEl} class="history messages" aria-label="Voice messages">
         {rows.map((m, i) => {
           const fresh = unheard(m);
           return (
             <Fragment key={m.id}>
             {i === wasAt && deleted}
-            <li data-state={m.state}>
+            <li data-flip-key={m.id} data-state={m.state}>
               <div class="msg-who">{fresh && <span class="msg-dot" role="img" aria-label="New" />}<span class="ell" title={m.who}>{m.state === "left" ? "From" : "To"} {m.who}</span><span class="sr-only">: </span></div>
               <div class="msg-text">{m.text}</div>
               {m.reply && (

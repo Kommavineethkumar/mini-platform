@@ -13,6 +13,7 @@
 // A result's Undo stays offered for UNDO_KEEP_MS after its prompt closes (a small Undo beside where the prompt was, the
 // command bar, and ⌘Z while the shell's focus is not in a field).
 import { batch, signal } from "@preact/signals";
+import { formatShortcut } from "@mini/kit";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";
@@ -284,8 +285,8 @@ export function askDraft(text: string, where: string): string {
   return `About this, from ${where}:\n\n${quote}\n\n`;
 }
 
-const PICK_TWIN = "Without a pen: put the cursor in it and choose “Pick the paragraph at the cursor” in the command bar (⌘K).";
-const CUT_TWIN = "Without a pen: put the cursor in it and choose “Cut the paragraph at the cursor” in the command bar (⌘K).";
+const pickTwin = () => `Without a pen: put the cursor in it and choose “Pick the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
+const cutTwin = () => `Without a pen: put the cursor in it and choose “Cut the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
 const PLUG_TWIN = "Without a pen: the dots and rings in the pane headers plug the same cable.";
 const UNPLUG_TWIN = "Without a pen: press the count on the cable and choose Unplug.";
 
@@ -294,7 +295,7 @@ function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: 
   const q = quoted(b.label), name = deps.nameOf(app);
   const doc = app === NOTES_APP ? "note" : "file";
   if (kind === "loop") {
-    show({ state: "ask", title: `Pick this ${b.noun}?`, detail: `${q} in ${name}. Picking selects it there; nothing else changes. Or ask the Agent about it: it opens with ${q} quoted as your question, and sends nothing until you press Send there.`, twin: PICK_TWIN, act: "Do it", alt: "Ask the Agent about this" }, async () => {
+    show({ state: "ask", title: `Pick this ${b.noun}?`, detail: `${q} in ${name}. Picking selects it there; nothing else changes. Or ask the Agent about it: it opens with ${q} quoted as your question, and sends nothing until you press Send there.`, twin: pickTwin(), act: "Do it", alt: "Ask the Agent about this" }, async () => {
       const a = answerOf(await deps.call(pane, "ink.pick", { id: b.id }), name);
       if (!a.ok) { failed("Could not pick it", a.reason); return; }
       show({ state: "done", title: `Picked ${q}`, detail: `It is selected in ${name}.` });
@@ -306,11 +307,11 @@ function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: 
     });
     return;
   }
-  show({ state: "ask", title: `Cut this ${b.noun}?`, detail: `${q} comes out of the ${doc} in ${name}. You can undo it.`, twin: CUT_TWIN, act: "Do it" }, async () => {
+  show({ state: "ask", title: `Cut this ${b.noun}?`, detail: `${q} comes out of the ${doc} in ${name}. You can undo it.`, twin: cutTwin(), act: "Do it" }, async () => {
     const a = answerOf(await deps.call(pane, "ink.cut", { id: b.id }), name);
     if (!a.ok || !a.token) { failed("Could not cut it", a.ok ? `${name} did not say how to put it back, so it may not have cut it.` : a.reason); return; }
     const token = a.token;
-    show({ state: "done", title: `Cut ${q} from ${name}`, detail: `Undo (or ${UNDO_KEY}) puts it back where it was.` }, null, async () => {
+    show({ state: "done", title: `Cut ${q} from ${name}`, detail: `Undo (or ${undoKey()}) puts it back where it was.` }, null, async () => {
       const u = answerOf(await deps.call(pane, "ink.uncut", { token }), name);
       if (!u.ok) { failed("Could not put it back", u.reason); return; }
       show({ state: "done", title: `Put ${q} back`, detail: `The ${doc} is as it was.` });
@@ -318,13 +319,13 @@ function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: 
   });
 }
 
-/** How the prompt names ⌘Z: the shell's own window only, so it says where. */
-const UNDO_KEY = "⌘Z / Ctrl+Z outside a text field";
+/** How the prompt names ⌘Z (Ctrl+Z off a Mac): the shell's own window only, so it says where. */
+const undoKey = () => `${formatShortcut("Mod+Z")} outside a text field`;
 
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
-  if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on Patch cables in Settings › Labs to use it.`); return; }
+  if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on \"Connect two panes\" in Settings › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
   if (!port) { info(`${app} takes no cable`, `An arrow plugs a block into a pane that takes one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
   // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.
@@ -361,7 +362,7 @@ function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
 
 /** Propose unplugging the cables across the seam between `a` and `b`. */
 function proposeUnplug(a: PaneBox, b: PaneBox): void {
-  if (!labCables.peek()) { info("Scribbles need Patch cables", "A scribble across a seam unplugs the cable there. Turn on Patch cables in Settings › Labs to use it."); return; }
+  if (!labCables.peek()) { info("Scribbles need Patch cables", "A scribble across a seam unplugs the cable there. Turn on \"Connect two panes\" in Settings › Labs to use it."); return; }
   const list = cablesAcross(cables.peek(), a.item, b.item);
   if (!list.length) { info("No cable runs across this seam", `Nothing is plugged between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}.`); return; }
   const one = list.length === 1 && list[0];

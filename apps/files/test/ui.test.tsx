@@ -447,7 +447,8 @@ describe("Files view", () => {
   it("renders line numbers for code and a collapsible JSON tree", async () => {
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
     await mount();
-    expect(host.querySelector(".line-numbers")?.textContent).toBe("1\n2");
+    // The numbers are drawn by the lines themselves (styles.css), so what is read and copied is the file's own text.
+    expect([...host.querySelectorAll(".code-line")].map((line) => line.textContent)).toEqual(["first\n", "second"]);
 
     render(null, host);
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { ok: true }, content: "{\"ok\":true}", size: 11 } } as any);
@@ -2506,7 +2507,7 @@ describe("Checkpoints rewind", () => {
     await type(field, "renamed.md");
     await click(byText("Rename"));
     await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
-    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
+    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.", "Undo");
   });
 
   it("tells Mini's window the person's rename, paths only, for the Editor's makers and Copy links (Kin)", async () => {

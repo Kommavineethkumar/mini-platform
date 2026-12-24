@@ -137,7 +137,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
       </div>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {notice && <Banner tone="warn" layout="bleed" onDismiss={() => setNotice(null)}>{notice}</Banner>}
-      {notes === null ? <div class="skel" role="status" aria-busy="true" aria-label="Loading to-dos"><Skeleton width="60%" height={11} /><Skeleton width="45%" height={11} /><Skeleton width="55%" height={11} /></div>
+      {notes === null ? <div class="todo-scroll" role="status" aria-busy="true" aria-label="Loading to-dos">{["60%", "45%", "55%"].map((w) => <div key={w} class="todo-skel"><Skeleton width={16} height={16} radius={4} /><Skeleton width={w} height={11} /></div>)}</div>
         : rows.length === 0 ? <div class="center"><Empty icon="check" title="Nothing left to do" sub={readOnly ? "Open to-dos from these notes show here." : "Open to-dos from all your notes show here. To add one, start a line in any note with “- [ ] ”."} /></div>
         : matching.length === 0 ? <div class="center"><Empty icon="search" title="No matches" sub={`No open to-do has “${query.trim()}”.`} action={<Button size="sm" onClick={() => setQuery("")}>Show all to-dos</Button>} /></div>
         : (

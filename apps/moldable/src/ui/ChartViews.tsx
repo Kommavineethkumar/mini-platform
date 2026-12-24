@@ -47,7 +47,7 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
   const marked = items.filter((i) => i.note).length;
   const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${top.n}${unit ? ` ${unit}` : ""}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
-    <svg class="mo-chart" role="img" aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
+    <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
         const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
         return (
@@ -70,7 +70,7 @@ function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspe
   const rects = useMemo(() => squarify(items.map((i) => i.size), W, H), [items]);
   const total = items.reduce((s, i) => s + i.size, 0);
   return (
-    <svg class="mo-chart" role="img" aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
+    <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
       {items.map((it, i) => {
         const r = rects[i]!;
         if (r.w < 1 || r.h < 1) return null;
@@ -98,7 +98,9 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
   const [pad, W, H] = [6, layout.width + 12, layout.height + 12];
   return (
     <>
-      <div class="mo-scroll">
+      {/* A graph wider than the pane scrolls: with the keyboard on it, the arrows do that. */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it */}
+      <section class="mo-scroll" aria-label="Graph" tabIndex={0}>
         <svg class="mo-chart mo-graph" role="img" width={W} height={H} viewBox={`${-pad} ${-pad} ${W} ${H}`}
           aria-label={`Graph, ${nodes.length} nodes and ${edges.length} edges.`}>
           <defs>
@@ -120,7 +122,7 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
             );
           })}
         </svg>
-      </div>
+      </section>
       {nodes.length > MAX_NODES && <p class="mo-note">Showing the first {MAX_NODES} of {nodes.length} nodes. The table lists them all.</p>}
       {kinds.length > 1 && (
         <ul class="mo-legend" aria-label="Edge kinds">

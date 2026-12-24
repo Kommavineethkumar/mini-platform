@@ -24,6 +24,16 @@ export function heatDays(days: Stats["days"]): number[] {
   return [...Array<number>(pad).fill(0), ...sorted.map((d) => d.count)];
 }
 
+/** What each cell of `heatDays` says when pointed at: "Thu, 24 Dec 2026: 25 actions". The cells that only fill the first week say nothing. */
+export function heatTitles(days: Stats["days"]): string[] {
+  if (!days.length) return [];
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  // A calendar day, not a moment: written in UTC, so no time zone moves it to the day before.
+  const day = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const words = (d: Stats["days"][number]) => `${day.format(new Date(`${d.date}T00:00:00Z`))}: ${d.count === 0 ? "no actions" : d.count === 1 ? "1 action" : `${d.count.toLocaleString()} actions`}`;
+  return [...Array<string>(weekdayIndex(sorted[0]!.date)).fill(""), ...sorted.map(words)];
+}
+
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);
@@ -44,6 +54,24 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
   const denied = t.denied ?? t.grantsDenied ?? deniedEv;
   const runs = t.runs ?? new Set(events.map((e) => e.task).filter(Boolean)).size;
   return { actions, allowed, denied, runs };
+}
+
+/**
+ * A read made in the person's own name that went through: what the search bar asks each app while they type, a list a page
+ * loads. It changed nothing and nobody pressed it, and one search leaves a dozen, so the list folds these away until asked.
+ * A read that failed or was refused stays, and so does every read an agent or an app made.
+ */
+export function isLookUp(e: ActivityEvent): boolean {
+  return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
+}
+
+/** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
+export function mostActive(events: readonly ActivityEvent[], range: RangeKey, max = 4, now = Date.now()): { appId: string; count: number; share: number }[] {
+  const since = sinceFor(range, now);
+  const counts = new Map<string, number>();
+  for (const e of events) if (e.appId && e.at >= since) counts.set(e.appId, (counts.get(e.appId) ?? 0) + 1);
+  const top = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
+  return top.map(([appId, count]) => ({ appId, count, share: count / (top[0]?.[1] ?? 1) }));
 }
 
 // ---------------------------------------------------------------- filters
@@ -203,7 +231,8 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   switch (e.result) {
     case "ok": return { text: "Done", kind: "ok" };
     case "denied": return { text: "Denied", kind: "danger" };
-    case "pending": return { text: "Waiting", kind: "progress" };
+    // The log says what happened then: a request was asked. Whether it still waits is the Requests page's to say.
+    case "pending": return e.kind === "request.created" ? { text: "Asked", kind: "neutral" } : { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
   }
 }
@@ -217,6 +246,30 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
  */
 export function eventSummaryShown(e: Pick<ActivityEvent, "kind" | "summary">): string {
   return summaryShown(typeof e.summary === "string" ? e.summary : "");
+}
+
+/** The name the host starts a line with (mini-contract `Actor::label`): the app's or run's id, "You", or the agent's own name. */
+function lineActor(actor: ActivityEvent["actor"]): string {
+  switch (actor.kind) {
+    case "user": return "You";
+    case "app": return actor.appId;
+    case "agent": return `Agent (${actor.runId})`;
+    case "external": return actor.name;
+    case "system": return "Mini";
+  }
+}
+
+/**
+ * What happened, without who did it: the list's What column and the sheet's heading stand beside a Who, so a line the host wrote
+ * as "You: Create a note" or "dev.mini.notes used files.read" reads "Create a note" and "Used files.read" there. Any other line
+ * is shown as it is. The search and the export keep the whole line.
+ */
+export function eventWhatShown(e: Pick<ActivityEvent, "kind" | "summary" | "actor">): string {
+  const line = typeof e.summary === "string" ? e.summary : "";
+  const who = lineActor(e.actor);
+  if (who && line.startsWith(`${who}: `) && line.length > who.length + 2) return summaryShown(line.slice(who.length + 2));
+  if (who && line.startsWith(`${who} used `)) return summaryShown(`U${line.slice(who.length + 2)}`);
+  return eventSummaryShown(e);
 }
 
 /**
@@ -246,13 +299,26 @@ export function whyShown<T extends { happened: string; details?: string }>(w: T)
  */
 export const callLineShown = (line: string): string => numbersMasked(line);
 
+/**
+ * An event's line in plain words: the app is named by its name, not its id, and is left out where the Who column says it already
+ * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
+ * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
+ */
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+  if (e.kind === "retention.sweep") return "Cleared old records";
+  let s = eventWhatShown(e);
+  s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
+  return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? id);
+}
+
 /** Plain name for an event kind such as `capability.call`. */
 export function kindLabel(kind: string): string {
   const m: Record<string, string> = {
     "action.invoke": "Action", "capability.call": "Capability", "request.decided": "Decision", "request.created": "Request",
-    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Grant revoked", "rule.changed": "Rule changed",
+    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "rule.changed": "Rule changed",
+    "account.connected": "Account connected", "retention.sweep": "Clean-up",
   };
-  return m[kind] ?? kind.replace(/[._]/g, " ");
+  return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
 /** JSON file name and body for the Export button. */

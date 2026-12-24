@@ -1,0 +1,23 @@
+/* The Reader's settings panel: every row is as wide as the panel, so nothing is cut or scrolls sideways. Each font is named in its
+   own letters and each page colour is a piece of that paper with its name on it. */
+.rd-panel { border: 0; padding: var(--sp-1); margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.rd-panel > legend { float: left; padding: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.rd-panel .btn { width: 100%; box-sizing: border-box; justify-content: center; }
+.rd-set { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.rd-set .mini-seg { display: flex; }
+.rd-set .mini-seg > button { flex: 1; justify-content: center; }
+.rd-face.serif { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; font-size: var(--fs-body); }
+.rd-face.mono { font-family: var(--mono); }
+.rd-size { display: flex; align-items: center; gap: var(--sp-2); }
+.rd-size > :nth-child(2) { flex: 1; min-width: 0; }
+.rd-a { flex: none; font-size: var(--fs-sm); line-height: 1; }
+.rd-a.big { font-size: calc(18px * var(--text-scale)); } /* style-ok: the big A stands for large text */
+.rd-now { flex: none; min-width: 2ch; text-align: right; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rd-papers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
+.swatch.rd-paper { width: auto; height: 36px; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.rd-paper.light { background: #fff; color: #1a1a1d; } /* style-ok: the Reader's light paper, the same in either theme */
+.rd-paper.sepia { background: #f4ecd8; color: #3b2f1e; } /* style-ok: the Reader's sepia paper */
+.rd-paper.dark { background: #17171a; color: #e6e6ea; } /* style-ok: the Reader's dark paper */
+.rd-paper:active { transform: scale(.97); }
+.rd-paper:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .rd-paper { transition: none; } .rd-paper:active { transform: none; } }

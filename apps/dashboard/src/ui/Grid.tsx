@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, type WgData } from "@mini/kit";
+import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSkeleton, WidgetStateLine, ago, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
+import { PART_IN, PART_WORD } from "../core/dayparts";
 import { labOn } from "../core/labs";
 import { canLook } from "../core/lookcloser";
 import type { Instance, WidgetData } from "../core/types";
@@ -25,10 +26,13 @@ export function Grid() {
   const store = useStore();
   const doc = store.doc.value!;
   const editing = store.editing.value;
+  // A dashboard for each part of the day (Labs): the tiles kept for another part are not drawn, and the rest pack without a gap.
+  const aside = store.dayParts.aside.value;
+  const items = useMemo(() => (aside.size ? doc.items.filter((i) => !aside.has(i.id)) : doc.items), [doc.items, aside]);
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  useLayoutEffect(() => { ctl.update(doc.items, editing); }, [ctl, doc.items, editing]);
+  useLayoutEffect(() => { ctl.update(items, editing); }, [ctl, items, editing]);
   const ed = editSignal.value;
   const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
@@ -36,7 +40,7 @@ export function Grid() {
     <>
       <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
-        {doc.items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={doc.items.length} />)}
+        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
       </DashCallScope>
@@ -79,16 +83,21 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const sizes = store.sizesOf(inst);
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
-  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
+  const part = editing && store.dayParts.on ? store.dayParts.partOf(inst) : undefined; // A dashboard for each part of the day (Labs)
+  const partWord = part === undefined ? undefined : part ? PART_WORD[part] : "Always";
+  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
+  // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.
+  const tile = useRef<HTMLElement | null>(null);
+  useExit(tile);
   // Right click (Control-click) opens Edit widget, except on text fields and links, which keep the browser's own menu.
   const menu = (e: MouseEvent) => { if (!canEdit || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => { tile.current = el; ctl.register(inst.id, el); }} data-id={inst.id} data-look={look ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {
@@ -118,13 +127,14 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           </span>
         ) : undefined}
       />
+      {partWord && <span class="dp-word" data-part={part ?? "always"} aria-hidden="true">{partWord}</span>}
       {editing && (
         <div class="wc" role="toolbar" aria-label={`Edit ${title}`}>
           <span class="sizes" role="group" aria-label="Size">
-            {SIZES.filter((s) => sizes.includes(s)).map((s) => <button type="button" class="sz" aria-pressed={inst.size === s} aria-label={`Size ${s.toUpperCase()}`} onClick={() => { store.resize(inst.id, s); store.say(`${title}, size ${s.toUpperCase()}.`); }}>{s.toUpperCase()}</button>)}
+            {SIZES.filter((s) => sizes.includes(s)).map((s) => <button type="button" class="sz" aria-pressed={inst.size === s} aria-label={`Size ${s.toUpperCase()}`} onClick={() => { store.resize(inst.id, s); store.did(`${title}, size ${s.toUpperCase()}.`); }}>{s.toUpperCase()}</button>)}
           </span>
           <IconButton icon="more" label={`Edit widget ${title}`} haspopup="dialog" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.bottom + 6 }); }} size={14} />
-          <IconButton icon="trash" label={`Remove ${title}`} onClick={() => { store.remove(inst.id); store.say(`${title} removed.`); }} size={14} />
+          <IconButton icon="trash" label={`Remove ${title}`} onClick={() => ctl.remove(inst.id)} size={14} />
         </div>
       )}
       {editing && <span class="rz" role="presentation" onPointerDown={(e) => ctl.beginResize(e, inst.id)} title="Drag to resize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M10 4L4 10M10 8L8 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" /></svg></span>}
@@ -146,7 +156,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   const footer = taken
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
     : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
-  if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
+  if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
   if (inst.ref.t === "action") return { body: <ActionTileView inst={inst} />, footer };
@@ -183,6 +193,16 @@ export function Taken({ text, open }: { text: string; open: () => void }) {
       <span class="e-ic"><Icon name="pause" size={16} /></span>
       <div class="e-tx">{text}</div>
       <button type="button" class="btn sm" onClick={open}>Open in Library</button>
+    </div>
+  );
+}
+
+/** An app whose first answer is taking long. Nothing is wrong and nothing is asked of the person: the tile reads again by itself. */
+export function Waiting({ text }: { text: string }) {
+  return (
+    <div class="failed waiting" role="status">
+      <span class="e-ic"><Icon name="clock" size={16} /></span>
+      <div class="e-tx">{text}</div>
     </div>
   );
 }

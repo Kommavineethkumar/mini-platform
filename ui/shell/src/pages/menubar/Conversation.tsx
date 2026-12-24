@@ -1,7 +1,7 @@
 // The conversation in the menu bar window: what the person asked, what Mini answered, and the step it is on while it works. An approval
 // the run waits for is answered right here, in the same row as everywhere else (GlanceSections.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconSwapButton } from "@mini/kit";
 import { answerBlocks, closeOpenMarks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
@@ -22,12 +22,12 @@ const FileMarks = ({ files }: { files: NonNullable<GlanceTurn["files"]> }) => (
   <div class="mb-you-files">{files.map((f, i) => <span key={i}><Icon name={f.kind === "image" ? "image" : "copy"} size={12} />{f.name}</span>)}</div>
 );
 
-/** Copies the answer as it was written, Markdown and all. The tick stays a moment, then the button is ready again. */
+/** Copies the answer as it was written, Markdown and all. The icon turns into a tick for a moment, then the button is ready again. */
 function Copy({ text }: { text: string }) {
-  const [state, setState] = useState<"" | "done" | "failed">("");
-  useEffect(() => { if (!state) return; const t = setTimeout(() => setState(""), 1600); return () => clearTimeout(t); }, [state]);
-  return <IconButton size={14} icon={state === "done" ? "check" : state === "failed" ? "warn" : "copy"} label={state === "done" ? "Copied" : state === "failed" ? "Could not copy" : "Copy the answer"}
-    onClick={() => { navigator.clipboard.writeText(text).then(() => setState("done"), () => setState("failed")); }} />;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { if (!failed) return; const t = setTimeout(() => setFailed(false), 1600); return () => clearTimeout(t); }, [failed]);
+  return <IconSwapButton size={14} icon={failed ? "warn" : "copy"} activeIcon="check" label={failed ? "Could not copy" : "Copy the answer"} activeLabel="Copied"
+    onClick={() => navigator.clipboard.writeText(text).then(() => { setFailed(false); }, () => { setFailed(true); return false; })} />;
 }
 
 /** `again`: the message to send once more, on the last turn when it failed or was stopped. */

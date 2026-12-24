@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Dialog, Kbd } from "@mini/kit";
+import { Dialog, Kbd, formatShortcut } from "@mini/kit";
 import { rank, type Candidate, type Ranked } from "../core/spotter";
 import type { SurfaceProps } from "../services";
 import { useDebounced } from "./hooks";
@@ -41,6 +41,7 @@ function SpotterDialog(p: Props) {
     p.onClose();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method while it is open
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (flat.length) {
@@ -78,7 +79,7 @@ function SpotterDialog(p: Props) {
           ))}
         </div>
         {q.trim() && flat.length === 0 && <p class="sf-muted">No matches.</p>}
-        <p class="sf-muted sf-spot-keys"><Kbd>Enter</Kbd> opens <Kbd>Ctrl/Cmd+Enter</Kbd> inspects</p>
+        <p class="sf-muted sf-spot-keys"><Kbd>Enter</Kbd> opens <Kbd>{formatShortcut("Mod+Enter")}</Kbd> inspects</p>
       </div>
     </Dialog>
   );

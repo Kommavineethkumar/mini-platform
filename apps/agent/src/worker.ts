@@ -47,6 +47,8 @@ import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
+import { nowOf } from "./core/liveboard/now";
+import { helperRun, leaveTune, parseTune } from "./core/liveboard/tune";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
@@ -112,7 +114,7 @@ import { createWorkerPlatform } from "./platform/worker";
 import { MAX_PLACES_ASKED, forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, placesInputOf, readCarriedFor, readPlacesIn, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain, type ValuePlaces } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
-import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
+import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type LiveRun } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
@@ -234,7 +236,7 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
   if (decision.start === "never") {
     if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
-    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot settings, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
   }
   // a dry run that would wait for the owner runs nothing: running it would answer what only the owner's Start may run
   if (decision.start === "owner" && dryRun) {
@@ -432,6 +434,9 @@ const BOT_TEST_LIMIT_MS = 110_000;
 const MAX_PACK_BYTES = 512 * 1024;
 const RUN_STATUSES: readonly RunStatus[] = ["running", "waiting", "done", "stopped", "error"];
 const MAX_STEER = 20_000;
+/** A text file given with a steer: as much as the model is shown of one (`userContent`). */
+const MAX_STEER_FILE = 40_000;
+const CANVAS_APP_ID = "dev.mini.canvas";
 const MAX_DELEGATE_STEPS = 50;
 const MAX_QUERY = 500;
 
@@ -512,7 +517,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // and the chat's memory-off switch, and a note kept in one Room would read from another.
   const run = runId ? await store.getRun(runId) : undefined;
   const conv = run ? await store.getConversation(run.conversationId) : undefined;
-  const web = run ? webHostsSeen(run.sources.map((s) => hostOf(s.url))) : undefined;
+  const web = run ? webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : []))) : undefined;
   // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
   const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {
@@ -668,7 +673,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   }
   const bot = botConversation;
   if (bot && triggerSource && !dryRun && !o.manual && bot.botHealth?.circuitOpen) {
-    throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in Bot Studio first."), { code: "conflict", detail: { reason: "circuit_open", conversation: bot.id } });
+    throw Object.assign(new Error("This bot stopped running by itself after repeated failures. Reset its circuit in the bot's settings first."), { code: "conflict", detail: { reason: "circuit_open", conversation: bot.id } });
   }
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
@@ -719,6 +724,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     signal: ac.signal,
     onRun: (run) => {
       watched = run.id;
+      // A widget that shows the runs has this one at once, with its Pause, rather than at its next look. Never the run's trouble.
+      if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
       control,
@@ -793,7 +800,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         }
       }
       if (!recordSaved) {
-        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
+        healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in the bot's settings, where releasing it counts the run.";
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
       if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
@@ -802,7 +809,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       handoffs.push(...handed.outcomes);
       if (handed.failure) {
         progress.handoffFailure = handed.failure;
-        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in Bot Studio, where releasing it saves the dead letter.";
+        healthWarning = "A handoff's dead letter could not be saved; the bot stays held until it is checked in the bot's settings, where releasing it saves the dead letter.";
       }
       const direct = handoffs.filter((h) => h.from === bot.id);
       if (ledger && direct.length) {
@@ -815,7 +822,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     }
   }
   if (r.botOutcomeUnknown) {
-    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in Bot Studio.";
+    healthWarning = "An action's outcome is unknown and it may still be running elsewhere; the bot stays held until someone checks it in the bot's settings.";
   }
   return { turn: r, timedOut: control.timedOut, handoffs, ...(ledger ? { ledger } : {}), ...(healthWarning ? { healthWarning } : {}), ...(recordSaved ? { recordSaved } : {}) };
 }
@@ -1029,7 +1036,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
-async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number }): Promise<void> {
+async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string } }): Promise<void> {
   await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
     const next = withRemoteSteer(cur, steer);
     return next === cur ? undefined : next;
@@ -1310,7 +1317,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       const heldOut = withAliases({ ...limited, deadLetterId: heldEntry.id });
       const unconfirmed = (e: unknown, step: "hold" | "settle") =>
         Object.assign(new Error(step === "hold"
-          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in Bot Studio.`
+          ? `This firing was rate limited and could not be confirmed kept as dead letter ${heldEntry.id}: ${errMessage(e)} Its idempotency key stays pending; recover it in the bot's settings.`
           : `This firing was held as dead letter ${heldEntry.id}, but its idempotency key could not be settled: ${errMessage(e)} Recovering the key settles it to that dead letter.`), {
           code: step === "hold" ? "hold_unconfirmed" : "hold_unsettled",
           detail: { reason: step === "hold" ? "hold_unconfirmed" : "hold_unsettled", conversation: conversationId, deadLetterId: heldEntry.id, ...(key ? { idempotencyKey: key } : {}) },
@@ -1359,7 +1366,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
             let releaseError: unknown;
             const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => { releaseError = err; return false; });
             if (!released) {
-              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
+              throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in the bot's settings (recover_key).`), {
                 code: "hold_release_unconfirmed",
                 detail: { reason: "hold_release_unconfirmed", conversation: conversationId, deadLetterId: heldEntry.id, idempotencyKey: key, fenced: true, retryable: false, recoveryRequired: true },
               });
@@ -1412,8 +1419,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     let dead: DeadLetterEntry | undefined;
     if (!dryRun && (failure || status === "error")) {
       let error = failure ? errMessage(failure) : run?.error ?? "The bot run failed.";
-      if (held?.sealed) error = `${error} Its last run left the bot held for a check in Bot Studio before it runs again.`;
-      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in Bot Studio.`;
+      if (held?.sealed) error = `${error} Its last run left the bot held for a check in the bot's settings before it runs again.`;
+      else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in the bot's settings.`;
       dead = {
         id: scheduled?.deadLetterId ?? newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
         error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
@@ -1951,7 +1958,7 @@ async function personalWork(input: BotWorkInput, ctx: WorkerCtx, store: AgentSto
   const gate = workGate({ kind: "personal", writers: Array.isArray(t?.writers) ? t.writers : [], assignedVia: t?.assignedVia }, address, resolveRules(bot));
   const ownerWrote = gate.from === "owner";
   if (gate.start === "never") {
-    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted" } });
+    throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot settings, Work rules)."), { code: "conflict", detail: { reason: "not_accepted" } });
   }
   if (!startsNow(gate, input?.started === true)) {
     throw Object.assign(new Error("Someone other than you wrote or assigned this task (an app or an agent): it waits for you to start it."), { code: "conflict", detail: { reason: "waits_for_owner" } });
@@ -2401,7 +2408,7 @@ export default {
       if (r.status === "changed") throw Object.assign(new Error("The reviewed retry changed. Nothing was changed."), {
         code: "conflict", detail: { reason: "retry_review_changed", deadLetterId: id },
       });
-      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in Bot Studio first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
+      if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in the bot's settings first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
       if (!("entry" in r)) throw r.status === "not_found" ? notFound(`There is no dead letter ${id}.`) : invalid("That dead letter is not being retried; there is nothing to reconcile.");
       return {
         entries: [r.entry],
@@ -2635,7 +2642,7 @@ export default {
     const by = notOwner(ctx);
     const updates = result.plan.filter((p) => p.action !== "create");
     if (by && updates.length) {
-      throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
+      throw Object.assign(new Error("Only you can change a bot that is already here: import this pack on the Agent's Bots page, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
     }
     if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
     // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)
@@ -2829,13 +2836,15 @@ export default {
    * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
    */
-  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string }, ctx: WorkerCtx) {
+  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown }, ctx: WorkerCtx) {
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
     if (!text) throw invalid("text is required");
     if (text.length > MAX_STEER) throw invalid(`text is too long (${MAX_STEER.toLocaleString("en-US")} characters at most)`);
     if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
+    const file = input.file as { name?: unknown; text?: unknown } | undefined;
+    if (file !== undefined && !(file && typeof file === "object" && typeof file.name === "string" && file.name.trim() && file.name.length <= 200 && typeof file.text === "string" && file.text.length <= MAX_STEER_FILE)) throw invalid(`file must be {name, text} (${MAX_STEER_FILE.toLocaleString("en-US")} characters at most)`);
     const found = await findRun(ctx, task);
     if ("result" in found) {
       const { cancelled: _c, ...rest } = found.result;
@@ -2843,7 +2852,7 @@ export default {
     }
     const run = found.run;
     const id = input.id ?? newId("steer");
-    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now() });
+    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}) });
     return {
       steered: true,
       runId: run.id,
@@ -2851,6 +2860,28 @@ export default {
       headless: run.origin === "worker",
       ...(run.origin === "worker" ? { note: "The run takes the message at its next step." } : { note: "This run is open in a view; the view takes the message at its next step." }),
     };
+  },
+
+  /**
+   * Live board (Labs): what the person sets on a chat's own board about the run itself: when it compacts, to compact now, what
+   * that keeps, how many helpers work at once, a helper on a card, or one sent away (core/liveboard/tune.ts). The run takes it at
+   * its next step and says so in `now.heard`. Only the person and Canvas may ask.
+   */
+  async "agent.run.tune.v1"(input: Record<string, unknown>, ctx: WorkerCtx) {
+    if (!(ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID))) throw Object.assign(new Error("Only the person can set this, on the board or in the Agent."), { code: "denied" });
+    const task = trimmed(input?.task, 200);
+    if (!task) throw invalid("task is required (the run to set)");
+    if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
+    const id = (input.id as string | undefined) ?? newId("tune"), ask = parseTune(input, id, Date.now());
+    if ("error" in ask) throw invalid(ask.error);
+    if (!readSettings(ctx.settings).labsLiveBoard) return { taken: false, reason: "off" };
+    const found = await findRun(ctx, task);
+    if ("result" in found) return { taken: false, runId: task, reason: found.result.reason };
+    const store = createWorkerPlatform(ctx).store, child = ask.away ? helperRun(found.run, ask.away) : undefined;
+    await leaveTune(store, found.run.id, ask);
+    // A helper at work hears its own stop: the run that started it may be between steps for a while.
+    if (child) await store.set(K.stop(child), Date.now());
+    return { taken: true, runId: found.run.id, id };
   },
 
   /**
@@ -2876,7 +2907,7 @@ export default {
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
-  async "agent.run.get.v1"(input: { task?: string; card?: boolean; live?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
+  async "agent.run.get.v1"(input: { task?: string; card?: boolean; live?: boolean; now?: boolean; startingConversation?: string }, ctx: WorkerCtx) {
     const kv = createWorkerPlatform(ctx).store;
     const store = new AgentStore(kv);
     const id = typeof input?.task === "string" ? input.task : "";
@@ -2924,6 +2955,8 @@ export default {
       ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
+      // A chat's board that was closed when the run paused or asked (liveboard/now.ts). A question is the person's: their own window and Canvas only.
+      ...(input?.now === true && (ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID)) ? { now: nowOf(run) } : {}),
     };
   },
 
@@ -2939,9 +2972,7 @@ export default {
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(createWorkerPlatform(ctx).store)]);
-    return runsWidget(runs, input, Date.now(), faces);
+    return runsNow(input, ctx);
   },
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
@@ -2951,7 +2982,7 @@ export default {
     return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
   },
 
-  /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
+  /** The Bots widget: every bot, archived ones last, those that need a look first. */
   async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
   },
@@ -3141,6 +3172,17 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
+}
+
+/** The "Agent runs" widget from the store: the list, and for the few runs that are going what each is on and whether it was asked to pause. */
+async function runsNow(input: { limit?: number } | undefined, ctx: WorkerCtx) {
+  const kv = createWorkerPlatform(ctx).store, store = new AgentStore(kv);
+  const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(kv)]);
+  const live = await Promise.all(runs.filter((r) => r.status === "running").slice(0, LIVE_READS).map(async (r): Promise<[string, LiveRun]> => {
+    const [run, ctl] = await Promise.all([store.getRun(r.id, { readOnly: true }), kv.get<RemoteCommand>(K.ctl(r.id))]);
+    return [r.id, { run, asked: ctl?.cmd }];
+  }));
+  return runsWidget(runs, input, Date.now(), faces, new Map(live));
 }
 
 /** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */

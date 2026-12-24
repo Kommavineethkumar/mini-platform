@@ -220,7 +220,9 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-act-t", line).textContent).toBe("Search the notes");
     expect(one('[role="timer"]', line)).not.toBeNull();
     expect(one(".mini-spin, .mini-spinner, [class*=spin]", line)).not.toBeNull();
-    expect(one('[role="status"]', act1).textContent).toBe("Search the notes");
+    // It is said by the panel's one announcer, not by the line, whose clock ticks.
+    expect(act1.querySelector('[role="status"]')).toBeNull();
+    expect(one("[data-run-said]").textContent).toBe("Search the notes.");
     // Still one line: the steps stay folded until asked for.
     expect(line.getAttribute("aria-expanded")).toBe("false");
     expect(all(".step")).toHaveLength(0);
@@ -235,7 +237,9 @@ describe("the panel's transcript, drawn", () => {
     // The one spinner stays on the line: the call in hand in the list is quiet.
     expect(maybe(".pn-act-steps .mini-spin")).toBeNull();
     // What is announced is still the step in hand, and the clock now times the whole run.
-    expect(one('[role="status"]', act1).textContent).toBe("Search the notes");
+    // It is said by the panel's one announcer, not by the line, whose clock ticks.
+    expect(act1.querySelector('[role="status"]')).toBeNull();
+    expect(one("[data-run-said]").textContent).toBe("Search the notes.");
     expect(one('[role="timer"]', line).textContent).toBe("5s");
     await click(line);
     expect(one(".pn-act-t", line).textContent).toBe("Search the notes");

@@ -15,7 +15,7 @@ it("says a run finished, and stays quiet on a call while the inbox keeps it", ()
   wireAgentAttention();
   run("working", "Sum up", 1);
   run("done", "Sum up · done", 2);
-  expect(toasts.value.map((t) => t.text)).toEqual(["Agent finished: Sum up · done"]);
+  expect(toasts.value.map((t) => t.text)).toEqual(["Agent finished: Sum up"]);
   toasts.value = [];
   voiceLive.value = { listening: false, open: true, n: 1, call: true };
   run("working", "What is next?", 3);

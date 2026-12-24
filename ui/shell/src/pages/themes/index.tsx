@@ -12,6 +12,7 @@ import { effectiveLook } from "../../state/glass";
 import { installedPacks, isUserPack, BUILTIN_PACKS, packById, themePackPref, userPacks } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
 import { useSettleSm } from "../common/hooks";
+import { isTab } from "../common/rowKeys";
 import { FramePreview, useWindowSize } from "./FramePreview";
 import { belowFor, galleryList, scaleFor, stepIndex, usedIndex } from "./themesModel";
 import "./themes.css";
@@ -91,7 +92,7 @@ export function ThemesPage({ toast }: PageProps) {
       const onPage = !a || a === document.body;
       if (!onPage && !el.contains(a)) return;
       if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); doneRef.current(); return; }
-      if (e.key !== "Tab") return;
+      if (!isTab(e)) return;
       const stops = [...el.querySelectorAll<HTMLElement>(STOPS)];
       const first = stops[0], last = stops[stops.length - 1];
       if (!first || !last) return;

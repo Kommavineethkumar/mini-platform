@@ -1,8 +1,8 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ago, Chip, Icon, ListRow } from "@mini/kit";
-import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest } from "../../state/glanceModel";
+import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
 import type { GlanceBot } from "../../state/glanceChat";
 import { menubarActivities } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
@@ -87,7 +87,7 @@ export function GlanceProgress({ value, label, cls }: { value: number | null | u
   const pct = typeof value === "number" ? Math.round(Math.min(1, Math.max(0, value)) * 100) : null;
   return (
     <div class={`${cls}${pct === null ? " busy" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
-      <span style={pct === null ? undefined : { width: `${pct}%` }} />
+      <span style={pct === null ? undefined : { transform: `translateX(${pct - 100}%)` }} />
     </div>
   );
 }
@@ -153,7 +153,7 @@ function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
   return (
     <>
       {list.map((a) => (
-        <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key}>
+        <div class={`mb-act${a.ended ? " ended" : ""}`} key={a.key} data-acts={a.actions.length > 1 ? "many" : undefined}>
           <button type="button" class="mb-act-main" aria-label={`${a.appName}: ${a.title}`} onClick={() => open({ appId: a.appId })}>
             <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
             <span class="mb-act-text">
@@ -179,7 +179,7 @@ function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
 
 /** What a row's app is drawn as here: the apps these lists mostly come from have their own kit icon. */
 const ROW_ICON: Record<string, string> = { "dev.mini.agent": "agent", "dev.mini.terminal": "term", "dev.mini.builder": "puzzle", "dev.mini.notes": "note",
-  "dev.mini.schedule": "cal", "dev.mini.focus": "clock", "dev.mini.teamboard": "kanban" };
+  "dev.mini.schedule": "cal", "dev.mini.focus": "clock", "dev.mini.teamboard": "kanban", "dev.mini.vault": "lock", "dev.mini.sysmon": "cpu" };
 export const rowIcon = (appId: string): string => ROW_ICON[appId] ?? "zap";
 
 /** Runs at work and running activities, together: one list of what Mini is doing now. `withRows`: the widget rows are on this view too. */
@@ -245,7 +245,28 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
   );
 }
 
+/**
+ * A widget's row: its glance, and its one button beside it ("Pause"), which works without opening Mini. A press just after the button
+ * became another one (Pause, now Resume) was meant for the one before it, so it is let go.
+ */
+function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
+  const label = w.button?.label;
+  const seen = useRef({ label, at: 0 });
+  if (seen.current.label !== label) seen.current = { label, at: Date.now() };
+  const press = () => { if (w.button && Date.now() - seen.current.at >= CLICK_GUARD_MS) run({ kind: "widget", appId: w.appId, widget: w.widget, id: w.button.id, label: w.button.label }); };
+  const button = w.library
+    ? <button type="button" class="btn sm" aria-label={`Open in Library: ${w.title}`} onClick={() => open(w.areas?.length ? { library: w.appId, areas: w.areas } : { library: w.appId })}>Open in Library</button>
+    : label ? <button type="button" class="btn sm" aria-label={`${label}: ${w.title}`} disabled={busy} onClick={press}>{label}</button> : undefined;
+  return (
+    <>
+      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} actions={button} />
+      {failed && <div class="mb-err" role="alert">{failed}</div>}
+    </>
+  );
+}
+
 export function StatusRow({ model }: { model: GlanceModel }) {
+  const { busy, failed, run } = useActs();
   if (!model.status.length && !model.widgets.length) return null;
   return (
     <section class="mb-sec" aria-label="Status">
@@ -256,10 +277,10 @@ export function StatusRow({ model }: { model: GlanceModel }) {
           ))}
         </div>
       )}
-      {model.widgets.map((w) => (
-        <ListRow key={`${w.appId}/${w.widget}`} icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })}
-          actions={w.library ? <button type="button" class="btn sm" aria-label={`Open in Library: ${w.title}`} onClick={() => open(w.areas?.length ? { library: w.appId, areas: w.areas } : { library: w.appId })}>Open in Library</button> : undefined} />
-      ))}
+      {model.widgets.map((w) => {
+        const key = `${w.appId}/${w.widget}`;
+        return <WidgetRow key={key} w={w} busy={busy.has(key)} failed={failed[key]} run={(act) => { void run(key, act); }} />;
+      })}
     </section>
   );
 }

@@ -8,7 +8,7 @@
 // is live for the followed app its Pause and Stop lead the fan, as the strip's own controls.
 import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useFocusScope } from "@mini/kit";
 import { liveStatus } from "../model";
 import {
   arcPoints, arcRadius, arcStep, matchCommands, normalizePocketPrefs, optionsPoint, pocketCommands, pocketFan, rankCommands,
@@ -218,11 +218,14 @@ export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onC
   const [q, setQ] = useState("");
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { field.current?.focus(); }, []);
+  // Tab stays in the sheet; it opens on the field and closes back to the button by itself.
+  const sheet = useRef<HTMLDivElement>(null);
+  useFocusScope(sheet, { trap: true, autofocus: false, restore: false });
   const found = matchCommands(commands, q);
   // Enter commits a candidate and Escape cancels one. Some keyboards only report the legacy IME code.
   const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
   return (
-    <div class="modal-wrap bottom pocket-sheet-wrap">
+    <div ref={sheet} class="modal-wrap bottom pocket-sheet-wrap">
       <div class="scrim" aria-hidden="true" onClick={onClose} />
       <div ref={dialogRef} class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
         onKeyDown={(e) => { if (e.key === "Escape" && !composing(e)) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>

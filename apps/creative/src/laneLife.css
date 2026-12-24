@@ -2,11 +2,11 @@
    what it says has to be small too: two tiny faces in the colours of whoever is on a card there, overlapping like a
    stack of chips, and a "+2" pill in the session's colour. Each pops in once; a count that grows pops again. */
 .creative-app .lane-switch .tab-faces { flex: none; display: inline-flex; align-items: center; margin-inline-start: var(--sp-05); }
-.creative-app .lane-switch .tab-face { display: inline-flex; align-items: center; justify-content: center; gap: 1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 var(--sp-05); border-radius: var(--r-pill); background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); box-shadow: 0 0 0 1.5px var(--c-seg-c, var(--fill2)); /* style-ok: a ring that parts overlapping faces, as .peer-chip draws */ }
+.creative-app .lane-switch .tab-face { display: inline-flex; align-items: center; justify-content: center; gap: 1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 var(--sp-05); border-radius: var(--r-pill); background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); box-shadow: 0 0 0 1.5px var(--fill2); /* style-ok: a ring that parts overlapping faces, as .peer-chip draws */ }
 .creative-app .lane-switch .tab-face + .tab-face { margin-inline-start: calc(var(--sp-1) * -1); }
 .creative-app .lane-switch .tab-face-glyph { font-size: var(--fs-micro); opacity: .85; }
 .creative-app .lane-switch .tab-face-more { background: var(--fill3, var(--hair2)); color: var(--ink); }
-.creative-app .lane-switch .tab-fresh { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--k); color: var(--on-k, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.creative-app .lane-switch .tab-fresh { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--k-ink); color: var(--ground-solid); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @keyframes creative-tab-pop { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.15); } 100% { opacity: 1; transform: none; } }
 :root:not([data-motion="reduced"]) .creative-app .lane-switch :is(.tab-face, .tab-fresh) { animation: creative-tab-pop var(--dur-enter) var(--ease-pop, var(--ease)) both; }
 @media (prefers-reduced-motion: reduce) { .creative-app .lane-switch :is(.tab-face, .tab-fresh) { animation: none; } }

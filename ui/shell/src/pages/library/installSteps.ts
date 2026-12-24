@@ -66,12 +66,18 @@ export function updateAllPlan<E extends Pick<RichEntry, "permissionsAdded">>(ent
 
 const names = (xs: readonly string[]) => (xs.length <= 2 ? xs.join(" and ") : `${xs.slice(0, 2).join(", ")} and ${xs.length - 2} more`);
 
+/** What Update all leaves for a review, in one sentence, or undefined when nothing waits. */
+export function waitingLine(review: readonly { name: string }[]): string | undefined {
+  if (!review.length) return undefined;
+  return review.length === 1 ? `${names(review.map((e) => e.name))} asks for more access, so it waits for your review.` : `${names(review.map((e) => e.name))} ask for more access, so they wait for your review.`;
+}
+
 /** The line under Update all before it is pressed: what it will do and what it leaves for a review. */
 export function updateAllNote(plan: { now: readonly { name: string }[]; review: readonly { name: string }[] }): string | undefined {
   if (!plan.review.length) return undefined;
   const waiting = names(plan.review.map((e) => e.name));
   const verb = plan.review.length === 1 ? "asks" : "ask";
-  return plan.now.length ? `${waiting} ${verb} for more access, so ${plan.review.length === 1 ? "it waits" : "they wait"} for your review. Update all updates the rest.`
+  return plan.now.length ? `${waitingLine(plan.review)} Update all updates the rest.`
     : `${waiting} ${verb} for more access. Press Review on ${plan.review.length === 1 ? "its row" : "each row"} to see what it adds.`;
 }
 

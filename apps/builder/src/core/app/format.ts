@@ -2,8 +2,9 @@
 // (`@@APP {json} @@END` then one html document) or a list of SEARCH/REPLACE blocks; both may start
 // with one `@@SAY` line. Small models get the shape slightly wrong, so every deterministic fix is
 // made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
-// Pure: no DOM, no Preact. The only import is the kit's icon table (a plain object).
-import { ICONS } from "@mini/kit/src/icons";
+// Pure: no DOM, no Preact. The only value import is the symbols an app's icon can have.
+import { isGlyph } from "../appIcon";
+import type { IconArt } from "../draw/iconArt";
 import { APP_USES, type AppUse, parseUses } from "./uses";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
@@ -12,7 +13,7 @@ export type AppPermission = "storage.kv" | "notify" | "net.fetch" | "model";
 export interface AppHeader {
   name: string;
   description: string;
-  /** A kit `ICONS` key. */
+  /** A symbol's name (core/appIcon.ts `isGlyph`), or "" when the model named none: the icon is then the app's initials. */
   icon: string;
   permissions: AppPermission[];
   /**
@@ -20,6 +21,8 @@ export interface AppHeader {
    * uses nothing more, which is most apps.
    */
   uses?: AppUse[];
+  /** The icon Mini drew for the app (draw/iconArt.ts). Kept with each version, so Undo brings the icon back too. */
+  drawn?: IconArt;
 }
 
 export interface EditBlock {
@@ -27,18 +30,28 @@ export interface EditBlock {
   replace: string;
 }
 
+/** One `@@DRAW` line of an edit: the icon or a picture of the app that Mini is to draw, and what it should show. */
+export interface DrawAsk { what: string; wish: string }
+
 export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
 export const ICON_ALIASES: Readonly<Record<string, string>> = {
   calendar: "cal",
-  money: "chart",
-  home: "grid",
+  person: "user",
+  shopping: "cart",
+  dollar: "money",
+  house: "home",
+  building: "office",
+  delivery: "truck",
+  package: "parcel",
+  inventory: "warehouse",
+  settings: "sliders",
   sparkle: "star",
   chevron: "right",
   todo: "check",
@@ -49,8 +62,8 @@ const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetc
 const NAME_MAX = 40;
 const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
+const DRAW_MAX = 400;
 const DEFAULT_NAME = "My app";
-const DEFAULT_ICON = "box";
 
 const SEARCH_LINE = /^<{5,9} ?SEARCH$/;
 const DIVIDER_LINE = /^={5,9}$/;
@@ -75,14 +88,23 @@ export function parseReply(reply: string): ParsedReply {
     text = text.slice(0, usesLine.index) + text.slice(usesLine.index + usesLine[0].length + 1);
   }
 
+  // `@@DRAW icon: a fox`: Mini draws it (draw/draw.ts); the reply holds no shapes. It may be the whole reply.
+  const draws: DrawAsk[] = [];
+  text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
+  const naming = namingLines(text);
+  text = naming.rest;
+  const named = naming.name !== undefined || naming.icon !== undefined;
+
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
-  if (search && (docStart < 0 || search.index < docStart)) {
-    const parsed = parseBlocks(text);
+  // A new name or icon can be the whole change: code changes the title and the heading itself.
+  if ((search && (docStart < 0 || search.index < docStart)) || (named && docStart < 0)) {
+    const parsed = search ? parseBlocks(text) : { blocks: [] };
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
+  if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
   if (docStart < 0) return { kind: "error", code: "no-html", detail: "The reply has no html document and no edits." };
   const end = text.toLowerCase().lastIndexOf("</html>");
   if (end < docStart) return { kind: "error", code: "truncated", detail: "The html document stops before </html>." };
@@ -99,6 +121,28 @@ export function parseReply(reply: string): ParsedReply {
   const useProblems = [...declared.problems, ...(moved.length ? uses.problems : [])];
   if (uses.uses.length) header.uses = uses.uses;
   return { kind: "full", ...(say ? { say } : {}), header, html, fixes, ...(useProblems.length ? { useProblems } : {}) };
+}
+
+/**
+ * `@@NAME New name` and `@@ICON cal`: how a change renames the app or gives it another icon, since an edit never carries the header.
+ * Read only above the first edit block, so a line of the app that looks like one is left alone. A name that is empty, or an icon
+ * nobody draws, counts as no line at all. `rest` is the reply without the lines.
+ */
+export function namingLines(reply: string): { name?: string; icon?: string; rest: string } {
+  const at = SEARCH_ANYWHERE.exec(reply)?.index ?? reply.length;
+  const doc = documentStart(reply);
+  const end = doc >= 0 ? Math.min(at, doc) : at;
+  let top = reply.slice(0, end);
+  const take = (line: RegExp): string | undefined => {
+    const m = line.exec(top);
+    if (!m) return undefined;
+    top = top.slice(0, m.index) + top.slice(m.index + m[0].length + 1);
+    return m[1].trim().replace(/^["'“”`]+|["'“”`]+$/g, "").trim();
+  };
+  const name = capWords(take(/^[ \t]*@@NAME\b[ \t]*(.*)$/m) ?? "", NAME_MAX);
+  const asked = (take(/^[ \t]*@@ICON\b[ \t]*(.*)$/m) ?? "").toLowerCase();
+  const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
+  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), rest: top + reply.slice(end) };
 }
 
 /** The list on an `@@USES` line. Text that is not a JSON list is a problem the model can fix. */
@@ -214,9 +258,9 @@ function normaliseHeader(raw: Record<string, unknown>, fixes: string[]): AppHead
 
   const asked = text(raw.icon).toLowerCase();
   const mapped = ICON_ALIASES[asked] ?? asked;
-  let icon = DEFAULT_ICON;
-  if (Object.hasOwn(ICONS, mapped)) icon = mapped;
-  else if (asked) fixes.push(`Icon "${asked}" is not one of Mini's icons, so the app uses "${DEFAULT_ICON}".`);
+  let icon = "";
+  if (isGlyph(mapped)) icon = mapped;
+  else if (asked) fixes.push(`Icon "${asked}" is not one of Mini's icons, so the app shows its initials.`);
 
   const permissions: AppPermission[] = [];
   for (const p of Array.isArray(raw.permissions) ? raw.permissions : []) {

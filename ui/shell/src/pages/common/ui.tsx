@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile, Waiting } from "@mini/kit";
 import { api } from "../../api/client";
 import { iconPack, packIcon, packLayers } from "../../state/iconPacks";
 import { labKind, labPremended } from "../../state/labSignals";
@@ -12,18 +12,22 @@ import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
+import { useKeepPlace } from "./keepPlace";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 import "./pages.css";
+import "./techDetails.css";
 
-/** Root of a page: fills the pane, positions sheets. */
-export function Page({ children }: { children?: ComponentChildren }) {
-  return <div style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
+/** Root of a page: fills the pane, positions sheets, and keeps the keyboard's place when the control that had it goes (keepPlace.ts). */
+export function Page({ children, ownFocus }: { children?: ComponentChildren; /** The page moves focus itself on every change. */ ownFocus?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeepPlace(ref, !ownFocus);
+  return <div ref={ref} style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
 }
 
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    <div data-page-scroll="" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );
@@ -31,12 +35,12 @@ export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }:
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
+    <Waiting role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
       <span class="sr-only">Loading…</span>
       <Skeleton width={120} height={12} />
       {Array.from({ length: rows }, (_, i) => <Skeleton width={i % 2 ? "82%" : "96%"} height={10} />)}
       <Skeleton height={64} radius={10} />
-    </div>
+    </Waiting>
   );
 }
 
@@ -500,7 +504,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       {safe && <div class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{safe}</div>}
       {todo && <div style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{todo}</div>}
       {details && (
-        <details class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>
+        <details class="muted tech-disc" style={{ fontSize: "var(--fs-sm)", maxWidth: 380, textAlign: "start" }}>
           <summary>Technical details</summary>
           <div class="mono" style={{ overflowWrap: "anywhere" }}>{details}</div>
         </details>
@@ -599,9 +603,9 @@ export function Chips({ items }: { items: string[] }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
-/** Caption row used above grouped lists. */
+/** Caption row used above grouped lists: a heading, so a screen reader can jump between the parts of a long sheet. */
 export function Cap({ children }: { children?: ComponentChildren }) {
-  return <div class="cap" style={{ marginBottom: "var(--sp-05)" }}>{children}</div>;
+  return <h3 class="cap" style={{ margin: "0 0 var(--sp-05)" }}>{children}</h3>;
 }
 
 export function ConfirmDialog(props: {
@@ -639,5 +643,5 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} class="pg-back" style={{ border: 0, background: "transparent", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

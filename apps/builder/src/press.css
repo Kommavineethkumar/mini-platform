@@ -25,7 +25,7 @@
 .bd-press-line:nth-child(3) { width: 96%; }
 .bd-press-line:nth-child(4) { width: 74%; }
 .bd-press-line:nth-child(5) { width: 58%; }
-.bd-press-rows { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding: 0 var(--sp-4); list-style: none; }
+ol.bd-press-rows { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding: 0 var(--sp-4); list-style: none; }
 .bd-press-row { display: grid; grid-template-columns: var(--sp-4) minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); color: var(--muted); }
 .bd-press-row:is([data-state="done"], [data-state="now"], [data-state="together"]) { color: var(--ink); }
 .bd-press-row[data-state="now"] { font-weight: var(--fw-semibold); }

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Checkbox } from "./index";
+import { Checkbox, ErrorNote } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -48,5 +48,15 @@ describe("motion off", () => {
   it("ends every animation and transition at once, delays included", () => {
     const block = /:root\[data-motion-off\] \*[^{]*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     for (const rule of ["animation-duration: 1ms !important", "animation-delay: 0s !important", "transition-duration: 1ms !important", "transition-delay: 0s !important"]) expect(block).toContain(rule);
+  });
+});
+
+describe("ErrorNote", () => {
+  it("rises in as a Banner does, and only fades under reduced motion", () => {
+    act(() => { render(<ErrorNote error="No room" />, root); });
+    expect(root.querySelector('[role="alert"]')?.className).toBe("mini-error-note");
+    expect(css).toMatch(/\.mini-error-note \{ animation: mini-line-in var\(--dur-enter\) var\(--ease\) backwards; \}/);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.mini-error-note \{ animation-name: mini-fade; \}/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.mini-error-note \{ animation-name: mini-fade; \} \}/);
   });
 });

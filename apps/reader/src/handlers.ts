@@ -27,6 +27,8 @@ export interface Ui {
   selectionText(): string;
   /** Block id to scroll to in the reflow view, or null if not rendered. */
   gotoBlock(id: string): boolean;
+  /** The person is about to be taken to `page`: keep the way back to where they are. Absent in fakes that only answer. */
+  leaving?(page: number): void;
   view(): "page" | "reflow";
   mode(): string;
 }
@@ -183,6 +185,7 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       }
       if (!page) throw new Error("Give a `page` or a `blockId`.");
       requireDocument(s.generation);
+      ui.leaving?.(page);
       session.goto(page);
       if (input?.blockId) ui.gotoBlock(input.blockId);
       return { ...meta(s), page: session.state.page };

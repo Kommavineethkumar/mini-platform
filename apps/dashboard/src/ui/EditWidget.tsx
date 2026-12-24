@@ -8,7 +8,9 @@ import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from
 import { builtinSpec } from "../core/builtins";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
+import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
+import { PartField } from "./DayPartsLine";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -29,7 +31,8 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const fields = useMemo(() => fieldsOf(schema), [inst.id]);
   const custom = store.custom(inst);
   const links = spec?.settings === "links";
-  const say = (t: string) => store.say(`${title}: ${t}.`);
+  const team = spec?.id === "team-links" && teamLinks(store).canWrite.value;
+  const say = (t: string) => store.did(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
     <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} onClose={onClose}>
@@ -40,6 +43,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           <Segmented<Size> label="Size" value={inst.size} onChange={(s) => { store.resize(inst.id, s); say(`size ${s.toUpperCase()}`); }}
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
+        {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
@@ -62,6 +66,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         {inst.style && <div class="ew-row"><Button size="sm" kind="ghost" onClick={() => { store.styleTile(inst.id, null); say("default look"); }}>Reset look</Button></div>}
         </Disclosure>
         <div class="ew-row">
+          {team && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "team-links" }; }}>Edit team links…</Button>}
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}

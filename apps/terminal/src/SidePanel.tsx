@@ -1,9 +1,18 @@
-// The column at the right of the terminal that a Labs list opens in (CommandsPanel, ProblemsPanel): a heading, a close button and
+// The column at the right of the terminal that a list opens in (CommandsPanel, ProblemsPanel, SharedPanel): a heading, a close button and
 // a body. In a wide window it takes the place of the Sessions list; in a narrow one it lies over the terminal (sidePanel.css).
-import { IconButton, listStep } from "@mini/kit";
+import { IconButton, ago, listStep } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import "./sidePanel.css";
+
+/** `ago` for the middle of a line: "just now", "yesterday". */
+export const since = (ms: number, now: number) => ago(ms, now).replace(/^(?:Just now|Yesterday)$/, (s) => s.toLowerCase());
+
+/** A folder or file over its rows. A long one gives up its middle: where it starts and its last two names tell it from the others. */
+export function PathHead({ path, tip = path }: { path: string; tip?: string }) {
+  const cut = path.lastIndexOf("/", path.lastIndexOf("/", path.length - 2) - 1);
+  return <h3 class="spanel-group" title={tip}>{cut > 0 && <span class="from">{path.slice(0, cut)}</span>}<span class="end">{cut > 0 ? path.slice(cut) : path}</span></h3>;
+}
 
 export function SidePanel(props: {
   title: string;
@@ -50,7 +59,7 @@ export function SidePanel(props: {
     <aside ref={box} class={`spanel${props.over ? " over" : ""}`} aria-label={props.title} tabIndex={-1} onKeyDown={key} data-mini-region="side-panel" data-mini-region-label={props.title}>
       <div class="spanel-head">
         <h2>{props.title}</h2>
-        {props.note !== undefined && <span class="spanel-note" aria-live="polite">{props.note}</span>}
+        {props.note !== undefined && <span class={`spanel-note${/^\d+\+?$/.test(String(props.note)) ? " mini-badge" : ""}`} aria-live="polite">{props.note}</span>}
         <span class="spanel-acts">{props.actions}<IconButton icon="x" label={`Close ${props.title.toLowerCase()}`} onClick={props.onClose} /></span>
       </div>
       {props.bar}

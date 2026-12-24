@@ -188,6 +188,14 @@ function Bubble({ anchor, id, label, shortcut, rects, visible, placed }: { ancho
     let top = a.bottom + GAP;
     if (top > bottom) top = Math.max(EDGE, a.top - GAP - h);
     const overlaps = (x: number, y: number) => rects.some(o => x < o.right && x + w > o.left && y < o.bottom && y + h > o.top);
+    // On a menu's row the tip goes beside the menu, level with the row: below the row it lay over the next one, which is where the
+    // pointer goes next. With no room on either side it falls back to the usual place.
+    const menu = anchor.closest(".mini-menu")?.getBoundingClientRect();
+    if (menu) {
+      const y = Math.max(EDGE, Math.min(a.top + (a.height - h) / 2, bottom));
+      const beside = [menu.right + GAP, menu.left - GAP - w].find(x => x >= EDGE && x <= right && !overlaps(x, y));
+      if (beside !== undefined) { left = beside; top = y; }
+    }
     if (overlaps(left, top)) {
       // A top bar often has room horizontally, but the native page begins immediately below it.
       top = Math.max(EDGE, Math.min(a.top + (a.height - h) / 2, bottom));

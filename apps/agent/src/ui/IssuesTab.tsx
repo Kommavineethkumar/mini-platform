@@ -1,5 +1,5 @@
 // The Issues tab: every Issue on this device, grouped, with the person's choices, and a Clear that asks once.
-import { Button, ago } from "@mini/kit";
+import { Button, EmptyPanel, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { IssueChange } from "../core/run-health-issues";
 import type { IssueGroup, IssueView } from "../core/run-health-view";
@@ -65,7 +65,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
   const body = !h || (h.loading && h.issues.length === 0) ? <p class="muted">Loading…</p>
     : !on ? <p class="muted">{OFF}</p>
     : h.unread ? <IssueReadRetry c={c} />
-    : h.issues.length === 0 ? <p class="muted">No issues. Runs that go wrong again and again will show up here.</p>
+    : h.issues.length === 0 ? <EmptyPanel size="compact" icon="check" title="No issues." body="Runs that go wrong again and again show up here." />
     : GROUP_ORDER.filter((g) => groups[g]).map((g) => {
       const id = `issues-group-${g}`;
       return (

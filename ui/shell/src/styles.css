@@ -162,9 +162,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
-.isl-need { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
+.isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
 .isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.isl-need-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
+.isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
 /* ---------------------------------------------------------------- panes */
 .main { position: absolute; left: var(--sbw); right: var(--card-gap); top: var(--band-h); bottom: var(--card-gap); }
@@ -206,9 +207,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
 .pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* A pane takes focus from the skip link and when what had focus is gone (frame/focusKeeper.ts). The page inside it would paint
-   over an outline, so the ring is a layer over the page (last in the pane, so above it). A press on empty ground in the pane shows no ring. */
+   over an outline, so the ring is a layer over the page (last in the pane, so above it). A press shows no ring, on empty ground or when it closed
+   the view that had focus (data-quiet-focus). */
 .pane:focus-visible { outline: none; }
-.pane:focus-visible::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); pointer-events: none; }
+.pane:focus-visible:not([data-quiet-focus])::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); pointer-events: none; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; contain: layout style; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
@@ -259,7 +261,7 @@ button { -webkit-tap-highlight-color: transparent; }
    sidebar, a frame's chrome and zoom all count) cannot give each stored column 280 px, Panes.tsx shows one pane at a time,
    the focused one, with a switcher strip (.pane-switch) above it, and no empty slots. The stored layout is not changed, so
    it returns when the stage is wide enough. App frames live in the frame layer, so switching never reloads an app. */
-.zone { z-index: 45; border-radius: var(--pane-r, var(--r-2xl)); display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
+.zone { z-index: 45; border-radius: var(--pane-r, var(--r-2xl)); display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 var(--bw-md) var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
 .slot-empty { border-radius: var(--slot-r, var(--r-xl)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
 /* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
@@ -288,42 +290,44 @@ button { -webkit-tap-highlight-color: transparent; }
    (--frame-traffic-top, frames.css; Classic has none of its own, so the buttons' height): at narrow widths the palette
    spans the window and its search icon would otherwise sit under the buttons. */
 .shell.traffic { --pal-traffic-top: var(--frame-traffic-top, var(--traffic-h)); }
-.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); width: min(740px, calc(100vw - 32px));
-  max-height: min(520px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
+.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); --pal-h: clamp(560px, calc(56 * var(--dvh)), 720px); width: min(calc(clamp(780px, 38vw, 920px) * var(--text-scale, 1)), calc(100vw - 32px)); /* style-ok: the launcher's own size, growing with a large window and with the text */
+  max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
-.pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(17px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
+.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(18px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
 .pal-list { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-15); contain: layout style; }
-.pal-detail { width: 320px; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
+.pal-detail { width: 38%; box-sizing: border-box; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
 .pal-sec { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-25) var(--sp-25) var(--sp-1); letter-spacing: .01em; }
-.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(40px, var(--hit)); box-sizing: border-box; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(38px, var(--hit)); box-sizing: border-box; content-visibility: auto; contain-intrinsic-size: auto 38px; }
 .pal-item:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.pal-item .tl { flex: 1; min-width: 0; }
-.pal-item .tl .a { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-.pal-item .tl .b.code { font-family: var(--mono); }
-.pal-foot { display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
-.pal-foot span { display: inline-flex; align-items: center; gap: 5px; }
-/* The palette could not reach the host for everything: a quiet line lies over the foot's key hints (which stay in the layout,
-   hidden, so nothing moves) and leaves "esc close" where it is. */
-.pal-foot { position: relative; }
-.pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
-.pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* One line: the name takes the width its words need, the detail after it what is left, so the name is the last to be cut. */
+.pal-item .tl { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
+.pal-item .tl .a { flex: 0 1 auto; min-width: 0; font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; unicode-bidi: plaintext; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b { flex: 1 1 0; min-width: 0; font-size: var(--fs-sm); color: var(--muted); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pal-item .tl .b.code { font-family: var(--mono); font-size: var(--fs-meta); }
+.pal-kind { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+/* The foot: where the row is from at the start (or a note, in its place), then the hints, what Return does and Actions. It
+   wraps rather than cutting a button when the text is large. */
+.pal-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-height: max(40px, var(--hit)); box-sizing: border-box; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-foot > :is(.pal-tip, .pal-tip-esc) { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.pal-foot-note { flex: 1 1 8em; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
 .pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .pal-left-out > :first-child { flex: none; margin-top: var(--sp-05); }
 .pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
-.pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }
+.pal-empty { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--muted); }
 @media (max-width: 760px) { .pal-detail { display: none; } }
 
 /* ---------------------------------------------------------------- toasts, onboarding gate, misc */
 .toasts { display: contents; }
+/* Over an app's message box the stack rests above it instead, so nothing typed and no Send is under a notice (frame/toastLift.ts). */
+.toasts .mini-toasts { bottom: calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)); }
 /* A plain notice (no Undo, no answer to give) lies over whatever the open app keeps in its bottom corner, often its
    Send button and message box toolbar. Its body lets the pointer through, so a click there reaches the app under it
    instead of being swallowed for the seconds the notice shows; only its Dismiss button takes the pointer. A toast
@@ -344,11 +348,14 @@ button { -webkit-tap-highlight-color: transparent; }
   .shell.setup > .sidebar, .shell.setup > .setup-drag { display: none; }
 }
 .boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--sp-3); color: var(--muted); text-align: center; padding: var(--sp-6); background: var(--ground); }
+/* Its words are centred, so the fold (.tech-disc, whose summary is a row) stands in the middle too. */
+.boot .tech-disc > summary { width: fit-content; margin-inline: auto; }
 /* A full-window screen in place of the shell (frame/WindowCaption.tsx `BootDrag`): a band-high strip drags the window,
    and on Windows the window buttons sit at its right end as they do in the band. */
 .boot-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); display: flex; justify-content: flex-end; }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-body); align-items: center; }
-.sc-grid .k { display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
+.sc-pairs { display: contents; }
+.sc-grid .k { margin: 0; display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
 .sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 /* In a phone-width window the keys column may not take what it likes (a binding written in words is long): the name
    keeps close to half the row and the keys wrap, instead of the name breaking into three lines beside free space. */
@@ -386,21 +393,16 @@ button { -webkit-tap-highlight-color: transparent; }
   .onb-group .onb-detect-tx { flex: 1 1 140px; }
 }
 .onb-foot { border-top: 1px solid var(--hair); padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6); display: flex; align-items: center; gap: var(--sp-2); background: color-mix(in srgb, var(--wash) 55%, transparent); }
-.onb-mark { width: 52px; height: 52px; border-radius: var(--r-2xl); background: linear-gradient(160deg, color-mix(in srgb, var(--sys-accent) 82%, var(--on-accent)), var(--sys-accent)); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; font-size: 24px; font-weight: var(--fw-bold); letter-spacing: -.04em; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 6px 16px -6px color-mix(in srgb, var(--sys-accent) 60%, transparent); }
-.onb-mark.busy { width: 44px; height: 44px; border-radius: 13px; }
-.onb-feats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-35); }
-.onb-feats li { display: flex; gap: var(--sp-3); align-items: center; animation: mini-line-in var(--dur-enter) var(--ease) both; }
-.onb-feats li > span:last-child { display: flex; flex-direction: column; gap: 1px; font-size: calc(12.5px * var(--text-scale)); min-width: 0; }
-.onb-feats b { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .onb-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); }
 .onb-app { display: flex; gap: var(--sp-25); align-items: center; text-align: left; padding: var(--sp-25) var(--sp-3); min-height: 56px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .onb-app:hover { box-shadow: var(--hover-shadow); }
-.onb-app.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
-.onb-app[aria-disabled="true"] { opacity: var(--op-disabled); }
+.onb-app.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
+.onb-app[aria-disabled="true"]:not(.on) { opacity: var(--op-disabled); }
 .onb-app .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .onb-app .nm { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .onb-app .ds { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .onb-app .ck { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+@media (max-resolution: 1.99dppx) { .onb-app .ck { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hair3), var(--ink) 16%); } } /* style-ok: one whole pixel, as the kit check: at 1.5 it was uneven */
 .onb-app.on .ck { background: var(--sys-accent); box-shadow: none; }
 .onb-app[aria-disabled="true"] .ck { width: auto; box-shadow: none; }
 /* Also a <fieldset> where it names the starter apps (Done): no fieldset frame or min-content width there either. */
@@ -423,7 +425,7 @@ button { -webkit-tap-highlight-color: transparent; }
    The name's own ring is transparent: invisible here, drawn by forced colours, which override outline colours. */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3); }
 .lib-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: 124px; padding: var(--sp-35); cursor: default; }
-.lib-card.sel { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+.lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
 /* A press anywhere on the card opens its details (the name's button is stretched over it): the card answers the pointer there,
    and not over Get or Update, which sit above and answer for themselves. */
 .lib-card:not(.sel):has(.lib-open:hover) { box-shadow: 0 0 0 var(--bw-md) var(--hair3), var(--card-shadow); }
@@ -756,14 +758,6 @@ body { overscroll-behavior: none; }
   .pane-switch button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
-/* Windows, frameless (titlebar.rs Frameless): the shell's own caption buttons sit at the band's right edge. */
-.shell.frameless .topband { padding-right: 0; }
-.win-caption { display: flex; align-self: stretch; flex: none; -webkit-app-region: no-drag; }
-.win-cap { width: 46px; height: 100%; min-height: var(--band-h, 32px); display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: default; }
-.win-cap:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.win-cap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.win-close:hover { background: #c42b1c; color: #fff; }
-
 /* Accent and density (state/appearance.ts, docs/design/quick-style/DESIGN.md; Settings › Appearance and the Look panel).
    html[data-accent] replaces the system accent with one picked per theme: white text keeps 4.5:1 on it and it keeps 3:1 on
    --ground, --side and --raised (appearance.test.ts), so the focus ring is the accent itself. No attribute: the kit's own. */
@@ -963,15 +957,15 @@ img.mini-app-icon[src$="#jelly"] {
 /* The Hide button borrows the sidebar mark, turned to face the right edge it belongs to. */
 .tools-head > :last-child svg { transform: scaleX(-1); }
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
-.tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; touch-action: none; }
+.tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; /* style-ok: over the panel's own head and body, so the whole edge can be dragged */ touch-action: none; }
 .tools-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
 .tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
 .tools-grip:focus-visible { outline: none; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
-.tools-drop { position: absolute; z-index: 46; top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
+.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
 /* Closed: a small tab on the window's right edge brings it back. */
-.tools-tab { position: absolute; z-index: 4; right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
-.tools-tab > span { width: 4px; height: 36px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
+.tools-tab { position: absolute; z-index: 4; /* style-ok: over the pane it sits on, as the tablet slide tab (4); under the grips (6) */ right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.tools-tab > span { width: 4px; height: 36px; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
 .tools-tab:hover > span, .tools-tab:focus-visible > span { background: var(--ink); height: 48px; }
 .tools-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 .shell:not([data-stage="full-shell"]) > .tools-tab, .shell.is-covered > .tools-tab { display: none; }

@@ -10,13 +10,13 @@ const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
   revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}) }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}), toastError: vi.fn() }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
-    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: vi.fn(), openView: vi.fn() },
+    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
   },
 }));
 import { App } from "../src/App";
@@ -44,14 +44,14 @@ describe("the note editor's More menu", () => {
     expect(host.querySelector(".collaboration")).toBeNull();
   });
 
-  it("lists Change kind…, Copy as Markdown, the note as a file and, after a separator, Delete note", async () => {
+  it("lists Change kind…, the two ways to copy, the note as a file and, after a separator, Delete note", async () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Agents can only read", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Add to a task…", "Agents can only read", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
+    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
   });
@@ -79,6 +79,27 @@ describe("the note editor's More menu", () => {
     await tick();
     expect(document.querySelector('[role="menu"][aria-label="Change kind"]')).toBeNull();
     expect(document.activeElement).toBe(more());
+  });
+
+  it("Copy with formatting hands over real headings for a mail and plain words for the rest, and says when it cannot", async () => {
+    const wrote: Record<string, Blob>[] = [];
+    vi.stubGlobal("ClipboardItem", class { constructor(items: Record<string, Blob>) { wrote.push(items); } });
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+    await mount();
+    await open();
+    await act(async () => { must(row("Copy with formatting")).click(); });
+    await tick();
+    expect(await must(wrote[0]?.["text/html"]).text()).toBe("<h1>Plan</h1>\n<p>now text</p>");
+    expect(await must(wrote[0]?.["text/plain"]).text()).toBe("Plan\n\nnow text");
+    expect(sdk.toast).toHaveBeenCalledWith("Copied with its formatting");
+    write.mockRejectedValueOnce(new Error("not allowed"));
+    await open();
+    await act(async () => { must(row("Copy with formatting")).click(); });
+    await tick();
+    expect(sdk.toast).toHaveBeenCalledTimes(1);
+    expect(sdk.toastError).toHaveBeenCalledWith("Could not copy");
+    vi.unstubAllGlobals();
   });
 
   it("Copy as Markdown writes the note's text and says so", async () => {

@@ -1,6 +1,6 @@
 // The dock: a breadcrumb and a row of panes. Opening an item in pane N replaces the unpinned panes right of N (see panes.ts).
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Button, MenuItem, Popover } from "@mini/kit";
+import { Button, MenuItem, Popover, useListMotion } from "@mini/kit";
 import type { Services } from "../services";
 import { Pane } from "./Pane";
 import { pushPane, type DockState, type PaneState } from "./panes";
@@ -41,6 +41,9 @@ interface Props { dock: DockState; setDock: Dispatch<StateUpdater<DockState>>; s
 export function Inspector({ dock, setDock, services, rev, layout, onHide }: Props) {
   const ref = useRef<HTMLElement>(null);
   const { panes } = dock;
+  // A pane that opens or closes moves the ones beside it.
+  const row = useRef<HTMLDivElement>(null);
+  useListMotion(row, panes.map((p) => String(p.id)), { selector: ":scope > .mo-pane" });
   const pane = (id: number) => ref.current?.querySelector<HTMLElement>(`[data-pane="${id}"]`);
   const newest = panes[panes.length - 1]?.id;
 
@@ -77,11 +80,14 @@ export function Inspector({ dock, setDock, services, rev, layout, onHide }: Prop
 
   return (
     <aside ref={ref} class="mo-dock" data-region="dock" data-layout={layout} aria-label="Inspector" onKeyDown={onKeyDown}>
-      <div class="mo-dock-head">
-        {layout === "full" && <Button size="sm" icon="left" onClick={onHide}>Back</Button>}
-        <Breadcrumb panes={panes} onGo={(id) => pane(id)?.focus()} />
-      </div>
-      <div class="mo-panes">
+      {/* One pane says its own name; the row above is the way between several, and out of a full-width one. */}
+      {(panes.length > 1 || layout === "full") && (
+        <div class="mo-dock-head">
+          {layout === "full" && <Button size="sm" icon="left" onClick={onHide}>Back</Button>}
+          {panes.length > 1 && <Breadcrumb panes={panes} onGo={(id) => pane(id)?.focus()} />}
+        </div>
+      )}
+      <div ref={row} class="mo-panes">
         {panes.map((p, i) => (
           <Pane key={p.id} pane={p} index={i} count={panes.length} services={services} rev={rev}
             onInspect={(value, label) => inspectFrom(i, value, label)} onPin={() => pin(p.id)} onClose={() => close(p.id)} onCloseOthers={() => keepOnly(p.id)} />

@@ -66,6 +66,8 @@
     const de = document.documentElement, desk = de.classList.contains("mini-desktop");
     const bs = document.createElement("div");
     bs.className = `shell${flag("mini.sidebarHidden") ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
+    // Windows: a frame keeps a title bar's height above the stage for the window buttons (frame/windowCaption.css).
+    if (desk && de.classList.contains("mini-windows")) de.setAttribute("data-win-caption", "");
     bs.id = "boot-shell"; bs.setAttribute("aria-hidden", "true"); bs.style.cssText = "z-index:1;pointer-events:none";
     // `.frame-band[data-traffic]` is what a frame's rules read to start the stage below macOS's window buttons.
     bs.innerHTML = `${desk && de.classList.contains("mini-macos") ? '<div class="frame-band" data-traffic=""></div>' : ""}<main class="main"><div class="panes"><div class="slot-empty"></div></div></main>`;
@@ -73,9 +75,9 @@
   }
 </script>
 <script>
-  // Unfold (Labs, `labs.unfold`): Mini's opening. The glass flower rises from the window's lower edge to its middle, opens,
-  // and its warm centre grows into the window as Mini appears (the motion is frame/unfold.css). Nothing hides the page
-  // behind it but a light blur. On macOS the desktop plays it instead, from Mini's Dock icon over the desktop. It is built here, before
+  // Unfold (Labs, `labs.unfold`): Mini's opening. The flower comes up large from a light along the window's lower
+  // edge, its petals turning as it rises to the middle, and its warm centre opens into the window as Mini appears (the motion is
+  // frame/unfold.css). The page behind it is only out of focus. On macOS the desktop plays it instead, from Mini's Dock icon over the desktop. It is built here, before
   // the first frame, so the window opens onto it. The switch is a core setting the host keeps; state/unfold.ts copies it
   // into `mini.unfold` so this page can read it before there is a host. Main window only, once a launch (sessionStorage
   // lasts as long as the window's page, so a reload of the shell does not play it again). `window.__MINI_UNFOLD__` plays it
@@ -91,30 +93,39 @@
       let calm = motion === "reduced";
       try { calm = calm || (motion !== "full" && matchMedia("(prefers-reduced-motion: reduce)").matches); } catch {}
       const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-      const s = Math.round(Math.min(176, Math.max(88, Math.min(w, h) * 0.22)));
+      // Over half the height, as over the desktop: it has come to see you.
+      const s = Math.round(Math.min(640, Math.max(150, Math.min(h, w * 0.7) * 0.54)));
       // The window's middle (where the window is on the screen is not to be trusted from inside a page, so not the screen's).
       const cx = w / 2, cy = h / 2;
-      // It starts just under the window's lower edge, below its middle.
-      const fx = cx, fy = h + s * 0.3;
       const de = document.documentElement, r = de.classList.contains("mini-macos") ? 12 : 0;
       const el = document.createElement("div");
       el.id = "mini-unfold"; el.className = calm ? "unfold calm" : "unfold";
       el.setAttribute("aria-hidden", "true"); el.setAttribute("data-wait", "");
-      const geo = { cx, cy, dx: fx - cx, dy: fy - cy, s, w, h, far: Math.hypot(w, h) * 0.55, r };
+      const geo = { cx, cy, dy: h + s * 0.62 - cy, s, w, h, r };
       for (const k in geo) el.style.setProperty(`--uf-${k}`, `${Math.round(geo[k])}px`);
+      // Once its centre (18 of its 64 units) reaches the window's corners.
+      el.style.setProperty("--uf-grow", (Math.hypot(cx, cy) * 1.02 / (s * 18 / 64)).toFixed(3));
       // The six petals of the mark, from its own numbers (assets/brand/mini/icon.svg): each circle's centre (radius 14 on
       // the 64-unit canvas) and its gradient's two ends, light at the tip, warm at the centre. The CSS gradient below is
       // the SVG's, put on the petal's own box: its angle, and where its two ends fall on the line through the box.
       const petals = [[32, 16, 22, 5, 30.5, 33.1], [45.9, 24, 50.4, 9.8, 30.3, 31.2], [45.9, 40, 60.4, 36.8, 31.8, 30.1], [32, 48, 42, 59, 33.5, 30.9], [18.1, 40, 13.6, 54.2, 33.7, 32.8], [18.1, 24, 3.6, 27.2, 32.2, 33.9]];
-      const petal = ([px, py, x1, y1, x2, y2]) => {
+      const petal = ([px, py, x1, y1, x2, y2], i) => {
         const len = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / len, dy = (y2 - y1) / len, L = 28 * (Math.abs(dx) + Math.abs(dy));
         const sx = px - dx * L / 2, sy = py - dy * L / 2, at = (x, y) => (((x - sx) * dx + (y - sy) * dy) / L * 100).toFixed(2);
         const ox = (px - 32) / 16, oy = (py - 32) / 16, a = (Math.atan2(dx, -dy) * 180 / Math.PI).toFixed(2);
-        return `<i class="uf-p" style="--x:${px - 14};--y:${py - 14};--g:linear-gradient(${a}deg, #ffe489 ${at(x1, y1)}%, #fc9e3d ${at(x2, y2)}%);--ox:${ox.toFixed(3)};--oy:${oy.toFixed(3)}"></i>`;
+        return `<i class="uf-p" style="--x:${px - 14};--y:${py - 14};--g:linear-gradient(${a}deg, #ffe489 ${at(x1, y1)}%, #fc9e3d ${at(x2, y2)}%);--ox:${ox.toFixed(3)};--oy:${oy.toFixed(3)};--md:${(i * 7 / 1500).toFixed(4)}"></i>`;
       };
-      el.innerHTML = '<i class="uf-veil"></i><i class="uf-sheet"></i><div class="uf-x"><div class="uf-y"><div class="uf-body"><i class="uf-shadow"></i>'
+      // The pollen: where along the edge each grain is, how high it goes, its size, and when it leaves (the same every time).
+      const pollen = Array.from({ length: 30 }, (_, i) => {
+        const chance = (k) => { const v = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+        const c = chance(4) * 2 - 1, z = chance(7);
+        return [0.5 * c * Math.sqrt(Math.abs(c)), 0.14 + 0.46 * chance(3), 0.34 + 0.66 * z * z, 0.24 * chance(1)].map((v) => v.toFixed(3));
+      });
+      el.innerHTML = '<i class="uf-veil"></i><i class="uf-glow"></i><i class="uf-ring"></i>'
+        + pollen.map(([mx, my, ms, md]) => `<u style="--mx:${mx};--my:${my};--ms:${ms};--md:${md}"></u>`).join("")
+        + '<div class="uf-y"><i class="uf-halo"></i><div class="uf-body">'
         + petals.map(petal).join("")
-        + '<i class="uf-core"></i><i class="uf-eyes"><b></b><b></b></i></div></div></div>';
+        + '<i class="uf-core"></i><i class="uf-eyes"><b></b><b></b></i></div></div><i class="uf-sheet"></i>';
       const length = calm ? 900 : 1500;
       let over = false, timer = 0;
       const end = () => {

@@ -16,7 +16,7 @@ import { openCore } from "../state/store";
 import { useBackdrop } from "./useBackdrop";
 
 /** The line the list and the Hand-off page carry while nothing is sent. */
-export const STAY_LINE = "Stones stay on this Mac for now. Mini never sends a stone you did not keep.";
+export const STAY_LINE = "Stones stay on this computer for now. Mini never sends a stone you did not keep.";
 
 /** Mounted with the other overlays (frame/FrameOverlays.tsx). */
 export function CairnMount() {
@@ -46,9 +46,9 @@ function when(t: number, now: number): string {
 
 /** Where a stone stands, in a few words. */
 export function stoneMeta(s: Stone, now: number): string {
-  if (s.state === "draft") return "Draft · stays on this Mac until you keep it · goes at midnight";
+  if (s.state === "draft") return "Draft · stays on this computer until you keep it · goes at midnight";
   if (s.trigger) return `Kept · comes back ${triggerText(s.trigger, now, stoneClock)}`;
-  return `Kept on this Mac · goes at ${when(fadesAt(s), now)}`;
+  return `Kept on this computer · goes at ${when(fadesAt(s), now)}`;
 }
 
 function StonesPanel() {

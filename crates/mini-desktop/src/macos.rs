@@ -982,6 +982,48 @@ pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool 
     true
 }
 
+/// A panel that stays while the person works elsewhere: on every Space, beside another app's full screen, and not taken away with the
+/// transient windows when Mission Control opens.
+pub fn keep_in_view(window: &Window) {
+    let Some(win) = ns_window(window) else { return };
+    win.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
+}
+
+/// Where the pointer is, in Tao logical top-left coordinates.
+pub fn mouse_point() -> Option<(f64, f64)> {
+    let primary_h = primary_screen_height(MainThreadMarker::new()?)?;
+    let pt = NSEvent::mouseLocation();
+    Some((pt.x, primary_h - pt.y))
+}
+
+/// Show or take away what macOS draws for a floating panel: the glass behind its page and the shadow round it. Without them a page that
+/// paints nothing is a window nobody sees, which is how the menu bar window starts to unfold.
+pub fn show_panel(window: &Window, on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    if let Some(glass) = win.contentView().and_then(|c| vibrancy_view(&c)) {
+        glass.setHidden(!on || crate::engine_warmup::low_power_mode());
+    }
+    win.setHasShadow(on);
+    match_backing_to_shadow(win);
+    win.invalidateShadow();
+}
+
+/// Another height for a window, its top edge staying where it is.
+pub fn set_height(window: &Window, height: f64) {
+    if let Some(win) = ns_window(window) {
+        let mut frame = win.frame();
+        frame.origin.y += frame.size.height - height;
+        frame.size.height = height;
+        win.setFrame_display(frame, true);
+    }
+}
+
+pub fn set_alpha(window: &Window, alpha: f64) {
+    if let Some(win) = ns_window(window) {
+        win.setAlphaValue(alpha);
+    }
+}
+
 /// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
 /// another app's full screen, out of the window cycle, with no shadow and no glass. The page draws the black shape.
 pub fn configure_island_panel(window: &Window) {

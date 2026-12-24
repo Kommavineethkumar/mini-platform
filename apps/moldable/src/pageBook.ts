@@ -1,7 +1,7 @@
 // The notebook's pages as one view holds them, over storage.kv (pages.ts). It owns the saves (400 ms after the last change) and
 // follows the changes other views and the worker make. The rule for two views at once: a page is written only when it was edited
 // here, so a view never puts back an older copy of a page it only shows; with edits in two views, the last one typed wins.
-import { newPage, type Page } from "./core/notebook";
+import { newPage, untitled, type Page } from "./core/notebook";
 import { deletePage, listPages, pageIdOf, readPage, savePage } from "./pages";
 import type { Store } from "./services";
 
@@ -95,7 +95,7 @@ export class PageBook {
       const ids = Array.isArray(made) ? made : [];
       if (there) { if (!this.has(id)) this.put(there); return; }
       if (ids.includes(id) || this.has(id)) return;
-      this.add({ ...newPage("Untitled"), id });
+      this.add({ ...newPage(untitled(this.pages ?? [])), id });
       await this.store.set(MADE_KEY, [id, ...ids].slice(0, MADE_KEPT));
     })().finally(() => { this.making.delete(id); });
     this.making.set(id, run);

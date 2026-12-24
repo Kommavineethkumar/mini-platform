@@ -1,4 +1,6 @@
+import { RunAnnouncer } from "./RunAnnouncer";
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
@@ -24,7 +26,7 @@ import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
 import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
-import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
+import { reachLine, receiptRows, runReach, runReversibility, sideEffectWords } from "./runReach";
 import { isLiveRun } from "./run/RunClock";
 import { runEnd } from "./run/summary";
 import { InterruptedRunActions, RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
@@ -38,7 +40,7 @@ import { AwayRecapCard, useAwayRecap } from "./AwayRecap";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
 
 function fmtTime(ms: number) {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 function recordedTraceEnd({ startedAt, endedAt }: Step): number | undefined {
@@ -49,6 +51,10 @@ function recordedTraceEnd({ startedAt, endedAt }: Step): number | undefined {
 export function actionName(a: { id: string; title?: string }): string {
   const t = (a.title ?? "").trim();
   return t && t !== a.id ? t : a.id.replace(/\.v\d+$/, "");
+}
+/** What to call an action the catalog no longer holds (its app is gone): the step's own title, with any number in it masked. */
+function recordedName(step: Step | undefined): string | undefined {
+  return (step && stepTitleMasked(step).split(" · ")[0]) || undefined;
 }
 export function traceActionName(c: Pick<Controller, "state">, id: string): string {
   const a = c.state.actions.find((x) => x.id === id);
@@ -84,7 +90,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -107,7 +113,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>
           {open && at && (
-            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1", fontFamily: "var(--sans)" }}>
+            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1" }}>
               <div role="cell"><ReplayTraceActions c={c} run={run} at={at} stepId={s.id} /></div>
             </div>
           )}
@@ -189,7 +195,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   );
 }
 
-const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "offered" };
+const USE_LABEL: Record<RunSkill["uses"][number], string> = { invoked: "invoked", read: "read", listed: "available" };
 const STATUS_PILL: Partial<Record<RunSkillStatus, { kind: "warn" | "danger" | "neutral"; label: string }>> = {
   superseded: { kind: "warn", label: "Superseded" },
   retracted: { kind: "danger", label: "Retracted" },
@@ -237,7 +243,8 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   }, [c, scope, workspace, project, canCheck]);
   return (
     <>
-      <div class="cap">Skills used</div>
+      {/* A skill the run was only offered was not used: say which of the two this list is. */}
+      <div class="cap">{list.some((sk) => sk.uses.some((u) => u !== "listed")) ? "Skills" : "Skills it could use"}</div>
       {canCheck && current === undefined && <div>
         <span class="muted" role="status">{result?.retrying ? "Checking saved skill versions…" : "Could not read the saved skill list. The recorded versions are unchanged."}</span>{" "}
         <Button size="sm" busy={result?.retrying} onClick={() => retryRead.current()}>Retry skill versions</Button>
@@ -249,7 +256,7 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
           return (
             <li class="touch" data-skill={sk.id}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div class="id">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
+                <div class="nm">/{sk.name}{sk.version !== undefined ? <span class="muted num"> v{sk.version}</span> : null}</div>
                 <div class="s">{[sourceLabel(sk.source, sk.scope), sk.uses.map((u) => USE_LABEL[u]).join(", ")].join(" · ")}</div>
               </div>
               {pill && <Pill kind={pill.kind}>{pill.label}</Pill>}
@@ -599,7 +606,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const lastRecorded = interrupted && known && recordedAt > run.startedAt ? fmtTime(recordedAt) : undefined;
   const elapsed = live ? dur((run.endedAt ?? Date.now()) - run.startedAt) : finishedAt === undefined ? "" : dur(finishedAt - run.startedAt);
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
-  const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
+  const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: recordedName(tools.find((x) => x.action === id)) ?? id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
   // The saved reply may still be painted after a context event or a newer observation of the same run.
@@ -619,15 +626,15 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   return (
     <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
+        <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div class="run-head-text">
-            <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 ref={node => { recoveredHeading.current = node; }} tabIndex={-1} style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>{(run.cost?.usd ?? 0) > 0 && <> · <span class="num">{costLabel(run.cost, run.costBudgetUsd)}</span></>}
             </div>
           </div>
           {live && (run.takenOver
@@ -650,7 +657,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
                 ? <><RollingNumber value={done} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
                 : <><RollingNumber value={tools.length} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
             </div>
-            <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>
+            {reachLine(reach) && <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>}
           </div>
           <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
           {live && <span class="muted"><RunClock run={run} /></span>}
@@ -715,8 +722,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             return (
               <div class="touch">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div class="id">{actionName(a)}</div>
-                  <div class="s">{[a.appName, run.grantsUsed.includes(a.id) ? "this task" : a.sideEffect === "none" ? "reads" : a.sideEffect].filter(Boolean).join(" · ")}</div>
+                  <div class="nm" title={a.id}>{actionName(a)}</div>
+                  <div class="s">{[a.appName, run.grantsUsed.includes(a.id) ? "this task" : sideEffectWords(a.sideEffect)].filter(Boolean).join(" · ")}</div>
                 </div>
                 <Pill kind={acc.kind}>{acc.label}</Pill>
               </div>

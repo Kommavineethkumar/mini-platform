@@ -21,7 +21,7 @@ export interface VoiceWidgetInput {
   target?: unknown;
 }
 
-/** The widget's data. A `list` of four rows with a glance of the shortcut. */
+/** The widget's data. A `list` of four rows with a glance of the shortcut. The small size shows only the first row's title, so that is the shortcut itself. */
 export function voiceWidget(input: VoiceWidgetInput, now = Date.now()) {
   const s = input.settings ?? {};
   const shortcut = portableShortcut(s.shortcut);
@@ -31,10 +31,10 @@ export function voiceWidget(input: VoiceWidgetInput, now = Date.now()) {
   const bot = typeof input.target === "string" && input.target.length > 0;
   return {
     kind: "list" as const,
-    title: "Voice",
+    title: "Voice", subtitle: "settings",
     updatedAt: now,
     items: [
-      { id: "shortcut", title: "Talk shortcut", subtitle: shortcut, icon: "keyboard", open },
+      { id: "shortcut", title: shortcut, subtitle: "Talk shortcut", icon: "keyboard", open },
       { id: "target", title: "Talk to", subtitle: bot ? "A bot you chose" : "Your main agent", icon: "agent", open },
       { id: "language", title: "Language", subtitle: lang ? (LANGUAGES.find((l) => l.value === lang)?.label ?? lang) : "Automatic", icon: "globe", open },
       { id: "send", title: auto ? "Sends when you stop talking" : "Waits for you to press Send", subtitle: speak ? "Answers are read aloud" : "Answers are silent", icon: "mic", open },
@@ -91,7 +91,7 @@ export function recentWidget(input: RecentWidgetInput, now = Date.now()) {
     };
   }
   return {
-    kind: "list" as const, title, updatedAt: now,
+    kind: "list" as const, title, subtitle: list.length === 1 ? "request" : "requests", updatedAt: now,
     items: list.map((e, i) => ({ id: `t${i}`, title: oneLine(e.text) || "…", subtitle: botLabel(e.botId, input.botNames), icon: "mic", time: e.at, private: true, open })),
     footer: { text: "Open Voice", open },
     glance: { text: list.length === 1 ? "1 recent request" : `${list.length} recent requests`, icon: "mic" },

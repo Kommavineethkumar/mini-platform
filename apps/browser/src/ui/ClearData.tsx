@@ -13,7 +13,8 @@ import { DATA_KINDS, KIND_LABELS, clearArgs, clearStart, clearDone, clearProblem
 import { identityOf, storeOf } from "../core/identity";
 import { hostOf } from "../core/url";
 import { forgetSiteAnswers } from "../live";
-import { currentEngine } from "../engines/registry";
+import { shortName, usable } from "../engines/model";
+import { currentEngine, engineById, engines } from "../engines/registry";
 import { wv } from "../webview";
 import { clearSummary } from "./clearSummary";
 
@@ -27,6 +28,9 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
   const [kinds, setKinds] = useState<DataKind[]>(start.kinds);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  // Only one engine is cleared. It is named where there is another one that keeps its own data, and nowhere else.
+  const engine = engineById(currentEngine.value ?? "system");
+  const only = engine && engines.value.filter(usable).length > 1 ? (engine.builtIn ? "the built-in engine" : shortName(engine)) : undefined;
   const name = useId();
   const summaryId = useId();
   const origins = scope === "site" ? siteOrigins(site) : undefined;
@@ -49,19 +53,19 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
   return (
     <section aria-label="Clear browsing data" class="clear-data">
       <h2 class="clear-data-title">Clear browsing data</h2>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In your personal profile, in the engine Mini browses with. History stays: Clear history deletes it.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{`Removes what sites stored on this device for your personal tabs${only ? ` in ${only}` : ""}. Your history stays: to delete it, use Clear history.`}</div>
       {/* The group names are plain lines, not legends: in a column like this one WebKit counts a legend's height twice, which left an
           empty band under the buttons. */}
       <fieldset aria-labelledby={`${name}-time`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
         <span id={`${name}-time`} class="clear-data-group">Time</span>
         {HISTORY_RANGES.map((r) => <Radio key={r.value} name={`${name}-range`} checked={range === r.value} disabled={busy} onChange={() => setRange(r.value)} label={r.label} />)}
       </fieldset>
-      <fieldset aria-labelledby={`${name}-sites`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <fieldset aria-labelledby={`${name}-sites`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
         <span id={`${name}-sites`} class="clear-data-group">Sites</span>
         <Radio name={`${name}-scope`} checked={scope === "all"} disabled={busy} onChange={() => setScope("all")} label="All sites" />
         <Radio name={`${name}-scope`} checked={scope === "site"} disabled={busy} onChange={() => setScope("site")} label="One site" />
-        {scope === "site" && <Field ariaLabel="Site to clear" value={site} placeholder="example.com" disabled={busy} onInput={setSite} onEnter={() => void clear()}
-          invalid={siteBad} error={siteBad ? "Type a site such as example.com." : undefined} />}
+        {scope === "site" && <div style={{ flex: "1 1 100%" }}><Field ariaLabel="Site to clear" value={site} placeholder="example.com" disabled={busy} onInput={setSite} onEnter={() => void clear()}
+          invalid={siteBad} error={siteBad ? "Type a site such as example.com." : undefined} /></div>}
       </fieldset>
       <fieldset aria-labelledby={`${name}-what`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
         <span id={`${name}-what`} class="clear-data-group">What to clear</span>
@@ -124,7 +128,7 @@ export function ForgetSite({ tab, engine }: { tab: SiteTab; engine?: string }) {
               <Button size="sm" kind="ghost" describedBy={note} disabled={busy} onClick={() => setAsking(false)}>Cancel</Button>
             </div>
           </>
-        : <Button size="sm" kind="ghost" label={`Forget this site: ${host}`} onClick={() => { setOutcome(undefined); setAsking(true); }}>Forget this site</Button>}
+        : <Button size="sm" kind="ghost" class="forget-site-ask" label={`Forget this site: ${host}`} onClick={() => { setOutcome(undefined); setAsking(true); }}>Forget this site</Button>}
       {outcome && <div role={outcome.ok ? "status" : "alert"} style={{ fontSize: "var(--fs-sm)", color: outcome.ok ? undefined : "var(--danger-ink)" }}>{outcome.text}</div>}
     </div>
   );

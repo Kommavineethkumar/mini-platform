@@ -3,7 +3,7 @@ html, body, #app { height: 100%; margin: 0; background: transparent; overflow: h
 body { background: transparent; }
 .boot-error { margin: 24px; color: var(--muted); max-width: 420px; }
 
-.vi { position: absolute; inset: 0; overflow: hidden; --chip-r: 296px; --st: 52%; --cap-l: 58px; --bar-a: 1; color: var(--ink); user-select: none; -webkit-user-select: none; cursor: default;
+.vi { position: absolute; inset: 0; overflow: hidden; --chip-r: 296px; --safe-r: 0px; --st: 52%; --cap-l: 58px; --bar-a: 1; color: var(--ink); user-select: none; -webkit-user-select: none; cursor: default;
   font-family: var(--font, system-ui, sans-serif); font-size: var(--fs-body); line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
 .vi canvas { position: absolute; display: block; pointer-events: none; }
 .vi-base { position: absolute; left: 0; right: 0; top: 0; height: 48px; background: linear-gradient(180deg, rgba(12, 13, 22, 0.96), rgba(8, 9, 16, 0.98)); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08); }
@@ -32,7 +32,7 @@ body { background: transparent; }
 .vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: 400; }
 .vi[data-face="error"] .vi-text { color: #ffb4b0; }
 .vi[data-face="error"] .vi-text, .vi[data-face="error"] .vi-st-words { white-space: normal; }
-.vi-bar-btns { position: absolute; right: 50px; top: 0; height: 48px; display: flex; align-items: center; gap: 6px; }
+.vi-bar-btns { position: absolute; right: calc(50px + var(--safe-r)); top: 0; height: 48px; display: flex; align-items: center; gap: 6px; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
@@ -44,7 +44,7 @@ body { background: transparent; }
 .vi-primary, .vi-primary:hover { background: #f2f3f7; color: #111113; box-shadow: none; }
 .vi-primary:hover { opacity: .92; }
 
-.vi-toggle { position: absolute; top: 10px; right: 14px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; cursor: pointer; background: transparent;
+.vi-toggle { position: absolute; top: 10px; right: calc(14px + var(--safe-r)); width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; cursor: pointer; background: transparent;
   color: rgba(242, 243, 247, .86); transition: background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
 .vi-toggle:hover { color: #f2f3f7; background: rgba(255, 255, 255, .12); }
 .vi-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -179,7 +179,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
-.act:hover { background: var(--hover); }
+.act:hover { background: var(--sel-strong); }
 .act:disabled { opacity: var(--op-disabled); pointer-events: none; }
 .x, .row-more { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .x:hover, .row-more:hover { background: var(--hover); color: var(--ink); }
@@ -192,9 +192,11 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.row-kv span { min-width: 0; overflow-wrap: anywhere; }
 .row-kv span:first-child { color: var(--muted); }
+.row-kv span:last-child { text-align: end; }
 
 :root[data-motion="reduced"] :is(.card, .d-rec, .d-line.ind i) { animation: none; }
 :root[data-motion="reduced"] :is(.d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more)) { transition: none; }
@@ -211,6 +213,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
+.ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: 1.6; color: var(--muted); }
 .ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: 500 var(--fs-meta)/1.45 var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
@@ -222,9 +225,4 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   .d-line, .row-bar { background: GrayText; }
   .vi-btn { border: 1px solid ButtonText; }
   .vi-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-}
-
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .act:hover { background: var(--sel-strong); }
 }

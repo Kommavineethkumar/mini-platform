@@ -108,6 +108,7 @@ describe("the chat list's Bots filter with no bot", () => {
   it("offers to make one, beside the way back to all chats", async () => {
     const c = await start();
     await act(async () => { await c.newChat(); await c.send("Hello"); });
+    await vi.waitFor(() => expect(c.state.convs.length).toBeGreaterThan(0));
     await settle(60);
     await click(filter("Bots"));
     expect(listNote()?.textContent).toContain("No bots yet.");
@@ -120,8 +121,18 @@ describe("the chat list's Bots filter with no bot", () => {
   it("offers nothing to make when the filter that is empty is not Bots", async () => {
     const c = await start();
     await act(async () => { await c.newChat(); await c.send("Hello"); });
+    await vi.waitFor(() => expect(c.state.convs.length).toBeGreaterThan(0));
     await settle(60);
-    await click(filter("Unread"));
+    const first = c.state.conv?.id;
+    await act(async () => { await c.newChat(); await c.send("Hello again"); });
+    await vi.waitFor(() => expect(c.state.convs.length).toBeGreaterThan(1));
+    await settle(60);
+    // Unread is there to choose while a chat is unread, and stays chosen once the last one has been read.
+    expect(filter("Unread")).toBeUndefined();
+    const mark = (unread: boolean) => act(() => { c.set({ convs: c.state.convs.map((x) => (x.id === first ? { ...x, unread } : x)) }); });
+    await mark(true);
+    await click([...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.trim().startsWith("Unread")));
+    await mark(false);
     expect([...(listNote()?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Show all chats"]);
   });
 });

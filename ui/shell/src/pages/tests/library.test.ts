@@ -50,6 +50,9 @@ describe("catalog", () => {
   });
   it("says an entry comes with Mini from its source, never from the publisher it declares", () => {
     expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
+    // An app a person shares says who shares it, not the kind of place it is in.
+    expect(entryByline(e({ source: "portal:acct_1", publisher: "Asha", scopeKind: "workspace" }), tree)).toBe("Shared by Asha");
+    expect(entryByline(e({ source: "portal:acct_1", publisher: "Asha", scopeKind: "project" }), tree)).toBe("Shared by Asha");
     expect(entryByline(e({ source: "local", publisher: "Whoever" }), tree)).toBe("Whoever · comes with Mini");
   });
   it("labels a host-version block separately from a reserved name", () => {

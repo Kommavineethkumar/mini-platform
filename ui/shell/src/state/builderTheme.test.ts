@@ -44,7 +44,7 @@ describe("mini.builder.theme", () => {
     expect(userPacks.value).toEqual([]); expect(themePackPref.value).toBeNull();
     const r = post.mock.calls[0][0];
     expect(r).toMatchObject({ type: "mini.builder.theme.result", ok: false });
-    expect(r.error).toMatch(/^[^{}\[\]$.]*\.$/);
+    expect(r.error).toMatch(/^[^{}[\]$.]*\.$/);
     expect(toasts.value).toEqual([]);
   });
   it("refuses a theme over 64 KiB", () => {

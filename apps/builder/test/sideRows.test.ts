@@ -84,3 +84,12 @@ describe("your apps in the sidebar", () => {
     expect(projectOfRow("note:1")).toBeNull();
   });
 });
+
+it("the open app's row has the icon it has now, before the kept list knows it", () => {
+  const list = [{ id: "a", name: "Tally", blueprint: "focus", updatedAt: 1 }] as never;
+  const view = { me: "v1", project: "a", name: "Tally", building: false, asks: false, news: false };
+  expect(rowChanges([], list, view, 5).upsert[0]?.icon).toBeUndefined();
+  const drawn = rowChanges([], list, { ...view, mark: { glyph: "truck", colour: "#0b7069" } }, 5).upsert[0]?.icon;
+  expect(drawn).toContain("data:image/svg+xml");
+  expect(rowChanges([], list, { ...view, mark: { glyph: "star", colour: "#0b7069" } }, 5).upsert[0]?.icon).not.toBe(drawn);
+});

@@ -2,9 +2,9 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps` (the editor only remembers
 // which note it last showed, so another note settles into place).
-import type { mini } from "@mini/sdk";
+import type { SourceRef, mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
@@ -20,23 +20,35 @@ import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
 import { FindBar } from "../find/FindBar";
+import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
+import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
+import { RichPaste } from "../insert/RichPaste";
 import { useLabSwitch } from "../labSwitch";
 import { Markdown } from "../markdown";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import { wordsLine } from "../readingTime";
+import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
 import { useFollowUp } from "../followup/useFollowUp";
+import { useBoardSend } from "../board/useBoardSend";
+import type { Todos } from "../todos/useTodos";
+import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
+import { tickedCount } from "../todos/listAgain";
+import { SourceBar } from "../sources/SourceBar";
+import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { TableBar } from "../tables/TableBar";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
+import { useModeSettle } from "./motion";
 import { EditorMore, StartFromMenu } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { KindMenu } from "./KindMenu";
 import { RunBlock } from "../runs/RunBlock";
+import { useRecipeThis } from "../runs/recipeThis";
 import { runKindOf } from "../runs/starters";
 import { MODES, type Announce, type Mode, type NoteConflict, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
 
@@ -57,11 +69,13 @@ export interface NoteEditorProps {
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>;
   /** Say whether agents may change the open note or only read it. Absent where agents cannot reach the notes (a team's). */
   setAgentAccess?: (access: AgentAccess) => Promise<void>;
-  deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; copy: () => Promise<boolean>;
+  deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
-  actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
+  /** Untick a note's to-dos, or take the ticked ones out (todos/TickedMenu.tsx). */
+  changeTicked: ReturnType<typeof useListAgain>["change"];
+  actionItems: unknown[]; handOff: () => void; tickTodo: Todos["tick"]; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
   /** A note for today (labs): the days either side and what the last one left open. */
   dayStrip?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
@@ -71,8 +85,12 @@ export interface NoteEditorProps {
   onInput: (text: string) => void; setDraft: (text: string) => void; setFocused: (focused: boolean) => void; flush: () => Promise<boolean>;
   toggleTask: (line: number, checked: boolean) => void; followLink: (title: string) => void; pickTag: (tag: string) => void; hasNote: (title: string) => boolean;
   openWebLink: (url: string) => boolean; openLinkInWrite: (e: MouseEvent) => void;
+  /** Open where a quote came from (sources/): the Browser at the passage, the Reader at the page. */
+  openCited: (source: SourceRef) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
+  /** The note was opened from a search: its words, and a count of the presses on a result. */
+  found?: { query: string; times: number }; onFoundOver: () => void;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -87,12 +105,33 @@ function selKey(sel: Sel): string {
   return sel.kind === "note" || sel.kind === "trash" ? `${sel.kind}:${sel.id}` : sel.kind;
 }
 
+/**
+ * What a screen reader hears about saving. Notes saves at every pause in typing, so "Saved" is said for the first save of a
+ * note and for the one that follows a failure; a failure is always said (`err` empty: a card on screen already says it).
+ */
+function useSaveWords(note: string, save: SaveState, err: string): string {
+  const [words, setWords] = useState("");
+  const heard = useRef({ note, saved: false });
+  useEffect(() => {
+    const was = heard.current;
+    // A new note gets its id on its first save: it is the same note.
+    if (was.note !== note) {
+      heard.current = { note, saved: was.note === "new" && was.saved };
+      if (was.note !== "new") setWords("");
+    }
+    if (save === "saved" && !heard.current.saved) { heard.current.saved = true; setWords("Saved"); }
+    else if (save === "stored") setWords("Stored text matches your draft");
+    else if (save === "error") { heard.current.saved = false; setWords(err); }
+  }, [note, save, err]);
+  return words;
+}
+
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, copy, files,
-  surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
+  surface, baton, history, actionItems, handOff, changeTicked, tickTodo, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
   const editing = sel.kind !== "none";
@@ -125,12 +164,20 @@ export function NoteEditor({
   if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
   else drawn.current.visit = visit;
   useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
+  useModeSettle(mode, taRef, previewRef);
+  const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   const quickInsert = useLabSwitch("labsQuickInsert");
   const related = useLabSwitch("labsRelated");
   const noteTables = useLabSwitch("labsNoteTables");
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
+  // The note's id while some of its to-dos are ticked and it can be changed here.
+  const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
+  const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
+  const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
+  const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
+  const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -142,7 +189,7 @@ export function NoteEditor({
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
           {trashed ? (
-            <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly /></div>
+            <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly pictures={pictures.draw} /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}
           <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar"><Icon name="trash" size={11} /> In Trash{trashed?.trashedAt ? ` · deleted ${agoLow(trashed.trashedAt)}` : ""} · read only</div>
         </>
@@ -153,7 +200,7 @@ export function NoteEditor({
           ) : (
             <EmptyPanel fill icon="note" level={2}
               title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : notes?.length ? "Capture a thought" : "Write your first note"}
-              body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
+              body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the list, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} />
@@ -176,17 +223,20 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} />
               {followUp.sheet}
+              {boardSend.sheet}
+              {cited.sheet}
             </div>
           </div>
           {dayStrip}
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />
           <AlsoOnMenu surface={surface} sel={sel} />
           <BatonStripSlot baton={baton} />
-          {actionItems.length > 0 && (
+          {(actionItems.length > 0 || ticked) && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
-              <span>{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>{actionItems.length === 1 ? "Hand off item" : "Hand off items"}</Button>
+              {actionItems.length > 0 && <><span>{actionItems.length} open {actionItems.length === 1 ? "to-do" : "to-dos"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace} title="Opens the Agent with these to-dos written in its box. Nothing is sent until you send it.">Give to the Agent</Button></>}
+              {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={changeTicked} />}
             </div>
           )}
           {taskTitleCopy}
@@ -197,7 +247,7 @@ export function NoteEditor({
           )}
           {previewing ? (
             // In Preview an earlier version is drawn like the note it is compared with, not as its Markdown.
-            <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly /> : previewing.text}</div>
+            <div class={`body rev-preview${mode === "preview" ? " drawn" : ""}`} role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{mode === "preview" ? <Markdown note text={previewing.text} readOnly pictures={pictures.draw} /> : previewing.text}</div>
           ) : (
             <>
             <BatonReviewSlot baton={baton} draft={draft} />
@@ -207,6 +257,7 @@ export function NoteEditor({
             )}
             {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
             {stainHere && !conflict && !(baton.batonShown && baton.batonReview) && <p class="stain-here" title="The Agent wrote these here from web pages. Switch to Preview to see each one.">{stainHere}</p>}
+            {found && writable && <FoundMarks key={found.times} query={found.query} draft={draft} mode={mode} off={!!find && find.open > 0} onOver={onFoundOver} taRef={taRef} previewRef={previewRef} />}
             {find && find.open > 0 && <FindBar find={find} taRef={taRef} previewRef={previewRef} mode={mode} draft={draft} text={previewDraft} fixed={locked || readOnly || !!conflict} composition={composition} />}
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
               {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
@@ -223,14 +274,19 @@ export function NoteEditor({
                 }}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && quickInsert && <QuickInsert taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} />
+                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} pictures={pictures.draw} />
                 </div>
               )}
               <OutlineColumn outline={outline} />
+              {pictures.drop}
             </div>
+            {pictures.strip}
             </>
           )}
           {!previewing && backlinks.length > 0 && (
@@ -249,7 +305,9 @@ export function NoteEditor({
                   : undefined} />
             </div>
           )}
-          <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
+          {/* The words and the save state change with every pause in typing, so the bar is read when asked for and the line under it speaks. */}
+          <span class="sr-only" role="status">{saveWords}</span>
+          <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
             {blank && <>Saves as you type</>}
             {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
@@ -258,13 +316,14 @@ export function NoteEditor({
             {previewing && <><Icon name="history" size={11} /> Previewing a version from {agoLow(previewing.at)} · read only</>}
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
-            {!previewing && save === "idle" && current && <>Edited {agoLow(current.updatedAt)}</>}
+            {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
             <span style={{ flex: 1 }} />
-            {agentsOnlyRead(current) && <span class="agents-read" title="Only you can change this note. Change this under More."><Icon name="lock" size={11} /> Agents can only read</span>}
+            {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}
             <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
           </div>
         </>
       )}
+      {pictures.large}
     </section>
   );
 }

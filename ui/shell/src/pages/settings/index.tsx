@@ -1,10 +1,11 @@
 // Settings (A7, V1, V2, V3, PM4, SET-04). Ten items in the side list (nav.ts); an item that owns several sections shows
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Kbd, SubNav, Tabs, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad, useSettleSm } from "../common/hooks";
-import { Body, Page } from "../common/ui";
+import { AppIcon, Body, Page } from "../common/ui";
 import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
 import { pageValue, parsePageValue, settingsPages, surfaces, wireSurfaces } from "../../state/surfaces";
@@ -28,6 +29,7 @@ import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
 import { TabsSettings } from "./Tabs";
 import { Handoff } from "./Handoff";
+import { appById } from "../../state/store";
 import { labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
@@ -37,18 +39,58 @@ import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
-import { searchSettings, stepIndex, type SettingsHit } from "./search";
+import { markRange, nearSettings, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { forgetRecent, readRecent, recentHits, rememberPick } from "./settingsRecent";
+import { isTyping } from "./slashFind";
+import { recordingChord } from "../../state/shortcuts";
 import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
 import { PartFilterList, PartMarks } from "./PartFilterList";
 
-type NavItem = { group: string } | { value: string; label: string; icon: string };
+type NavItem = { group: string } | { value: string; label: string; icon: string; right?: ComponentChildren };
 
-/** The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. */
-function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: (v: string) => void; hits: SettingsHit[]; onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null } }) {
+/** An app's settings page wears the app's own icon, in the side list and in search. */
+function PageIcon({ appId, size }: { appId: string; size: number }) {
+  const app = appById.value.get(appId);
+  return <span class="set-app-ic" aria-hidden="true"><AppIcon appId={appId} name={app?.manifest.name} category={app?.manifest.category} size={size} /></span>;
+}
+
+/** `text` with the letters that were typed marked, so a result says why it is there. The words stay whole for a screen reader. */
+function marked(text: string, q: string): ComponentChildren {
+  const at = markRange(text, q);
+  return at ? <>{text.slice(0, at[0])}<mark>{text.slice(at[0], at[1])}</mark>{text.slice(at[1])}</> : text;
+}
+
+/** Sections with a search of their own: "/" goes to that one, so the hint in Search settings would not be true there. */
+const OWN_FIND: ReadonlySet<string> = new Set(["about", "shortcuts", "vault"]);
+
+const optId = (h: SettingsHit) => `set-hit-${(h.row ? `${h.value}-${h.row}` : h.value).replace(/[^\w-]/g, "_")}`;
+
+/**
+ * The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. Empty and with the keyboard in it,
+ * it lists the settings opened from it lately, over the section list, which does not move: a press on a section still lands on it.
+ */
+function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, inputRef }: {
+  q: string; setQ: (v: string) => void; hits: SettingsHit[];
+  /** Nothing matched: `hits` are the settings closest to what was typed. */
+  near: boolean;
+  /** Show the "/" that jumps here. */
+  slash: boolean;
+  /** The sections that can be opened now: a recent one that is gone is not offered. */
+  sections: readonly SearchableSection[];
+  onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null };
+}) {
   const [sel, setSel] = useState(0);
+  const [recent, setRecent] = useState(readRecent);
+  const [here, setHere] = useState(false);
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => setSel(0), [q]);
-  const cur = hits[Math.min(sel, hits.length - 1)];
+  const typed = !!q.trim();
+  const recents = !typed && here ? recentHits(recent, sections) : [];
+  const rows = typed ? hits : recents;
+  // Results start on the first one; of the recent ones none is chosen until an arrow key asks for one, so Return does nothing by surprise.
+  useEffect(() => setSel(typed ? 0 : -1), [q, here]);
+  const cur: SettingsHit | undefined = rows[Math.min(typed ? Math.max(sel, 0) : sel, rows.length - 1)];
+  const curId = cur && optId(cur);
+  const onPick = (h: SettingsHit) => { setRecent(rememberPick(h)); setHere(false); open(h); };
   useLayoutEffect(() => {
     const box = list.current, active = box?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!box || !active) return;
@@ -62,31 +104,46 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
     const observer = new ResizeObserver(keepVisible);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [cur?.value, q]);
+  }, [curId, q]);
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSel((i) => stepIndex(Math.min(i, hits.length - 1), hits.length, e.key === "ArrowDown" ? 1 : -1)); }
-    else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur); }
-    else if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); }
+    // A pick with no row of its own leaves the keyboard here: asking for the search again lists the recent ones again.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "f") setHere(true);
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!typed && !here) { setHere(true); return; }
+      setSel((i) => stepIndex(Math.min(i, rows.length - 1), rows.length, e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur); }
+    else if (e.key === "Escape" && (q || recents.length)) { e.preventDefault(); e.stopPropagation(); if (q) setQ(""); else setHere(false); }
   };
-  const optId = (v: string) => `set-hit-${v.replace(/[^\w-]/g, "_")}`;
+  const option = (h: SettingsHit) => (
+    <button type="button" key={optId(h)} id={optId(h)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
+      {parsePageValue(h.value) ? <PageIcon appId={parsePageValue(h.value)?.appId ?? ""} size={16} /> : <Icon name={h.icon} size={14} />}
+      <span class="tl"><span class="a">{marked(h.label, h.match ? "" : q)}</span>{h.match && <span class="b">{marked(h.match, q)}</span>}</span>
+    </button>
+  );
   return (
-    <div class="set-search">
+    <div class="set-search" onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setHere(false); }}>
       <div class="set-search-f">
         <Icon name="search" size={13} />
         <input ref={inputRef} type="search" class="inp" value={q} placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck={false}
-          role="combobox" aria-expanded={!!q.trim() && hits.length > 0} aria-controls={q.trim() && hits.length > 0 ? "set-hits" : undefined} aria-autocomplete="list" aria-activedescendant={q.trim() && cur ? optId(cur.value) : undefined}
-          onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
+          role="combobox" aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? (typed ? "set-hits" : "set-recents") : undefined} aria-autocomplete="list" aria-activedescendant={curId}
+          onFocus={() => setHere(true)} onClick={() => setHere(true)}
+          onInput={(e) => { setHere(true); setQ((e.target as HTMLInputElement).value); }} onKeyDown={onKey as any} />
+        {slash && !q && <span class="set-search-k" title="Press / to search settings" aria-hidden="true"><Kbd>/</Kbd></span>}
       </div>
       {/* Only options live in the listbox. With no match, a plain panel takes its place (same box, so the side list stays
           hidden while searching) and says what to try next. */}
+      {q.trim() && hits.length > 0 && near && <div class="set-near">No setting is called “{q.trim()}”. Did you mean:</div>}
       {q.trim() && hits.length > 0 && (
-        <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
-          {hits.map((h) => (
-            <button type="button" key={h.value} id={optId(h.value)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
-              <Icon name={h.icon} size={13} />
-              <span class="tl"><span class="a">{h.label}</span>{h.match && <span class="b">{h.match}</span>}</span>
-            </button>
-          ))}
+        <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label={near ? "Closest settings" : "Matching settings"}>
+          {hits.map(option)}
+        </div>
+      )}
+      {recents.length > 0 && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: a press on Clear keeps the keyboard in the field (WebKit gives a pressed button no focus, which would close the list first)
+        <div class="set-recent" onMouseDown={(e) => e.preventDefault()}>
+          <div class="set-recent-h"><span>Opened lately</span><Button size="sm" kind="ghost" label="Clear settings opened lately" onClick={() => { forgetRecent(); setRecent([]); inputRef.current?.focus({ preventScroll: true }); }}>Clear</Button></div>
+          <div ref={list} id="set-recents" class="set-recent-l" role="listbox" aria-label="Settings opened lately">{recents.map(option)}</div>
         </div>
       )}
       {q.trim() && !hits.length && (
@@ -94,7 +151,7 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
           <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} body={`Try a shorter word, or search all of Mini with ${formatShortcut("Mod+K")}.`} />
         </div>
       )}
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{q.trim() ? `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}` : ""}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{!q.trim() ? "" : near && hits.length ? `Nothing matches exactly. ${hits.length} close ${hits.length === 1 ? "setting" : "settings"}.` : `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}`}</span>
     </div>
   );
 }
@@ -123,7 +180,7 @@ export function SettingsPage(props: PageProps) {
   /** The drill-down is in use only where its back bar is drawn (a narrow Settings; it is still drawn, inside the hidden section,
    *  while the list shows): only then does focus follow it. */
   const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
-  const moveFocus = useRef<"list" | "page" | null>(null);
+  const moveFocus = useRef<"list" | "page" | "search" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   // `focus`: the jump came from a search pick, so the keyboard follows the eye to the row's control (a link only shows it).
   const [jump, setJump] = useState<{ section: string; row: string; n: number; focus?: boolean } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
@@ -135,7 +192,9 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => {
     const again = rowAt > 0 && rowAt !== lastRowAt.current;
     lastRowAt.current = rowAt;
-    if (routeRow) setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    if (!routeRow) return;
+    setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+    setDrill("page"); // a narrow Settings may be showing its list, also when the section is the same
   }, [fromRoute, routeRow, rowAt]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
@@ -164,6 +223,7 @@ export function SettingsPage(props: PageProps) {
     const scope = body.current?.parentElement;
     if (to === "page") back.current?.focus({ preventScroll: true });
     else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+    else if (to === "search") { search.current?.focus(); search.current?.select(); }
   }, [drill, section]);
   // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
   const toListRef = useRef(toList);
@@ -194,10 +254,20 @@ export function SettingsPage(props: PageProps) {
     showAll.current = false;
     body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
   }, [partF]);
-  // ⌘F / Ctrl+F finds a setting (G4).
+  // ⌘F / Ctrl+F finds a setting (G4), and so does "/" where nothing takes text and the section has no search of its own (that one hears
+  // the key first, slashFind.ts). A narrow Settings showing a section goes back to the list, where the search is.
+  const toSearch = useRef(() => {});
+  toSearch.current = () => {
+    if (drill === "page" && drilling()) { moveFocus.current = "search"; setDrill("list"); return; }
+    search.current?.focus(); search.current?.select();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); search.current?.focus(); search.current?.select(); }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); toSearch.current(); return; }
+      if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || recordingChord.peek() || document.querySelector('[aria-modal="true"]')) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !body.current?.parentElement?.contains(at)) return; // the keyboard is in another part of the window
+      e.preventDefault(); toSearch.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -211,14 +281,17 @@ export function SettingsPage(props: PageProps) {
   // The side list: the ten items, then the pages apps add under "Apps".
   const sideNav: NavItem[] = [
     ...SETTINGS_NAV.map((i) => ({ value: i.id, label: i.label, icon: i.icon })),
-    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : []),
+    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid", right: <PageIcon appId={p.appId} size={16} /> }))] : []),
   ];
   // Search looks through every section (one entry per tab, named by where it is: "Agent › Models") and every app page.
   const searchable = [
     ...sectionEntries(flags).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon })),
     ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" })),
   ];
-  const hits = searchSettings(searchable, q);
+  const exact = searchSettings(searchable, q);
+  // A typing slip or a word a setting does not use: offer the closest ones instead of an empty list.
+  const near = !exact.length && !!q.trim();
+  const hits = near ? nearSettings(searchable, q) : exact;
   // While searching, the results list (with the setting that matched) takes the place of the section list.
   const nav = q.trim() || partF ? [] : sideNav;
   const labelOf = (v: string) => sectionPath(v) ?? searchable.find((n) => n.value === v)?.label ?? "Settings";
@@ -237,7 +310,7 @@ export function SettingsPage(props: PageProps) {
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick} roving
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} sections={searchable} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>

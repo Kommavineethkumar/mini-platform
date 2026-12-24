@@ -12,14 +12,29 @@ export type MoreRow = {
   selected?: boolean;
   disabled?: boolean;
   shortcut?: string;
+  /** It hands something to the Agent, which its colour says too. */
+  agent?: boolean;
   onSelect: () => void;
 };
 
+/** About how many rows a menu shows before the rest wait behind "More…" (docs/dev/SIMPLE_FIRST.md). */
+export const MENU_ROWS = 10;
+/** Whether `rows` more fit in a menu of `groups`, which also shows its "More…" row when `folded`. */
+export const roomFor = (rows: number, groups: MoreRow[][], folded: boolean): boolean => groups.reduce((n, g) => n + g.length, folded ? 1 : 0) + rows <= MENU_ROWS;
+
+/** Rows of a menu in groups with a line between them. `close` runs before the row's own act. */
+export function MenuGroups({ groups, close }: { groups: MoreRow[][]; close: () => void }) {
+  return <>{groups.filter((g) => g.length > 0).map((g, i) => <Fragment key={g[0]?.key ?? i}>{i > 0 && <MenuSep />}{g.map((r) => <MenuRow key={r.key} row={r} close={close} />)}</Fragment>)}</>;
+}
+const MenuRow = ({ row: r, close }: { row: MoreRow; close: () => void }) => <MenuItem icon={r.icon} sub={r.sub} check={r.selected} disabled={r.disabled} shortcut={r.shortcut} agent={r.agent}
+  onClick={() => { close(); r.onSelect(); }}>{r.label}</MenuItem>;
+
 /**
  * The ⋯ button that holds the actions that do not need to sit on screen all the time. Groups are split by a line;
- * `extra` rows wait behind one "More…" row and open in place, in the same menu, so the menu stays short.
+ * `extra` rows wait behind one "More…" row and open in place, in the same menu, so the menu stays short. A single one shows at once: it
+ * takes the same room as "More…" would.
  */
-export function MoreMenu({ label, menuLabel, groups, extra = [], width = 240 }: { label: string; menuLabel: string; groups: MoreRow[][]; extra?: MoreRow[]; width?: number }) {
+export function MoreMenu({ label, menuLabel, groups, extra = [], width = 272 }: { label: string; menuLabel: string; groups: MoreRow[][]; extra?: MoreRow[]; width?: number }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const [showAll, setShowAll] = useState(false);
   const trigger = useRef<HTMLElement | null>(null);
@@ -43,9 +58,6 @@ export function MoreMenu({ label, menuLabel, groups, extra = [], width = 240 }: 
     const el = trigger.current;
     if (el?.isConnected) el.focus({ preventScroll: true });
   };
-  const row = (r: MoreRow) => <MenuItem key={r.key} icon={r.icon} sub={r.sub} check={r.selected} disabled={r.disabled} shortcut={r.shortcut}
-    onClick={() => { close(); r.onSelect(); }}>{r.label}</MenuItem>;
-  const shownGroups = groups.filter((g) => g.length > 0);
 
   return <>
     <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} onClick={(e) => {
@@ -58,8 +70,8 @@ export function MoreMenu({ label, menuLabel, groups, extra = [], width = 240 }: 
     }} />
     {at && <Popover x={at.x} y={at.y} width={width} role="menu" label={menuLabel} onClose={close}>
       <div ref={list} style={{ display: "contents" }}>
-        {shownGroups.map((g, i) => <Fragment key={g[0]?.key ?? i}>{i > 0 && <MenuSep />}{g.map(row)}</Fragment>)}
-        {extra.length > 0 && (showAll ? extra.map(row)
+        <MenuGroups groups={groups} close={close} />
+        {extra.length > 0 && (showAll || extra.length === 1 ? extra.map((r) => <MenuRow key={r.key} row={r} close={close} />)
           : <MenuItem icon="more" onClick={() => { firstExtra.current = true; setShowAll(true); }}>More…</MenuItem>)}
       </div>
     </Popover>}

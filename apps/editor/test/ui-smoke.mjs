@@ -61,12 +61,12 @@ try {
   await frame.getByRole("button", { name: "Close a.txt" }).click();
   await frame.getByRole("button", { name: "Save", exact: true }).last().click();
   await frame.getByText("Could not save a.txt: write failed").waitFor();
-  assert.equal(await frame.getByRole("tab", { name: "a.txt" }).count(), 1, "failed save must not close dirty tab");
+  assert.equal(await frame.locator(".tabs li", { hasText: "a.txt" }).count(), 1, "failed save must not close dirty tab");
   assert.equal(files["a.txt"], "hello");
   failWrite = false;
   await frame.getByRole("button", { name: "Close a.txt" }).click();
   await frame.getByRole("button", { name: "Save", exact: true }).last().click();
-  await frame.getByRole("tab", { name: "a.txt" }).waitFor({ state: "detached" });
+  await frame.locator(".tabs li", { hasText: "a.txt" }).waitFor({ state: "detached" });
   assert.equal(files["a.txt"], "hello!");
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("a.txt");
@@ -79,7 +79,7 @@ try {
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("new.txt");
   await frame.getByRole("button", { name: "Create", exact: true }).click();
-  await frame.getByRole("tab", { name: "new.txt" }).waitFor();
+  await frame.locator(".tabs li", { hasText: "new.txt" }).waitFor();
   assert.equal(files["new.txt"], "");
   oldHost = true;
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
@@ -93,7 +93,7 @@ try {
   await frame.getByRole("combobox", { name: "Go to file" }).fill("b.txt");
   await frame.getByRole("option", { name: "b.txt" }).waitFor();
   await frame.getByRole("combobox", { name: "Go to file" }).press("Enter");
-  await frame.getByRole("tab", { name: "b.txt" }).waitFor();
+  await frame.locator(".tabs li", { hasText: "b.txt" }).waitFor();
   await page.evaluate(() => document.querySelector("iframe").contentWindow.postMessage({ mini: 1, type: "theme", theme: "dark" }, "*"));
   await frame.locator("html.dark").waitFor();
   assert.equal(await frame.locator(".cm-content").innerText(), "world");
@@ -103,7 +103,7 @@ try {
     response.url().endsWith("/storage.kv/setGuarded") &&
     response.request().postDataJSON().value?.active === "a.txt");
   await frame.getByRole("treeitem", { name: "a.txt" }).click();
-  await frame.getByRole("tab", { name: "a.txt" }).waitFor();
+  await frame.locator(".tabs li", { hasText: "a.txt" }).waitFor();
   // Exercise actual SDK persistence, destructive frame replacement, and recovery without the original file.
   const draftSaved = page.waitForResponse((response) =>
     response.url().endsWith("/storage.kv/compareExchange") &&

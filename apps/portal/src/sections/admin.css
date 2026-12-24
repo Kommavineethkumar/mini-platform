@@ -6,6 +6,8 @@
 
 /* Overview: every count in one row while it fits, in equal cards after that. */
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
+/* Two and two in a narrow pane, rather than three and one. */
+@container (max-width: 560px) { .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
 .adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
 button.adm-stat:hover .card { background: var(--hover); }
@@ -30,6 +32,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Approvals: the queue and the request share the pane; in a narrow one the queue sits on top. */
 .adm-queue { display: flex; height: 100%; min-height: 480px; }
 .adm-queue-list { width: 280px; flex: none; border-right: 1px solid var(--hair); overflow: auto; display: flex; flex-direction: column; }
+.adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3); }
+.adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
+.adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
 .adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
 @container (min-width: 1000px) { .adm-queue-list { width: 340px; } }
 @container (max-width: 640px) {
@@ -52,6 +57,17 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Activity: the count line sits inside the card, on the table's own left edge. */
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
+/* A heading for each day. The columns stay in line from one day's table to the next. */
+.adm-day + .adm-day { border-top: 1px solid var(--hair); }
+.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
+.portal-audit .tbl { table-layout: fixed; }
+/* The events of an open run sit in from its line. */
+.adm-run-in { padding-left: var(--sp-3); }
+/* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
+.portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
+.adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
 .adm-wrap { white-space: normal; min-width: 130px; }
@@ -70,3 +86,9 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @media (forced-colors: active) { .adm-stat .card { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .adm-stat .card { transition: none; } }
 :root[data-motion="reduced"] .adm-stat .card { transition: none; }
+
+/* Server, Advanced: each tool's heading, with its button on the same line. */
+.adm-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.adm-sub-title { font-size: var(--pt-fs-lead); font-weight: var(--fw-semibold); }
+.adm-block-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.adm-block-fields > * { flex: 1 1 180px; min-width: 0; }

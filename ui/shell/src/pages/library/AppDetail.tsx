@@ -8,6 +8,7 @@ import type { ContextsTree } from "@mini/types";
 import { Banner, Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
+import { hereWords } from "../common/hereWords";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
@@ -161,10 +162,12 @@ export function AppDetail(props: {
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}>
-            <Pill>{kindLabel(e)}</Pill>{" "}
-            {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill>{" "}</span>)}
             <span>{e.installed ? (installedVersion ? `Installed version ${installedVersion}` : "Installed version not confirmed") : `Version ${e.version}`}</span>
             {e.installed && e.version !== installedVersion && <span> · Listed version {e.version}</span>}
+          </div>
+          <div class="lib-tags">
+            <Pill>{kindLabel(e)}</Pill>
+            {tags.map((t) => <span key={t.id} data-tag={t.id} title={t.title}><Pill kind={t.kind}>{t.label}</Pill></span>)}
           </div>
           {block ? <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill></div>
             : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
@@ -235,7 +238,7 @@ export function AppDetail(props: {
             : <>
               <p data-testid="capability-summary" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
               <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
               </ul>
             </>}
         </div>

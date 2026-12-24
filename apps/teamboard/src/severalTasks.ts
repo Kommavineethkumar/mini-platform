@@ -11,7 +11,7 @@ export type Change = { kind: "move"; to: string } | { kind: "hand"; to: string }
 type Rules = Pick<Board, "columns" | "reviewWorkflow">;
 
 /** One task that was changed: what it had before, and the board's own stamp on it right after. */
-export interface Changed { id: string; title: string; column: string; index: number; assignee: string; assigneeLabel: string | null; due: string | null; stamp: number }
+export interface Changed { id: string; title: string; column: string; index: number; assignee: string; assigneeLabel: string | null; due: string | null; /** Null: the answer was lost, so it may not have been changed. */ stamp: number | null }
 
 /** The selection from one task to another, in the order they are on screen. Without a start it is the one task. */
 export function rangeOf(order: readonly string[], from: string | null, to: string): string[] {
@@ -38,7 +38,7 @@ export function whyNot(seen: Task, now: Task | undefined, change: Change, board:
   const name = quoted(now?.title ?? seen.title);
   if (!now) return `${name} is no longer on this board.`;
   if (partOf(now, change.kind) === change.to) return "same";
-  if (partOf(now, change.kind) !== partOf(seen, change.kind)) return `${name} was changed a moment ago, so it was left as it is.`;
+  if (partOf(now, change.kind) !== partOf(seen, change.kind)) return changedSince(now.title);
   if (change.kind !== "move") return null;
   const place = (id: string) => board.columns.findIndex((c) => c.id === id);
   if (place(change.to) < 0) return `${name} was not moved: that column is no longer on this board.`;
@@ -51,11 +51,17 @@ export function whyNot(seen: Task, now: Task | undefined, change: Change, board:
   return null;
 }
 
+/** Answers that say a save was turned down. After any other failure it may have been made all the same. */
+const REFUSED = new Set(["conflict", "not_found", "invalid_input", "forbidden", "unauthenticated", "request_denied", "request_expired", "capability_not_granted", "capability_not_declared", "not_ready"]);
+export const mayHaveSaved = (e: unknown): boolean => !REFUSED.has(String((e as { code?: unknown } | null)?.code));
+
+const changedSince = (title: string): string => `${quoted(title)} was changed a moment ago, so it was left as it is.`;
 /** A save that failed, in words that name the task, and whether it says anything about the tasks after it. */
 export function failure(title: string, e: unknown): { text: string; goOn: boolean } {
   const gate = blockedGate(e);
   if (gate) return { text: `${quoted(title)} ${waitsFor(gate.blockers.map((b) => b.title))}.`, goOn: true };
-  const code = (e as { code?: unknown } | null)?.code;
+  const { code, detail } = (e ?? {}) as { code?: unknown; detail?: { reason?: unknown } | null };
+  if (detail?.reason === "field_conflict") return { text: changedSince(title), goOn: true };
   return { text: `${quoted(title)}: ${explain(e)}`, goOn: code === "conflict" || code === "not_found" || code === "invalid_input" };
 }
 
@@ -83,10 +89,15 @@ export function before(tasks: Task[], t: Task, board: Rules): Omit<Changed, "sta
 export const changeBack = (c: Changed, kind: Change["kind"]): Change =>
   kind === "move" ? { kind, to: c.column } : kind === "hand" ? { kind, to: c.assignee } : { kind, to: c.due };
 
-/** Why one of them is not put back, or null: only a task nobody has touched since is. */
-export function whyNotBack(c: Changed, now: Task | undefined): string | null {
+/**
+ * Why one of them is not put back, or null: only a task nobody has touched since is. "same" when it already is as it was.
+ * One whose answer was lost has no stamp, so it goes by what it was changed to.
+ */
+export function whyNotBack(c: Changed, now: Task | undefined, made: Change): string | null {
   if (!now) return `${quoted(c.title)} is no longer on this board.`;
-  return now.updatedAt === c.stamp ? null : `${quoted(now.title)} has changed since, so it was left as it is.`;
+  if (partOf(now, made.kind) === changeBack(c, made.kind).to) return "same";
+  if (c.stamp === null ? partOf(now, made.kind) === made.to : now.updatedAt === c.stamp) return null;
+  return `${quoted(now.title)} has changed since, so it was left as it is.`;
 }
 
 const tasksWord = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
@@ -97,18 +108,18 @@ export function progressWords(kind: Change["kind"] | "undo", at: number, total: 
   return `${{ move: "Moving", hand: "Handing over", due: "Setting the date of", undo: "Putting back" }[kind]} ${at} of ${total}`;
 }
 
-export interface Tally { done: number; same: number; not: number; left: number; stopped: boolean }
+export interface Tally { done: number; same: number; not: number; left: number; stopped: boolean; /** Not answered, and the board could not be read to see. */ maybe?: number }
 /** What happened, in one line. `name` is the column's or the person's. The tasks that were not changed are listed after it. */
 export function resultWords(change: Change, name: string, t: Tally): string {
   const are = t.done === 1 ? "is" : "are";
-  const main = !t.done ? "Nothing was changed."
+  const main = !t.done ? (t.maybe ? "" : "Nothing was changed.")
     : change.kind === "move" ? `${tasksWord(t.done)} moved to ${name}.`
     : change.kind === "hand" ? `${tasksWord(t.done)} ${are} ${change.to ? `with ${name}` : "unassigned"} now.`
     : change.to ? `${tasksWord(t.done)} ${are} due ${shortDay(change.to)} now.` : `${tasksWord(t.done)} ${t.done === 1 ? "has" : "have"} no due date now.`;
-  return [main, ...(t.same ? [`${t.same} already ${t.same === 1 ? "was" : "were"}.`] : []), ...rest(t)].join(" ");
+  return [...(main ? [main] : []), ...(t.same ? [`${t.same} already ${t.same === 1 ? "was" : "were"}.`] : []), ...(t.maybe ? [`${t.maybe} may have changed.`] : []), ...rest(t)].join(" ");
 }
 export function undoneWords(t: Tally): string {
-  return [t.done ? `${tasksWord(t.done)} put back.` : "Nothing was put back.", ...rest(t)].join(" ");
+  return [...(t.done ? [`${tasksWord(t.done)} put back.`] : t.same || t.maybe ? [] : ["Nothing was put back."]), ...(t.same ? [`${t.same} already ${t.same === 1 ? "was" : "were"} back.`] : []), ...(t.maybe ? [`${t.maybe} may be back.`] : []), ...rest(t)].join(" ");
 }
 const rest = (t: Tally): string[] => [
   ...(t.not ? [`${t.not} ${t.not === 1 ? "was" : "were"} not.`] : []),

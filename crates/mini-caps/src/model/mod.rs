@@ -877,7 +877,7 @@ impl Capability for ModelCap {
             let (org, providers, routing) = blocking(move || {
                 let org = env.org_policy(&ctx);
                 let mut providers = active_providers(env.kv_get(KV_NS, "providers")?, &org)?;
-                if ctx.is_local() && !matches!(op.as_str(), "transcribe" | "speak") {
+                if ctx.is_personal() && !matches!(op.as_str(), "transcribe" | "speak") {
                     providers.extend(parse_providers(Some(json!(env.local_model_providers()?)))?);
                 }
                 Ok((org, providers, env.kv_get(KV_NS, "routing")?))
@@ -948,7 +948,7 @@ impl Capability for ModelCap {
                             row
                         })
                         .collect();
-                    if call.context.is_local() {
+                    if call.context.is_personal() {
                         let env = call.env.clone();
                         let (unavail, (transcribe, speak)) = blocking(move || {
                             let u = env.unavailable_model_providers()?;
@@ -1068,9 +1068,9 @@ impl Capability for ModelCap {
                 "transcribe" => {
                     let req = transcribe::TranscribeRequest::parse(&call.args)?;
                     let english = req.language.as_deref().is_none_or(|l| l == "en" || l.starts_with("en-"));
-                    let here = call.context.is_local() && english && crate::speech::local_models(&call.env.profile_dir()).0.is_some();
+                    let here = call.context.is_personal() && english && crate::speech::local_models(&call.env.profile_dir()).0.is_some();
                     if on_device(req.provider.as_deref(), routing.as_ref(), "transcribe", here) {
-                        if !call.context.is_local() {
+                        if !call.context.is_personal() {
                             return Err(MiniError::not_found("Speech on this device is not available in this environment."));
                         }
                         if !english {
@@ -1095,9 +1095,9 @@ impl Capability for ModelCap {
                 }
                 "speak" => {
                     let req = speak::SpeakRequest::parse(&call.args)?;
-                    let here = call.context.is_local() && crate::speech::local_models(&call.env.profile_dir()).1.is_some();
+                    let here = call.context.is_personal() && crate::speech::local_models(&call.env.profile_dir()).1.is_some();
                     if on_device(req.provider.as_deref(), routing.as_ref(), "speak", here) {
-                        if !call.context.is_local() {
+                        if !call.context.is_personal() {
                             return Err(MiniError::not_found("Speech on this device is not available in this environment."));
                         }
                         // The engine writes WAV whatever `format` asks for; `mime` in the answer says so.

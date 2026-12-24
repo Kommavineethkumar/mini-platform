@@ -132,13 +132,13 @@ export async function takeRunCardFromPhone(params: unknown): Promise<void> {
   const run = liveRuns.peek().find((r) => r.runId === w.run);
   if (!run) { tell(w, "ended", "That run has already ended, so nothing was sent."); return; }
   if (w.kind === "stop") {
-    if (stopping.peek().has(run.runId)) { tell(w, "stopping", "Stopping. Edits so far stay on the Mac."); return; }
+    if (stopping.peek().has(run.runId)) { tell(w, "stopping", "Stopping. Edits so far stay on your computer."); return; }
     stopping.value = new Set([...stopping.peek(), run.runId]);
-    tell(w, "stopping", "Stopping. Edits so far stay on the Mac.");
+    tell(w, "stopping", "Stopping. Edits so far stay on your computer.");
     try { await deps.stop(run.entry); }
     catch (e) {
       const s = new Set(stopping.peek()); s.delete(run.runId); stopping.value = s;
-      tell(w, "failed", (e as { message?: string } | null)?.message || "The Mac could not stop the run. Open Mini to stop it.");
+      tell(w, "failed", (e as { message?: string } | null)?.message || "Your computer could not stop the run. Open Mini to stop it.");
     }
     return;
   }
@@ -151,7 +151,7 @@ export async function takeRunCardFromPhone(params: unknown): Promise<void> {
     const o = steerOutcome(res);
     tell(w, o.state, o.say);
   } catch (e) {
-    tell(w, "failed", (e as { message?: string } | null)?.message || "The Mac could not send that. Open Mini to steer.");
+    tell(w, "failed", (e as { message?: string } | null)?.message || "Your computer could not send that. Open Mini to steer.");
   }
 }
 

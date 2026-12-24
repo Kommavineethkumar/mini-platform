@@ -23,4 +23,10 @@ impl Backend for Windows {
     fn apply_backdrop(window: &Window, wanted: Backdrop) -> Backdrop {
         crate::win::apply_backdrop(window, wanted)
     }
+    fn reduces_motion() -> bool {
+        !crate::win::animation_effects()
+    }
+    fn saves_power() -> bool {
+        crate::win::battery_saver()
+    }
 }

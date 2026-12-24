@@ -6,7 +6,7 @@
 - No view answers your question? **Write a small view**. It is saved as a tool and appears wherever it matches.
 
 First run: Play, pre-filled script (orders array), dismissible non-modal coach strip; steps tick themselves:
-1. "Run it" — result opens in Inspector, Raw tab.
+1. "Run it" — result opens in Inspector, Table tab for a list of records, else Raw.
 2. "Add a view" — button inserts a ready `defineView` (bars by status).
 3. "Run again" — new tab appears selected; "That tab is your tool. Find it in Tools."
 - Strip footer: `Load sample notebook` (one click: 3 linked pages, 2 examples), `Skip`.
@@ -21,7 +21,7 @@ Breakpoints (container width):
 
 |Width|Nav|Inspector dock|
 |---|---|---|
-|<640|icons only (`aria-label` + tooltip)|full layer over surface, `Back` button, one pane|
+|<640|icon + label, icons only (`aria-label` + tooltip) under 520|full layer over surface, `Back` button, one pane|
 |640–1023|icon + label|bottom 45%, resizable, 2 panes|
 |≥1024|icon + label|right 56%, resizable, 3+ panes|
 
@@ -32,8 +32,8 @@ Breakpoints (container width):
 |Play|editor; result strip|Run|Run and inspect; More: Run and print, Clear result|"Write a script, then press Run."|"Script stopped: {message}. Line {n}."|
 |Inspector|breadcrumb; panes|activate item|Close pane (Alt+W); pane More: Keep this pane open (Alt+P), Close other panes; view tabs fold after 5 into "More views"|"Run something and inspect it to see it here."|"This view failed. Showing Raw instead."|
 |Notebook|page list + search (2+ pages); page; backlinks (only when a page links here)|New page|Add text/script/example, Run page; page More: Copy as markdown, Keep in Notes, Import markdown…, Delete page; snippet More: Move up/down, Delete snippet|"No pages yet. Create one or load the sample."|"Page '{name}' does not exist. Create it?"|
-|Examples|toolbar; list (status, name, time, depends on); detail|Run all|Row icons: Run, Inspect result (once passed); Failed only (once something failed)|"No examples yet. Add one from a notebook page."|"{n} failed. First: {name} — {message}."|
-|Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file (with a file open)|More: Size map, Copy path, Open in Play|"No workspace folder available."|"Could not read {path}."|
+|Examples|toolbar; list (status, name, time, depends on); detail|Run all|Row icons: Run, Inspect result (once passed); Failed only (once something failed)|"No examples yet" + Open Notebook|"{n} failed. First: {name} — {message}."|
+|Code|`Segmented` Files/Outline/Imports/History; symbol search; content|Inspect file (with a file open)|More: Size map, Copy path, Open in Play|"No workspace folder yet" + Open Workspace settings|"Could not read {path}."|
 |Tools|list (switch, title, applies to); editor; preview|New view (templates in its menu) while empty, then Save|editor More: Duplicate, Delete view|"No views yet. Start from a template."|"View turned off after an error: {message}."|
 |Spotter|input; grouped results|open result|Mod+Enter inspects|"Search pages, examples, views, files, actions."|"No matches."|
 |Debugger|message; frames; locals; source with marked line|Inspect local|More: Copy error, Inspect error (Run is the toolbar's)|—|"Stopped after {n} steps. The script may loop forever."|
@@ -44,7 +44,7 @@ Breakpoints (container width):
 - Breadcrumb: one button per pane; overflow collapses the middle into a `Popover` menu.
 - Panes scroll vertically; tab row sticky, scrolls horizontally.
 - Tab order: custom views (priority desc, then title A–Z), Raw, Meta.
-- Default tab: first custom view, else Raw. A manual choice is remembered per object type and wins.
+- Default tab: first custom view, else Table for a list of records, else Raw. A manual choice is remembered per object type and wins.
 - Lists: 200 rows, then "Show more".
 - Keyboard: view is one tab stop; arrows move inside; Enter inspects and moves focus to the new pane.
 

@@ -138,6 +138,7 @@ const WRITERS: Record<string, Writer> = {
 
   "publishing.publishRequires": (v: string) => v === "developer" ? { text: "Only developers, admins and owners may publish apps.", locks: true } : { text: "Any member except guests may publish apps." },
   "publishing.approverCanApproveOrg": (on: boolean) => on ? { text: "Approvers may approve apps for the whole organisation." } : { text: "Only owners and admins may approve apps for the whole organisation." },
+  "publishing.memberShare": (on: boolean) => on ? { text: "Members may share their own apps in their workspace right away." } : { text: "An admin approves an app before a member shares it in their workspace.", locks: true },
 };
 
 /** One high-risk rule as a sentence. */

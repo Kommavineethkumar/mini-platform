@@ -1,0 +1,29 @@
+{
+  "about": "Which kind of workspace a context is in (docs/design/workspaces.md). crates/mini-contract/src/workspace.rs and sdk/js/test/workspace.test.ts run the same cases.",
+  "kinds": [
+    { "name": "a workspace on this computer", "context": { "workspace": "local:ws_1" }, "kind": "personal" },
+    { "name": "an organisation's workspace", "context": { "account": "acct_1", "org": "org_1", "workspace": "acct_1/ws_1" }, "kind": "team" },
+    { "name": "a project of a team workspace", "context": { "account": "acct_1", "org": "org_1", "workspace": "acct_1/ws_1", "project": "acct_1/p_1" }, "kind": "team" },
+    { "name": "a team workspace whose organisation is not known yet", "context": { "account": "acct_1", "workspace": "acct_1/ws_1" }, "kind": "team" },
+    { "name": "no account: nobody to share it with", "context": { "workspace": "acct_1/ws_1" }, "kind": "personal" },
+    { "name": "an empty account is no account", "context": { "account": "", "workspace": "acct_1/ws_1" }, "kind": "personal" },
+    { "name": "a local id wins over an account", "context": { "account": "acct_1", "workspace": "local:ws_1" }, "kind": "personal" },
+    { "name": "the account Mini keeps for itself is not a team", "context": { "account": "acct_personal", "org": "org_1", "workspace": "acct_personal/ws_1" }, "kind": "personal" },
+    { "name": "no workspace yet", "context": { "account": "acct_1", "workspace": "" }, "kind": "personal" }
+  ],
+  "ids": [
+    { "id": "local:ws_1", "personal": true },
+    { "id": "acct_1/ws_1", "personal": false },
+    { "id": "ws_local:1", "personal": false },
+    { "id": "", "personal": false }
+  ],
+  "names": [
+    { "name": "Personal", "ok": "Personal" },
+    { "name": "  Mini planning  ", "ok": "Mini planning" },
+    { "name": "   ", "ok": null },
+    { "name": "x", "repeat": 80, "ok": true },
+    { "name": "x", "repeat": 81, "ok": null },
+    { "name": "\ud83d\ude00", "repeat": 80, "ok": true },
+    { "name": "\ud83d\ude00", "repeat": 81, "ok": null }
+  ]
+}

@@ -4,10 +4,15 @@ import type { VoiceError } from "./types";
 const code = (e: unknown) => (e as { code?: string })?.code;
 const msg = (e: unknown) => (e as { message?: string })?.message ?? String(e);
 
+const NO_ANSWER = "Mini did not answer. Try again in a moment.";
+/** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
+export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
+
 export const SETUP: VoiceError = { kind: "setup", message: "Set up a voice model in Settings › Models. Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API." };
 
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
+  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech provider has no API key yet. Add one in Settings › Models." };
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
@@ -18,9 +23,20 @@ export function explainTranscribe(e: unknown): VoiceError {
     case "network_error": return { kind: "transcribe", message: "Can't reach Mini right now. Is it still running?" };
     case "request_denied": return { kind: "transcribe", message: "Sending your voice to the speech provider was not allowed." };
     case "request_expired": return { kind: "transcribe", message: "Nobody answered the approval request in time." };
-    default: return { kind: "transcribe", message: msg(e) || "Something went wrong while transcribing." };
+    default: return { kind: "transcribe", message: said(e) };
   }
 }
+
+const STILL_HEARD = "Voice still has what you said, for 5 minutes: press Try again, no need to repeat it.";
+/** The longest message a presenter is sent (session/provider.ts). */
+const MESSAGE_MAX = 400;
+/** The error of a recording that could not be read and is still there for Try again (controller.ts RECORDING_WAITS_MS). */
+export const stillHeard = (e: VoiceError): VoiceError => {
+  const room = MESSAGE_MAX - STILL_HEARD.length - 1;
+  return { ...e, message: `${e.message.length > room ? `${e.message.slice(0, room - 1).trimEnd()}…` : e.message} ${STILL_HEARD}` };
+};
+/** That recording is still there, so Say it again is a choice of its own. */
+export const isStillHeard = (e: { message: string }): boolean => e.message.endsWith(STILL_HEARD);
 
 export const MIC_GRANT: VoiceError = { kind: "mic_grant", message: "Voice is not allowed to use your microphone yet. Allow it, then talk." };
 
@@ -127,6 +143,8 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
 }
 
 /** A failed hand-off to the Agent. */
-export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${msg(e)}` });
+export const explainSend = (e: unknown): VoiceError => ({ kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });
+/** Ask more, about a request whose chat was deleted since. */
+export const CHAT_GONE: VoiceError = { kind: "send", message: "That chat was deleted in Agent. Send again to ask in a new one." };
 /** A voice message that could not be kept. */
-export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${msg(e)}` });
+export const explainKeep = (e: unknown): VoiceError => ({ kind: "send", message: `Could not keep that message: ${said(e)}` });

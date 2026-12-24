@@ -16,6 +16,11 @@ export const COLUMN_LAB = "labsColumnRoom";
 export const SEVERAL_LAB = "labsSeveralTasks";
 /** Due dates ahead: open tasks by day, the next two weeks (dueAhead.ts, DueStrip.tsx). */
 export const DUE_LAB = "labsDueAhead";
+/** Plan today: the tasks a person picks for today, and what slipped (todayPicks.ts, useToday.tsx, PlanToday.tsx). */
+export const PLAN_LAB = "labsPlanToday";
+
+/** Conversations as briefs: the Inbox's list, letters and answers to one line (@mini/briefs). */
+export const INBOX_LAB = "labsInboxBrief";
 
 /** Whether one Labs switch is on in Board's settings. Anything but a plain `true` reads as off. */
 export function boardLab(settings: unknown, key: string): boolean {

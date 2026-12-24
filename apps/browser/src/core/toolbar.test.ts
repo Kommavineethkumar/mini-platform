@@ -1,11 +1,14 @@
 // What the Browser hands the shell's top band (core/toolbar.ts) and what Return in the address field does (core/omnibox.ts).
+import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
 
 function must<T>(x: T | null | undefined): T {
   if (x == null) throw new Error("expected a value");
@@ -61,7 +64,7 @@ describe("toolbarState", () => {
   it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
     const s = toolbarState({ ...base, lookAgain: true });
     expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
-    expect(s.reload?.title).toContain("Option-click to only reload");
+    expect(s.reload?.title).toContain(`${altName()}-click to only reload`);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
@@ -78,22 +81,6 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes?.open).toBe(true);
     expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
   });
-  it("carries the engine lens (kind, name, sentence, remembered site) for the band, and the shell keeps it", () => {
-    const lens = { kind: "chromium" as const, name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings.", site: false };
-    const s = toolbarState({ ...base, lens });
-    expect(s.lens).toEqual({ id: LENS_ITEM, kind: "chromium", name: "Chromium", label: lens.label });
-    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
-    expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
-    // Loading does not hide it: the engine is known before the page is.
-    expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
-    // The band's press is the How Mini browses item, which the Browser answers with the lens while the switch is on.
-    expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
-  });
-  it("no lens with the switch off (nothing passed) or on a built-in page", () => {
-    const lens = { kind: "builtin" as const, name: "Built-in", label: "Engine lens: Built-in.", site: false };
-    expect(toolbarState(base).lens).toBeUndefined();
-    expect(toolbarState({ ...base, lens, web: false }).lens).toBeUndefined();
-  });
   it("no change chip with nothing to show, on a built-in page, or while loading", () => {
     const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };
     expect(toolbarState(base).changes).toBeUndefined();
@@ -107,10 +94,18 @@ describe("toolbarState", () => {
   });
 });
 
+it("offers a page's tables only where the page can be read", () => {
+  expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
+  expect(toolbarMenu({ ...base, tables: true, web: false }).some((m) => m.id === "menu:tables")).toBe(false);
+});
+
 describe("toolbarMenu, Lasso a region (BRW-22)", () => {
   it("offers Lasso a region only for a page the person may picture", () => {
     expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
     expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, markPage: true }).find((m) => m.id === "menu:markPage")).toMatchObject({ label: "Take a picture of this page…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });
@@ -225,7 +220,7 @@ describe("toolbarMenu", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
-    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" });
     expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
@@ -245,7 +240,7 @@ describe("toolbarMenu", () => {
   it("offers Agent storage directly below Inspect, in plain words, on a web page that is not a private tab", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === "menu:agentStorage");
-    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "agent" });
+    expect(m[at]).toEqual({ id: "menu:agentStorage", label: "Agent storage", icon: "db" });
     expect(m[at - 1]?.id).toBe("menu:inspectPick");
     // Without Inspect (an engine that has no inspector) it still sits where Inspect would, after the page's own entries.
     const noInspect = toolbarMenu({ ...base, inspectable: false });
@@ -256,7 +251,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });

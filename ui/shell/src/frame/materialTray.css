@@ -31,7 +31,7 @@
    Look panel's own button and note styles (quickStyle.css) load only with that panel, so the tray carries them here too. */
 .mt-set { flex: 1 1 100%; min-width: 0; }
 .mt-set .mt-tray { grid-template-columns: repeat(auto-fill, minmax(72px, 96px)); }
-.mt-set .mt-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+.mt-set .mt-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
 .mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
 .mt-set .mt-btn:hover { background: var(--ns-row-active, var(--hover)); }
 .mt-set .mt-btn.primary { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }

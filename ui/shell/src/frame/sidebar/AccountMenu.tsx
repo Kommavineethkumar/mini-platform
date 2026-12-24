@@ -7,7 +7,8 @@ import { useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { askConfirm, contexts, openCore, signOut, switchContext, toast } from "../../state/store";
 import { current, currentLink, environmentsAvailable, linkLabel } from "../../state/environments";
-import { EnvironmentList, THIS_DEVICE } from "../EnvironmentMenu";
+import { EnvironmentList } from "../EnvironmentMenu";
+import { THIS_DEVICE } from "../../state/thisDevice";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
@@ -50,7 +51,7 @@ export function AccountMenu({ x, y, down, onClose }: { x: number; y: number; dow
         : <MenuItem icon={env.kind === "local" ? "laptop" : "server"} sub={env.kind === "local" ? undefined : linkLabel(link)} onClick={() => { keepPlace(); setEnvOpen(true); }}>{`Environment: ${env.name}…`}</MenuItem>)}
       {!!t?.accounts.length && !envOpen && <MenuSep />}
       {t?.accounts.map((a) => (
-        <MenuItem key={a.id} icon="logout" onClick={() => { onClose(); askConfirm({ title: "Sign out?", body: `This removes ${a.user.email} and its organisations from this Mac. Their cached data and org-scoped apps are removed too. Local workspaces stay.`, confirm: "Sign out", danger: true, run: () => signOut(a.id) }); }}>
+        <MenuItem key={a.id} icon="logout" onClick={() => { onClose(); askConfirm({ title: "Sign out?", body: `This removes ${a.user.email} and its organisations from this computer. Their cached data and org-scoped apps are removed too. Local workspaces stay.`, confirm: "Sign out", danger: true, run: () => signOut(a.id) }); }}>
           Sign out{(t.accounts.length > 1 ? ` of ${a.user.email}` : "")}
         </MenuItem>
       ))}

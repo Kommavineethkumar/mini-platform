@@ -101,7 +101,7 @@ describe("a capture from the phone", () => {
     takeFromPhone(capture({ id: "sl_two", room: "rm_ferry001", roomName: "Ferry research", line: "Second" }));
     await flush();
     expect(bridge.calls).toEqual([]);
-    expect(lastToast()?.text).toBe("From your phone, for Ferry research: “Second”. It lands when Ferry research is open on the Mac.");
+    expect(lastToast()?.text).toBe("From your phone, for Ferry research: “Second”. It lands when Ferry research is open on your computer.");
     expect(lastToast()?.action).toBe("Go to Ferry research");
     expect(sayDigest.value?.results.map((r) => r.state)).toEqual(["waiting", "waiting"]);
     takeFromPhone({ sayland: 1, kind: "undo", id: "sl_two" });
@@ -118,7 +118,7 @@ describe("a capture from the phone", () => {
     const before = bridge.calls.length;
     expect(await undoCapture("sl_ferry")).toBe(false);
     expect(bridge.calls.length).toBe(before);
-    expect(sayState.value.results.find((r) => r.id === "sl_ferry")).toMatchObject({ state: "landed", reason: "Could not take it back: open Ferry research on the Mac first." });
+    expect(sayState.value.results.find((r) => r.id === "sl_ferry")).toMatchObject({ state: "landed", reason: "Could not take it back: open Ferry research on your computer first." });
     currentRoomId.value = "rm_ferry001";
     await flush();
     expect(await undoCapture("sl_ferry")).toBe(true);
@@ -151,6 +151,6 @@ describe("a capture from the phone", () => {
     takeFromPhone(capture());
     await flush();
     expect(bridge.calls).toEqual([]);
-    expect(sayState.value.results[0]).toMatchObject({ state: "held", reason: "Notes is not installed in this workspace on the Mac." });
+    expect(sayState.value.results[0]).toMatchObject({ state: "held", reason: "Notes is not installed in this workspace on your computer." });
   });
 });

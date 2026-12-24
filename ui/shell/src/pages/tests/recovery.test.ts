@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
-import { canContinue, needsRecovery, daysLabel, keyLines, lockText, parseDays, passphraseProblem, recoveryView } from "../onboarding/recoveryModel";
+import { canContinue, needsRecovery, daysLabel, keychainWord, keyLines, lockText, parseDays, passphraseProblem, recoveryView } from "../onboarding/recoveryModel";
 
 const base: DataProtectionStatus = { state: "ready", keystore: { backend: "x", level: "Standard", available: true }, recoveryPending: false, recovery: { acknowledged: false }, migration: { needed: false, unsealed: 0, running: false } };
 
@@ -49,5 +49,13 @@ describe("recovery key step (D13)", () => {
     expect(parseDays("abc")).toBeUndefined();
     expect(daysLabel(0)).toBe("Until I delete");
     expect(daysLabel(30)).toBe("30 days");
+  });
+
+  it("calls the place that keeps the key what this computer calls it", () => {
+    expect(keychainWord("linux")).toBe("keyring");
+    expect(keychainWord("mac")).toBe("keychain");
+    expect(lockText("os_access_denied", undefined, "keyring")).toEqual({ title: "The keyring is locked", sub: expect.stringContaining("the keyring's password") });
+    expect(lockText("os_access_denied", undefined, "keychain").title).toBe("The keychain said no");
+    expect(lockText("needs_passphrase", "KWallet is not running", "keyring").sub).toBe("Mini cannot use a keyring here (KWallet is not running). Your passphrase opens your data.");
   });
 });

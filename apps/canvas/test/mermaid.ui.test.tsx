@@ -136,15 +136,16 @@ describe("pasting Mermaid onto the board", () => {
     expect(await lines()).toHaveLength(2);
   });
 
-  it("leaves text that is not Mermaid, and a paste into a field, alone", async () => {
+  it("draws nothing from text that is not Mermaid, which becomes a text box, and leaves a paste into a field alone", async () => {
     await mount();
-    expect(await paste("just some words\nand more")).toBe(false);
-    expect(await paste("sequenceDiagram\n  A->>B: hi")).toBe(false);
+    expect(await paste("just some words\nand more")).toBe(true);
+    expect(await paste("sequenceDiagram\n  A->>B: hi")).toBe(true);
+    expect((await boxes()).map((s) => [s.kind, s.text])).toEqual([["text", "just some words\nand more"], ["text", "sequenceDiagram\n  A->>B: hi"]]);
     const input = document.createElement("input");
     document.body.append(input);
     expect(await paste(FLOW, input)).toBe(false);
     input.remove();
-    expect(await shapes()).toHaveLength(0);
+    expect(await shapes()).toHaveLength(2);
     expect(toast()).toBeNull();
   });
 

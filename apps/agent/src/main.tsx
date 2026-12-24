@@ -14,6 +14,8 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { installLinkOpen } from "./ui/openLink";
+import { installFileOpen } from "./ui/openPlace";
+import { installToTerminal } from "./ui/toTerminal";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
@@ -22,6 +24,9 @@ import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
 import { watchLook } from "./ui/look";
+
+/** The views whose component is, or holds, a <main> element (the chat beside its list, and two that are one). */
+const OWN_MAIN: ReadonlySet<string> = new Set(["main", "handoff-preview", "task-proposal"]);
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -44,6 +49,8 @@ async function boot() {
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
+  // A page for a screen reader to jump to: the views that draw no <main> of their own are one.
+  if (!OWN_MAIN.has(view)) root.setAttribute("role", "main");
   // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
   watchPointParts();
   // A deliberately inert view: opening an accepted handoff never initializes a chat/controller or starts any work.
@@ -84,6 +91,10 @@ async function boot() {
   bindViewLifecycle(c);
   // A link in an answer, a source chip or a tool result opens in the Browser (Shift: as a preview), in every view that has a chat.
   installLinkOpen(c);
+  // A file named in an answer opens in the Editor at its line, and a command can be put at a terminal's prompt.
+  const runShown = view === "run" ? (init.view?.params as { runId?: string } | undefined)?.runId : undefined;
+  installFileOpen(c, runShown);
+  installToTerminal(c, runShown);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
@@ -109,7 +120,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />, root);
+      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");

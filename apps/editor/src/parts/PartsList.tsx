@@ -7,8 +7,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { ensureSyntaxTree, language, syntaxTree } from "@codemirror/language";
 import type { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { EmptyPanel, Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, useExit } from "@mini/kit";
 import { fuzzy } from "../fuzzy";
+import { colLetter } from "../grid/csv";
 import { type Part, KIND_WORDS, parents, partAt, partRule, partsOf } from "./parts";
 
 /** Rows drawn at once. A longer list says so; typing finds the rest. */
@@ -49,6 +50,7 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
   const [i, setI] = useState(() => Math.max(0, here));
   const [low, setLow] = useState(false);
   const input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
+  useExit(box);
   const composing = useRef(false), done = useRef(false), moved = useRef(false);
   const id = useId(), rule = partRule(name), words = rule ? KIND_WORDS[rule.kind] : { one: "part", many: "parts" };
 
@@ -139,7 +141,8 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
               <div key={r.at} class="res" role="option" id={`${id}-${n}`} aria-selected={n === selected} onClick={() => pick(r)} style={q.trim() ? undefined : { paddingLeft: `calc(var(--sp-25) + ${Math.min(r.part.depth, 6)} * var(--sp-35))` }}>
                 <span class="n" title={r.part.name.length > 36 ? r.part.name : undefined}><Marked text={r.part.name} hits={r.hits} /></span>
                 {up && <span class="d">{up}</span>}
-                <span class="ln"><span class="sr-only">line </span>{r.part.line.toLocaleString()}</span>
+                {/* Columns are all on line 1: what tells one from the next is its letter. */}
+                <span class="ln"><span class="sr-only">{rule?.kind === "column" ? "column " : "line "}</span>{rule?.kind === "column" ? colLetter(r.at) : r.part.line.toLocaleString()}</span>
               </div>
             );
           })}
@@ -147,7 +150,7 @@ export function PartsList({ view, name, onClose }: { view: EditorView; name: str
           {!q.trim() && got.parts.length > MAX_ROWS && <EmptyPanel size="inline" icon={null} title={`The first ${MAX_ROWS} of ${got.parts.length.toLocaleString()}. Type to find the rest.`} />}
           {got.partial && <EmptyPanel size="inline" icon={null} title="This file is long, so only its first part could be read." />}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> look <Kbd>↵</Kbd> go there <Kbd>esc</Kbd> back to where you were</div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> look <Kbd>{formatShortcut("Enter")}</Kbd> go there <Kbd>esc</Kbd> back to where you were</div>
       </div>
     </>
   );

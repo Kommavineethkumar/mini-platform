@@ -14,7 +14,7 @@ describe("Terminal text and states read", () => {
   it("a tab's dot has a shape for each state, not only a colour", () => {
     expect(css).toMatch(/\.failed \.dot \{ background: var\(--danger\); border-radius: 0; \}/);
     expect(css).toMatch(/\.srow\.waiting\) \.dot \{[^}]*border-radius: 0; transform: rotate\(45deg\)/);
-    expect(css).toMatch(/\.ended \.dot \{ background: transparent;[^}]*inset 0 0 0 1\.5px/);
+    expect(css).toMatch(/\.ended \.dot \{ box-sizing: border-box; background: transparent; border: var\(--bw-md\) solid/);
   });
   it("forced colours redraw the marks that are only a fill, after the rules they replace", () => {
     const forced = css.lastIndexOf("@media (forced-colors: active)");

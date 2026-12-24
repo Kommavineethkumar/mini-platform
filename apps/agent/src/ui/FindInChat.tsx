@@ -1,5 +1,6 @@
 import { Icon, IconButton, rovingNext } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { messageBox } from "./keyFocus";
 
 /** The window event that opens Find in this chat (the palette's command sends it). */
 export const FIND_OPEN_EVENT = "ag-find-in-chat";
@@ -72,6 +73,7 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
   const [who, setWho] = useState<FindWho>("all");
   const [total, setTotal] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
   useEffect(() => {
@@ -115,10 +117,11 @@ export function FindInChat({ target, chatId }: { target: () => HTMLElement | nul
 
   if (!open) return null;
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };
-  const close = () => { setOpen(false); setQuery(""); setWho("all"); };
+  // The bar goes with the keyboard in it: typing goes on in the message box.
+  const close = () => { if (bar.current?.contains(document.activeElement)) messageBox()?.focus({ preventScroll: true }); setOpen(false); setQuery(""); setWho("all"); };
   const line = hitLine(query, at, hits.length);
   return (
-    <div class="ag-find" role="search" aria-label="Find in this chat">
+    <div ref={bar} class="ag-find" role="search" aria-label="Find in this chat" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
       <Icon name="search" size={13} />
       <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}

@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }] });
 const owners = signal<any>({}), pages = signal<any>({});
+const reopenClosedTab = vi.fn(async (): Promise<unknown> => ({ url: "https://back.example/" }));
 const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView = vi.fn();
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 const refreshTabs = vi.fn(async () => {});
 vi.mock("./state", () => ({ tabs, refreshTabs }));
-vi.mock("./tabActions", () => ({ activate, openTab }));
+vi.mock("./tabActions", () => ({ activate, openTab, reopenClosedTab }));
 let currentInstance = "main";
 /** The view's ledger of applied hand-off ids: off (unreadable, as without app KV) unless a test turns it on. */
 const ledger = new Map<string, unknown>();
@@ -26,8 +27,9 @@ vi.mock("./elementPop", () => {
 const { handleViewParams, setHandoffKvForTests } = await import("./viewHandoff");
 const { recordKey } = await import("./handoffClaim");
 const { elementView } = await import("./elementView");
+const siteCardsModule = await import("./siteCards");
 import type { Transition } from "./handoffClaim";
-import { recentPagesWidget } from "./widgets";
+import { recentPagesWidget, tabsWidget } from "./widgets";
 /** App KV for the move transaction: the owners map is the test's `owners`, records live here. */
 const records = new Map<string, unknown>();
 let kvDown = false;
@@ -43,6 +45,19 @@ setHandoffKvForTests({
 beforeEach(() => { vi.clearAllMocks(); owners.value = {}; pages.value = {}; currentInstance = "main"; records.clear(); kvDown = false; });
 it.each([{ tabId: "a", moveTab: true }, { tabId: "a", adoptFrom: "other" }])("adopts a warm handoff %j", async (params) => {
   await handleViewParams(params); expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
+});
+it("reopens the last closed tab for the Open tabs widget, once, and says when there is none", async () => {
+  const link = tabsWidget({ tabs: [], activeId: null }, 1, true).footer.open.params;
+  const say = vi.fn();
+  await handleViewParams({ ...link }, { say });
+  expect(reopenClosedTab).toHaveBeenCalledOnce();
+  expect(say).not.toHaveBeenCalled();
+  await handleViewParams({ ...link }, { resume: true, say });
+  expect(reopenClosedTab).toHaveBeenCalledOnce();
+  reopenClosedTab.mockResolvedValueOnce(null);
+  await handleViewParams({ ...link }, { say });
+  expect(say).toHaveBeenCalledWith("There is no closed tab to bring back.");
+  expect(openTab).not.toHaveBeenCalled();
 });
 it("refuses an explicit move when a refreshed tab list no longer has its id", async () => {
   const before = tabs.peek();
@@ -496,4 +511,26 @@ it.each([
     tabs.value = before;
     activate.mockReset();
   }
+});
+
+describe("a live card asked for in Builder", () => {
+  const ask = { url: "https://a.example/", liveCard: "order status" };
+  const { cardEditAsked, siteCardsOn } = siteCardsModule;
+  beforeEach(() => { cardEditAsked.value = null; siteCardsOn.value = true; tabs.value = { tabs: [{ id: "a", url: "https://a.example/orders", lastActive: 1 }], activeId: "a" }; });
+  afterEach(() => { cardEditAsked.value = null; siteCardsOn.value = false; tabs.value = { tabs: [{ id: "a", url: "https://a.example/" }] }; });
+  it("uses the tab open on that site, and opens the card's dialog with the words", async () => {
+    await handleViewParams(ask);
+    expect(activate).toHaveBeenCalledWith("a"); expect(openTab).not.toHaveBeenCalled();
+    expect(cardEditAsked.value).toEqual({ tabId: "a", want: "order status" });
+  });
+  it("opens the page when none is", async () => {
+    openTab.mockImplementationOnce(async () => { tabs.value = { ...tabs.value, activeId: "new" }; return "new"; });
+    await handleViewParams({ url: "https://b.example/", liveCard: "" });
+    expect(openTab).toHaveBeenCalledWith("https://b.example/");
+    expect(cardEditAsked.value).toEqual({ tabId: "new" });
+  });
+  it("only opens the page while the lab is off, and does nothing again on a resume", async () => {
+    siteCardsOn.value = false; await handleViewParams(ask); expect(cardEditAsked.value).toBeNull(); expect(openTab).toHaveBeenCalledWith("https://a.example/");
+    siteCardsOn.value = true; await handleViewParams(ask, { resume: true }); expect(cardEditAsked.value).toBeNull();
+  });
 });

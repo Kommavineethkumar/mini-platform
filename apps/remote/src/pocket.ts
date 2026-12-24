@@ -5,7 +5,7 @@
 // actions of its own: every command here is one the Touch Bar already shows, and it runs through the bar's own launcher
 // (inputs and confirmations included).
 import type { ActionLayout } from "./model";
-import { isObj, isZeroInput, needsConfirm, requiredKeys } from "./model";
+import { isObj, runsAtOnce, needsConfirm, requiredKeys } from "./model";
 import type { RemoteActionSchema, RemoteAgentRun } from "./protocol";
 
 /** Stops on the arc, the search stop included. */
@@ -65,7 +65,7 @@ function fromAction(a: RemoteActionSchema, kind: PocketKind): PocketCommand {
   return {
     key: `act:${a.id}`, actionId: a.id, title: a.title, ...(a.description ? { description: a.description } : {}),
     icon: kind === "quick" && a.sideEffect === "destructive" ? "trash" : ICON[kind], kind, action: a,
-    needsInput: !isZeroInput(a), asks: !!needsConfirm(a),
+    needsInput: !runsAtOnce(a), asks: !!needsConfirm(a),
   };
 }
 
@@ -100,6 +100,7 @@ export function pocketCommands(layout: ActionLayout): PocketCommand[] {
   for (const a of layout.quick) add(fromAction(a, "quick"));
   for (const a of layout.inputs) add(fromAction(a, "input"));
   topbar(false);
+  for (const a of layout.readers) add(fromAction(a, "quick"));
   return out;
 }
 

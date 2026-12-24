@@ -91,7 +91,7 @@ export function MermaidImport({ shapes, paused = false, pausedReason = PAUSED, o
         <div class="canvas-mermaid-warnings">
           <p>{read.warnings.length === 1 ? "1 line was not read:" : `${read.warnings.length} lines were not read:`}</p>
           <ul aria-label="Warnings">
-            {read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}</span> {w.message}</li>)}
+            {read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}:</span> {w.message}</li>)}
           </ul>
         </div>
       )}

@@ -1113,6 +1113,17 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
     body
 }
 
+fn join_text_blocks(blocks: &[Block]) -> String {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
     let mut messages: Vec<Value> = Vec::new();
     if let Some(s) = req.system_text() {
@@ -1121,18 +1132,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
     for m in req.convo() {
         match m.role.as_str() {
             "assistant" => {
-                let text: String = m
-                    .blocks
-                    .iter()
-                    .filter_map(|b| {
-                        if let Block::Text(t) = b {
-                            Some(t.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let text = join_text_blocks(&m.blocks);
                 let calls: Vec<Value> = m
                     .blocks
                     .iter()
@@ -1172,18 +1172,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                     }
                 }
                 let has_image = m.blocks.iter().any(|b| matches!(b, Block::Image { .. }));
-                let text: String = m
-                    .blocks
-                    .iter()
-                    .filter_map(|b| {
-                        if let Block::Text(t) = b {
-                            Some(t.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let text = join_text_blocks(&m.blocks);
                 if has_image {
                     let mut parts = Vec::new();
                     for block in &m.blocks {
@@ -1260,18 +1249,7 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
                 tool_names.insert(id.clone(), name.clone());
             }
         }
-        let text: String = m
-            .blocks
-            .iter()
-            .filter_map(|b| {
-                if let Block::Text(t) = b {
-                    Some(t.as_str())
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = join_text_blocks(&m.blocks);
         let images: Vec<&str> = m.blocks.iter().filter_map(|b| match b {
             Block::Image { data, .. } => Some(data.as_str()),
             _ => None,

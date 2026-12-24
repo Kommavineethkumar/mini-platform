@@ -1,0 +1,24 @@
+/* Linux only, for the shell's own parts: what the kit's linux.css (ui/kit/src/linux.css) does for shared tokens and controls.
+   Every rule is scoped to html[data-platform="linux"]. Imported last by main.tsx. */
+
+/* Below a 2x screen WebKitGTK rounds a half-pixel ring edge by edge, so a selected tab, pin or lens had a line on its top and left and
+   none on its right and bottom. One whole pixel, about a third lighter. Increase Contrast keeps its own, stronger ring.
+   :where() keeps each rule as light as the one it replaces, so a frame or a theme pack still wins. */
+@media (max-resolution: 1.99dppx) and (not (prefers-contrast: more)) {
+  :where(:root[data-platform="linux"]:not([data-contrast="more"])) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 64%, transparent); }
+  .dark:where(:root[data-platform="linux"]:not([data-contrast="more"])) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 64%, transparent), inset 0 1px 0 var(--highlight); }
+  :root[data-platform="linux"]:not(.dark) .sb-th { box-shadow: 0 0 0 1px var(--hair2), 0 2px 5px color-mix(in srgb, var(--ink) 10%, transparent); } /* style-ok: the shared rule's own shadow, set for 1x */
+  :root[data-platform="linux"] .rm-cell { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-sep) 70%, transparent); }
+  :root[data-platform="linux"] .ls-thumb { box-shadow: 0 0 0 1px var(--hair); }
+  :root[data-platform="linux"] .wg-stage { box-shadow: inset 0 0 0 1px var(--hair); }
+  :root[data-platform="linux"] .ed-num { box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2)); }
+}
+
+/* The sidebar's filter has its own clear button and takes the browser's away with `appearance: none`, which WebKitGTK does not obey: it
+   draws the button with a mask, so two stood side by side. */
+:root[data-platform="linux"] .sb-filter input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+/* A window of its own (a view opened in a new window): the main window's page card is drawn over the whole shell as a pseudo-element, and
+   this window's bar has no layer of its own, so the card covered the bar: its name and its buttons could be pressed but not seen. The
+   panes here carry their own card. */
+:root[data-platform="linux"] .pop.shell::before { display: none; }

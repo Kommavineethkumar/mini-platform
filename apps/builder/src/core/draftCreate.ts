@@ -6,6 +6,7 @@
 // With a sentence, the draft also keeps the words (`asked`): opened in Mini, Start has them in its box, and Make it builds the app
 // with the person's model. The template draft stays for a copy with no model.
 import { blueprint } from "./blueprints";
+import { readIcon } from "./draw/iconArt";
 import { applyPlan, nsFromName, planFromPrompt, widgetTitlesFor, type Plan } from "./scaffold";
 import { couldNotMake, readSentence } from "./sentenceApp";
 import type { Draft } from "./types";
@@ -25,6 +26,8 @@ export interface DraftCreateInput {
   sentence?: string;
   name?: string;
   blocks?: { kind: PageBlock; text?: string }[];
+  /** An icon drawn for the app: a hue, sometimes a second, and its layers back to front (draw/iconArt.ts). */
+  icon?: { hue: number; hue2?: number; layers: { role: string; shapes: string }[] };
 }
 
 export interface DraftCreateOutput {
@@ -98,13 +101,15 @@ export function draftFromRequest(raw: unknown, projectId: string): { draft: Draf
   const sentence = clean(input.sentence, MAX_SENTENCE);
   const name = clean(input.name, MAX_NAME);
   const blocks = blocksOf(input.blocks);
+  const icon = input.icon === undefined || input.icon === null ? undefined : readIcon(input.icon);
+  if (icon && !icon.ok) throw invalid(`The icon cannot be used. ${icon.problems.join(" ")}`);
   const words = sentence || name;
   if (!words) throw invalid("Give a sentence that describes the app, or a name and its blocks.");
   const plan = named(planFromPrompt(words), name);
   const made = applyPlan(plan, { publisherId: "", publisherName: "" });
   // Blocks are a page laid out already; words alone are what Start offers to build (`askedArrival`).
   const asked = blocks.length || typeof input.sentence !== "string" ? "" : asWritten(input.sentence);
-  const draft = { ...(blocks.length ? applyVisual(made, { ...visualOf(made), blocks }) : made), projectId, ...(asked ? { asked } : {}) };
+  const draft = { ...(blocks.length ? applyVisual(made, { ...visualOf(made), blocks }) : made), projectId, ...(asked ? { asked } : {}), ...(icon ? { drawn: icon.art } : {}) };
   const reading = readSentence(words, draft, plan);
   const label = new Map(reading.parts.map((p) => [p.id, p.detail ? `${p.label}: ${p.detail}` : p.label]));
   return {

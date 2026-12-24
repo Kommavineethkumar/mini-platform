@@ -38,7 +38,7 @@ describe("capabilityInfo", () => {
   });
   it("reads host.service as sensitive, naming the programs when it has them", () => {
     expect(capabilityInfo("host.service")).toMatchObject({ title: "Helper program", sensitive: true });
-    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this Mac while you use it: a, b");
+    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this computer while you use it: a, b");
   });
   it("names the only actions of other apps a narrowed actions.invoke may call, as the host's review does", () => {
     expect(capabilityInfo("actions.invoke").sentence).toBe("Use actions that other apps offer");
@@ -93,6 +93,10 @@ describe("capabilitySummary", () => {
     expect(programs({ id: "host.fs", reason: "r", mode: "rw" })).not.toMatch(/does not ask for .*a terminal/i);
     expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
     expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
+  });
+  it("does not rule out the network for git that may fetch and push", () => {
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "rw" }])).toBe("Asks to use git (read and change).");
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "r" }])).toBe("Asks to use git (read). It does not ask for network access.");
   });
   it("classifies every id the platform knows, and reads as a sentence", () => {
     expect(Object.keys(CAPABILITY_REACH).sort()).toEqual([...CAPABILITY_IDS].sort());

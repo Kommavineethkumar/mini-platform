@@ -1,5 +1,6 @@
 // Model providers and routing (V2): validation and options (pure, unit tested).
-import type { DetectedAgent, DetectedState, ModelProvider } from "../../api/client";
+import { plainReason } from "./assistantWords";
+import type { AcpRegistration, DetectedAgent, DetectedState, ModelProvider } from "../../api/client";
 
 export type ProviderKind = ModelProvider["kind"];
 
@@ -68,6 +69,12 @@ export const ROUTING_TASKS: { key: string; title: string; sub: string }[] = [
   { key: "private", title: "Private tabs and vault", sub: "Can stay on this computer" },
 ];
 
+/** How many model names a provider's row spells out: one that lists dozens would fill the card. */
+const MODELS_NAMED = 3;
+/** A provider's models for its row: all of a few, else the first and how many more there are. */
+export const modelsText = (models: readonly string[]): string =>
+  models.length <= MODELS_NAMED + 1 ? models.join(", ") : `${models.slice(0, MODELS_NAMED).join(", ")} and ${models.length - MODELS_NAMED} more`;
+
 /** Model names across providers, each once. */
 export function modelOptions(providers: ModelProvider[]): { value: string; label: string }[] {
   const seen = new Set<string>();
@@ -93,12 +100,38 @@ export const detectedChip = (a: Pick<DetectedAgent, "state">): DetectedChip => D
 /** One line under the agent's name: why it can't be used, else its models, else where it was found. */
 export function detectedSub(a: DetectedAgent): string {
   if (a.state === "locked") return "Unlock Mini to use it.";
-  if (a.state === "removed") return "You removed it; a rescan won't add it back.";
+  if (a.state === "removed") return "You removed it; looking again won't add it back.";
   if (a.state === "needsSignIn") return "Installed, not signed in.";
-  if (a.state === "unreachable") return a.reason ?? "The last check failed.";
+  if (a.state === "unreachable") return plainReason(a.reason ?? "The last check failed.");
   const n = a.registration?.status?.models.length ?? 0;
   if (a.state === "ready" && n) return `${n} model${n === 1 ? "" : "s"}${a.registration?.allowTurns ? "" : " · off in Agent"}`;
   return a.binaryPath;
+}
+
+/** What an assistant's row can do besides being removed. */
+export type AssistantStep = "refresh" | "signIn" | "enable" | "disable";
+
+/**
+ * The steps an assistant's row offers, the one most people need next first: that one is the row's button, the others wait in its
+ * More menu. One that could not be reached is signed in to first, and read again once the person was sent to its sign-in; one with
+ * no models yet has them read; one that is ready is turned on; one in use has its models and usage read again.
+ */
+export function assistantSteps(row: Pick<AcpRegistration, "allowTurns" | "canSignIn" | "status" | "checkError">, sentToSignIn = false): AssistantStep[] {
+  const models = !!row.status?.models.length;
+  const all: AssistantStep[] = ["refresh"];
+  if (row.allowTurns) all.push("disable");
+  else if (models) all.push("enable");
+  if (row.canSignIn) all.push("signIn");
+  const first: AssistantStep = sentToSignIn ? "refresh" : row.canSignIn && row.checkError ? "signIn" : models && !row.allowTurns && !row.checkError ? "enable" : "refresh";
+  return [first, ...all.filter((s) => s !== first)];
+}
+
+/** One line under an assistant's name: why it could not be read, else its models and when they were. */
+export function assistantSub(row: Pick<AcpRegistration, "status" | "checkError">): string {
+  if (row.checkError) return `The last check failed. ${plainReason(row.checkError.reason)}`;
+  if (!row.status) return "Press Refresh to read its models.";
+  const n = row.status.models.length;
+  return `${n} model${n === 1 ? "" : "s"} · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`;
 }
 
 /** Which actions a detected agent's row offers. */

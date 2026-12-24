@@ -367,7 +367,15 @@ pub struct Listing {
     pub decided_by: Option<String>,
     pub decided_at: Option<i64>,
     pub note: Option<String>,
+    /// The people of the workspace or project it is for, by user id. `None`: everyone who can see the scope.
+    pub people: Option<Vec<String>>,
 }
+
+str_enum!(
+    /// What an inbox row about a shared app says (docs/design/builder-share.md): someone shared one with the reader, someone
+    /// asks the reader to let one be shared, or the reader's own request was answered.
+    ListingNoticeKind { Shared => "app_shared", Review => "app_review", Decided => "app_decided" }
+);
 
 str_enum!(
     /// What a staged rollout stages. Only `app` (a catalog package) has a catalog to gate today; `kit` is reserved for team

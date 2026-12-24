@@ -4,6 +4,7 @@
 // the row (flow SET-11, "Your packs"): each with the contrast its check measured, Use, Save as a file and Remove, and a row a
 // theme.json can be dropped on or picked from.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useRowMotion } from "../common/hooks";
 import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
 import { openCore } from "../../state/store";
@@ -52,6 +53,8 @@ export function ThemePackSetting() {
   const chosen = themePackPref.value;
   const pack = packById(chosen);
   const own = userPacks.value;
+  const list = useRef<HTMLElement>(null);
+  useRowMotion(list, own.map((p) => p.id));
   const open = async (file: File | undefined) => { if (file) setErrors(await addPackFile(file)); };
   return (
     <>
@@ -59,10 +62,10 @@ export function ThemePackSetting() {
         help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. Choosing a pack also sets the sidebar the way the pack was drawn, once; you can change it afterwards. To make your own, save a pack as a file, change its id, name and colours, and add it under Your packs, by dropping it there or choosing it."
         control={
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Select<string> ariaLabel="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
+            <Select<string> ariaLabel="Theme pack" width={220} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
-            <Button size="sm" onClick={() => openCore("themes")}>Open the gallery</Button>
-            {pack && labBackdrop.value && <Button size="sm" onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
+            <Button onClick={() => openCore("themes")}>Open the gallery</Button>
+            {pack && labBackdrop.value && <Button onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
             <input ref={input} type="file" accept=".json,application/json" aria-label="Add a theme file" style={{ display: "none" }}
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>
@@ -75,7 +78,7 @@ export function ThemePackSetting() {
           control={<Button onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>} />
       )}
       {/* The whole list takes a dropped theme.json; the add row lights while a file is held over it. */}
-      <section class="set-packs" data-testid="your-packs" aria-label="Your packs"
+      <section ref={list} class="set-packs" data-testid="your-packs" aria-label="Your packs"
         onDragEnter={(e) => { if (hasFile(e)) { e.preventDefault(); setOver(true); } }}
         onDragOver={(e) => { if (hasFile(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } }}
         onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false); }}
@@ -86,7 +89,7 @@ export function ThemePackSetting() {
             control={<Button onClick={() => input.current?.click()}>Choose file</Button>} />
         </div>
         {own.map((p) => (
-          <Setting id={`theme-pack-own-${p.id}`} title={`${p.name} (yours)`} sub={`${contrastLine(p)}${p.id === chosen ? " · In use" : ""}`}
+          <Setting key={p.id} flipKey={p.id} id={`theme-pack-own-${p.id}`} title={`${p.name} (yours)`} sub={`${contrastLine(p)}${p.id === chosen ? " · In use" : ""}`}
             control={
               <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
                 {p.id !== chosen && <Button size="sm" onClick={() => { setErrors([]); switchPack(p.id); }}>Use</Button>}

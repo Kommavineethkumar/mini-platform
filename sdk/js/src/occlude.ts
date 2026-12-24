@@ -33,6 +33,12 @@ export interface OccludeUi {
    * frame; a malformed report is ignored whole. Nothing outside your own frame can be shielded or uncovered.
    */
   overlayRects(report: OverlayReport | null): void;
+  /**
+   * Where the person types and the buttons beside it (a message box with its Send), in this frame's CSS pixels: at most 4
+   * boxes. Mini's own notices, requests for approval included, then show above them instead of on top. Send it again when
+   * the boxes move or grow, and `null` when they are gone. It only asks: every notice is still shown.
+   */
+  keepClear(rects: readonly { x: number; y: number; w: number; h: number }[] | null): void;
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -67,5 +73,6 @@ export function makeOcclude(bridge: Bridge): OccludeUi {
       const rects = report ? cleanOverlayRects(report.rects ?? []) : [];
       bridge.post("overlay.rects", rects.length > 0 && report?.modal ? { rects, modal: true } : { rects });
     },
+    keepClear: (rects) => bridge.post("keepClear", { rects: cleanOverlayRects((rects ?? []).slice(0, 4)).map(({ x, y, w, h }) => ({ x, y, w, h })) }),
   };
 }

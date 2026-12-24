@@ -693,6 +693,14 @@ describe("TabStrip sleeping tabs (BRW-29)", () => {
     expect(chip("b").title).toContain("asleep");
     expect(chip("a").querySelector("[data-asleep]")).toBeNull();
   });
+  it("says the whole title, which the strip cuts, over the address in the tooltip", async () => {
+    tabs.value = { tabs: [tab("a", { url: "https://example.com/a", title: "A very long page title that the strip cuts" })], groups: [] };
+    await show();
+    expect(chip("a").title).toBe("A very long page title that the strip cuts\nhttps://example.com/a");
+    tabs.value = { tabs: [tab("n", { url: "mini://newtab", title: "" })], groups: [] };
+    await show();
+    expect(chip("n").title).not.toContain("mini://");
+  });
 });
 
 it("keeps private page names and hosts out of the tab strip's close controls", async () => {

@@ -15,7 +15,7 @@
 // pulls back, so the view in front is what you see at both ends of the move. Landing goes through `replaceLayout`
 // (Undo layout change steps back); nothing is closed. Reduced motion jumps instead of gliding.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, SPRINGS, reducedMotion, springAnimator, useOverlayHold, type SpringAnimator } from "@mini/kit";
+import { AppIcon, Icon, SPRINGS, reducedMotion, springAnimator, useOverlayHold, type SpringAnimator, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, findItem, type ViewItem } from "../state/layout";
@@ -350,7 +350,8 @@ export function Glide() {
   const all = canvasBox(s.items.length, view);
   const sel = s.items[s.sel];
   const selT = sel ? itemTitle(sel) : null;
-  const ctrl = shortcutOs === "mac" ? "⌃" : "Ctrl";
+  const mac = shortcutOs === "mac";
+  const tab = formatShortcut("Tab"), shift = mac ? "⇧" : "Shift";
   const status = cardStatuses(islandEntries.value);
   const needing = s.items.some((it) => status.get(it.appId)?.kind === "needs");
 
@@ -413,10 +414,10 @@ export function Glide() {
       </div>
 
       <div class="gl-hint" aria-hidden="true" style={{ left: `${Math.round(s.view.x + s.view.w / 2)}px`, top: `${Math.round(s.view.y + s.view.h - 16)}px` }}>
-        {s.held ? <><span class="kbd">{ctrl} ⇥</span> next</> : <><span class="kbd">⇥</span> next</>}
-        <span class="kbd">⇧</span> back <span class="kbd">Space</span> {s.overview ? "closer" : "everything"}
+        {s.held ? <><span class="kbd">{mac ? "⌃ ⇥" : "Ctrl+Tab"}</span> next</> : <><span class="kbd">{tab}</span> next</>}
+        <span class="kbd">{shift}</span> back <span class="kbd">Space</span> {s.overview ? "closer" : "everything"}
         {needing && <><span class="kbd">N</span> needs you</>}
-        {s.held ? <> · let go to open</> : <> <span class="kbd">↵</span> open</>} <span class="kbd">Esc</span> stay
+        {s.held ? <> · let go to open</> : <> <span class="kbd">{formatShortcut("Enter")}</span> open</>} <span class="kbd">Esc</span> stay
       </div>
       <span class="sr-only">{selT ? `${selT.app}${selT.title ? `, ${selT.title}` : ""}` : ""}</span>
     </div>

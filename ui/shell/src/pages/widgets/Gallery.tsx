@@ -66,7 +66,7 @@ export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: Galle
   );
 }
 
-function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quiet?: boolean; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
+function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; busy: boolean; quiet?: boolean; level: "h3" | "h4"; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
   const [size, setSize] = useState<WidgetSize>(w.defaultSize);
   const [look, setLook] = useState<PreviewLook>("glass");
   const team = teamTarget.value;
@@ -101,10 +101,11 @@ function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quie
       onDragEnd={() => { draggingWidget.current = null; }}>
       <div class="wg-head">
         <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={30} />
-        <div style={{ minWidth: 0, flex: 1 }}><div class="tt">{w.title}</div><div class="st">{w.appName}</div></div>
+        <div style={{ minWidth: 0, flex: 1 }}><Heading class="tt">{w.title}</Heading><div class="st">{w.appName}</div></div>
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}
       </div>
-      <div class="wg-stage" aria-label={`Preview, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
+      {/* One picture to a screen reader: the rows inside are made-up samples and would read as the person's own ("Send the weekly report?"). */}
+      <div class="wg-stage" role="img" aria-label={`Preview of ${w.title} with sample content, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
       {w.description && <p class="wg-desc">{w.description}</p>}
       <div class="wg-pick">
         {w.sizes.length > 1 && (
@@ -116,7 +117,7 @@ function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quie
           </span>
         )}
         {/* A viewing choice, not an action: it rests until the card is hovered or focused (frame/quiet.css). */}
-        <span data-rest="hover" title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+        <span data-rest="hover" title="Glass shows where your computer supports it. Flat is the same widget with Reduce transparency.">
           <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>
@@ -136,10 +137,12 @@ function Card({ w, busy, quiet, onAdd }: { w: GalleryWidget; busy: boolean; quie
 }
 
 /** A grid of cards with the install-then-place flow. `onPlaced` fires after a widget was added (the page refreshes). */
-export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet }: {
+export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, level = "h3" }: {
   /** The page around the cards has its own main button (an app's details: Install, Open), so the cards' buttons stay plain. */
   quiet?: boolean;
   widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
+  /** The heading level of each card's title: under the page's h2, or under a caption (h3) in an app's Library page. */
+  level?: "h3" | "h4";
 }) {
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<{ target: InstallTarget; then: () => Promise<void> } | null>(null);
@@ -165,7 +168,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet }: {
   if (!widgets.length) return <Empty icon="layers" title={empty?.title ?? "No widgets here"} sub={empty?.sub} />;
   return (
     <>
-      <div class="wg-grid">{widgets.map((w) => <Card key={w.key} w={w} busy={busy} quiet={quiet} onAdd={(x, t, s) => void add(x, t, s)} />)}</div>
+      <div class="wg-grid">{widgets.map((w) => <Card key={w.key} w={w} busy={busy} quiet={quiet} level={level} onAdd={(x, t, s) => void add(x, t, s)} />)}</div>
       {flow && (
         <InstallFlow target={flow.target} tree={tree} toast={toast} onClose={() => setFlow(null)}
           onDone={() => { const then = flow.then; setFlow(null); void then(); }} />
@@ -180,5 +183,5 @@ export function AppWidgets({ appId, tree }: { appId: string; tree: ContextsTree 
   const g = useGallery();
   const mine = g.widgets.filter((w) => w.appId === appId);
   if (!mine.length) return null;
-  return <GalleryGrid quiet widgets={mine} tree={tree} toast={shellToast} onPlaced={() => void g.reload()} />;
+  return <GalleryGrid quiet level="h4" widgets={mine} tree={tree} toast={shellToast} onPlaced={() => void g.reload()} />;
 }

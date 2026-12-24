@@ -182,7 +182,7 @@
 .ag-agent-tech > summary:hover { color: var(--ink); }
 .ag-agent-tech > .ag-agent-facts { margin-top: var(--sp-15); }
 .ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
-/* Led by the ghost Open trace (no Stop before it), the row is pulled back by the button's side padding, so its icon
+/* Led by the ghost See steps (no Stop before it), the row is pulled back by the button's side padding, so its icon
    stands on the facts' left edge. */
 .ag-agent-detail-acts[data-lead="trace"] { margin-inline-start: calc(var(--sp-2) * -1); }
 .ag-agent-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
@@ -265,3 +265,106 @@
 
 /* A request shown in the thread, a sub-agent's (.child-ask) or the run's own (.own-ask): who asks, then the card. */
 .child-ask, .own-ask { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-1) 0; }
+
+/* ---- Labs: A helper's work, told in order (HelperStory.tsx) ----
+   One column: a 16px gutter for marks, then the words. The marks, the chips and the answer all start on two edges, so the
+   work reads as one thread down to the answer. No boxes but the plan, which is the one thing that asks for a decision. */
+.hs { --hs-gut: var(--sp-5); gap: var(--sp-3); font-size: var(--fs-body); }
+.hs-gap { flex: 1; min-width: 0; }
+.hs-nav { align-items: center; gap: var(--sp-05); min-width: 0; color: var(--muted); }
+.hs-crumb { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
+.hs-turn { display: inline-flex; align-items: center; flex: none; font-size: var(--fs-meta); }
+.hs-turn > .num { margin-inline-end: var(--sp-1); }
+.hs-who { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.hs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-ui); }
+.hs-task { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hs-task:empty { display: none; }
+.hs-task[data-long] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+.hs-task-more { margin-top: calc(var(--sp-2) * -1); font-size: var(--fs-meta); }
+
+.hs-mark { flex: none; width: var(--hs-gut); height: 1lh; display: inline-flex; align-items: center; justify-content: flex-start; color: var(--faint); }
+.hs-dot { width: var(--sp-1); height: var(--sp-1); margin-inline-start: var(--sp-1); border-radius: var(--r-round); background: currentColor; }
+.hs-work { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.hs-work-head { display: inline-flex; align-items: center; gap: 0; width: fit-content; max-width: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.hs-work-head > .muted { margin-inline-start: var(--sp-1); }
+.hs-work-head:hover { color: var(--ink); }
+.hs-work-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.hs-none { padding-inline-start: var(--hs-gut); color: var(--muted); }
+.hs-beats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.hs-beat { display: flex; align-items: flex-start; min-width: 0; color: var(--muted); }
+.hs-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.hs-line { overflow-wrap: anywhere; }
+.hs-beat[data-kind="end"] { color: var(--ink); font-weight: var(--fw-medium); }
+.hs-beat[data-kind="end"][data-state="done"] .hs-mark { color: var(--ok); }
+.hs-beat[data-kind="end"]:is([data-state="failed"], [data-state="lost"], [data-state="interrupted"]) .hs-mark { color: var(--danger); }
+/* The chat's own step rows, in the story's two columns: their icon in the gutter, no box. */
+.steps.ag-agent-steps:is(.hs-did, .hs-open) { flex: 1; min-width: 0; }
+.hs-did .step { padding: 0; min-height: 0; gap: var(--sp-1); color: var(--muted); }
+.hs-did .step:hover { color: var(--ink); }
+.hs-open { padding-inline-start: var(--sp-2); border-inline-start: var(--bw) solid var(--hair2); }
+
+.hs-srcs { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+.hs-src { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.hs-src:hover, .hs-src[aria-expanded="true"] { background: var(--sel-strong); color: var(--ink); }
+.hs-src:active { background: var(--press); }
+.hs-src:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.hs-src-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-src-n { color: var(--muted); font-size: var(--fs-meta); }
+.hs-src-more { color: var(--muted); padding-inline-start: var(--sp-2); }
+/* One thread, two ends: resting on a figure lights where it was read, resting on a source lights its figures. */
+.hs-src[data-lit] { background: var(--agent-wash); box-shadow: inset 0 0 0 var(--bw) var(--agent-line); color: var(--ink); }
+
+.hs-answer { color: var(--ink); line-height: var(--lh-loose); }
+/* A traced figure stays a word of the sentence: same size and weight, selectable, a line under it. */
+.hs-fig { display: inline; margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; user-select: text; -webkit-user-select: text; text-decoration: underline var(--hair3) var(--bw); text-underline-offset: 3px; transition: background-color var(--dur-fast) var(--ease); }
+.hs-fig[data-v="absent"] { text-decoration: underline dashed var(--warn-ink) var(--bw); }
+.hs-fig:hover, .hs-fig[data-lit] { background: var(--agent-wash); text-decoration-color: var(--agent); }
+.hs-fig[data-v="absent"]:hover { background: var(--warn-wash); text-decoration-color: var(--warn-ink); }
+.hs-fig:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.md-code > .hs-fig { font: inherit; }
+.hs-check { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); margin-top: calc(var(--sp-1) * -1); color: var(--muted); font-size: var(--fs-meta); }
+.hs-check > .ic, .hs-check > svg { color: var(--ok); }
+.hs-check[data-absent] > svg { color: var(--warn-ink); }
+
+.hs-proof { padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.hs-proof-none { margin: 0; overflow-wrap: anywhere; }
+.hs-hits { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--sp-25); }
+.hs-hit { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hs-hit-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.hs-hit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-hit-line { margin: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.hs-hit-line > mark { border-radius: var(--r-2xs); background: var(--agent-wash); color: var(--agent-ink); font-weight: var(--fw-semibold); box-shadow: 0 0 0 var(--bw) var(--agent-line); }
+
+/* The plan: the one box, because it is the one thing that waits for an answer. */
+.hs-plan { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
+.hs-plan-head { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); background: var(--fill); box-shadow: inset 0 calc(var(--bw) * -1) 0 var(--hair); }
+.hs-plan-title { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.hs-plan-n { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.hs-plan-steps { list-style: none; margin: 0; padding: var(--sp-25) var(--sp-3) var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-2); }
+.hs-plan-steps > li { min-width: 0; overflow-wrap: anywhere; transition: opacity var(--dur-base) var(--ease); }
+.hs-plan-said > s { text-decoration-color: var(--hair3); }
+.hs-plan-steps > li[data-off] .mini-check > span:last-child { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+.hs-plan-more { display: block; }
+.hs-plan-said { display: block; padding-inline-start: var(--hs-gut); color: var(--muted); }
+.hs-plan[data-sent] .hs-plan-steps > li { list-style: none; }
+.hs-plan-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25) var(--sp-25); }
+.hs-plan-done { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); }
+.hs-plan-problem { padding: 0 var(--sp-3) var(--sp-25); color: var(--danger-ink); font-size: var(--fs-meta); }
+.hs-plan-aside { font-size: var(--fs-sm); }
+
+/* The strip's chips with this lab on: the helper open beside the chat is the pressed one, and a finished one keeps its tick. */
+.ag-strip-chip[data-looking] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw) var(--sel-strong-line); }
+.ag-strip-chip[data-state="done"] > svg { color: var(--ok); }
+.ag-strip-chip[data-state="failed"] .ag-strip-state { color: var(--danger-ink); }
+
+/* The story is told once, as the person opens a helper: each line comes in just after the one above. A line that arrives
+   while it works comes in alone. Reduced keeps the fade; off shows it all at once. */
+.hs-beat { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger)); }
+.hs-beat[data-kind="end"][data-state="done"] .hs-mark { animation: mini-tick var(--dur-slow) var(--ease-pop) backwards; animation-delay: calc(var(--i, 0) * var(--t-stagger) + var(--dur-base)); }
+:root[data-motion="reduced"] :is(.hs-beat, .hs-beat[data-kind="end"][data-state="done"] .hs-mark) { animation-name: mini-fade; animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.hs-beat, .hs-beat[data-kind="end"][data-state="done"] .hs-mark) { animation-name: mini-fade; animation-delay: 0s; } }
+@media (forced-colors: active) {
+  .hs-src { border: 1px solid ButtonBorder; }
+  .hs-src[data-lit], .hs-fig[data-lit] { outline: 2px solid Highlight; }
+  .hs-plan { border: 1px solid CanvasText; }
+}

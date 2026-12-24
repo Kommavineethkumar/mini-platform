@@ -67,6 +67,8 @@ export function weekSaid(loads: DayLoad[], occurrences: Occurrence[], me: Person
     return half ? `${word} ${half}` : word;
   };
   const free = whole !== undefined ? name(whole) : afternoon !== undefined ? name(afternoon, "afternoon") : morning !== undefined ? name(morning, "morning") : null;
-  const first = `${fullest.day === today ? "Today" : dayFmt.format(fullest.day)} is the fullest day`;
+  // A day already behind may have been as full, and its bar is in sight.
+  const left = loads.some((l) => l.day < fullest.day && l.booked >= fullest.booked) ? " left" : "";
+  const first = `${fullest.day === today ? "Today" : dayFmt.format(fullest.day)} is the fullest day${left}`;
   return free === null ? `${first}.` : `${first}; ${free} is open.`;
 }

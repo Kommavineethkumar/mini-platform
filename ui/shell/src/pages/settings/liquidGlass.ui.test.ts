@@ -34,8 +34,8 @@ afterEach(async () => {
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const page = () => act(() => render(h("div", null, h(LookSetting, null), h(GlassHereSetting, null), h(LiquidGlassGroup, null)), root));
-const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="tablist"][aria-label="${label}"] [role="tab"]`)];
-const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-selected") === "true")?.textContent;
+const tabs = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
+const selected = (label: string) => tabs(label).find((b) => b.getAttribute("aria-checked") === "true")?.textContent;
 const pick = (label: string, option: string) => act(() => tabs(label).find((b) => b.textContent === option)!.click());
 const row = (id: string) => root.querySelector(`[data-setting="${id}"]`);
 const lookSub = () => row("look")?.textContent ?? "";
@@ -57,6 +57,13 @@ describe("Look", () => {
     expect(lookSub()).toContain("needs macOS 26 or later");
     expect(root.textContent).not.toContain("Wallpaper");
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
+  it("says on Windows that Liquid Glass is a Mac's, not that something here is out of date", async () => {
+    vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+    page();
+    expect(lookSub()).toContain("Liquid Glass is only on a Mac, so this PC shows Classic.");
+    vi.unstubAllGlobals();
   });
 
   it("shows the Liquid Glass group once picked and hides it again under Classic, keeping its values", async () => {

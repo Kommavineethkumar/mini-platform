@@ -3,6 +3,8 @@
 import { day, num, shares } from "./amounts";
 import { cross, esc, face, line, type Mood, tick } from "./art";
 import { KINDS, picture } from "./catalog";
+import { isHex } from "./kit";
+import { drawMade, type MadeObject } from "./made";
 import { C, FACES, NOTES, PAPER, PILLS, SHARE } from "./palette";
 import type { CardBase, CheckState, StepState, ThoughtKind } from "./types";
 import { CHECK_WORDS, STEP_WORDS } from "./words";
@@ -25,6 +27,9 @@ export interface CardFace extends CardBase {
   group?: string;
   /** On a check: the number of the step that waits for it. */
   holds?: number;
+  /** What `dress` (kit.ts) puts on it, so that it can be drawn on its own: the made object it shows and the colour behind it. */
+  art?: MadeObject;
+  color?: string;
   /** The fields a person changed since the agent last wrote the card, each with what it said before. Canvas sets it, never an agent. */
   edited?: Record<string, string>;
 }
@@ -177,8 +182,12 @@ const THOUGHT_ART: Readonly<Record<ThoughtKind, string>> = {
 /** What the painter needs of a card's object: a split takes its shares from the card's facts, and a card with no object gets a sign. */
 const artOf = (card: CardFace, fallback: string, square = false): string => {
   const o = card.object;
+  if (o && card.art && card.art.name === o.is) return drawMade(card.art, o.value, square);
   return picture(o ? (o.is === "split" ? { ...o, facts: card.facts } : o) : fallback ? { is: fallback } : { is: "sign", text: letters(card.title).slice(0, 6).join("") }, square);
 };
+
+/** The colour behind the object: the kit's, or the one its made object asks for, or the card's own. */
+const faceOf = (card: CardFace, own: string): string => card.color && isHex(card.color) ? card.color : card.art && card.art.name === card.object?.is ? FACES[card.art.face === "ink" ? "jet" : card.art.face] : own;
 
 /** Draws `card` with its corner at 0, 0. `size.h` is how tall it is on the board; it is never drawn shorter than its words. */
 export function cardSvg(card: CardFace, size: Size, measure: Measure, look: Look, cut: Cut = cutHere): { h: number; svg: string } {
@@ -203,7 +212,7 @@ export function cardSvg(card: CardFace, size: Size, measure: Measure, look: Look
     body(card, words, theme, look, 18.5);
     const need = Math.ceil(Math.max(FACE_H + 12, words.y + 5)), h = Math.max(size.h ?? 0, need), top = 6 + (h - 12 - FACE_H) / 2;
     const [fill, art] = card.as === "step" ? stepArt(card.n ?? 1, card.state)
-      : [C.shell, `${artOf(card, "checklist", true)}${card.state === "pass" ? tick(73, card.object ? 20 : 76) : card.state === "fail" || card.state === "hold" ? cross(73, 20) : ""}`];
+      : [faceOf(card, C.shell), `${artOf(card, "checklist", true)}${card.state === "pass" ? tick(73, card.object ? 20 : 76) : card.state === "fail" || card.state === "hold" ? cross(73, 20) : ""}`];
     return { h: need, svg: `${plate(h)}${box(cut, 6, 6, SIDE_W, h - 12, fill, at(6, top, 1, art))}${words.out.join("")}` };
   }
   const kind = card.as === "decision" ? { face: "jet" as const, tag: "Decision" } : Object.hasOwn(KINDS, card.kind ?? "") ? KINDS[card.kind as string] : { face: "rose" as const, tag: "" };
@@ -214,5 +223,5 @@ export function cardSvg(card: CardFace, size: Size, measure: Measure, look: Look
   const label = tag ? `${rect(12, 12, Number(tw.toFixed(1)), 20, 6, C.white, ' fill-opacity=".94"')}<text x="20" y="27" font-family="${esc(look.font)}" font-size="${px}" font-weight="600" fill="${C.ink}">${esc(tag)}</text>` : "";
   const back = card.kind === "out" ? `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="17" fill="none" stroke="${theme.dash}" stroke-width="2" stroke-dasharray="7 6"/>`
     : card.kind === "suggestion" ? plate(h, ` stroke="${C.grape}" stroke-width="3"`, C.grape) : plate(h);
-  return { h: need, svg: `${back}${box(cut, 6, 6, inner, FACE_H, FACES[kind.face], at(6 + (inner - 180 * z) / 2, 6 + (FACE_H * (1 - z)) / 2, z, artOf(card, card.as === "decision" ? "signpost" : "")))}${label}${words.out.join("")}` };
+  return { h: need, svg: `${back}${box(cut, 6, 6, inner, FACE_H, faceOf(card, FACES[kind.face]), at(6 + (inner - 180 * z) / 2, 6 + (FACE_H * (1 - z)) / 2, z, artOf(card, card.as === "decision" ? "signpost" : "")))}${label}${words.out.join("")}` };
 }

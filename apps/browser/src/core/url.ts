@@ -75,7 +75,7 @@ function fastParseHttpUrl(raw: string): ParsedUrl | null {
 
   // Pathname
   let hasPath = false;
-  let pathStart = i;
+  const pathStart = i;
   if (i < len && raw.charCodeAt(i) === 47 /* / */) {
     hasPath = true;
     let prevSlash = true;
@@ -157,8 +157,8 @@ export function parseUrl(raw: string): ParsedUrl | null {
 }
 
 export const INTERNAL_SCHEME = "mini://";
-export type InternalPage = "newtab" | "history" | "bookmarks" | "extensions";
-const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "extensions"];
+export type InternalPage = "newtab" | "history" | "bookmarks" | "readlater" | "extensions";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "readlater", "extensions"];
 
 export const SEARCH_URLS: Record<SearchEngine, string> = {
   duckduckgo: "https://duckduckgo.com/?q=",
@@ -474,7 +474,7 @@ export function pageTitle(t: { title: string; url: string; name?: string }): str
   if (t.name) return t.name;
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "readlater" ? "Read later" : p === "extensions" ? "Extensions" : "New tab";
   }
   // The whole address, not just the site: several unopened pages of one site must not all read the same.
   return t.title || (isWebUrl(t.url) && displayUrl(t.url)) || hostOf(t.url) || t.url;

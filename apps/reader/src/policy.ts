@@ -30,6 +30,7 @@ export function isBlockedPath(path: string): string | undefined {
   if (leaf.startsWith(".env") || leaf.endsWith(".pem") || leaf.endsWith(".key")) return "Secret or private-key files are blocked.";
   if (parts.some((p) => blockedParts.has(p))) return "Credential and token folders are blocked.";
   if (parts.some((p, i) => p === "application support" && parts[i + 1] === "mini")) return "Mini's private application data is blocked.";
+  if (parts.some((p, i) => p === "appdata" && parts[i + 1] === "roaming" && parts[i + 2] === "mini")) return "Mini's private application data is blocked.";
   return undefined;
 }
 
@@ -63,4 +64,17 @@ export function openTarget(raw: unknown): { path: string; page?: number } {
   if (typeof path !== "string") return { path: "" };
   // An invalid page is no destination: open normally, and never mix one document's path with another's page.
   return { path, ...(typeof page === "number" && Number.isSafeInteger(page) && page > 0 ? { page } : {}) };
+}
+
+/** How long the params of a view opened to go back to a place mean that. A view keeps its params: started again later, it opens where the person was. */
+export const PLACE_FRESH_MS = 60_000;
+/** The params of another Reader view that opens `path` at the spot kept in it, or at its more place `more`. */
+export const placeParams = (path: string, more?: string, now = Date.now()) => ({ path, place: { at: now, ...(more ? { more } : {}) } });
+/** The place such params go back to, or null for any other params and for old ones. */
+export function placeTarget(raw: unknown, now = Date.now()): { path: string; more?: string } | null {
+  const { path, place } = (raw && typeof raw === "object" ? raw : {}) as { path?: unknown; place?: unknown };
+  if (typeof path !== "string" || !path || !place || typeof place !== "object") return null;
+  const { at, more } = place as { at?: unknown; more?: unknown };
+  if (typeof at !== "number" || Math.abs(now - at) > PLACE_FRESH_MS) return null;
+  return { path, ...(typeof more === "string" && /^[a-z0-9]{1,40}$/i.test(more) ? { more } : {}) };
 }

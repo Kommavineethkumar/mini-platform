@@ -2,7 +2,7 @@
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
@@ -341,9 +341,12 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
  * revoke), so it offers only to make the answer lasting, by the person's own press.
  */
 export function TaskPermissions({ tab, name }: { tab: { id: string; url: string; private: boolean; agent: boolean; profile?: string }; name: (permission: string) => string }) {
-  if (!askWhereOn.value) return null;
-  const rows = taskAnswersOf(tab.id);
-  const once = onceAnswersOf(tab.id);
+  const on = askWhereOn.value;
+  const rows = on ? taskAnswersOf(tab.id) : [];
+  const once = on ? onceAnswersOf(tab.id) : [];
+  const box = useRef<HTMLDivElement>(null);
+  useListMotion(box, [...rows.map((r) => `${r.origin}|${r.permission}`), ...once.map((r) => `once|${r.origin}|${r.permission}`)]);
+  if (!on) return null;
   const noes = agentNoesOf(tab.id);
   // Round fifty-two (core/askPopup.ts): where this tab came from, when a page opened it as a pop-up. Shown only.
   const popup = tab.private ? undefined : popupFromOf(tab.id);
@@ -364,14 +367,14 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const whatOf = (r: { origin: string; permission: string }) => `${r.permission.split("+").map(name).join(" and ")} for ${originLabel(r.origin)}`;
   const fromLine = (f: AskFrom | undefined) => (f ? <span class="ask-from-line muted">{askedFromLine(f)}</span> : null);
   return (
-    <div class="ask-task">
+    <div ref={box} class="ask-task">
       {rows.length > 0 && (
         <>
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
           {rows.map((r) => {
             const what = whatOf(r);
             return (
-              <div key={`${r.origin}|${r.permission}`} class="perm-row">
+              <div key={`${r.origin}|${r.permission}`} data-flip-key={`${r.origin}|${r.permission}`} class="perm-row">
                 <span class="t" title={r.origin}>{what}{fromLine(r.from)}</span>
                 <Pill kind={r.decision === "allow" ? "ok" : "warn"}>{r.decision === "allow" ? "Allowed" : "Not this time"}</Pill>
                 {r.decision === "allow" && <Button size="sm" kind="ghost" label={`Stop allowing ${what}`} onClick={() => forgetTaskAnswer(tab.id, r.origin, r.permission)}>Stop</Button>}
@@ -390,7 +393,7 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
           {once.map((r) => {
             const what = whatOf(r);
             return (
-              <div key={`once|${r.origin}|${r.permission}`} class="perm-row">
+              <div key={`once|${r.origin}|${r.permission}`} data-flip-key={`once|${r.origin}|${r.permission}`} class="perm-row">
                 <span class="t" title={r.origin}>{what}{fromLine(r.from)}</span>
                 <Pill kind="ok">Once</Pill>
                 {canBlock && r.origin === pageOrigin && <Button size="sm" kind="ghost" label={`Always allow ${what}`} onClick={() => lasting(r.origin, r.permission, "allow", r.from)}>Always allow</Button>}

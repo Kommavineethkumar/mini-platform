@@ -12,6 +12,7 @@
     "test:browser": "node ../editor/test/run-browser.mjs test/ui.browser.mjs test/portfolio.browser.mjs"
   },
   "dependencies": {
+    "@mini/briefs": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",

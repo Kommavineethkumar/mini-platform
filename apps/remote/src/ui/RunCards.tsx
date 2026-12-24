@@ -28,7 +28,7 @@ export interface RunCardsProps {
 export function RunCards({ digest, online, send, haptic, newId = newCmdId }: RunCardsProps) {
   if (!digest || digest.runs.length === 0) return null;
   return (
-    <section class="rc" aria-label="Agent runs on your Mac">
+    <section class="rc" aria-label="Agent runs on your computer">
       {digest.runs.map((c) => (
         <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last?.run === c.id ? digest.last : null} newId={newId}
           send={(kind, cmd, chip) => send({ runcard: 1, kind, run: c.id, cmd, ...(chip ? { chip } : {}) })} />
@@ -53,12 +53,12 @@ function Card({ card, online, haptic, last, newId, send }: {
     if (!online) return;
     haptic?.();
     setPanel("none");
-    setNote(kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…");
+    setNote(kind === "stop" ? "Asking your computer to stop the run…" : "Sending to your computer…");
     const cmd = newId();
     setMine(cmd);
     void send(kind, cmd, chip).then(
-      (r) => setNote(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
-      () => setNote("The Mac did not take that. Try again."),
+      (r) => setNote(r.ok ? "" : r.error?.message ?? "Your computer did not take that."),
+      () => setNote("Your computer did not take that. Try again."),
     );
   };
   const open = (p: Panel) => { haptic?.(); setNote(""); setPanel(p); };

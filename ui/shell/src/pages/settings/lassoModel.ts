@@ -44,17 +44,35 @@ export function defaultRun(kind: LassoRun["kind"]): LassoRun {
 
 export const intentLabel = (intent: string) => SEND_INTENTS.find((i) => i.value === intent)?.label ?? intent;
 
-const ON_WORD: Record<LassoOn, string> = { text: "text", image: "image", any: "text or image" };
+const ON_WORD: Record<LassoOn, string> = { text: "the selected text", image: "the captured image", any: "the selected text or captured image" };
 
-/** One line saying what a shortcut does, e.g. "Asks the Agent · text". */
+/** What a shortcut that hands the selection to an app does, as a sentence; `app` is the one it always goes to, when it has one. */
+const HANDS_OVER: Record<string, (app: string | undefined) => string> = {
+  "create.note": (app) => `Makes a note from the selection${app ? ` in ${app}` : ""}`,
+  "create.task": (app) => `Makes a task from the selection${app ? ` in ${app}` : ""}`,
+  "ask.agent": () => "Asks the Agent about the selection",
+  "share.text": (app) => `Sends the selected text to ${app ?? "another app"}`,
+  "share.url": (app) => `Sends the page's link to ${app ?? "another app"}`,
+  "open.url": (app) => `Opens the link${app ? ` in ${app}` : " in the app that takes it"}`,
+};
+
+/** The site a link template goes to ("duckduckgo.com"), or nothing while it is not a whole link yet. */
+function siteOf(template: string): string | undefined {
+  try { return new URL(template.replace(/\{[a-z]+\}/g, "x")).hostname.replace(/^www\./, "") || undefined; } catch { return undefined; }
+}
+
+/** One line saying what a shortcut does, e.g. "Asks the Agent about the selected text". */
 export function runSummary(a: LassoAction, appName: (id: string) => string = (id) => id): string {
   const r = a.run;
   switch (r.kind) {
-    case "prompt": return `Asks the Agent · ${ON_WORD[a.on]}`;
-    case "copy": return `Copies · ${ON_WORD[a.on]}`;
-    case "url": return "Opens a link";
-    case "intent": return `Sends to ${intentLabel(r.intent).toLowerCase()}${r.handler ? ` in ${appName(r.handler.split("/")[0] ?? r.handler)}` : ""}`;
-    case "action": return `Runs ${r.action || "an app action"}`;
+    case "prompt": return `Asks the Agent about ${ON_WORD[a.on]}`;
+    case "copy": return `Copies ${ON_WORD[a.on]}`;
+    case "url": { const site = siteOf(r.template); return `Opens ${site ?? "a link"}${r.template.includes("{text}") ? " with the selected text" : ""}`; }
+    case "intent": {
+      const app = r.handler ? appName(r.handler.split("/")[0] ?? r.handler) : undefined;
+      return HANDS_OVER[r.intent]?.(app) ?? `Sends the selection to ${app ?? "another app"}`;
+    }
+    case "action": return r.action ? `Runs ${r.action}` : "Runs an app action";
   }
 }
 

@@ -26,10 +26,10 @@ const onStored: Services["onStored"] = (fn) => {
   return () => { for (const off of offs) off(); };
 };
 
-/** The rows of the open notebook pages; none where the shell has no sidebar. */
-function pageRows(store: Services["store"]): OpenPages | undefined {
+/** The rows of what is open here; none where the shell has no sidebar. */
+function openRows(store: Services["store"], ws: Services["workspace"]): OpenPages | undefined {
   try {
-    const pages = new OpenPages({ sidebar: mini.sidebar, instance: mini.view.instance }, store);
+    const pages = new OpenPages({ sidebar: mini.sidebar, instance: mini.view.instance }, store, ws);
     mini.on("lifecycle", ({ state }) => pages.lifecycle(state));
     return pages;
   } catch { return undefined; }
@@ -55,13 +55,24 @@ export async function makeServices(): Promise<Services> {
   const word = passWord(store, () => !gate.closed);
   const gate = new FolderGate<unknown>({ context: () => mini.context?.workspace, same: (a, b) => a === b, tell: (w) => { void word.tell(w); } });
   mini.on("access", (change) => { gate.access(change); });
-  mini.on("context", () => { gate.contextChanged(); });
-  mini.on("visibility", (visible) => { if (visible) void gate.lookAgain(() => raw.list("")); });
+  mini.on("context", () => { gate.contextChanged(); void findFolder(); });
+  mini.on("visibility", (visible) => { if (!visible) return; void gate.lookAgain(() => raw.list("")); if (!ws.available) void findFolder(); });
   const ws = gate.guard(raw);
-  const folder = { gate, openLibrary: () => { mini.ui.openView(libraryTarget()); } };
+  // Whether this workspace has a folder: asked at the start, for another workspace, and on the way back from choosing one.
+  const findFolder = async () => {
+    const was = ws.available;
+    try { await ws.list(""); ws.available = true; void word.forget(mini.context?.workspace); }
+    catch (e) { if (!isFolderHeld(e)) ws.available = false; }
+    if (ws.available !== was) gate.contextChanged();
+  };
+  const folder = {
+    gate,
+    openLibrary: () => { mini.ui.openView(libraryTarget()); },
+    chooseFolder: () => { mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } }); },
+  };
   const [, tools] = await Promise.all([
-    // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder available."
-    ws.list("").then(() => word.forget(mini.context?.workspace), (e: unknown) => { if (!isFolderHeld(e)) ws.available = false; }),
+    // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder yet".
+    findFolder(),
     listTools(store),
   ]);
   const listActions: Services["listActions"] = async () =>
@@ -74,5 +85,5 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: pageRows(store), onStored };
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), onStored };
 }

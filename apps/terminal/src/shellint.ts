@@ -1,5 +1,6 @@
 // Shell integration, pure parts: OSC 133 (prompt/command marks, FinalTerm protocol), OSC 7 (current folder) and the
 // `path:line[:col]` links in output. live.ts hooks these into xterm's parser and link provider.
+import { isWindowsPath, tidyPath } from "@mini/kit/src/nativePath";
 
 export type Mark =
   | { kind: "promptStart" } // A
@@ -28,7 +29,7 @@ export function parseOsc7(data: string, localHost = ""): string | null {
   if (!m) return null;
   const host = m[1]!.toLowerCase();
   if (host && host !== "localhost" && localHost && host !== localHost.toLowerCase()) return null;
-  try { return decodeURIComponent(m[2]!); } catch { return null; }
+  try { return tidyPath(decodeURIComponent(m[2]!)); } catch { return null; }
 }
 
 /** One finished command, as the view tracks it for "jump to previous prompt" and failure markers. */
@@ -86,18 +87,22 @@ export interface FileLink { start: number; end: number; path: string; line?: num
 // A path with a slash or a file extension, then :line[:col] or (line[,col]). URLs are left to the web-links addon.
 const FILE_RE = /(?<![\w./~-])((?:~|\.{1,2})?\/?(?:[\w@.+-]+\/)*[\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\))?/g;
 
+// The same on Windows: either slash, and a drive in front (`C:\Users\pat\app.ts:12:4`, `src\main.rs:3`).
+const FILE_RE_WIN = /(?<![\w.\\/~-])((?:[A-Za-z]:(?=[\\/])|~|\.{1,2})?[\\/]?(?:[\w@.+-]+[\\/])*[\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9})(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s*(\d+))?\))?/g;
+
 /** `path:line[:col]` references in one line of output (`src/a.ts:12:4`, `./x.py:3`, `/abs/f.rs(10,2)`, `lib/mod.go`). */
-export function findFileLinks(text: string, opts: { requireLine?: boolean } = {}): FileLink[] {
+export function findFileLinks(text: string, opts: { requireLine?: boolean; windows?: boolean } = {}): FileLink[] {
   const out: FileLink[] = [];
-  FILE_RE.lastIndex = 0;
+  const re = opts.windows ? FILE_RE_WIN : FILE_RE;
+  re.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = FILE_RE.exec(text))) {
+  while ((m = re.exec(text))) {
     const path = m[1]!;
     const before = text.slice(Math.max(0, m.index - 3), m.index);
     if (/:\/\/?$/.test(before) || /^\w+:\/\//.test(text.slice(m.index))) continue; // part of a URL
     const lineS = m[2] ?? m[4];
     const colS = m[3] ?? m[5];
-    if (opts.requireLine !== false && !lineS && !path.includes("/")) continue; // a bare "foo.txt" without a line is too noisy
+    if (opts.requireLine !== false && !lineS && !/[\\/]/.test(path)) continue; // a bare "foo.txt" without a line is too noisy
     if (/^\d+(\.\d+)+$/.test(path)) continue; // version numbers like 1.2.3
     out.push({ start: m.index, end: m.index + m[0].length, path, ...(lineS ? { line: Number(lineS) } : {}), ...(colS ? { col: Number(colS) } : {}) });
   }
@@ -106,9 +111,26 @@ export function findFileLinks(text: string, opts: { requireLine?: boolean } = {}
 
 /** Resolve a link's path against the session's folder and home. */
 export function resolvePath(path: string, cwd: string, home = ""): string {
+  if (isWindowsPath(path) || isWindowsPath(cwd)) return resolveWindows(path, tidyPath(cwd), home);
   if (path.startsWith("~/") && home) return home.replace(/\/+$/, "") + path.slice(1);
   if (path.startsWith("/")) return normalize(path);
   return normalize(`${cwd.replace(/\/+$/, "")}/${path}`);
+}
+
+/** The same for a session whose folder has a drive or a share: either slash in what was printed, backslashes in the answer. */
+function resolveWindows(path: string, cwd: string, home: string): string {
+  const full = isWindowsPath(path) ? path
+    : /^~[\\/]/.test(path) && home ? `${home}\\${path.slice(2)}`
+    : /^[\\/]/.test(path) ? `${/^(?:[A-Za-z]:|\\\\[^\\]+\\[^\\]+)/.exec(cwd)?.[0] ?? ""}\\${path.slice(1)}`
+    : `${cwd}\\${path}`;
+  const s = tidyPath(full);
+  const root = /^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\?)/.exec(s)?.[0] ?? "";
+  const parts: string[] = [];
+  for (const seg of s.slice(root.length).split("\\")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop(); else parts.push(seg);
+  }
+  return `${root.replace(/\\?$/, "\\")}${parts.join("\\")}`;
 }
 
 function normalize(p: string): string {

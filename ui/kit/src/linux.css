@@ -1,0 +1,120 @@
+/* Linux only: what WebKitGTK and the Linux desktops need that macOS and Windows do not. Every rule is scoped to
+   html[data-platform="linux"] (platform.ts sets it before the first paint), so nothing here can reach another system.
+   Imported after the shared sheets by index.ts. */
+
+/* ---------------------------------------------------------------- fonts
+   In WebKitGTK only `-webkit-system-font` is the desktop's interface font (Ubuntu Sans, Adwaita Sans, Cantarell, Noto Sans, or the
+   person's own pick in the desktop's settings). `system-ui` and `-apple-system` are plain names to it, and fontconfig answers them with
+   its default sans, often DejaVu Sans. Chromium and Firefox do the reverse, so `system-ui` comes next.
+   textFont.ts keeps the same stack for a font chosen in Settings (textFont.test.ts checks that the two agree).
+   DejaVu Sans carries line-drawn faces for the common emoji, which win over the colour font when it is the desktop's or the fallback
+   face. This face is the emoji blocks alone, so symbols that are text (⚠ ▶ ↩ ✔) stay drawn as text in the interface font's weight. */
+@font-face {
+  font-family: "Mini Emoji"; src: local("Noto Color Emoji"), local("NotoColorEmoji"), local("Twemoji"), local("JoyPixels");
+  unicode-range: U+1F1E6-1F1FF, U+1F300-1F64F, U+1F680-1F6FF, U+1F900-1F9FF, U+1FA70-1FAFF;
+}
+:root[data-platform="linux"] {
+  --sans: "Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif;
+  /* The Chinese faces also carry box-drawing characters, arrows and ticks, a full square wide: `monospace` (the desktop's own choice)
+     goes ahead of them, or a table drawn in a terminal's output loses its columns. */
+  --mono: "Google Sans Code", monospace, var(--cjk-mono), var(--cjk);
+  /* The faces a Linux system has for Chinese, Japanese and Korean: Noto (the same files are also sold as Source Han), then the older ones. */
+  --cjk: "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", "WenQuanYi Micro Hei", "Noto Sans CJK JP", "Noto Sans CJK KR", "IPAPGothic", "NanumGothic";
+  --cjk-mono: "Noto Sans Mono CJK SC";
+}
+:root[data-platform="linux"][data-han="ja"] { --cjk: "Noto Sans CJK JP", "Source Han Sans", "Source Han Sans JP", "Noto Sans JP", "IPAPGothic", "VL PGothic", "Noto Sans CJK SC", "Noto Sans CJK KR"; --cjk-mono: "Noto Sans Mono CJK JP", "IPAGothic"; }
+:root[data-platform="linux"][data-han="ko"] { --cjk: "Noto Sans CJK KR", "Source Han Sans K", "Source Han Sans KR", "Noto Sans KR", "NanumGothic", "UnDotum", "Noto Sans CJK SC", "Noto Sans CJK JP"; --cjk-mono: "Noto Sans Mono CJK KR", "NanumGothicCoding"; }
+:root[data-platform="linux"][data-han="zh-Hant"] { --cjk: "Noto Sans CJK TC", "Source Han Sans TC", "Noto Sans TC", "AR PL UMing TW", "WenQuanYi Micro Hei", "Noto Sans CJK JP", "Noto Sans CJK KR"; --cjk-mono: "Noto Sans Mono CJK TC"; }
+:root[data-platform="linux"][data-han="zh-HK"] { --cjk: "Noto Sans CJK HK", "Source Han Sans HK", "Noto Sans HK", "Noto Sans CJK TC", "AR PL UMing HK", "WenQuanYi Micro Hei", "Noto Sans CJK JP", "Noto Sans CJK KR"; --cjk-mono: "Noto Sans Mono CJK HK", "Noto Sans Mono CJK TC"; }
+
+/* Letter spacing: the shared values close up San Francisco and Google Sans, which are set wide. Ubuntu Sans, Cantarell, Adwaita Sans and
+   Noto Sans are not, and at 1x a fraction of a pixel lands on some letters and not on others. Body text keeps the font's own spacing and headings close up half as much. */
+:root[data-platform="linux"] { --tracking-tight: -.011em; --tracking-ui: -.003em; --track-body: 0em; }
+
+/* ---------------------------------------------------------------- hairlines on a 1x screen
+   WebKitGTK rounds a half-pixel ring to whole pixels edge by edge, so at 1x a card, pane, menu or toast got a line on its right and
+   bottom and none on its left and top. Below 2x each ring is one whole pixel about a third lighter, as tokens.css already does for
+   buttons and fields. `:where()` keeps the weight of a plain :root, so a theme pack's own values still win. Dark already uses whole
+   pixels, apart from the two set last. */
+@media (max-resolution: 1.99dppx) {
+  :root:where([data-platform="linux"]:not(.dark)) {
+    --card-shadow: 0 0 0 1px rgba(0,0,0,.10), 0 1px 2px rgba(0,0,0,.05); /* style-ok: a token's own value, set for 1x */
+    --card-lift: 0 0 0 1px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.05), 0 2px 10px rgba(0,0,0,.10); /* style-ok: a token's own value, set for 1x */
+    --pop-shadow: 0 0 0 1px rgba(0,0,0,.11), 0 2px 6px rgba(0,0,0,.05), 0 22px 56px -16px rgba(0,0,0,.26); /* style-ok: a token's own value, set for 1x */
+    --win-shadow: 0 0 0 1px rgba(0,0,0,.11), 0 4px 12px rgba(0,0,0,.05), 0 30px 70px -20px rgba(0,0,0,.28); /* style-ok: a token's own value, set for 1x */
+    --canvas-shadow: 0 0 0 1px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.05); /* style-ok: a token's own value, set for 1x */
+    --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.25); /* style-ok: a token's own value, set for 1x */
+    --ns-card-rim: 0 0 0 1px rgba(0,0,0,.075), 0 8px 24px -10px rgba(0,0,0,.07), inset 0 1px 0 rgba(255,255,255,.8); /* style-ok: a token's own value, set for 1x */
+  }
+  :root.dark:where([data-platform="linux"]) {
+    --card-lift: 0 0 0 1px rgba(0,0,0,.34), 0 2px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04); /* style-ok: a token's own value, set for 1x */
+    --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.035); /* style-ok: a token's own value, set for 1x */
+  }
+  :root[data-platform="linux"] .btn.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 1px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.12); } /* style-ok: the shared rule's own shadow, set for 1x */
+  :root[data-platform="linux"] .btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 0 1px rgba(0,0,0,.09), 0 2px 6px rgba(0,0,0,.14); } /* style-ok: the shared rule's own shadow, set for 1x */
+  :root[data-platform="linux"] .mini-switch .thumb { box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.22); } /* style-ok: the shared rule's own shadow, set for 1x */
+  :root[data-platform="linux"] :is(.wg, .wg-themed) {
+    --wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 1px color-mix(in srgb, var(--hair) 66%, transparent));
+  }
+}
+
+/* ---------------------------------------------------------------- the browser's own controls
+   WebKitGTK draws these its own way: a backspace key for "clear", a glossy meter, light grey date digits, and no button on a date field
+   (the calendar opens on a click anywhere in it). -webkit-nbsp-mode is known to WebKit alone, so Chromium and Firefox on Linux, which
+   do draw a picker button, are left as they are. */
+:root[data-platform="linux"] input[type="search"]::-webkit-search-cancel-button {
+  /* The clear button every other platform has: a filled disc with a cross. */
+  width: 14px; height: 14px; margin-inline-start: var(--sp-1); opacity: 1; background-color: var(--muted); /* style-ok: a drawn control glyph, not text */
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath fill-rule='evenodd' d='M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0ZM4.9 4 7 6.1 9.1 4l.9.9L7.9 7l2.1 2.1-.9.9L7 7.9 4.9 10 4 9.1 6.1 7 4 4.9Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath fill-rule='evenodd' d='M7 0a7 7 0 1 0 0 14A7 7 0 0 0 7 0ZM4.9 4 7 6.1 9.1 4l.9.9L7.9 7l2.1 2.1-.9.9L7 7.9 4.9 10 4 9.1 6.1 7 4 4.9Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: 14px 14px; mask-size: 14px 14px; /* style-ok: a drawn control glyph, not text */
+}
+:root[data-platform="linux"] input[type="search"]::-webkit-search-cancel-button:hover { background-color: var(--ink); }
+@supports (-webkit-nbsp-mode: space) {
+  /* The calendar mark, so a date field looks like one. A background cannot take a token's colour, so it is a mid grey per scheme. */
+  :root[data-platform="linux"] :is(.inp[type="date"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]) {
+    --picker-w: 16px; background-repeat: no-repeat; background-position: right var(--sp-25) center; background-size: 16px 16px; /* style-ok: a drawn control glyph, not text */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23666874' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2'/%3E%3Cpath d='M2 6.5h12M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E"); /* style-ok: an image cannot take a token's colour */
+  }
+  :root.dark[data-platform="linux"] :is(.inp[type="date"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a1a1aa' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2'/%3E%3Cpath d='M2 6.5h12M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E"); /* style-ok: an image cannot take a token's colour */
+  }
+  /* There is no time picker to open, so a time field keeps no room for a button. */
+  :root[data-platform="linux"] .inp[type="time"] { --picker-w: 0px; --picker-room: var(--sp-25); }
+  /* The part being typed takes Mini's accent, not the desktop theme's selection colour (orange on Ubuntu). */
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-year-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-month-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-day-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-hour-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-minute-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-second-field:focus,
+  :root[data-platform="linux"] .inp::-webkit-datetime-edit-meridiem-field:focus {
+    background: var(--accent-fill); color: var(--on-accent); -webkit-text-fill-color: currentColor; border-radius: var(--r-xs); outline: none;
+  }
+  /* An empty field's digits: the placeholder ink, which reads at 4.5:1. */
+  :root[data-platform="linux"] .inp[data-empty]::-webkit-datetime-edit { -webkit-text-fill-color: var(--muted); }
+}
+:root[data-platform="linux"] meter { -webkit-appearance: none; appearance: none; height: 6px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); } /* style-ok: a drawn control track, not text */
+:root[data-platform="linux"] meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: var(--r-pill); background: var(--fill2); } /* style-ok: a drawn control track, not text */
+:root[data-platform="linux"] meter::-webkit-meter-optimum-value { border-radius: var(--r-pill); background: var(--accent); }
+:root[data-platform="linux"] meter::-webkit-meter-suboptimum-value { border-radius: var(--r-pill); background: var(--warn); }
+:root[data-platform="linux"] meter::-webkit-meter-even-less-good-value { border-radius: var(--r-pill); background: var(--danger); }
+
+/* ---------------------------------------------------------------- scrollbars
+   GTK has two kinds. Overlay bars (GNOME's default) float over the content and fade: the thin themed bar suits them. Where the desktop
+   turns overlays off (KDE's default, and GNOME's "Always show scrollbars") WebKitGTK gives every scrolling box a 20 px strip with a line
+   down its side, which reads as a second border beside the box's own. platform.ts measures which kind is in use and marks the page
+   data-scrollbars="classic"; there the bar is drawn here instead, 10 px wide with no track.
+   No weight on the general rules, so a box that hides its bar (tab strips, chip rows) stays without one. */
+:where(:root[data-platform="linux"]) * { scrollbar-width: thin; }
+:root[data-platform="linux"][data-scrollbars="classic"] { scrollbar-width: auto; scrollbar-color: auto; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"]) * { scrollbar-width: auto; }
+:root[data-platform="linux"][data-scrollbars="classic"] textarea.inp { scrollbar-width: auto; scrollbar-color: auto; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-track, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-track,
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-corner, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-corner { background: transparent; }
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-thumb, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-thumb {
+  min-height: 32px; min-width: 32px; border: 2px solid transparent; border-radius: var(--r-pill); background-color: var(--hair3); background-clip: padding-box;
+}
+:where(:root[data-platform="linux"][data-scrollbars="classic"])::-webkit-scrollbar-thumb:hover, :where(:root[data-platform="linux"][data-scrollbars="classic"]) *::-webkit-scrollbar-thumb:hover { background-color: var(--faint); }
+:root[data-platform="linux"][data-scrollbars="classic"] textarea.inp::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: var(--r-pill); background-color: var(--hair3); background-clip: padding-box; }

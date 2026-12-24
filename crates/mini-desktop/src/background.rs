@@ -286,8 +286,12 @@ pub fn platform_report(tray: &Result<(), String>, login: Option<(&str, &LoginSta
     json!({ "os": std::env::consts::OS, "tray": tray, "login": login, "dock": os.is_mac() })
 }
 
-/// The sentence shown when a Linux desktop has no tray host (GNOME without the AppIndicator extension, a bare window manager).
-pub const NO_TRAY_HOST: &str = "This desktop does not show tray icons, so Mini cannot keep running without a window here. On GNOME, install the AppIndicator and KStatusNotifierItem extension; other desktops need a system tray.";
+/// The sentence shown when a Linux desktop has no tray host (GNOME without the AppIndicator extension, a bare window
+/// manager): what is missing, and what to do about it on this desktop.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn no_tray_host(desktop: mini_host::linux_desktop::Desktop) -> String {
+    format!("This desktop does not show tray icons, so Mini cannot keep running without a window here. {}", desktop.tray_advice())
+}
 
 #[cfg(test)]
 mod tests {
@@ -539,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_platform_report_says_why_there_is_no_tray() {
-        let r = platform_report(&Err(NO_TRAY_HOST.to_string()), Some(("autostart file", &LoginStatus::Off)));
+        let r = platform_report(&Err(no_tray_host(mini_host::linux_desktop::Desktop::Gnome)), Some(("autostart file", &LoginStatus::Off)));
         assert_eq!(r["tray"]["available"], false);
         assert!(r["tray"]["reason"].as_str().unwrap().contains("tray"));
         assert_eq!(r["login"]["status"], "off");

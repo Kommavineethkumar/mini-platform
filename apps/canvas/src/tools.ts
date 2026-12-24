@@ -31,14 +31,20 @@ export type Mode =
   | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip; square?: boolean; at?: Pt }
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
-  /** `written` is the part of the offset already sent as a durable write; the rest travels as live presence. */
-  | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number }
+  /**
+   * `written` is the part of the offset already sent as a durable write; the rest travels as live presence. `copy` (Alt
+   * held): the shapes stay where they were and a copy is in hand; nothing is written until it is let go (leaveCopy.ts).
+   * `straight` (Shift held) keeps the way they go flat or upright. `off` is a selected shape pressed with Shift: let go
+   * without moving, it leaves the selection.
+   */
+  | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number; copy?: boolean; straight?: boolean; off?: ShapeId }
   /**
    * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
    * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
-   * match `start`'s. `at` is where the pointer is.
+   * match `start`'s. `middle` (Alt held) resizes both ways from the shape's middle, which stays where it is. `at` is where the
+   * pointer is.
    */
-  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; at?: Pt }
+  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; middle?: boolean; at?: Pt }
   /**
    * Turning one shape about its `centre` by a corner (Turn, Labs, turn.ts). `start`, `rot` and `written` are its angle on
    * the canvas: before, now, and as last written. `step` (Shift held) turns it in 15 degree steps; `settled` says the angle
@@ -60,7 +66,8 @@ export type Input =
   /** `finger`: the press is a touch, where one finger on the empty board pulls it along instead of drawing a marquee. */
   | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean; turn?: boolean }
   /** `shift` is whether Shift is held, when the move says; a press or let go of Shift alone comes as a move where the pointer is. */
-  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; side?: Side | null; shift?: boolean }
+  /** `alt` is the same for Alt. */
+  | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; side?: Side | null; shift?: boolean; alt?: boolean }
   | { type: "up"; release?: { at: Pt; over: ShapeId | null; side?: Side | null } }
   | { type: "cancel" }
   | { type: "edit"; id: ShapeId }
@@ -74,6 +81,8 @@ export type Effect =
   | { type: "connect"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; tip: Tip }
   /** Move the shapes this much further than what was written before. `final` closes the gesture (drop into frames, one undo step). */
   | { type: "move"; ids: ShapeId[]; dx: number; dy: number; final: boolean }
+  /** Put a copy of the shapes this far from them, and leave them where they are; no distance puts none, and only ends the gesture. */
+  | { type: "copy"; ids: ShapeId[]; dx: number; dy: number }
   | { type: "resize"; id: ShapeId; rect: Rect; final: boolean }
   /** Turn the shape to `rot`, its angle on the canvas. `final` closes the gesture (one undo step). */
   | { type: "turn"; id: ShapeId; rot: number; final: boolean }
@@ -91,7 +100,8 @@ export interface Ctx {
   within(r: Rect): ShapeId[];
   /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
   snap?: {
-    move(ids: readonly ShapeId[], dx: number, dy: number): { dx: number; dy: number };
+    /** `copy`: a copy is in hand, and the shapes themselves stay as something to line it up with. `along`: only that way may give. */
+    move(ids: readonly ShapeId[], dx: number, dy: number, copy?: boolean, along?: "x" | "y"): { dx: number; dy: number };
     resize(id: ShapeId, handle: Handle, dx: number, dy: number): { dx: number; dy: number };
   };
 }
@@ -166,6 +176,15 @@ export function resizeTurned(r: Rect, rot: number, h: Handle, dx: number, dy: nu
   return { x: r.x + r.w / 2 + c * ox - n * oy - across.len / 2, y: r.y + r.h / 2 + n * ox + c * oy - down.len / 2, w: across.len, h: down.len };
 }
 
+/** `resizeTurned` with the middle of the box held: the side or corner across from the handle goes as far the other way. */
+export function resizeMiddle(r: Rect, rot: number, h: Handle, dx: number, dy: number): Rect {
+  const c = Math.cos(rot), n = Math.sin(rot), ox = c * dx + n * dy, oy = c * dy - n * dx;
+  const side = (size: number, by: number, near: boolean, far: boolean) => (near || far ? Math.max(1, Math.round(Math.abs(size + (near ? -2 : 2) * by))) : size);
+  return around(r, side(r.w, ox, h.includes("w"), h.includes("e")), side(r.h, oy, h.includes("n"), h.includes("s")));
+}
+/** A `w` by `h` box about the middle of `r`. */
+const around = (r: Rect, w: number, h: number): Rect => ({ x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h });
+
 /** One side of a kept-proportion box: where it starts, given the side the handle does not hold. */
 function keptSide(start: number, size: number, was: { from: number; len: number }, len: number, near: boolean, far: boolean): number {
   // A side the handle does not pull on grows about its middle.
@@ -179,14 +198,16 @@ function keptSide(start: number, size: number, was: { from: number; len: number 
 /**
  * `rect`, a box dragged out of `start` by `h` (as `resizeTurned` gives it, turned by `rot` about its centre), made to
  * keep `start`'s proportions: a corner follows whichever way the pointer went further, a side takes the other side
- * along about its middle. The side or corner across from the handle stays where it is on the canvas.
+ * along about its middle. The side or corner across from the handle stays where it is on the canvas, or, with `middle`
+ * (`resizeMiddle`), the shape's middle does.
  */
-export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect): Rect {
+export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect, middle = false): Rect {
   if (!(start.w > 0 && start.h > 0)) return rect;
   const ratio = start.w / start.h, sides = h.length === 2;
   let w = rect.w, ht = rect.h;
   if (sides ? rect.w / start.w >= rect.h / start.h : h === "e" || h === "w") ht = w / ratio; else w = ht * ratio;
-  if (rot) { w = Math.max(1, Math.round(w)); ht = Math.max(1, Math.round(ht)); }
+  if (rot || middle) { w = Math.max(1, Math.round(w)); ht = Math.max(1, Math.round(ht)); }
+  if (middle) return around(start, w, ht);
   const c = Math.cos(rot), n = Math.sin(rot), sx = start.x + start.w / 2, sy = start.y + start.h / 2;
   // In the shape's own frame, from its centre as it started.
   const dx = rect.x + rect.w / 2 - sx, dy = rect.y + rect.h / 2 - sy, ox = c * dx + n * dy, oy = c * dy - n * dx;
@@ -241,8 +262,11 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   const had = c.selection.includes(e.hit);
   const ids = e.shift ? (had ? c.selection.filter((x) => x !== e.hit) : [...c.selection, e.hit]) : had ? [...c.selection] : [e.hit];
   const effects: Effect[] = e.shift || !had ? [{ type: "select", ids }] : [];
-  if (c.readOnly || (e.shift && had)) return { mode: idle, effects };
-  return { mode: { kind: "dragging", ids, from: e.at, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: c.now }, effects };
+  if (c.readOnly) return { mode: idle, effects };
+  const drag = { kind: "dragging" as const, from: e.at, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: c.now, ...(e.shift ? { straight: true } : {}) };
+  // Shift on a shape already selected: a click takes it out of the selection, a drag moves them all in a straight line.
+  if (e.shift && had) return none({ ...drag, ids: [...c.selection], off: e.hit });
+  return { mode: { ...drag, ids }, effects };
 }
 
 export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effect[] } {
@@ -316,10 +340,22 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const slop = CLICK_SLOP / c.viewport.zoom;
+        const copy = e.alt ?? !!mode.copy;
         const moved = mode.moved || Math.abs(rawX) > slop || Math.abs(rawY) > slop;
         if (!moved) return none(mode);
-        const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY) ?? { dx: rawX, dy: rawY };
+        const straight = e.shift ?? !!mode.straight;
+        const along = straight ? (Math.abs(rawX) >= Math.abs(rawY) ? "x" as const : "y" as const) : undefined;
+        const goX = along === "y" ? 0 : rawX, goY = along === "x" ? 0 : rawY;
+        const { dx, dy } = c.snap?.move(mode.ids, goX, goY, copy, along) ?? { dx: goX, dy: goY };
         const effects: Effect[] = [];
+        if (copy) {
+          // Alt pressed part way: the shapes go back to where the drag found them, here and for everyone else.
+          if (!mode.copy) {
+            if (mode.written.x || mode.written.y) effects.push({ type: "move", ids: mode.ids, dx: 0 - mode.written.x, dy: 0 - mode.written.y, final: false });
+            effects.push({ type: "live", live: null });
+          }
+          return { mode: { ...mode, dx, dy, moved, copy, written: { x: 0, y: 0 }, writtenAt: c.now, ...(straight || mode.straight ? { straight } : {}) }, effects };
+        }
         let { written, writtenAt } = mode;
         // Each SDK batch can trigger a refetch per peer. Space out large drags, but checkpoint at least
         // once a second while moving because the full selection may not fit in live presence.
@@ -331,12 +367,14 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
           writtenAt = c.now;
         }
         effects.push({ type: "live", live: { drag: { ids: mode.ids, dx: dx - written.x, dy: dy - written.y } } });
-        return { mode: { ...mode, dx, dy, moved, written, writtenAt }, effects };
+        return { mode: { ...mode, dx, dy, moved, written, writtenAt, ...(mode.copy ? { copy } : {}), ...(straight || mode.straight ? { straight } : {}) }, effects };
       }
       if (e.type === "up") {
-        if (!mode.moved) return none(idle);
+        if (!mode.moved) return mode.off ? { mode: idle, effects: [{ type: "select", ids: c.selection.filter((x) => x !== mode.off) }] } : none(idle);
+        if (mode.copy) return { mode: idle, effects: [{ type: "copy", ids: mode.ids, dx: mode.dx, dy: mode.dy }] };
         return { mode: idle, effects: [{ type: "move", ids: mode.ids, dx: mode.dx - mode.written.x, dy: mode.dy - mode.written.y, final: true }, { type: "live", live: null }] };
       }
+      if (e.type === "cancel" && mode.copy) return { mode: idle, effects: [{ type: "copy", ids: mode.ids, dx: 0, dy: 0 }] };
       if (e.type === "cancel") {
         const back: Effect[] = mode.written.x || mode.written.y ? [{ type: "move", ids: mode.ids, dx: 0 - mode.written.x, dy: 0 - mode.written.y, final: true }] : [];
         return { mode: idle, effects: [...back, { type: "live", live: null }] };
@@ -362,8 +400,9 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
-        const free = resizeTurned(mode.start, mode.rot, mode.handle, by.dx, by.dy), keep = e.shift ?? !!mode.keep;
-        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free) : free, next = { ...mode, rect, free, keep, at: e.at };
+        const keep = e.shift ?? !!mode.keep, middle = e.alt ?? !!mode.middle;
+        const free = (middle ? resizeMiddle : resizeTurned)(mode.start, mode.rot, mode.handle, by.dx, by.dy);
+        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free, middle) : free, next = { ...mode, rect, free, keep, middle, at: e.at };
         if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
           return { mode: { ...next, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
         }

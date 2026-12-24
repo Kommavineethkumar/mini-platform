@@ -11,16 +11,18 @@
 // The kit does not import `@mini/types`: the shapes below are structural, and the callers pass the preset (`WIDGET_PRESETS`) in.
 import "./widgets.css";
 import type { ComponentChildren, JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
+import { localKeys } from "./platform";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
 export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
-export interface WgAction { id: string; label: string; input?: unknown }
+export interface WgAction { id: string; label: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
+export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
@@ -29,12 +31,13 @@ export interface WgData {
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WgOpen }; empty?: { text: string; action?: WgAction };
+  actions?: WgAction[]; add?: WgAdd;
 }
 /** `WidgetStyle` of `@mini/types`, structurally. */
 export interface WgStyle { preset?: string; mode?: WgMode; tint?: string; split?: boolean }
 /** `WidgetPreset` of `@mini/types`, structurally: `--wg-*` values for light and dark. */
 export interface WgPreset { id: string; tokens: { light: Record<string, string>; dark: Record<string, string> } }
-/** What a widget may do when it is interactive. Leave a function out and its buttons are drawn as plain text. */
+/** What a widget may do when it is interactive. Leave a function out and its buttons are drawn as plain text. `run` answers `false` when it did not work. */
 export interface WgActions { open?: (t: WgOpen) => void; run?: (a: WgAction) => unknown }
 /** Richer drawings a caller may plug in (the Dashboard's interactive chart and its markdown parser). */
 export interface WgSlots { chart?: (d: WgData) => ComponentChildren; markdown?: (src: string) => ComponentChildren }
@@ -163,8 +166,62 @@ function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
   if (!act?.run) return <span class="wv-act-t">{a.label}</span>;
   return (
     <button type="button" class="wv-act" data-wact={a.id} disabled={busy} onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await act.run!(a); } finally { setBusy(false); } }}>
-      {busy ? "Working…" : a.label}
+      {a.icon && knownIcon(a.icon) && <Icon name={a.icon} size={12} />}{busy ? "Working…" : a.label}
     </button>
+  );
+}
+
+/** The row's own tick box (an item action with the icon `check`), in the place of its icon: one press finishes the thing. */
+function TickBtn({ a, title, act }: { a: WgAction; title: string; act?: WgActions }) {
+  const [busy, setBusy] = useState(false);
+  const run = act?.run;
+  if (!run) return <span class="wv-tick" aria-hidden="true" />;
+  return (
+    <button type="button" class="wv-tick" data-wact={a.id} data-busy={busy ? "" : undefined} disabled={busy} aria-label={`${a.label}: ${title}`} title={a.label}
+      onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await run(a); } finally { setBusy(false); } }}>
+      <Icon name="check" size={10} stroke={2.4} />
+    </button>
+  );
+}
+const isTick = (a?: WgAction): a is WgAction => a?.icon === "check";
+
+/** One line to type into: Enter (or the button that appears with the words) sends it, and the box is empty and ready for the next. */
+function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  const run = act?.run;
+  // "Add a task" adds; a box that asks or describes something sends it.
+  const adds = /^add\b/i.test(add.label);
+  if (!run) return null;
+  const send = async () => {
+    const words = text.trim();
+    if (!words || busy) return;
+    setBusy(true);
+    try { if ((await run({ id: add.id, label: add.label, input: { ...add.input, [add.field]: words }, done: add.done })) !== false) setText(""); }
+    finally { setBusy(false); box.current?.focus(); }
+  };
+  return (
+    <form class="wv-add" onSubmit={(e) => { e.preventDefault(); void send(); }} onPointerDown={(e) => e.stopPropagation()}>
+      <Icon name="plus" size={13} />
+      <input ref={box} type="text" value={text} maxLength={500} placeholder={add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
+        onInput={(e) => setText((e.target as HTMLInputElement).value)}
+        onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); if (e.key === "Escape" && text) { e.preventDefault(); setText(""); } }} />
+      {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
+    </form>
+  );
+}
+
+/** The widget's own buttons and its box, under whatever it shows. A preview draws the buttons as words, so a gallery card says what it can do. */
+function Acts({ d, act, small }: { d: WgData; act?: WgActions; small?: boolean }) {
+  const list = (d.actions ?? []).slice(0, small ? 1 : 3);
+  const add = !small && act?.run ? d.add : undefined;
+  if (!list.length && !add) return null;
+  return (
+    <div class="wv-acts">
+      {list.length > 0 && <div class="wv-acts-row">{list.map((a) => <ActionBtn key={`${a.id}-${a.label}`} a={a} act={act} />)}</div>}
+      {add && <AddBox add={add} act={act} />}
+    </div>
   );
 }
 
@@ -203,12 +260,12 @@ function Bullet({ it }: { it: WgItem }) {
 function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; now: number; timeline?: boolean; isNow?: boolean }) {
   const body = (
     <>
-      {timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span>) : <Bullet it={it} />}
+      {isTick(it.action) ? null : timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span>) : <Bullet it={it} />}
       <span class="wv-t">
         <span class="wv-title">{it.title}</span>
         {timeline && typeof it.time === "number"
           ? <span class={`wv-when num${isNow ? " wv-accent" : ""}`}><Icon name="clock" size={11} />{wgWhen(it.time, now)}{it.subtitle ? ` · ${it.subtitle}` : ""}</span>
-          : it.subtitle && <span class="wv-sub">{it.subtitle}</span>}
+          : it.subtitle && <span class="wv-sub">{localKeys(it.subtitle)}</span>}
       </span>
       {it.badge && <span class="wv-badge num" title={it.badge} data-tint={it.tint} style={it.tint ? { color: tintVar(it.tint) } : undefined}>{it.badge}</span>}
       {!timeline && typeof it.time === "number" && <span class="wv-time num">{wgAgo(it.time, now)}</span>}
@@ -226,6 +283,8 @@ function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: numbe
   const all = d.items ?? [];
   const items = all.slice(0, max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
+  // `value` is the whole count when an app sends only the first rows of a long list.
+  const more = Math.max(all.length, typeof d.value === "number" ? d.value : 0) - items.length;
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
@@ -233,11 +292,12 @@ function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: numbe
     <Tag class={timeline ? "wv-list wv-agenda" : "wv-list"} role="list">
       {items.map((it, i) => (
         <li class="wv-li" key={it.id ?? `${i}-${it.title}`} data-now={i === hot ? "1" : undefined}>
+          {isTick(it.action) && <TickBtn a={it.action} title={it.title} act={act} />}
           <Row it={it} act={act} now={now} timeline={timeline} isNow={i === hot} />
-          {it.action && <ActionBtn a={it.action} act={act} />}
+          {it.action && !isTick(it.action) && <ActionBtn a={it.action} act={act} />}
         </li>
       ))}
-      {all.length > items.length && <li class="wv-li wv-more-li"><More n={all.length - items.length} /></li>}
+      {more > 0 && <li class="wv-li wv-more-li"><More n={more} /></li>}
     </Tag>
   );
 }
@@ -259,7 +319,8 @@ function Delta({ delta }: { delta: { value: number; good?: boolean } }) {
   return <span class={`wv-delta num${delta.good === false ? " bad" : delta.good ? " good" : ""}`}><Icon name={delta.value >= 0 ? "up" : "down"} size={10} stroke={2} />{wgNumber(Math.abs(delta.value))}</span>;
 }
 
-function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: boolean }) {
+/** `under` is the line under the chart: the series' name unless something else (or nothing) is given. */
+function ChartView({ d, slots, tall, under = d.series?.[0]?.name }: { d: WgData; slots?: WgSlots; tall?: boolean; under?: string }) {
   if (slots?.chart) return <>{slots.chart(d)}</>;
   const s = d.series?.[0];
   const kind = d.chart ?? "line";
@@ -274,7 +335,7 @@ function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: bool
         <svg viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label={label}>
           {pts.map((p, i) => { const h = Math.max(1, (Math.max(0, p[1]) / hi) * 26); return <rect x={i * w + w * 0.18} y={28 - h} width={w * 0.64} height={h} rx="1" class="wv-bar-r" />; })}
         </svg>
-        {s?.name && <div class="wv-cap">{s.name}</div>}
+        {under && <div class="wv-cap">{under}</div>}
       </div>
     );
   }
@@ -285,7 +346,7 @@ function ChartView({ d, slots, tall }: { d: WgData; slots?: WgSlots; tall?: bool
         {kind === "area" && <path d={`${path} L100 28 L0 28 Z`} class="wv-area" />}
         <path d={path} fill="none" class="wv-line" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
-      {s?.name && <div class="wv-cap">{s.name}</div>}
+      {under && <div class="wv-cap">{under}</div>}
     </div>
   );
 }
@@ -384,6 +445,7 @@ export function WidgetBody(p: WidgetBodyProps) {
   return (
     <div class={`wv wv-${d.kind}`} data-kind={d.kind}>
       <div class="wv-main">{body}</div>
+      <Acts d={d} act={p.act} />
       <Footer d={d} act={p.act} />
     </div>
   );
@@ -412,13 +474,15 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     }
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
+      // With a button under it there is no room for the words under the ring, so they stand beside it.
+      if (d.actions?.length) { body = <div class="wv-progress"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={52} stroke={6} />{pr.label && <div class="wv-ptext"><span class="wv-cap">{pr.label}</span></div>}</div>; break; }
       body = <div class="wv-small center"><Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={64} stroke={7} />{pr.label && <span class="wv-cap">{pr.label}</span>}</div>;
       break;
     }
     case "chart": {
       const pts = d.series?.[0]?.points ?? [];
       const last = pts[pts.length - 1];
-      body = <div class="wv-small">{last && <div class="wv-mrow"><span class="wv-value num">{wgNumber(last[1])}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</div>}<ChartView d={d} slots={undefined} /></div>;
+      body = <div class="wv-small">{last && <div class="wv-mrow"><span class="wv-value num">{wgNumber(d.value ?? last[1])}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</div>}<ChartView d={d} slots={undefined} /></div>;
       void slots;
       break;
     }
@@ -430,7 +494,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={act} />;
   }
-  return <div class={`wv wv-${d.kind} wv-s`} data-kind={d.kind}><div class="wv-main">{body}</div></div>;
+  return <div class={`wv wv-${d.kind} wv-s`} data-kind={d.kind}><div class="wv-main">{body}</div><Acts d={d} act={act} small /></div>;
 }
 
 /** The glass pane of a split card: the headline (a count, a value, a ring), a label and the date. */
@@ -458,9 +522,10 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "chart": {
       const pts = d.series?.[0]?.points ?? [];
       const last = pts[pts.length - 1], first = pts[0];
-      head = <><span class="wv-value num">{last ? wgNumber(last[1]) : "–"}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>;
+      // The figure is the newest point, unless the app says what it is (a week's total): then "since Monday" would not be about it.
+      head = <><span class="wv-value num">{last ? wgNumber(d.value ?? last[1]) : "–"}</span>{d.unit && <span class="wv-unit">{d.unit}</span>}</>;
       label = d.series?.[0]?.name || d.caption;
-      if (last && first && first !== last) meta = <span class="wv-meta"><Delta delta={{ value: Math.round((last[1] - first[1]) * 100) / 100 }} /><span>since {String(first[0])}</span></span>;
+      if (d.value === undefined && last && first && first !== last) meta = <span class="wv-meta"><Delta delta={{ value: Math.round((last[1] - first[1]) * 100) / 100 }} /><span>since {String(first[0])}</span></span>;
       break;
     }
     case "table": {
@@ -473,7 +538,8 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
       head = <Ring value={pr.value} max={pr.max} label={pr.label ?? d.title ?? "Progress"} size={big ? 96 : 62} stroke={big ? 9 : 7} />;
-      label = pr.label;
+      // The other pane has the words, where there is room for them. When it lists what is left, the count is said here.
+      label = d.items?.length ? `${wgNumber(pr.value)} of ${wgNumber(pr.max)}` : undefined;
       break;
     }
     case "markdown": {
@@ -498,23 +564,26 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
 export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   const d = p.data;
   const now = p.now ?? Date.now();
-  // A medium card is one row tall: two rows when they have a second line, three when they do not.
+  // A medium card is one row tall: two rows when they have a second line, three when they do not. Buttons and a box share it with them.
   const twoLine = (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number"));
-  const max = p.rows ?? (p.size === "m" ? (twoLine || d.footer ? 2 : 3) : 6);
+  const max = p.rows ?? (p.size === "m" ? (d.add || d.actions?.length ? (d.footer || (d.add && d.actions?.length) ? 1 : 2) : twoLine || d.footer ? 2 : 3) : 6);
   let body: ComponentChildren;
   switch (d.kind) {
     case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
-    case "chart": body = <ChartView d={d} slots={p.slots} tall />; break;
+    // The glass pane says the series' name, so under the chart there is only a caption that says something else.
+    case "chart": body = <ChartView d={d} slots={p.slots} tall under={d.series?.[0]?.name && d.caption !== d.series[0].name ? d.caption : ""} />; break;
     case "table": body = <TableView d={d} max={max} />; break;
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={max + 1} skip={1} />; break;
     case "progress": {
       const pr = d.progress ?? { value: 0, max: 100 };
+      if (d.items?.length) { body = <ListView d={d} act={p.act} max={max} now={now} />; break; }
       const left = Math.max(0, pr.max - pr.value);
       body = (
         <div class="wv-pdetail">
           <span class="wv-pbig"><span class="num">{wgNumber(pr.value)}</span><span class="wv-of"> of {wgNumber(pr.max)}</span></span>
           {pr.label && <span class="wv-sub">{pr.label}</span>}
-          <span class="wv-when num wv-accent">{wgNumber(left)} left</span>
+          {/* A label that already says what is left ("12 min left") is not said twice. */}
+          {!/\bleft\b/i.test(pr.label ?? "") && <span class="wv-when num wv-accent">{wgNumber(left)} left</span>}
         </div>
       );
       break;
@@ -524,6 +593,7 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   return (
     <div class={`wv wv-${d.kind} wv-detail`} data-kind={d.kind}>
       <div class="wv-main">{body}</div>
+      {SPLIT_KINDS.has(d.kind) && <Acts d={d} act={p.act} />}
       <Footer d={d} act={p.act} />
     </div>
   );
@@ -546,7 +616,7 @@ export function RedactedBody({ lines, note, rows = 3 }: { lines: { text?: string
 
 /** A widget at the `glance` level: one short line (and an icon), never an item. */
 export function GlanceBody({ text, icon, tint }: { text: string; icon?: string; tint?: string }) {
-  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{text}</span></div>;
+  return <div class="wv wv-glance" data-tint={tint}>{knownIcon(icon) && <Icon name={icon!} size={16} />}<span>{localKeys(text)}</span></div>;
 }
 
 /** A widget hidden for the audience (locked, presenting). */

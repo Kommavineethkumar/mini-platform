@@ -214,8 +214,9 @@ describe("typing a number in the part's panel", () => {
   it("leaving the field keeps the saved value and saves nothing", async () => {
     labPointLive.value = true;
     const panel = await openScreen();
+    field(panel).focus();
     type(field(panel), "24");
-    await act(async () => { field(panel).dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { field(panel).blur(); });
     await flush();
     expect(field(panel).value).toBe("13");
     expect(saveMock).not.toHaveBeenCalled();

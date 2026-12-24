@@ -61,8 +61,8 @@ const sharedFonts: Plugin = {
 
 /** Where a Mini host serves the kit's base stylesheets, as one file shared by the shell and every app. */
 const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
-/** The four stylesheets `@mini/kit` loads for every page, by resolved path. Not `widgets.css`. */
-const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+/** The five stylesheets `@mini/kit` loads for every page, by resolved path. Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
 const FONT_PRELOAD_RE = /([ \t]*)<link\b[^>]*\brel=["']?preload\b[^>]*\/shared\/v1\/fonts\/[^>]*>[ \t]*\r?\n?/i;
 const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
 
@@ -196,8 +196,8 @@ if (import.meta.vitest) {
   });
 
   describe("shared kit stylesheet", () => {
-    it("leaves out the kit's four base stylesheets, and nothing else", () => {
-      for (const name of ["tokens", "tactile", "keyboard", "flow"]) {
+    it("leaves out the kit's five base stylesheets, and nothing else", () => {
+      for (const name of ["tokens", "tactile", "keyboard", "flow", "linux"]) {
         expect(isKitBaseCss(`/repo/ui/kit/src/${name}.css`)).toBe(true);
         expect(isKitBaseCss(`C:\\repo\\ui\\kit\\src\\${name}.css`)).toBe(true);
         expect(isKitBaseCss(`/repo/node_modules/@mini/kit/src/${name}.css`)).toBe(true);

@@ -168,7 +168,8 @@ export const HELPER_SIGNATURES = [
 ].join("\n");
 
 const HEADER = (action: string) => `  <header class="toolbar"><h1 class="grow">Title</h1><button class="button primary" id="add">${action}</button></header>`;
-const EMPTY = '<div class="empty" id="empty" hidden><h2>Nothing here yet</h2><p>One line on what to add.</p></div>';
+const ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
+const EMPTY = `<div class="empty" id="empty" hidden>${ART}<h2>Nothing here yet</h2><p>One line on what to add.</p></div>`;
 const MORE = '<button class="button quiet" id="more" aria-haspopup="menu">More</button>';
 
 const FRAMES: Readonly<Record<Layout, string>> = {

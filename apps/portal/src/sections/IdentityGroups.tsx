@@ -10,7 +10,7 @@ import { useSession } from "../session";
 import { mappingErrors, parseSnapshot, planSummary, type IdpChange, type IdpMapping, type IdpPlan } from "../governance";
 import { WS_ROLES } from "../perms";
 import { bare } from "../util";
-import { Rows } from "../moves";
+import { Reveal, Rows } from "../moves";
 
 type MappingRow = { id: number; mapping: IdpMapping };
 const BLANK: IdpMapping = { group: "", workspaceId: "", role: "member" };
@@ -278,6 +278,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
         {() => saved === null ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal does not offer group onboarding yet; ask your operator to update it.</div> : (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
             <div class="hint">People in a mapped group get that role in the workspace the next time the provider sends its groups. Someone not yet signed in is granted at first sign-in.</div>
+            <Reveal shows={rows.length ? "rows" : "none"}>
             {rows.length === 0 && <EmptyState icon="users" title="No groups mapped" sub="Add a row to start." />}
             {rows.length > 0 && <Rows as="div" class="portal-view" keys={rows.map((r) => String(r.id))}>
             {rows.map(({ id, mapping: r }) => (
@@ -289,6 +290,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
               </div>
             ))}
             </Rows>}
+            </Reveal>
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                 <Button size="sm" onClick={() => { resetReview(); const row = newRow({ ...BLANK }); setRows(current => [...current, row]); }}>Add mapping</Button>
@@ -303,7 +305,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
                   <Button size="sm" disabled={busy} onClick={preview}>Preview</Button>
                   <Button size="sm" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>
                 </div>
-                {plan && (
+                <Reveal shows={plan ? "plan" : ""}>{plan && (
                   <Note>
                     <strong>{planSummary(plan)}.</strong>
                     {!binding && <p role="status">This Portal supports previews only here. Update Portal to apply a reviewed snapshot.</p>}
@@ -316,7 +318,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
                     {plan.pendingSignIn.length > 0 && <div>{plan.pendingSignIn.length} not signed in yet; access follows their first sign-in.</div>}
                     {plan.protectedNotes.map((n) => <div key={n.userId}>{n.email}: {n.reason}</div>)}
                   </Note>
-                )}
+                )}</Reveal>
               </>
             )}
           </div>

@@ -50,6 +50,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const apps = new Map(); // id -> {manifest, dir, token}
   const tokens = new Map(); // token -> appId
   const kv = new Map(); // appId -> Map
+  const settings = new Map(); // appId -> what the person saved
   const sockets = new Set();
   const uiWaiters = new Map();
   const ptys = new Map();
@@ -159,7 +160,16 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     return { swapped: true };
   }
 
+  /** The keys a storage.kv write changed, for `storage.changed` (the real host sends one for each successful write). */
+  const changedKeys = (op, a, r) => (r?.swapped === false ? [] : op === "compareExchangeMany" ? [...Object.keys(a.entries ?? {}), ...(a.deleteKeys ?? [])] : ["set", "delete", "compareExchange"].includes(op) ? [a.key] : []);
+
   async function cap(app, capability, op, a) {
+    const result = await runCap(app, capability, op, a);
+    if (capability === "storage.kv") for (const key of changedKeys(op, a, result)) broadcast({ type: "storage.changed", appId: app.manifest.id, workspace: DEV_WORKSPACE, key });
+    return result;
+  }
+
+  async function runCap(app, capability, op, a) {
     const decl = app.manifest.capabilities.find((c) => c.id === capability);
     if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
     switch (`${capability}/${op}`) {
@@ -286,7 +296,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
       if (!mod) workerCache.set(file, (mod = await import(pathToFileURL(file).href)));
-      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: {}, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
+      const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: (c, o, a) => cap(app, c, o, a ?? {}), invoke: async () => { throw new Error("not supported in dev host"); }, widgets: { update: async () => ({ accepted: false, reason: "hidden" }) }, log: (...a) => console.log(`[${appId}]`, ...a) };
       return [200, { status: "ok", output: await mod.default[body.action](body.input ?? {}, ctx), invocation }];
     } catch (e) {
       const c = e instanceof CapError ? e : new CapError(500, "worker_error", e?.message ?? String(e));
@@ -297,7 +307,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
 
   /** What `/shared/v1/kit.css` is made of. The same four files, in the same order, as `ui/kit/src/index.ts` imports. */
-  const KIT_BASE_CSS = ["tokens.css", "tactile.css", "keyboard.css", "flow.css"];
+  const KIT_BASE_CSS = ["tokens.css", "tactile.css", "keyboard.css", "flow.css", "linux.css"];
   /** The kit's own font URLs, pointed at the shared font route (the same rewrite the SDK's build does). */
   const KIT_FONT_URL_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
 
@@ -332,7 +342,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         const ext = file.slice(file.lastIndexOf("."));
         const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).map((h) => `https://${h}`).join(" ");
         const pnum = server.address().port;
-        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
+        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:${pnum}/apps/ http://127.0.0.1:${pnum}/shared/v1/ http://localhost:${pnum}/apps/ http://localhost:${pnum}/shared/v1/; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
         return res.end(readFileSync(file));
       }
       if (p === "/api/v1/dev/shell-token") return json(res, 200, { token: shellToken });
@@ -408,7 +418,7 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       if (p === "/api/v1/actions/ui-result" && req.method === "POST") { const b = await readBody(req); const w = uiWaiters.get(b.invocation); if (w) { uiWaiters.delete(b.invocation); b.error ? w.no(new CapError(500, b.error.code ?? "worker_error", b.error.message)) : w.ok(b.output); } return json(res, 200, {}); }
       if (p === "/api/v1/actions") return json(res, 200, [...apps.values()].flatMap((a) => a.manifest.actions.map((x) => ({ ...x, appId: a.manifest.id, appName: a.manifest.name }))));
       if (p === "/api/v1/views/open" && req.method === "POST") { broadcast({ type: "view.open", ...(await readBody(req)) }); return json(res, 200, {}); }
-      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/))) return json(res, 200, req.method === "PUT" ? await readBody(req) : {});
+      if ((m = p.match(/^\/api\/v1\/apps\/([^/]+)\/settings$/))) { if (req.method === "PUT") settings.set(m[1], { ...settings.get(m[1]), ...(await readBody(req)) }); return json(res, 200, settings.get(m[1]) ?? {}); }
       err(res, 404, "not_found", `${req.method} ${p} is not implemented by the dev host`);
     } catch (e) { err(res, 500, "internal", e?.message ?? String(e)); }
   });

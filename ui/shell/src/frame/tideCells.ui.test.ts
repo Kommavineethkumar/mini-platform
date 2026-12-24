@@ -99,17 +99,17 @@ describe("a request's four cells in its toast, under Tide", () => {
     expect(l1.textContent?.replace(/\s+/g, " ")).toBe("What: Edit 3 lines in Q3 plan →. Where: Notes · Finance notebook");
     expect(l2.textContent?.replace(/\s+/g, " ")).toBe("Cost: Free ·. Undo: ↺ Rewind restores it");
     expect(must(l2.querySelector(".tide-cells-glyph"), "glyph").getAttribute("data-undo")).toBe("undoable");
-    expect(req("a").actions?.map((a) => a.label)).toEqual(["Deny", "Approve"]);
+    expect(req("a").actions?.map((a) => a.label)).toEqual(["Don't allow", "Allow once"]);
   });
 
   it("Approve does nothing in the first moment after the toast appears, then allows once", async () => {
     labTide.value = true;
     pendingRequests.value = [ask("a")];
     draw();
-    press("a", "Approve");
+    press("a", "Allow once");
     expect(decide).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
-    press("a", "Approve");
+    press("a", "Allow once");
     expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 
@@ -118,9 +118,9 @@ describe("a request's four cells in its toast, under Tide", () => {
     labTide.value = true;
     pendingRequests.value = [ask("a")];
     draw();
-    const approve = () => must(req("a").actions?.find((a) => a.label === "Approve"), "Approve");
+    const approve = () => must(req("a").actions?.find((a) => a.label === "Allow once"), "Allow once");
     expect(approve().disabled).toBe(true);
-    expect(must(req("a").actions?.find((a) => a.label === "Deny"), "Deny").disabled).toBeFalsy();
+    expect(must(req("a").actions?.find((a) => a.label === "Don't allow"), "Don't allow").disabled).toBeFalsy();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS - 1); });
     expect(approve().disabled).toBe(true);
     act(() => { vi.advanceTimersByTime(1); }); // no draw() here: the stack draws itself again
@@ -133,7 +133,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     pendingRequests.value = [ask("b"), ask("a")];
     draw();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
-    const approve = () => must(req("a").actions?.find((a) => a.label === "Approve"), "Approve");
+    const approve = () => must(req("a").actions?.find((a) => a.label === "Allow once"), "Allow once");
     expect(approve().disabled).toBe(false);
     pendingRequests.value = [ask("a")];
     draw();
@@ -146,7 +146,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     labTide.value = true;
     pendingRequests.value = [ask("a")];
     draw();
-    press("a", "Deny");
+    press("a", "Don't allow");
     expect(decide).toHaveBeenCalledWith("a", "deny", undefined);
   });
 
@@ -161,11 +161,11 @@ describe("a request's four cells in its toast, under Tide", () => {
     pendingRequests.value = [ask("a")];
     draw();
     expect(guardArmed("a")).toBe(false);
-    press("a", "Approve");
+    press("a", "Allow once");
     expect(decide).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
     draw();
-    press("a", "Approve");
+    press("a", "Allow once");
     expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 
@@ -204,7 +204,7 @@ describe("a request's four cells in its toast, under Tide", () => {
     pendingRequests.value = [ask("a")];
     draw();
     expect(req("a").dismissible).toBe(false);
-    expect(req("a").actions?.map((a) => a.label)).toEqual(["Snooze", "Deny", "Approve"]);
+    expect(req("a").actions?.map((a) => a.label)).toEqual(["Snooze", "Don't allow", "Allow once"]);
     expect(shownCells("a").querySelector(".tide-cells")).not.toBeNull();
   });
 
@@ -212,8 +212,8 @@ describe("a request's four cells in its toast, under Tide", () => {
     pendingRequests.value = [ask("a"), ask("long", card({ where: { text: "Notes · A notebook with a very long name that runs on and on", source: "mini" } }))];
     draw();
     expect(req("a").detail).toBeUndefined();
-    expect(req("long").actions?.map((a) => a.label)).toEqual(["Deny", "Approve"]);
-    press("a", "Approve");
+    expect(req("long").actions?.map((a) => a.label)).toEqual(["Don't allow", "Allow once"]);
+    press("a", "Allow once");
     expect(decide).toHaveBeenCalledWith("a", "allow_once", undefined);
   });
 });

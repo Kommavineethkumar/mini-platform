@@ -41,7 +41,7 @@ export function Background(props: { toast: PageProps["toast"] }) {
   const lockOf = (v: typeof keep): OrgLockInfo | undefined => (v?.locked ? { who: activeOrgName(contexts.value) } : undefined);
 
   return (
-    <SettingsSubsection title="Background" sub="Keep Mini working when its window is closed">
+    <SettingsSubsection title="Background" sub="Keep Mini working when its window is closed.">
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
       {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its background settings" safe="Your background settings were not changed." /> : (
       <SettingGroup id="background">

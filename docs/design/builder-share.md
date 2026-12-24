@@ -1,0 +1,85 @@
+# Builder: giving an app to other people
+
+An app made in Builder was hard to give to anyone. In a team workspace Publish offered only "Add to my Mini". This page says what
+was hard, the one path that replaced it, and what is enforced where. Sharing an app's *records* is `builder-team-data.md`.
+
+## What was hard
+
+Tried on 2026-12-24 in Mini's real window, with a workspace admin and two members:
+
+| Side | What happened |
+| --- | --- |
+| Sender | Publish could share in a project only, not in a workspace |
+| Sender | More › Share with my team opened a developer page about something else, and nothing left the computer |
+| Sender | The way that worked: download a copy, open the Library, open its More menu, type the file's path |
+| Sender | Nothing showed who has the app, or how to stop |
+| Receiver | Nobody was told |
+| Receiver | The app stood last of 28 in the Library, marked with the address of a server |
+| Receiver | Adding it took three windows, one of them a question with one possible answer |
+| Receiver | An app sent as a file could only be added by typing its path |
+
+## The path
+
+**Share** stands beside Publish. One press checks the app, packs it and opens Mini's Share window:
+
+1. **Who gets it:** everyone in the workspace (or the open project), or only people the sender chooses.
+2. **What they get:** the app only, or the app and its records. These are different things, so the window always says which.
+   "And its records" shares the app, then opens it on its own question (`builder-team-data.md`); the person still presses Share there.
+3. **Share.** A member may share their own app in their own workspace. Where the organisation wants an admin asked first, or an
+   admin said no to the app before, it says **Ask to share** or waits for that yes.
+
+The people it is for find it in the inbox, "Asha shared an app with you", and on top of the Library under **Shared with you**. From
+the inbox one press adds it, for that person only, and the end offers Open. An app that asks for a permission shows its review first.
+
+| Later | What happens |
+| --- | --- |
+| A newer version | Share says "They have an earlier version" and offers **Send this version**. People who added the app see the update sign on it and press it. Nobody gets a second inbox row for a version. When it would hide something they have put in, Share says so first (`builder-updates.md`) |
+| Other people | The same window changes who has it. Someone left out keeps the copy they added and gets no more versions |
+| Stopping | **Stop sharing** says what it does before it does it: nobody new can add it, no more versions, copies stay |
+| An admin is asked | They get "Ravi asks to share an app", see who would get it and what it can use, and say yes, or no with a reason. The sender hears the answer in the inbox |
+| Someone outside | **Someone outside?** saves the app as a file. It holds the app and never records. The other person chooses the file in Library › More › Install from file |
+
+## How it works
+
+| Part | Where |
+| --- | --- |
+| The Share button, and what a version means | `apps/builder/src/ui/ShareButton.tsx`, `src/core/sending.ts` |
+| The Share window and what it reads | `ui/shell/src/pages/library/ShareApp.tsx`, `shareModel.ts` |
+| The admin's answer | `ui/shell/src/frame/AppReview.tsx` |
+| Who a listing is for, stopping, the inbox rows | `crates/mini-portal/src/service/app_sharing.rs` |
+
+- Builder hands Mini the package and nothing else (`mini.builder.share`). Mini draws the window, so an app or Builder cannot choose
+  who gets something, and nothing leaves the computer before the press in it.
+- A shared app is a listing, as before, with one more thing: `people`. Without it, a listing is for everyone in its scope.
+- The listing approved last in a scope says who the app is for, older versions included. Taking someone out holds for all of them.
+- A version always means the same app. Unchanged, the app goes out again under the version it had, so the sender's own copy and the
+  shared one are one version. Any change, a new name or going back to an older version gets the next number.
+- One inbox row per app and person. A Mini that does not know these rows does not get them (`?apps=1`).
+
+## What is enforced, and where
+
+- **The Portal** checks that the sender may publish there, that everyone chosen can see the scope, and who may let an app in. It
+  keeps an app for chosen people out of everyone else's catalogue, search, download and events.
+- Choosing people only ever makes an audience smaller. It gives nobody a right they did not have.
+- An older Portal would not read the names and would share with everyone. Mini asks the Portal first (`features` in its health
+  answer) and does not offer the choice where it cannot be kept.
+- Admins of the workspace see every listing, also one that is not for them, because they answer for what runs there.
+- An app that was added runs on that person's computer. Stopping does not remove it.
+
+## Limits
+
+- Chosen people are at most 50, and in the same workspace or project. For anyone else there is the file.
+- Records are shared with the whole workspace, never with chosen people only. The window says so where it matters.
+- A file cannot be taken back and has no updates.
+- An owner or admin decides whether an admin is asked first: **Members share their own apps**, in Settings › Accounts and
+  organisations, and in the Portal app under Policies › Publishing. Both are the one key `memberShare`. Turning it off takes
+  back nothing that is shared; turning it on does not let in what is already waiting for an answer.
+
+## Other ways, and what a switch would take
+
+| Way | For | Against | To switch later |
+| --- | --- | --- | --- |
+| **Listings with people; a member shares alone in their workspace** (this, D154) | No waiting, as D26 and D31 say | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | |
+| An admin lets every member's app in | Someone looks first | A member waits for an admin | One switch in Settings: Members share their own apps |
+| A link anyone can open | Simplest for people outside | Code from a stranger, one press away; needs signing and a public Portal first | Large |
+| Updates by themselves | Nobody runs an old version | An app could change under someone's hands | Moderate; the update rules exist (`updates`) |

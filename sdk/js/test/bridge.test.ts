@@ -274,6 +274,17 @@ describe("mini.ready and the shell messages", () => {
     expect(s.fromApp.filter((m) => m.type === "closeView")).toEqual([expect.objectContaining({ mini: 1, type: "closeView" })]);
   });
 
+  it("ui.openView passes on how the pane should arrive, and says nothing of it otherwise", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    mini.ui.openView({ app: "dev.mini.canvas", view: "main", slot: "pane", arrive: "glow" });
+    mini.ui.openView({ app: "dev.mini.canvas", view: "main", slot: "pane" });
+    await tick();
+    const opens = s.fromApp.filter((m) => m.type === "openView");
+    expect(opens[0]).toMatchObject({ app: "dev.mini.canvas", view: "main", arrive: "glow" });
+    expect(opens[1]).not.toHaveProperty("arrive");
+  });
+
   it("ui.rect() and ui.contextMenu() round-trip", async () => {
     const { mini, s } = await ready();
     await mini.ready();

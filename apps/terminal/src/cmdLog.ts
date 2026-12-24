@@ -77,6 +77,9 @@ export class CommandLog {
   /** A prompt or command mark has arrived, so the shell does report. */
   heard = false;
 
+  /** `limit`: how many of the newest commands are kept. */
+  constructor(private readonly limit = LOG_LIMIT) {}
+
   get entries(): readonly CmdEntry[] { return this.list; }
   /** The running or last command. */
   get last(): CmdEntry | null { return this.list[this.list.length - 1] ?? null; }
@@ -121,7 +124,7 @@ export class CommandLog {
     this.promptMark = null;
     this.current = e;
     this.list.push(e);
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    while (this.list.length > this.limit) { const old = this.list.shift(); if (old) drop(old); }
     return e;
   }
 
@@ -171,7 +174,7 @@ export class CommandLog {
     this.list = mergeReplay(this.before, this.list, this.carried);
     this.before = null;
     this.resume(); // nothing in the replay ended it, so it still runs
-    while (this.list.length > LOG_LIMIT) { const old = this.list.shift(); if (old) drop(old); }
+    while (this.list.length > this.limit) { const old = this.list.shift(); if (old) drop(old); }
   }
 
   /** Forget everything, and take the marks out of the terminal. */
@@ -300,10 +303,10 @@ export const readOutput = (buf: Rows, s: Span): string => outputText(readLines(b
 export type EndKind = "progress" | "ok" | "danger" | "neutral";
 
 /** How a command stands, in the status pill's own words. */
-export function ending(e: Pick<CmdEntry, "running" | "exit">): { word: string; kind: EndKind; icon: "clock" | "check" | "warn" | "stop" } {
+export function ending(e: Pick<CmdEntry, "running" | "exit">): { word: string; kind: EndKind; icon: "clock" | "check" | "danger" | "stop" } {
   if (e.running) return { word: "Running", kind: "progress", icon: "clock" };
   if (e.exit === null) return { word: "Stopped", kind: "neutral", icon: "stop" };
-  return e.exit === 0 ? { word: "Done", kind: "ok", icon: "check" } : { word: "Failed", kind: "danger", icon: "warn" };
+  return e.exit === 0 ? { word: "Done", kind: "ok", icon: "check" } : { word: "Failed", kind: "danger", icon: "danger" };
 }
 
 /** "Failed · 12s", "Running 0:07", or just the word when the times are not known. */

@@ -2,9 +2,9 @@
 // device's own time, worked out from what the Routines tab already holds. The times come from core.ts `nextRuns`, so each
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
-import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, validZone, wallToInstant, zonedParts } from "./core";
+import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 
-export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent">> & {
+export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "skipUntil">> & {
   history?: RunRecord[];
   host?: { nextAt?: number | null };
 };
@@ -72,8 +72,9 @@ const stepOf = (f: ScheduleForm): number | undefined =>
 /** The next run of an interval: the host counts from the last one, so its own next time leads when it is known. */
 function firstOf(r: WeekRoutine, step: number, now: number): number | undefined {
   const at = r.host?.nextAt;
-  if (typeof at === "number" && Number.isFinite(at)) return at > now ? at : at + Math.ceil((now + 1 - at) / step) * step;
-  return nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0];
+  const from = runsFrom(r, now);
+  if (typeof at === "number" && Number.isFinite(at)) return at > from ? at : at + Math.ceil((from + 1 - at) / step) * step;
+  return nextRuns(r.schedule, r.tzOffsetMinutes, from, 1)[0];
 }
 
 /** "09:00 in New York", when the routine keeps another place's clock and that clock reads differently. */
@@ -119,18 +120,18 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       }
       continue;
     }
-    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" ? {} : { byHand: true }) });
+    for (const h of earlier) today.entries.push({ ...base, at: h.at, time: clockTime(c, h.at), ran: h.status, ...(h.via === "schedule" || h.event ? {} : { byHand: true }) });
     if (r.schedule.kind === "cron") {
       patterns.push(base);
       const at = r.host?.nextAt;
-      if (typeof at === "number" && at > now) put(at, base);
+      if (typeof at === "number" && at > runsFrom(r, now)) put(at, base);
       continue;
     }
     let times: number[];
     if (step !== undefined) {
       times = [];
       for (let t = firstOf(r, step, now) ?? last; t < last; t += step) times.push(t);
-    } else times = nextRuns(r.schedule, r.tzOffsetMinutes, now, 9); // a week holds at most eight of a once-a-day time
+    } else times = nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 9); // a week holds at most eight of a once-a-day time
     for (const at of times) {
       if (at >= last) continue;
       const own = ownClock(r.schedule, at, c);

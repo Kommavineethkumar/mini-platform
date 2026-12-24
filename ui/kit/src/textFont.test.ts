@@ -24,8 +24,8 @@ describe("the text font", () => {
 
   it("puts the chosen family ahead of the system stack, and Google Sans ahead of both", () => {
     expect(fontStackOf("default")).toBeNull();
-    expect(fontStackOf("google")).toBe(WEB_FONT_STACK);
-    expect(fontStackOf("Inter")).toBe(`"Inter", ${DEFAULT_STACK}`);
+    expect(fontStackOf("google", "mac")).toBe(WEB_FONT_STACK);
+    expect(fontStackOf("Inter", "mac")).toBe(`"Inter", ${DEFAULT_STACK}`);
     expect(fontStackOf('x"; color: red')).toBeNull();
   });
 

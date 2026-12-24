@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AREAS, AREA_GROUPS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, STAIN_SLA_ERROR, adminWaitMinutes, stainToJson } from "./policy";
+import { AREAS, AREA_GROUPS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, policyDelta, splitPolicyRows, validate, STAIN_SLA_ERROR, adminWaitMinutes, stainToJson } from "./policy";
 
 describe("policy form <-> json", () => {
   it("round-trips every area's defaults", () => {
@@ -207,10 +207,12 @@ describe("field table", () => {
 
 describe("publishing area", () => {
   it("uses the keys the portal server reads", () => {
-    expect(Object.keys(formToJson("publishing", defaultValues("publishing"))).sort()).toEqual(["approverCanApproveOrg", "publishRequires"]);
-    const f = jsonToForm("publishing", { publishRequires: "developer", approverCanApproveOrg: true });
+    expect(Object.keys(formToJson("publishing", defaultValues("publishing"))).sort()).toEqual(["approverCanApproveOrg", "memberShare", "publishRequires"]);
+    const f = jsonToForm("publishing", { publishRequires: "developer", approverCanApproveOrg: true, memberShare: false });
     expect(f.warnings).toEqual([]);
-    expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true });
+    expect(f.values).toEqual({ publishRequires: "developer", approverCanApproveOrg: true, memberShare: false });
+    // A policy published before the switch existed lets members share, as the portal server reads it.
+    expect(jsonToForm("publishing", { publishRequires: "member" }).values.memberShare).toBe(true);
     expect(validate("publishing", f.values)).toEqual({});
   });
 });
@@ -375,5 +377,41 @@ describe("policy area groups", () => {
     expect(AREA_GROUPS.map((g) => g.label)).toEqual(["Agent and AI", "Apps and publishing", "Devices and data", "Look and alerts"]);
     expect(AREA_GROUPS.flatMap((g) => g.areas.map((a) => a.id)).sort()).toEqual(AREAS.map((a) => a.id).sort());
     for (const g of AREA_GROUPS) expect(g.areas.length, g.label).toBeGreaterThan(0);
+  });
+});
+
+describe("policyDelta", () => {
+  it("says for each setting what it becomes and what it was", () => {
+    const before = formToJson("agent", { ...defaultValues("agent"), domains: ["*.acme.io"], highRisk: [{ action: "git push", appliesTo: "Everyone", decision: "member", routeTo: "approvers", slaMinutes: 30 }] });
+    const after = formToJson("agent", { ...defaultValues("agent"), allowFull: false, domains: ["*.acme.com"], stain: "admin", highRisk: [{ action: "git push", appliesTo: "Engineering", decision: "admin", routeTo: "admins", slaMinutes: 20 }] });
+    expect(policyDelta("agent", before, after)).toEqual([
+      { key: "allowFull", title: "Full mode", next: "off", was: "on" },
+      { key: "highRisk", title: "Agents doing “git push”", next: "an admin decides within 20 min (Engineering)", was: "the person decides" },
+      { key: "stain", title: "Text from web pages", next: "an approver decides within 30 min", was: "the person decides" },
+      { key: "domains", title: "Domains the agent may act on", next: "adds *.acme.com; removes *.acme.io", was: "" },
+    ]);
+    expect(policyDelta("agent", after, after)).toEqual([]);
+    expect(policyDelta("models", undefined, { maxTokensPerRun: 5000 })).toEqual([{ key: "maxTokensPerRun", title: "Token limit per run", next: "5000 tokens", was: "no limit" }]);
+  });
+
+  it("finds a difference exactly when the comparison behind the draft does", () => {
+    for (const a of AREAS) for (const f of FIELDS[a.id]) {
+      const was = defaultValues(a.id), now = { ...was, [f.key]: f.kind === "toggle" ? !f.default : f.kind === "select" ? f.options.find((o) => o.value !== f.default)?.value ?? "" : f.kind === "number" ? f.max : f.kind === "tags" || f.kind === "multi" ? [] : f.default };
+      expect(policyDelta(a.id, was, now).length > 0, `${a.id}.${f.key}`).toBe(diffPolicy(a.id, was, now).length > 0);
+    }
+  });
+});
+
+describe("the words over each policy", () => {
+  it("say in one short line what a policy and each of its settings do, and who notices", () => {
+    for (const a of AREAS) {
+      expect(a.blurb.length, a.id).toBeLessThanOrEqual(120);
+      expect(a.affects, a.id).toMatch(/^(Everyone|People)/);
+      for (const f of FIELDS[a.id]) {
+        expect(f.sub, `${a.id}.${f.key}`).toBeTruthy();
+        expect((f.sub ?? "").length, `${a.id}.${f.key}`).toBeLessThanOrEqual(150);
+        expect(f.sub, `${a.id}.${f.key}`).not.toMatch(/SLA|payload|grants|ceiling|\bnative\b/);
+      }
+    }
   });
 });

@@ -1,6 +1,6 @@
 // Pick several files (Labs): what sits under the list. While rows are picked, what can be done with them; while a job
 // runs, how far it is; once it ends, one line about it with one Undo.
-import { Button, Icon, IconButton, ProgressLine } from "@mini/kit";
+import { Button, Icon, IconButton, ProgressLine, RollingTally } from "@mini/kit";
 import { MoreMenu } from "../MoreMenu";
 import { formatBytes } from "../core";
 import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
@@ -15,15 +15,16 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void;
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear, onCompare, share }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void; onCompare?: () => void; share?: { label: string; open: () => void };
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClear(); } }}>
     <div class="pick-head">
-      <strong>{count}</strong>{size && <span class="muted">{size}</span>}
+      <strong><RollingTally value={count} /></strong>{size && <span class="muted">{size}</span>}
       <span class="toolbar-grow" />
+      {onCompare && <Button size="sm" onClick={onCompare}>Compare</Button>}
       <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
         { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
@@ -36,6 +37,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
       <Button size="sm" disabled={busy} onClick={onCopy}>Copy to…</Button>
       <Button size="sm" disabled={busy} onClick={onRename}>Rename…</Button>
       <Button size="sm" disabled={busy} onClick={onTrash}>Move to Trash</Button>
+      {share && <Button size="sm" class="pick-share" disabled={busy} haspopup="dialog" title={share.label} onClick={share.open}><span>{share.label}</span></Button>}
     </div>
   </fieldset>;
 }

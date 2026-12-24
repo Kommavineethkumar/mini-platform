@@ -250,7 +250,7 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   expect(root.querySelector("progress")).toBeNull();
-  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${{ preparing: "Getting ready", warming: "Starting", switching: "Switching this tab" }[phase]}`);
   expect(root.textContent).toContain("Your page will switch when ready");
 });
 
@@ -260,7 +260,7 @@ it.each(["preparing", "warming", "switching"] as const)(
     switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
     await act(() => render(h(EngineProgress, { tabId: "a" }), root));
     const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent === name);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${{ preparing: "Getting ready", warming: "Starting", switching: "Switching this tab" }[phase]}`);
     expect(button("Retry")).toBeUndefined();
     expect(button("Cancel setup")?.disabled).toBe(phase === "switching");
     if (phase !== "switching") {

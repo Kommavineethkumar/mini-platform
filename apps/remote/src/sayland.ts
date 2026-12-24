@@ -229,11 +229,11 @@ export function understand(input: SayInput, d: SayDigest | null, now: Date, sett
   const cur = rooms.find((r) => r.id === d?.current);
   if (cur && !order.includes(cur)) order.push(cur);
   for (const r of rooms) if (!order.includes(r)) order.push(r);
-  const where: SayChoice[] = [...order.map((r) => ({ value: r.id, label: r.name })), { value: HERE, label: "What is open on the Mac" }];
+  const where: SayChoice[] = [...order.map((r) => ({ value: r.id, label: r.name })), { value: HERE, label: "What is open on your computer" }];
   let wherePick = -1;
   let because: string | null = null;
   if (settled.where !== undefined) { wherePick = where.findIndex((c) => c.value === settled.where); because = wherePick >= 0 ? "because you chose it" : null; }
-  else if (!rooms.length) { wherePick = where.length - 1; because = "because there are no Rooms on the Mac"; }
+  else if (!rooms.length) { wherePick = where.length - 1; because = "because there are no Rooms on your computer"; }
   else if (sure && top) { wherePick = 0; because = `because ${top.because}`; }
   chips.push({ key: "where", name: "Where", choices: where, pick: wherePick });
   // To: Notes unless the person said "ask" or "compare". Always settled; the person can change it.
@@ -289,7 +289,7 @@ export function landing(u: Understood): { line: string; room: string | null; roo
   const to: LandTo = u.chips.find((c) => c.key === "to")?.pick === 1 ? "agent" : "notes";
   const when = u.chips.find((c) => c.key === "when");
   const room = w.value === HERE ? null : w.value;
-  const roomName = room ? w.label : "what is open on the Mac";
+  const roomName = room ? w.label : "what is open on your computer";
   const line = to === "agent" ? lineOf(u.text, null, when?.pick === 0 ? u.date : null) : lineOf(u.text, room ? w.label : null, when?.pick === 0 ? u.date : null);
   return line ? { line, room, roomName, to } : null;
 }
@@ -380,7 +380,7 @@ export function parseQueue(raw: unknown): QueueItem[] {
     const room = typeof x.room === "string" && ID.test(x.room) ? x.room : null;
     const reason = cleanLine(x.reason, 160);
     out.push({
-      id: x.id, line, room, roomName: cleanLine(x.roomName, 80) || "what is open on the Mac", to,
+      id: x.id, line, room, roomName: cleanLine(x.roomName, 80) || "what is open on your computer", to,
       at: typeof x.at === "number" ? x.at : 0, state,
       ...(typeof x.sentAt === "number" ? { sentAt: x.sentAt } : {}), ...(reason ? { reason } : {}),
     });

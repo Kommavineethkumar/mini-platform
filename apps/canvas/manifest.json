@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.4.0",
+  "version": "0.10.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -16,9 +16,9 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
-    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit" },
-    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included" },
+    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
   "actions": [
@@ -41,6 +41,7 @@
           "doc": {
             "type": "object",
             "properties": {
+            "now": {"type": "object", "properties": {"state": {"type": "string", "enum": ["working", "paused", "asking", "approval", "waiting", "done", "stopped"]}, "ask": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "prompt": {"type": "string", "maxLength": 600}, "choices": {"type": "array", "maxItems": 8, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 40}, "label": {"type": "string", "maxLength": 100}}, "required": ["id", "label"]}}, "words": {"type": "boolean"}, "elsewhere": {"type": "boolean"}}, "required": ["request", "prompt", "choices"]}, "review": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "title": {"type": "string", "maxLength": 200}}, "required": ["request", "title"]}, "taken": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "memory": {"type": "object", "properties": {"full": {"type": "number"}, "mark": {"type": "number"}, "usual": {"type": "boolean"}}, "required": ["full", "mark"]}, "kept": {"type": "object", "properties": {"of": {"type": "string", "maxLength": 100}, "lines": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 300}}}, "required": ["of", "lines"]}, "atOnce": {"type": "number"}, "helpers": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 200}, "card": {"type": "string", "maxLength": 100}, "title": {"type": "string", "maxLength": 200}, "own": {"type": "boolean"}, "state": {"type": "string", "enum": ["waiting", "working", "done", "failed", "stopped"]}, "line": {"type": "string", "maxLength": 300}}, "required": ["id", "title", "state"]}}, "heard": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "late": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "failed": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}}, "required": ["state"]},
               "v": { "type": "number" },
               "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 },
               "title": { "type": "string", "maxLength": 200 },
@@ -52,7 +53,9 @@
               "notes": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "on": { "type": "string", "maxLength": 256 }, "text": { "type": "string", "maxLength": 4000 }, "kind": { "type": "string", "enum": ["declined", "late", "info"] } }, "required": ["id", "on", "text", "kind"] }, "maxItems": 50 },
               "links": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toTask": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toStep": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "label": { "type": "string", "maxLength": 200 } }, "required": ["from", "toTask"] }, "maxItems": 50 },
               "focus": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 },
-              "board": { "type": "object", "properties": { "goal": { "type": "string", "maxLength": 110 }, "decision": { "type": "object" }, "picture": { "type": "object", "properties": { "title": { "type": "string" }, "parts": { "type": "array", "maxItems": 14, "items": { "type": "object" } }, "links": { "type": "array", "maxItems": 24, "items": { "type": "array", "items": { "type": "string" } } } }, "required": ["parts"] }, "checks": { "type": "object", "properties": { "title": { "type": "string" }, "items": { "type": "array", "maxItems": 5, "items": { "type": "object" } } }, "required": ["items"] }, "thinking": { "type": "array", "maxItems": 6, "items": { "type": "object" } } }, "required": ["goal", "picture"] }
+              "board": { "type": "object", "properties": { "goal": { "type": "string", "maxLength": 110 }, "decision": { "type": "object" }, "picture": { "type": "object", "properties": { "title": { "type": "string" }, "parts": { "type": "array", "maxItems": 14, "items": { "type": "object" } }, "links": { "type": "array", "maxItems": 24, "items": { "type": "array", "items": { "type": "string" } } } }, "required": ["parts"] }, "checks": { "type": "object", "properties": { "title": { "type": "string" }, "items": { "type": "array", "maxItems": 5, "items": { "type": "object" } } }, "required": ["items"] }, "thinking": { "type": "array", "maxItems": 6, "items": { "type": "object" } } }, "required": ["goal", "picture"] },
+              "film": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 40 }, "title": { "type": "string", "maxLength": 40 }, "say": { "type": "string", "maxLength": 260 }, "simple": { "type": "string", "maxLength": 260 }, "more": { "type": "string", "maxLength": 260 }, "weighed": { "type": "string", "maxLength": 260 }, "show": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 64 } }, "source": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 60 }, "url": { "type": "string", "maxLength": 300 } }, "required": ["name"] }, "code": { "type": "string", "maxLength": 400 }, "closeup": { "type": "object" }, "diagram": { "type": "string", "maxLength": 1500 } }, "required": ["id", "say"] } },
+              "said": { "type": "array", "maxItems": 6, "items": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 64 }, "text": { "type": "string", "maxLength": 400 }, "show": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 64 } }, "at": { "type": "number" } }, "required": ["id", "text", "at"] } }
             },
             "required": ["v", "task", "title", "status", "steps"]
           },
@@ -71,6 +74,42 @@
       "description": "Removes the board of a chat or bot that was deleted, with what was kept about it, from this device. The Agent app calls it when it deletes the chat; any other caller is refused.",
       "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
       "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.save.v1",
+      "title": "Keep a board kit",
+      "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+      "input": { "type": "object", "properties": { "kit": { "type": "object", "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes." }, "use": { "type": "boolean", "description": "true: draw boards with it from now on." } }, "required": ["kit"] },
+      "output": { "type": "object", "properties": { "saved": { "type": "boolean" }, "id": { "type": "string", "maxLength": 64 }, "problems": { "type": "array", "items": { "type": "string" } } }, "required": ["saved"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.list.v1",
+      "title": "List the board kits",
+      "description": "The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own).",
+      "input": { "type": "object", "properties": { "inUse": { "type": "boolean", "description": "true: only the one in use." } } },
+      "output": { "type": "object", "properties": { "kits": { "type": "array", "items": { "type": "object" } }, "using": { "type": ["string", "null"], "maxLength": 64 }, "broken": { "type": "array", "description": "Kits that this version cannot read. They can be removed.", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "required": ["id"] } } }, "required": ["kits", "using"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.use.v1",
+      "title": "Choose the board kit",
+      "description": "Chooses the kit that boards are drawn with from now on. Without an id: Mini's own look and objects. Boards that are already drawn keep theirs.",
+      "input": { "type": "object", "properties": { "id": { "type": ["string", "null"], "maxLength": 64 } } },
+      "output": { "type": "object", "properties": { "using": { "type": ["string", "null"], "maxLength": 64 } }, "required": ["using"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kit.remove.v1",
+      "title": "Remove a board kit",
+      "description": "Takes a board kit off this device. Boards drawn with it stay as they are.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 64 } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "removed": { "type": "boolean" } }, "required": ["removed"] },
       "sideEffect": "destructive",
       "handler": "worker"
     },
@@ -354,7 +393,7 @@
     {
       "id": "boards",
       "title": "Canvas",
-      "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+      "description": "Your boards, the one changed last first, each opening where you changed it. Names and text stay hidden when Mini is locked.",
       "action": "canvas.widget.boards.v1",
       "sizes": ["s", "m"],
       "defaultSize": "s",
@@ -366,12 +405,57 @@
         "kind": "list",
         "title": "Recent boards",
         "private": true,
-        "glance": { "text": "41 shapes", "icon": "lay1" },
+        "value": 3,
+        "subtitle": "boards",
+        "glance": {
+          "text": "49 shapes",
+          "icon": "lay1"
+        },
         "items": [
-          { "id": "personal-0", "title": "Personal canvas", "subtitle": "28 shapes · 3 frames", "time": 1700000000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } },
-          { "id": "workspace-1", "title": "Team canvas", "subtitle": "13 shapes · 1 frame", "time": 1699990000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } }
+          {
+            "id": "canvas.copy.a",
+            "title": "Kitchen plan",
+            "subtitle": "8 shapes",
+            "time": 1700000000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "personal-0",
+            "title": "Personal canvas",
+            "subtitle": "28 shapes · 3 frames",
+            "time": 1699991000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "canvas.copy.b",
+            "title": "Workshop, second try",
+            "subtitle": "13 shapes · 1 frame",
+            "time": 1699810000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          }
         ],
-        "footer": { "text": "Open Canvas", "open": { "app": "dev.mini.canvas", "view": "main" } }
+        "footer": {
+          "text": "Open Canvas",
+          "open": {
+            "app": "dev.mini.canvas",
+            "view": "main"
+          }
+        }
       }
     }
   ],
@@ -496,6 +580,13 @@
       "default": false
     },
     {
+      "key": "labsBoardTalk",
+      "type": "boolean",
+      "title": "Labs: Talk to the board",
+      "description": "A small face at the foot of the board that opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsMeasure",
       "type": "boolean",
       "title": "Labs: Measure spacing",
@@ -520,7 +611,7 @@
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up",
-      "description": "Tidy a loose selection into a neat grid in one step: select notes or shapes and choose Line up in the Arrange menu or press Alt+G. The note that follows switches to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns them. Each is one undo step. Off by default; also in Settings › Labs.",
+      "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -561,9 +652,9 @@
     {
       "key": "labsGaps",
       "type": "boolean",
-      "title": "Labs: Even gaps",
-      "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Distances while moving",
+      "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+      "default": true
     },
     {
       "key": "labsTallies",

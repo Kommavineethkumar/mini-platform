@@ -94,8 +94,8 @@ export function IslandAnswerButtons({ r, answer, place, go = false }: { r: Appro
   };
   return (
     <>
-      <Button size="sm" disabled={busy} onClick={() => { void run("deny"); }}>Deny</Button>
-      <Button size="sm" kind="primary" disabled={busy || !armed} onClick={() => { void run("allow_once"); }}>Approve</Button>
+      <Button size="sm" disabled={busy} onClick={() => { void run("deny"); }}>Don't allow</Button>
+      <Button size="sm" kind="primary" disabled={busy || !armed} onClick={() => { void run("allow_once"); }}>Allow once</Button>
     </>
   );
 }

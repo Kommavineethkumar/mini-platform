@@ -13,6 +13,7 @@ import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocO
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
+import { useSettlePicked } from "./settlePicked";
 import type { Draft } from "./useVersions";
 import { QuestionFrom } from "./AskedMark";
 import {
@@ -119,6 +120,9 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const boxes = shapes.filter(isBox);
   const write = (patch: ShapePatch) => { if (!canCommit()) return; setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
   const clips = clipChoice(p.doc, p.selection);
+  // Another shape picked: what the panel holds about it settles. Several shapes are one subject, however many a box select takes in.
+  const body = useRef<HTMLDivElement>(null);
+  useSettlePicked(body, shown ? oneId ?? (all.length ? "several" : "") : null);
   const title = one ? shapeName(one) : all.length ? `${all.length} shapes` : "Inspect";
   if (!shown) return null;
 
@@ -137,7 +141,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         <IconButton icon="x" label="Close inspect" onClick={close} />
       </header>
       <ErrorNote error={problem} />
-      <div class="chat-log review-body">
+      <div ref={body} class="chat-log review-body">
         {!all.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
         {removedDrafts.length > 0 && <details class="chat-note">
           <summary>Private comment drafts for removed shapes</summary>
@@ -414,7 +418,7 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
   };
   return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" aria-describedby={waiting || conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
+      <textarea class="inp" rows={3} aria-label="Text" aria-describedby={waiting || conflict || refused !== undefined ? statusId : undefined} ref={field} value={draft?.text ?? p.value} disabled={p.disabled}
         onInput={(e) => update(e.currentTarget.value)}
         onCompositionStart={(e) => { composing.current = true; update(e.currentTarget.value); }}
         onCompositionEnd={(e) => { composing.current = false; update(e.currentTarget.value); }}

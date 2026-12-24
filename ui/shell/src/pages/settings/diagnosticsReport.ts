@@ -29,6 +29,15 @@ export function plain(text: unknown, fallback = "(hidden)"): string {
   return s.length > 48 ? `${s.slice(0, 47)}…` : s;
 }
 
+/** What this Mini runs as, in words a person uses. */
+const ROLE_WORD: Record<string, string> = { desktop: "Desktop app", server: "Server", mobile: "Phone app" };
+/** "linux" (or a browser's "Linux x86_64") reads "Linux"; a platform not known here keeps its own name. */
+export function platformName(platform: string): string {
+  if (/^(macos|mac|darwin)/i.test(platform)) return "macOS";
+  if (/^win/i.test(platform)) return "Windows";
+  return /^linux/i.test(platform) ? "Linux" : platform;
+}
+
 export function uptimeText(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "unknown";
   const m = Math.floor(ms / 60000);
@@ -60,7 +69,7 @@ export function diagnosticsSummary(i: DiagnosticsInput): DiagnosticsSummary {
   const portalStates = [...new Set(portals.map((p) => plain(p.status, "unknown")))];
   const host: SummaryLine[] = s ? [
     { label: "Version", value: `Mini ${plain(s.version)}${s.dev ? " (development)" : ""}` },
-    { label: "Role", value: plain(s.role) },
+    { label: "Runs as", value: ROLE_WORD[s.role] ?? plain(s.role) },
     { label: "Running for", value: uptimeText(s.uptimeMs) },
     { label: "Relay", value: s.relaySession ? "A paired session is open" : "No paired session" },
     { label: "Portals", value: portals.length ? `${count(portals.length, "portal")} (${portalStates.join(", ")})` : "None connected" },
@@ -71,7 +80,7 @@ export function diagnosticsSummary(i: DiagnosticsInput): DiagnosticsSummary {
     { label: "This window", value: `${count(i.shell.panes, "pane")} · ${count(i.shell.frames, "app frame")}` },
     { label: "Apps", value: `${on} on of ${i.apps.length} installed${dev ? ` · ${dev} linked for development` : ""}` },
     ...(i.shell.heapBytes !== undefined ? [{ label: "Shell memory", value: `${bytesText(i.shell.heapBytes)} (script heap)` }] : []),
-    { label: "Engine", value: `${plain(i.shell.engine, "unknown")} on ${plain(i.shell.platform, "unknown")}` },
+    { label: "Engine", value: `${plain(i.shell.engine, "unknown")} on ${platformName(plain(i.shell.platform, "unknown"))}` },
   ];
   return { host, shell };
 }

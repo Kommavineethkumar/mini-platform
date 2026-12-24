@@ -11,7 +11,7 @@ import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
 import { rememberStickyColour } from "./stickyColour";
-import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -107,7 +107,8 @@ export function ColourBar(p: ColourBarProps) {
   const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
-  const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight }, p.near && clearOf(p, rects));
+  const size = fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE;
+  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight }, p.near && clearOf(p, rects));
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     // The next sticky placed takes this colour too, so a run of stickies looks alike.
@@ -121,7 +122,7 @@ export function ColourBar(p: ColourBarProps) {
     // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
     // fading in with the selection outline, instead of jumping there.
     <div key={ids.join(" ")} class="colour-bar" role="group" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
-      data-below={at.below ? "" : undefined} style={{ left: at.x, top: at.y }}>
+      data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }}>
       {BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}
           onClick={() => pick(f)}>

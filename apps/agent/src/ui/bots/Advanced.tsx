@@ -4,6 +4,7 @@
 // long as something inside is set, so closing it by hand does not make a setting look absent.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import { Icon } from "@mini/kit";
 
 export function Advanced({ inUse = false, wide, children }: { inUse?: boolean; wide?: boolean; children: ComponentChildren }) {
   // Read once, when the fold is first drawn: a later change to what is set must not shut or open it under a person.
@@ -11,7 +12,7 @@ export function Advanced({ inUse = false, wide, children }: { inUse?: boolean; w
   return (
     <details class={`bot-advanced${wide ? " bs-wide" : ""}`} open={open}>
       <summary class="bot-advanced-summary">
-        Advanced{inUse && <span class="bot-advanced-mark"> (in use)</span>}
+        <span class="bot-advanced-chev" aria-hidden="true"><Icon name="right" size={12} /></span>Advanced{inUse && <span class="bot-advanced-mark"> (in use)</span>}
       </summary>
       {children}
     </details>

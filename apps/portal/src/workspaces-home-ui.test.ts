@@ -798,7 +798,7 @@ it.each([false, true])("keeps confirmed workspace creation exact when the direct
   await click("Create workspace");
   await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
   const row = (id: string) => [...root.querySelectorAll<HTMLButtonElement>('button.portal-cardbtn')]
-    .find(b => b.textContent?.trim().endsWith(id));
+    .find(b => b.querySelector(`[title="Short name used in links: ${id}"]`));
   expect(row("older")?.getAttribute("aria-current"), "A lagging directory must not select a different workspace").toBeNull();
   expect(root.textContent).toContain("isn’t in the current list yet");
   expect(root.textContent).not.toContain("Edit team");
@@ -1090,22 +1090,87 @@ it("keeps the exact visible workspace name after opening and switching between s
   await findText("Engineering handbook");
   const more = () => root.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
   expect(more()?.getAttribute("aria-label")).toBe("More for General (engineering)");
-  expect(root.textContent).toContain("General (engineering)");
-  expect(root.textContent).not.toContain("General (design-team)");
+  // The list beside it tells the two apart by the same names; the heading is the open one's.
+  const heading = () => root.querySelector(".adm-title-words")?.textContent;
+  expect(heading()).toContain("General (engineering)");
   await act(() => need(more(), "More control").click());
   expect(document.body.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("More for General (engineering)");
-  const design = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("design-team"));
+  const design = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("General (design-team)"));
   await act(() => need(design, "exact design row").click());
   await findText("Design handbook");
-  expect(root.textContent).not.toContain("Engineering handbook");
+  expect(root.querySelector(".portal-prose")?.textContent).toBe("Design handbook");
   expect(more()?.getAttribute("aria-label")).toBe("More for General (design-team)");
-  expect(root.textContent).toContain("General (design-team)");
+  expect(heading()).toContain("General (design-team)");
   expect(document.body.querySelector('[role="menu"]')).toBeNull();
-  const mixed = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("private-opaque-id"));
+  const mixed = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("No confirmed short name"));
   await act(() => need(mixed, "unambiguous selected row").click());
   await findText("No confirmed short name");
   expect(more()?.getAttribute("aria-label")).toBe("More for Mixed");
   expect(root.textContent).not.toContain("Mixed (private-opaque-id)");
   expect(root.textContent).not.toContain("Mixed (other-team)");
   expect(state.requests.every((r) => r.startsWith("GET "))).toBe(true);
+});
+
+const eight = ["Product", "Platform", "Support", "Finance", "Legal", "Sales", "Studio", "Labs"].map((name) => ws(name.toLowerCase(), name, "member"));
+const findField = () => root.querySelector<HTMLInputElement>('input[placeholder="Find a workspace or project"]');
+const search = (value: string) => act(() => {
+  const field = findField();
+  if (!field) throw new Error("Missing the workspace search");
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+it("finds a workspace by its name or by a project in it, once the list is long", async () => {
+  state.workspaces = eight;
+  state.meWorkspaces = eight.map((w) => ({ ...w, projects: w.id === "legal" ? [{ id: "nda", name: "Partner contracts" }] : [] }));
+  mount();
+  await findText("Labs");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "").filter((t) => t.startsWith("Open "));
+  expect(names()).toHaveLength(8);
+  await search("fin");
+  expect(names()).toEqual(["Open Finance"]);
+  await search("contracts");
+  expect(names()).toEqual(["Open Legal"]);
+  await search("nowhere");
+  expect(root.textContent).toContain("No workspaces match");
+  // Not found is not the same as not a member.
+  expect(root.textContent).not.toContain("You are not a member of any workspace yet");
+  click("Show all workspaces");
+  expect(names()).toHaveLength(8);
+});
+
+it("narrows an admin's workspace list, says which project matched, and leaves the open workspace open", async () => {
+  state.role = "admin";
+  state.workspaces = eight;
+  state.meWorkspaces = eight.map((w) => ({ ...w, projects: w.id === "legal" ? [{ id: "nda", name: "Partner contracts" }] : [] }));
+  mount();
+  await findText("Labs");
+  const list = () => [...root.querySelectorAll('ul[aria-label="Workspaces"] > li')].map((li) => li.textContent);
+  expect(list()).toHaveLength(8);
+  await search("contracts");
+  expect(list()).toEqual(["LegalProject: Partner contracts"]);
+  expect(root.querySelector(".adm-title")?.textContent).toContain("Product");
+  await search("nowhere");
+  expect(root.textContent).toContain("No workspace or project matches “nowhere”.");
+});
+
+it("says where each project stands and what a workspace is for, and keeps the short names in tooltips", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin", { description: "Builds the app." }), ws("platform", "Platform", "admin")];
+  state.projectRead = async () => ({ projects: [{ id: "p1", slug: "pay-links", name: "Payments", status: "at_risk", targetDate: "2020-02-01" }, { id: "p2", slug: "srch", name: "Search" }] });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("At risk · Target ");
+  expect(root.textContent).toContain(", passed");
+  for (const slug of ["pay-links", "srch"]) {
+    expect(root.textContent).not.toContain(slug);
+    expect(root.querySelector(`[title="Short name used in links: ${slug}"]`)).not.toBeNull();
+  }
+  expect([...root.querySelectorAll('ul[aria-label="Workspaces"] > li')].map((li) => li.textContent)).toEqual(["ProductBuilds the app.", "Platform"]);
+});
+
+it("shows no search over a short list of workspaces", async () => {
+  state.workspaces = eight.slice(0, 7);
+  mount();
+  await findText("Studio");
+  expect(findField()).toBeNull();
 });

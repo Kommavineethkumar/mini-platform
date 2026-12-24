@@ -7,7 +7,8 @@
 //! What lives here:
 //!
 //! * **Feeding.** `widgets[].source` (the app's worker action, another app's `none` action, a `kv` key, or an https GET to a
-//!   declared host; default: the widget's own `action`), `mini.widgets.update` push (`ctx.widgets.update` in a worker,
+//!   declared host; default: the widget's own `action`), a read soon after an action of the app that changed something
+//!   ([`Hub::touched`]), `mini.widgets.update` push (`ctx.widgets.update` in a worker,
 //!   `POST /api/v1/widgets/update` for a frame), refresh intervals driven by one host task, and on-demand `force` reads.
 //! * **Interest.** `POST /api/v1/widgets/watch` says which widgets are on screen, per holder (the sidebar, the Dashboard).
 //!   Only watched widgets refresh and accept a push, so a hidden placement costs nothing; the shell watches nothing while Mini
@@ -100,6 +101,8 @@ pub struct Entry {
     pub last_run_at: i64,
     pub last_force_at: i64,
     pub last_push_at: i64,
+    /// The app changed something while this was being read: read it once more.
+    pub touched: bool,
     /// When a holder last had it on screen, as of the last [`Hub::watch`] (0: never).
     seen_at: i64,
 }
@@ -112,7 +115,35 @@ impl Entry {
         Entry {
             key, ctx, app_id: app_id.into(), widget: widget.into(), input, data: None, updated_at: 0, error: None, next_due: 0, throttled: false, overruns: 0,
             total_overruns: 0, paused: None, overrun_reason: None, in_flight: false, runs: 0, errors: 0, pushes: 0, cpu_last_ms: 0.0, cpu_avg_ms: 0.0, cpu_max_ms: 0.0,
-            heap_last: 0, bytes_last: 0, last_run_at: 0, last_force_at: 0, last_push_at: 0, seen_at: 0,
+            heap_last: 0, bytes_last: 0, last_run_at: 0, last_force_at: 0, last_push_at: 0, touched: false, seen_at: 0,
+        }
+    }
+
+    /// The least time between two reads that an app's own changes ask for. It grows with what a read costs, so a burst of changes
+    /// keeps each widget near half a percent of a core, well inside its app's budget.
+    fn touch_gap_ms(&self) -> i64 {
+        ((self.cpu_avg_ms * 200.0) as i64).clamp(1_000, 10_000)
+    }
+
+    /// The app changed something: read again now, or as soon as the gap since the last read allows. A throttled widget keeps its pace.
+    fn touch(&mut self, now: i64) -> bool {
+        if self.paused.is_some() || self.throttled || self.data.is_none() {
+            return false;
+        }
+        if self.in_flight {
+            self.touched = true;
+            return false;
+        }
+        let at = now.max(self.last_run_at + self.touch_gap_ms());
+        let sooner = at < self.next_due;
+        self.next_due = self.next_due.min(at);
+        sooner
+    }
+
+    /// A read ended: one that a change overtook is followed by another.
+    fn settle_touch(&mut self, now: i64) {
+        if std::mem::take(&mut self.touched) {
+            self.touch(now);
         }
     }
 
@@ -192,6 +223,7 @@ impl Entry {
             eff
         };
         self.next_due = now + wait * 1000;
+        self.settle_touch(now);
         changed
     }
 
@@ -259,6 +291,22 @@ impl Hub {
     /// Tell the refresh loop to look again. A wake with no waiter is kept for the next wait.
     fn poke(&self) {
         self.wake.notify_one();
+    }
+
+    /// An action of `app_id` that changes something succeeded: what its widgets on screen say may be old. They are read again soon
+    /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen costs nothing now, but is due,
+    /// so it is read when it is shown rather than showing what was true before the change.
+    pub fn touched(&self, app_id: &str) {
+        let sooner = {
+            let mut inner = self.lock();
+            let now = self.now();
+            let Inner { entries, holders, .. } = &mut *inner;
+            let shown: HashSet<&String> = holders.values().flatten().collect();
+            entries.iter_mut().filter(|(_, e)| e.app_id == app_id).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
+        };
+        if sooner {
+            self.poke();
+        }
     }
 
     /// When the loop has to look next: `None` while nothing is on screen (sleep until poked),
@@ -481,6 +529,9 @@ impl HostEnv for SurfaceEnv {
     fn workspace_folder(&self, c: &Context) -> Option<std::path::PathBuf> {
         self.inner.workspace_folder(c)
     }
+    fn personal_workspace_unbound(&self, c: &Context) -> bool {
+        self.inner.personal_workspace_unbound(c)
+    }
     fn emit(&self, event: Event) {
         self.inner.emit(event)
     }
@@ -686,6 +737,7 @@ async fn refresh_once(state: &S, ek: &str, why: Why) -> Option<Value> {
         let e = inner.entries.get_mut(ek)?;
         if e.last_push_at >= refresh_started_at {
             e.in_flight = false;
+            e.settle_touch(now);
             return None;
         }
         let was_paused = e.paused.is_some();
@@ -702,6 +754,17 @@ async fn refresh_once(state: &S, ek: &str, why: Why) -> Option<Value> {
 }
 
 // ---------------------------------------------------------------- public operations
+
+impl Hub {
+    /// Waits for a widget's first data while another caller's run of it is under way, so a reader never gets an empty answer for a
+    /// widget that is about to have one. Gives up after the time one run may take.
+    async fn first_data(&self, ek: &str) {
+        let until = tokio::time::Instant::now() + Duration::from_millis(budget::TIMEOUT_MS);
+        while self.lock().entries.get(ek).is_some_and(|e| e.in_flight && e.data.is_none()) && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
 
 /// `POST /widgets/read`: the widget's state, running it first when it is due (or `force`).
 pub async fn read(state: &S, ctx: &Context, app_id: &str, widget_id: &str, input: &Value, force: bool) -> MiniResult<Value> {
@@ -729,6 +792,8 @@ pub async fn read(state: &S, ctx: &Context, app_id: &str, widget_id: &str, input
         };
         if due {
             refresh(state, &ek, if force { Why::Force } else { Why::Due }).await;
+        } else {
+            hub.first_data(&ek).await;
         }
     }
     Ok(hub.snapshot(&ek, declared, off))
@@ -1040,6 +1105,27 @@ mod tests {
         assert!(!Hub::visible(&hub.lock(), &ek), "nothing watched: hidden");
     }
 
+    /// The Dashboard reads a widget it just added while the host's own first run of it is still going: it waits for that run's data.
+    #[tokio::test]
+    async fn a_read_waits_for_the_first_data_of_a_run_that_is_under_way() {
+        let hub = Arc::new(Hub::default());
+        let ek = hub.watch("dash", &Context::default(), &[("a".to_string(), "w".to_string(), json!({}))]).remove(0);
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = true;
+        let (run, key) = (hub.clone(), ek.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            let mut inner = run.lock();
+            let e = inner.entries.get_mut(&key).unwrap();
+            e.data = Some(json!({ "n": 1 }));
+            e.in_flight = false;
+        });
+        hub.first_data(&ek).await;
+        assert_eq!(hub.lock().entries[&ek].data, Some(json!({ "n": 1 })));
+        // Nothing under way, or data already there: no wait.
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = true;
+        tokio::time::timeout(Duration::from_millis(15), hub.first_data(&ek)).await.expect("no wait when there is data");
+    }
+
     /// Leak: entries of closed contexts and old inputs, and old push stamps, go once idle; what is shown, in flight or
     /// paused stays; a dropped widget comes back with no data.
     #[test]
@@ -1104,6 +1190,63 @@ mod tests {
         hub.lock().entries.get_mut(&ek).unwrap().in_flight = false;
         hub.watch("shell:sidebar", &ctx, &[]);
         assert_eq!(hub.next_wake(), None, "hidden again: no timer");
+    }
+
+    #[test]
+    fn an_apps_own_change_brings_its_widgets_on_screen_forward() {
+        let hub = Hub::default();
+        let ctx = Context { workspace: "local:w".into(), ..Default::default() };
+        let ok = || Outcome { result: Ok(json!({ "kind": "empty" })), stats: RunStats::default(), wall_ms: 1, timed_out: false };
+        hub.watch("menubar", &ctx, &[("a".into(), "w".into(), json!({})), ("b".into(), "w".into(), json!({}))]);
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.apply(now, 300, ok(), 0.0);
+        }
+        assert!(hub.due_keys().is_empty());
+        hub.touched("a");
+        assert!(hub.due_keys().is_empty(), "read a moment ago: it waits for the gap");
+        hub.skew(1_500);
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "only the app that changed");
+        assert!(due[0].contains("#a/w/"));
+        // A change while it is being read: read once more after it.
+        {
+            let mut inner = hub.lock();
+            inner.entries.get_mut(&due[0]).unwrap().in_flight = true;
+        }
+        hub.touched("a");
+        let now = hub.now();
+        {
+            let mut inner = hub.lock();
+            let e = inner.entries.get_mut(&due[0]).unwrap();
+            e.apply(now, 300, ok(), 0.0);
+            assert_eq!(e.next_due, now + 1_000);
+            // One that costs more is asked less often, and a throttled one keeps its own pace.
+            e.cpu_avg_ms = 25.0;
+            e.next_due = now + 300_000;
+            e.touch(now);
+            assert_eq!(e.next_due, now + 5_000);
+            e.throttled = true;
+            e.next_due = now + 300_000;
+            assert!(!e.touch(now));
+            assert_eq!(e.next_due, now + 300_000);
+        }
+        hub.watch("menubar", &ctx, &[]);
+        hub.skew(400_000);
+        hub.touched("b");
+        assert!(hub.due_keys().is_empty(), "nothing on screen, nothing read");
+        // Shown again after a change it did not see: read at once, not at its next period.
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.throttled = false;
+            e.apply(now, 300, ok(), 0.0);
+        }
+        hub.skew(20_000);
+        hub.touched("a");
+        hub.watch("menubar", &ctx, &[("a".into(), "w".into(), json!({})), ("b".into(), "w".into(), json!({}))]);
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
+        assert!(due[0].contains("#a/w/"));
     }
 
     #[tokio::test]

@@ -42,7 +42,7 @@ describe("motion follows the profile (PL-20)", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
-    const selected = () => root.querySelector('[role="tablist"][aria-label="Motion"] [aria-selected="true"]')?.textContent;
+    const selected = () => root.querySelector('[role="radiogroup"][aria-label="Motion"] [aria-checked="true"]')?.textContent;
     expect(selected()).toBe("System"); // nothing chosen yet: Motion follows the system (D-05)
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.motion": "reduced" });
     handleEvent(ev("settings.changed"));

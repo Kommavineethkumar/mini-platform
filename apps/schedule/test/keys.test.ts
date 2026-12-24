@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { shortcutFor } from "../src/keys";
 
-const key = (k: string, o: Partial<{ target: unknown; ctrlKey: boolean; metaKey: boolean; altKey: boolean }> = {}) => ({
-  key: k, altKey: false, ctrlKey: false, metaKey: false, defaultPrevented: false, isComposing: false, target: null, ...o,
+const key = (k: string, o: Partial<{ target: unknown; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) => ({
+  key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, defaultPrevented: false, isComposing: false, target: null, ...o,
 }) as Parameters<typeof shortcutFor>[0];
 const inside = (sel: string) => ({ closest: (s: string) => (s.includes(sel) ? {} : null) });
 
@@ -21,4 +21,13 @@ it("steps with the arrows only when focus rests on the page, and goes to today o
   expect(shortcutFor(key("ArrowRight", { target: inside("button") }))).toBeNull();
   expect(shortcutFor(key("ArrowLeft", { altKey: true }))).toBeNull();
   expect(shortcutFor(key("t", { target: inside("textarea") }))).toBeNull();
+});
+
+it("undoes with Mod+Z on the page, and leaves a text field its own undo", () => {
+  expect(shortcutFor(key("z", { ctrlKey: true }))).toBe("undo");
+  expect(shortcutFor(key("z", { metaKey: true }))).toBe("undo");
+  expect(shortcutFor(key("z"))).toBeNull();
+  expect(shortcutFor(key("z", { metaKey: true, shiftKey: true }))).toBeNull();
+  expect(shortcutFor(key("z", { ctrlKey: true, target: inside("input") }))).toBeNull();
+  expect(shortcutFor(key("z", { ctrlKey: true, target: inside('[role="dialog"]') }))).toBeNull();
 });

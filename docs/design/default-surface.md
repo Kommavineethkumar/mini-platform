@@ -22,15 +22,27 @@ Tape appear only while their lab is on.
 These are the labs marked `defaultOn` in `state/labs.ts`. Each is fully working, waits on nothing from the host and never
 lets the Agent do more without asking. Each can be turned off in Settings › Labs.
 
-1. Kin
+1. Related tabs
 2. Change it by pointing
-3. What it can touch
-4. The bar knows the pane
-5. Pre-mended
-6. Gravity
-7. Tide
-8. The data receipt
-9. Accessibility that previews
+3. What an app can reach
+4. App commands first in the command bar
+5. Errors in plain words
+6. Sort tabs by how much you use them
+7. Notices that wait while you read
+8. What Mini keeps on this device
+9. Try accessibility settings first
+10. No-code view
+
+No-code view is the tenth. Builder opens on Start and an app is made and changed without the developer studio, which stays one
+press away under More › Code; the reasons are in [Builder's no-code view](builder-no-code.md).
+
+## Labs that became part of an app
+
+A lab that lives in one app, shows only where it applies and is no longer an experiment can leave Labs instead of taking one
+of the ten places: its entry goes from `state/labs.ts`, and its switch stays in the app's own settings under the same key, on
+by default, so a person who had turned it off stays off.
+
+* Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
 
 ## Adding to the list
 

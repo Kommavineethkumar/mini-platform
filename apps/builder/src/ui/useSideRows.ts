@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MiniSidebar } from "@mini/sdk";
 import { BEAT_MS, projectOfRow, rowChanges, type ThisView } from "../core/sideRows";
+import type { AppMark } from "../core/appIcon";
 import type { Store } from "../core/persist";
 
 export interface SideHost {
@@ -19,6 +20,8 @@ export interface SideRows {
   /** The app open here and its name; no project on Start. */
   project?: string;
   name: string;
+  /** The open app's icon, once there is an app. */
+  mark?: AppMark;
   building: boolean;
   asks: boolean;
   /** Changes when the kept apps may have: the list as Start last read it. */
@@ -52,7 +55,7 @@ export function useSideRows(side: SideHost | undefined, store: Store, s: SideRow
     turn.current = turn.current.then(async () => {
       if (gone.current) return;
       const n = latest.current;
-      const view: ThisView = { me: side.me, building: n.building, asks: n.asks, news, ...(n.project ? { project: n.project, name: n.name } : {}) };
+      const view: ThisView = { me: side.me, building: n.building, asks: n.asks, news, ...(n.project ? { project: n.project, name: n.name, ...(n.mark ? { mark: n.mark } : {}) } : {}) };
       const { upsert, remove } = rowChanges(await side.api.list(), await store.projects(), view, Date.now());
       if (remove.length) await side.api.remove(remove);
       if (upsert.length) await side.api.upsert(upsert);
@@ -63,7 +66,7 @@ export function useSideRows(side: SideHost | undefined, store: Store, s: SideRow
     const t = setTimeout(publish, 250);
     const beat = s.building ? setInterval(publish, BEAT_MS) : undefined;
     return () => { clearTimeout(t); clearInterval(beat); };
-  }, [side, s.project, s.name, s.building, s.asks, s.apps, news]);
+  }, [side, s.project, s.name, s.mark?.glyph, s.mark?.colour, s.building, s.asks, s.apps, news]);
   useEffect(() => () => { gone.current = true; }, []);
 
   useEffect(() => {

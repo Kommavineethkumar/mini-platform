@@ -2,21 +2,57 @@
 <component type="desktop-application">
   <id>dev.mini.Mini</id>
   <name>Mini</name>
-  <summary>Workspaces, a browser, an agent, a terminal, an editor and notes in one small app</summary>
+  <summary>Browser, AI agent, terminal, notes</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
-  <developer_name>Mini</developer_name>
+  <developer id="dev.mini">
+    <name>Mini</name>
+  </developer>
   <url type="homepage">https://mini-platform-downloads.web.app/</url>
   <url type="bugtracker">https://github.com/Kommavineethkumar/mini-releases/issues</url>
   <description>
-    <p>Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar, approvals, activity and settings. Everything else is an app you install from a catalog: Browser, Agent, Terminal, Editor, Notes and more.</p>
-    <p>Organisations can run a Portal that hosts their catalog, members, policies and templates. External agents can use Mini through MCP, and Mini asks you before they do anything risky.</p>
+    <p>Mini puts a browser, an AI agent, a terminal and your notes in one window. Its core is small. Everything else is a mini app that you install, turn off or remove in the same way.</p>
+    <p>What comes with it:</p>
+    <ul>
+      <li>Browser: tabs in the side bar, groups, private browsing, reader mode and find</li>
+      <li>Agent: a chat that uses your apps, and asks before anything external or destructive</li>
+      <li>Terminal: real shells with tabs, split panes and profiles</li>
+      <li>Editor: a small code editor for your workspace folder</li>
+      <li>Notes: Markdown notes with checklists, tags and links</li>
+      <li>Files, Reader and Vault: preview files, read PDFs, keep passwords and two-factor codes</li>
+    </ul>
+    <p>Teams can run a portal that holds their apps, members and rules. Other AI assistants can use Mini too, and Mini asks you before they do anything risky.</p>
   </description>
   <launchable type="desktop-id">mini.desktop</launchable>
-  <provides><binary>mini</binary></provides>
-  <categories><category>Utility</category></categories>
+  <icon type="stock">mini</icon>
+  <branding>
+    <color type="primary" scheme_preference="light">#ffe3a6</color>
+    <color type="primary" scheme_preference="dark">#33245f</color>
+  </branding>
+  <categories>
+    <category>Office</category>
+  </categories>
+  <keywords>
+    <keyword>browser</keyword>
+    <keyword>agent</keyword>
+    <keyword>AI assistant</keyword>
+    <keyword>terminal</keyword>
+    <keyword>editor</keyword>
+    <keyword>notes</keyword>
+    <keyword>workspace</keyword>
+  </keywords>
+  <provides>
+    <binary>mini</binary>
+    <mediatype>x-scheme-handler/mini</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">768</display_length>
+  </recommends>
   <content_rating type="oars-1.1"/>
-  <requires><display_length compare="ge">768</display_length></requires>
   <releases>
     <release version="0.1.1-beta.2" date="2026-11-25" type="development"/>
     <release version="0.1.1-beta.1" date="2026-11-18" type="development"/>

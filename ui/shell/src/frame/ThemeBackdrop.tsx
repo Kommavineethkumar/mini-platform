@@ -6,7 +6,7 @@
 // When the theme changes (another pack, one of the person's own, light or dark) the backdrop does not cut: its colours move
 // to the new theme's over MORPH_MS and a ripple runs out from where the person last pressed, so the new look arrives as a
 // wave through the room. With motion reduced it changes at once.
-import { frameHidden, onFrameHidden, onMotion, reducedMotion } from "@mini/kit";
+import { frameHidden, onDisplayScale, onFrameHidden, onMotion, reducedMotion } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import { blendBackdrop, particleCount, sameBackdrop, type ResolvedBackdrop } from "../state/backdrop";
 import { BackdropLoop, drawFrame, scatter, seedField, stepField, type Ctx2D, type Field, type Rect } from "../state/backdropSim";
@@ -112,6 +112,7 @@ export function ThemeBackdrop({ spec, avoid, label }: {
 
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { resize(); loop.redraw(); });
     ro?.observe(canvas);
+    const offScale = onDisplayScale(() => { resize(); loop.redraw(); });
     const at = (e: PointerEvent) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
     const onMove = (e: PointerEvent) => { pointer = at(e); };
     const onDown = (e: PointerEvent) => { pressed = at(e); };
@@ -134,6 +135,7 @@ export function ThemeBackdrop({ spec, avoid, label }: {
       loop.stop();
       live.current = null;
       ro?.disconnect();
+      offScale();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", onDown, { capture: true });
       window.removeEventListener("pointerout", onOut);

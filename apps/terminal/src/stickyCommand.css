@@ -2,7 +2,7 @@
    so nothing is laid out again. xterm's own layers (decorations, find matches) are kept to themselves while it can show, which
    lets the line sit above them and still under the find bar (3), the pickers (4) and Chat (3). */
 .term .pane-term.has-sticky .xterm { isolation: isolate; }
-.term .sticky-box { position: absolute; z-index: 2; /* style-ok: over the terminal, under the find bar (3) */ top: 0; left: 0; right: calc(var(--sp-3) + var(--sp-05)); height: max(var(--hit-sm), calc(var(--sp-2) + var(--sticky-row, 1.4em))); }
+.term .sticky-box { position: absolute; z-index: 2; /* style-ok: over the terminal, under the find bar (3) */ container-type: inline-size; top: 0; left: 0; right: calc(var(--sp-3) + var(--sp-05)); height: max(var(--hit-sm), calc(var(--sp-2) + var(--sticky-row, 1.4em))); }
 .term .sticky-cmd {
   display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; height: 100%;
   padding: 0 var(--sp-3); border: 0; border-bottom: 1px solid var(--hair);
@@ -15,4 +15,8 @@
 .term .sticky-cmd code[data-told] { font-family: var(--mono); color: var(--ink); }
 .term .sticky-how { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
 .term .sticky-how[data-kind="danger"] { color: var(--danger-ink); }
+.term .sticky-how[data-kind="neutral"] svg { fill: currentColor; }
+.term .sticky-took { white-space: pre; margin-inline-start: calc(-1 * var(--sp-1)); }
+/* A narrow pane: the room goes to the command, and how long it took is in the list. */
+@container (max-width: 380px) { .term .sticky-took { display: none; } }
 @media (forced-colors: active) { .term .sticky-cmd { border-bottom-color: CanvasText; } }

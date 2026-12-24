@@ -7,7 +7,11 @@
 .sf [role="switch"]::after { content: ""; position: absolute; inset: -5px -2px; }
 .sf-center { display: grid; place-items: center; padding: var(--sp-6); }
 .sf-grow { flex: 1; min-width: 0; }
+.sf-note { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3); }
+.sf-note:not(:has(button)) > :empty { margin: 0; }
 .sf-muted { color: var(--muted); font-size: var(--fs-meta); margin: var(--sp-1) 0; }
+/* A line that starts with a check or a spinner: the mark sits on the words' middle, not on their baseline. */
+.sf-result > .sf-muted, .sf-muted:has(> .mini-spin) { display: flex; align-items: center; gap: var(--sp-1); }
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sf-toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -16,14 +20,16 @@
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
 .sf mark { background: var(--mark-wash); color: var(--ink); border-radius: var(--r-2xs); text-decoration: underline; }
 .sf-printed, .sf-fence { font-family: var(--mono); font-size: var(--fs-meta); background: var(--fill); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); margin: var(--sp-1) 0; white-space: pre-wrap; overflow: auto; }
-.sf-value { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-1) 0; }
-.sf-value code, .sf-prose code { font-family: var(--mono); font-size: var(--fs-meta); }
+.sf-result { margin-top: var(--sp-2); }
+.sf-done { display: flex; align-items: center; gap: var(--sp-1); }
+.sf-prose code { font-family: var(--mono); font-size: var(--fs-meta); }
 
 /* options in the page list and the Spotter */
 .sf-opt, .sf-spot-opt { display: flex; flex-direction: column; gap: 1px; min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); justify-content: center; }
 .sf-opt:hover, .sf-spot-opt:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-opt[aria-selected="true"], .sf-spot-opt[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-opt-title { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-opt-pin { margin-right: var(--sp-1); color: var(--muted); vertical-align: -1px; }
 .sf-opt-sub { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* notebook */
@@ -34,6 +40,10 @@
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
+/* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
+.sf-snip.text { position: relative; padding-top: var(--sp-2); }
+.sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
 /* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */
@@ -61,16 +71,25 @@
 .sf-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .sf-table th, .sf-table td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); vertical-align: middle; }
 .sf-table tr[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--ink); }
+.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--muted); }
+.sf-th:hover, .sf-table th:is([aria-sort="ascending"], [aria-sort="descending"]) .sf-th { color: var(--ink); }
 .sf-num { font-family: var(--mono); white-space: nowrap; }
 .sf-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 
 /* tools */
 .sf-tools { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .sf-tool-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-right: 1px solid var(--hair); overflow: auto; }
+/* With no view yet the templates are the screen, each a button that starts one. */
+.sf-tool-start { width: min(100%, 640px); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.sf-tool-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
+.sf-tool-start li button { display: grid; gap: var(--sp-05); width: 100%; height: 100%; align-content: start; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.sf-tool-start li button:hover { background: var(--hover); }
+.sf-tool-start li b { font-weight: var(--fw-semibold); }
+.sf-tool-start li span { color: var(--muted); font-size: var(--fs-sm); }
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
 .sf-tool-row { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; }
 .sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.sf-tool-title:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tool-title[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-tool-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .sf-tool-edit > .mo-editor { margin: 0 var(--sp-3); }

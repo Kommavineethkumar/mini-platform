@@ -1,0 +1,33 @@
+/* Read later (ReadLater.tsx) and its few rows on the new tab page (StartLater.tsx). Tokens only. */
+.rl-page { container: read-later / inline-size; }
+.rl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.rl-tools .lff { flex: 1 1 12rem; max-width: 320px; }
+.rl-order { width: 150px; margin-inline-start: auto; }
+.rl-said { display: flex; align-items: center; gap: var(--sp-15); }
+.rl-said:empty { display: none; }
+.rl-more { display: flex; justify-content: center; }
+/* A reading list is read, not scanned: every row has its title on one line and where it is from on the next. */
+.hist-row.rl-row { height: auto; min-height: 48px; padding-block: var(--sp-1); }
+.hist-row.rl-row .lnk { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-height: 40px; }
+.hist-row.rl-row .lnk .ho { max-width: 100%; }
+.rl-row.read .lnk .ti { color: var(--muted); font-weight: 400; }
+/* A button that is always there keeps its own room, so the title ends before it and the row's other controls stand beside it, not under it. */
+.rl-page .hist-rows .hist-row.rl-row .row-acts { position: static; padding-left: 0; background: none; }
+.rl-page .hist-rows .hist-row.rl-row .row-acts::before { content: none; }
+/* Marking a page as read is what the list is for, so its button is always there; the others wait for the pointer or the keyboard. */
+.rl-row .row-acts.rl-done { opacity: 1; }
+@container read-later (max-width: 520px) {
+  .rl-word { display: none; } /* the check mark keeps the button's name and its hover words */
+  .rl-row .rl-trash { display: none; } /* Remove is in the row's More menu too */
+  .rl-tools .lff { max-width: none; }
+  .rl-order { margin-inline-start: 0; }
+}
+.start-later { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.start-later-row { width: 100%; min-height: 36px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.start-later-row:hover { background: var(--fill); }
+.start-later-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Where there is little room the site gives way, not how long the page takes to read. */
+.start-later-row .d > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.start-later-row .d > .m { flex: none; }
+.start-later-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-later-row .d { flex: none; max-width: 45%; display: flex; white-space: pre; color: var(--muted); font-size: var(--fs-sm); }

@@ -1,0 +1,87 @@
+/* The menu bar window coming out of Mini's icon (unfold.tsx; docs/design/menubar-motion.md): Mini's opening (frame/unfold.css), small and
+   quick, for a window that opens many times a day. One clock (--mu-t):
+     0-15   a drop of warm glass comes out of the icon, with Mini's face in it;
+     5-54   its edges run to the window's edges, the far one first, while it cools to the window's own colour, and the face swings over
+            to its place in the head;
+     54-90  it clears, the rows rise under it, and Mini blinks.
+   The drop has the window's corners and hairline all the way, so the outline that arrives is the one that stays. Where everything is at
+   each moment is worked out in unfoldShape.ts and played as transforms; the colours and the fading are here. Only at full motion:
+   unfold.tsx never builds this layer otherwise. */
+
+.mb-pop.is-open[data-unfold] {
+  --mu-t: calc(1.75 * var(--dur-settle));
+  --mu-hold: 50ms; /* style-ok: the first frames of a window that was hidden are not seen (unfold.tsx `menubarUnfolding`) */
+  --mb-wait: calc(var(--mu-hold) + .45 * var(--mu-t));
+  animation: none;
+}
+
+.mb-pop.is-open[data-unfold="wait"] { opacity: 0; }
+.mb-pop.is-open[data-unfold="play"] { animation: mu-under var(--mu-t) var(--mu-hold) linear both; }
+/* The person is already typing or pressing: nothing waits for the motion. */
+.mb-pop.is-open[data-unfold="skip"] { --mb-wait: 0ms; }
+.mb-pop.is-open[data-unfold] .mb-head .mb-face { animation: none; }
+/* The head's own face is there a moment before the one that flew leaves, so there is never a frame with neither. */
+.mb-pop.is-open[data-unfold="play"] .mb-head .mb-face { animation: mu-land var(--mu-t) var(--mu-hold) linear both; }
+
+/* Under the glass the window is not there yet, and what macOS draws behind it shows only once the glass is over it. */
+@keyframes mu-land { 0%, 90% { opacity: 0; } 91%, 100% { opacity: 1; } }
+@keyframes mu-under { 0%, 53.9% { opacity: 0; } 54%, 100% { opacity: 1; } }
+
+.mb-unfold {
+  --mu-t: calc(1.75 * var(--dur-settle)); --mu-hold: 50ms; --mu-r: var(--r-xl);
+  /* style-ok: the Mini mark's own warm colours (assets/brand/mini) */
+  --mu-warm: var(--x-unfold, #fc9e3d); --mu-body: color-mix(in srgb, var(--mu-warm) 72%, #ffe489);
+  position: absolute; inset: 0; z-index: 1; /* style-ok: over the window's own rows; menus open on their own layer above it */
+  overflow: hidden; pointer-events: none; border-radius: var(--mu-r); contain: strict;
+}
+/* Yellow turns to mud on its way to a dark sheet. */
+.dark .mb-unfold { --mu-body: color-mix(in srgb, var(--mu-warm) 92%, #c2410c); } /* style-ok: as above */
+.mb-unfold *:not(svg *) { position: absolute; display: block; }
+.mb-unfold[data-skip] { opacity: 0; transition: opacity var(--dur-base) var(--ease-exit); }
+
+/* It clears as one piece: its parts lie over each other. */
+.mu-glass { inset: 0; animation: mu-clear var(--mu-t) var(--mu-hold) linear both; will-change: opacity; }
+.mu-drop { inset: 0; }
+@keyframes mu-clear { 0% { opacity: 0; } 5%, 54% { opacity: 1; animation-timing-function: cubic-bezier(.25, .3, .5, 1); } 88%, 100% { opacity: 0; } }
+
+.mu-p {
+  left: 0; top: 0; width: 100px; height: 100px; box-sizing: border-box; transform-origin: 0 0; will-change: transform;
+  border: 0 solid var(--hair); background: var(--sheet);
+  animation: mu-cool var(--mu-t) var(--mu-hold) linear both;
+}
+.mu-p[data-p="top"], .mu-p[data-p="bottom"] { height: var(--mu-r); }
+.mu-p[data-p="left"], .mu-p[data-p="right"] { width: var(--mu-r); }
+.mu-p[data-p="tl"], .mu-p[data-p="tr"], .mu-p[data-p="bl"], .mu-p[data-p="br"] { width: var(--mu-r); height: var(--mu-r); }
+.mu-p[data-p="top"], .mu-p[data-p="tl"], .mu-p[data-p="tr"] { border-top-width: 1px; }
+.mu-p[data-p="bottom"], .mu-p[data-p="bl"], .mu-p[data-p="br"] { border-bottom-width: 1px; }
+.mu-p[data-p="left"], .mu-p[data-p="tl"], .mu-p[data-p="bl"] { border-left-width: 1px; }
+.mu-p[data-p="right"], .mu-p[data-p="tr"], .mu-p[data-p="br"] { border-right-width: 1px; }
+.mu-p[data-p="tl"] { border-top-left-radius: var(--mu-r); }
+.mu-p[data-p="tr"] { border-top-right-radius: var(--mu-r); }
+.mu-p[data-p="bl"] { border-bottom-left-radius: var(--mu-r); }
+.mu-p[data-p="br"] { border-bottom-right-radius: var(--mu-r); }
+
+@keyframes mu-cool {
+  0%, 12% { background-color: var(--mu-body); }
+  54%, 100% { background-color: var(--sheet); }
+}
+
+/* The light inside it, as wide and as high as the shape, so it never leaves it. */
+.mu-light {
+  left: 0; top: 0; width: 100px; height: 100px; transform-origin: 0 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, var(--mu-warm), color-mix(in srgb, var(--mu-warm) 55%, transparent) 45%, transparent);
+  animation: mu-glow var(--mu-t) var(--mu-hold) linear both;
+}
+@keyframes mu-glow { 0% { opacity: 1; } 30% { opacity: .85; } 54%, 100% { opacity: .5; } }
+
+/* Mini's face. */
+.mu-face { left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.mu-body { left: -32px; top: -32px; }
+.mu-body .mb-face-eyes { transform-origin: 32px 31px; animation: mu-blink var(--mu-t) var(--mu-hold) linear both; }
+@keyframes mu-blink { 0%, 74% { transform: none; } 81% { transform: scaleY(.08); } 89%, 100% { transform: none; } }
+
+/* No face in this view (the control panel, a bot's conversation): Mini melts into the glass. */
+.mb-unfold[data-gone] .mu-face { animation: mu-gone var(--mu-t) var(--mu-hold) linear both; }
+@keyframes mu-gone { 0%, 34% { opacity: 1; } 56%, 100% { opacity: 0; } }
+
+@media (forced-colors: active) { .mb-unfold { display: none; } }

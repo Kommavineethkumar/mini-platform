@@ -193,14 +193,58 @@ describe("one change that waits for its answer", () => {
     await settle();
     expect(await rowsOf(s)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
     expect(await rowsOf(kim)).toHaveLength(1);
+    // The first that finds nobody there cannot know; after it, nothing is sent at all.
     o.state.up = false;
-    await expect(s.now("deals", "a", { name: "Lost" })).rejects.toThrow("The workspace cannot be reached right now, so nothing was changed.");
-    await expect(s.now("deals", "a", null)).rejects.toThrow(/nothing was changed/);
+    await expect(s.now("deals", "a", { name: "Lost" })).rejects.toThrow(/not known whether this change was saved/);
+    sam.host.hostEmit("hello", {}); await settle();
+    await expect(s.now("deals", "a", null)).rejects.toThrow("The workspace cannot be reached right now, so nothing was changed.");
     o.state.up = true; sam.host.hostEmit("hello", {}); await settle();
     expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme" });
     await expect(vi1.now("deals", "a", null)).rejects.toThrow("You can look at these records but not change them.");
     await s.now("deals", "a", null); await settle();
     expect(await rowsOf(kim)).toEqual([]);
+  });
+});
+
+describe("slow and broken connections", () => {
+  const request = (p: { host: { host: { request?: unknown } } }) => p.host.host.request as (method: string, path: string, body?: unknown) => Promise<unknown>;
+  it("an answer that comes late in one pane does not undo what was chosen in the other", async () => {
+    const o = office(), kv = fakeKv("ws_1"), pa = o.person("sam", "member", { kv }), a = await pa.open(), b = await o.person("sam", "member", { kv }).open();
+    await (await o.person("kim").open()).share({ copy: false }); await settle();
+    await a.join(); await settle();
+    const ask = request(pa);
+    let go = () => {};
+    const slow = new Promise<void>((r) => { go = r; });
+    pa.host.host.request = (async (m: string, p: string, body?: unknown) => { const r = await ask(m, p, body); if (m === "GET" && p.includes(".sharing")) await slow; return r; }) as never;
+    pa.host.hostEmit("hello", {}); await settle();
+    await b.leave(); await settle();
+    go(); await settle();
+    expect([a.state().using, b.state().using]).toEqual(["mine", "mine"]);
+    b.close();
+    pa.host.hostEmit("hello", {}); await settle();
+    expect(a.state().using).toBe("mine");
+  });
+
+  it("a lost answer is looked up: a change that arrived is not called lost, and a second one builds on it", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open();
+    await s.share({ copy: false }); await settle();
+    const ask = request(sam);
+    let lose = true;
+    sam.host.host.request = (async (m: string, p: string, body?: unknown) => { const r = await ask(m, p, body); if (lose && m === "POST") { lose = false; throw new MiniApiError("timeout", "No answer."); } return r; }) as never;
+    await s.now("deals", "a", { name: "Acme", stage: "new" });
+    await s.now("deals", "a", { name: "Acme", stage: "won" });
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme", stage: "won" });
+  });
+
+  it("sharing again with my records sends the ones I changed since", async () => {
+    const o = office(), sam = o.person("sam");
+    const rows = [{ id: "a", value: { name: "Lead" } as Record<string, unknown>, at: 1 }];
+    const t = await openTeamRecords(sam.host.host, { key: KEY, tables: ["deals"], mine: () => ({ load: async () => rows, set: async () => {}, remove: async () => {}, subscribe: () => () => {}, readOnly: false }) });
+    await t.checked;
+    await t.share({ copy: true }); await settle(); await t.stop({}); await settle();
+    rows[0] = { id: "a", value: { name: "Won" }, at: Date.now() + 1000 };
+    await t.share({ copy: true }); await settle();
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Won" });
   });
 });
 

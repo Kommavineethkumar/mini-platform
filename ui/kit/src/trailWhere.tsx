@@ -156,7 +156,8 @@ export function TrailWhere(p: TrailWhereProps) {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the rows' own buttons; the panel is only their group */}
       <div ref={box} class={`mini-trail-where${p.class ? ` ${p.class}` : ""}`} tabIndex={-1} data-still={still ? "" : undefined} onKeyDown={onKeyDown}>
         <p class="mini-trail-where-head" aria-hidden="true">{p.title}</p>
-        <ul class="mini-trail-where-list" aria-label={p.title}>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul role="list" class="mini-trail-where-list" aria-label={p.title}>
           {p.rows.map((r, i) => <Row key={r.key} row={r} i={i} />)}
         </ul>
         {p.story && <TrailStory id={p.story.id} steps={p.story.steps} after={p.rows.length} />}

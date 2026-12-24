@@ -1,0 +1,63 @@
+// Live board: how the run stands right now, for a chat's own board (`doc.now`). Canvas shows it on the agent's face, puts an open
+// question on the board, and marks the notes that the run has taken. Read from the run alone, so a drawing and `agent.run.get.v1`
+// say the same.
+import { numbersMasked } from "../stain-number";
+import type { Run, Step } from "../types";
+import { helpersOf, MARK, type NowHelper } from "./tune";
+
+export interface RunNow {
+  /** `waiting`: for something the board does not show, such as a budget to agree to or a card in the chat. */
+  state: "working" | "paused" | "asking" | "approval" | "waiting" | "done" | "stopped";
+  /** The open question. The answer goes through Mini, which checks it against the request; a label here decides nothing. */
+  ask?: { request: string; prompt: string; choices: { id: string; label: string }[]; /** It takes a typed answer. */ words?: true; /** Questions in parts, or a sign-in: answered in the chat. */ elsewhere?: true };
+  /** Something only the person may allow. The board links to Mini's own card and never decides it. */
+  review?: { request: string; title: string };
+  /** Ids of the newest messages from outside the chat that the run has taken. */
+  taken?: string[];
+  /** Percent of its memory in use, and the mark at which it compacts. Absent when the model's window is not known. */
+  memory?: { full: number; mark: number; /** Mini's own mark: the person set none. */ usual?: true };
+  /** What the last compaction kept, one line each. `of` names that compaction in a change to them. */
+  kept?: { of: string; lines: string[] };
+  /** How many helpers work at once. Absent: this run can have none. */
+  atOnce?: number;
+  helpers?: NowHelper[];
+  /** Ids of the newest asks from the board (`agent.run.tune.v1`) it has acted on, and of those that came too late or could not be done. */
+  heard?: string[];
+  late?: string[];
+  failed?: string[];
+}
+export const NOW_MAX = { prompt: 600, choices: 8, label: 100, title: 200, taken: 20 } as const;
+/** One line, with a card number masked as the chat's own card masks it (AskCard.tsx). */
+const cut = (s: string, max: number): string => { const t = numbersMasked(s.replace(/\s+/g, " ").trim()); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+
+const over: Partial<Record<Run["status"], RunNow["state"]>> = { done: "done", stopped: "stopped", error: "stopped", interrupted: "stopped" };
+
+function question(s: Step & { ask: NonNullable<Step["ask"]>; request: string }): NonNullable<RunNow["ask"]> {
+  const { ask, request } = s, elsewhere = !!ask.questions?.length || !!ask.waitFor;
+  const choices = elsewhere ? [] : (ask.choices ?? []).slice(0, NOW_MAX.choices).map((c) => ({ id: c.id, label: cut(c.label, NOW_MAX.label) }));
+  return { request, prompt: cut(ask.prompt, NOW_MAX.prompt), choices, ...(ask.allowText && !elsewhere ? { words: true as const } : {}), ...(elsewhere ? { elsewhere: true as const } : {}) };
+}
+
+function tuned(run: Run): Pick<RunNow, "memory" | "kept" | "atOnce" | "helpers" | "heard" | "late" | "failed"> {
+  const t = run.tune, helpers = helpersOf(run), heard = t?.heard.filter((id) => !t.doing?.includes(id));
+  return {
+    ...(t?.full !== undefined ? { memory: { full: t.full, mark: t.mark ?? MARK.usual, ...(t.mark === undefined ? { usual: true as const } : {}) } } : {}),
+    ...(t?.kept ? { kept: t.kept } : {}), ...(t?.atOnce !== undefined ? { atOnce: t.atOnce } : {}), ...(helpers.length ? { helpers } : {}),
+    ...(heard?.length ? { heard: heard.slice(-NOW_MAX.taken) } : {}), ...(t?.failed?.length ? { failed: t.failed.slice(-NOW_MAX.taken) } : {}), ...(t?.late?.length ? { late: t.late.slice(-NOW_MAX.taken) } : {}),
+  };
+}
+
+export const nowOf = (run: Run): RunNow => ({ ...standing(run), ...tuned(run) });
+function standing(run: Run): RunNow {
+  const ids = run.segments.flatMap((s) => (s.type === "steer" && s.id ? [s.id] : [])).slice(-NOW_MAX.taken), taken = ids.length ? { taken: ids } : {};
+  const ended = over[run.status];
+  if (ended) return { state: ended, ...taken };
+  if (run.paused) return { state: "paused", ...taken };
+  const waiting = run.steps.filter((s) => s.status === "waiting" && s.request);
+  const asked = waiting.find((s): s is Step & { ask: NonNullable<Step["ask"]>; request: string } => !!s.ask);
+  if (asked) return { state: "asking", ask: question(asked), ...taken };
+  const held = waiting[0];
+  if (held?.request) return { state: "approval", review: { request: held.request, title: cut(held.title, NOW_MAX.title) }, ...taken };
+  if (run.status === "waiting" && !run.steps.some((s) => s.status === "waiting")) return { state: "waiting", ...taken };
+  return { state: "working", ...taken };
+}

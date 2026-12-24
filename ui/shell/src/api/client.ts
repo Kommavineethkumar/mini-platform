@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
 import { noteWindowCall } from "../state/windowCalls";
@@ -28,7 +29,7 @@ export class HostError extends Error {
 export function explain(e: unknown): string {
   if (e instanceof HostError) {
     switch (e.code) {
-      case "unauthenticated": return "Mini lost its session with this Mac. Reload the window to reconnect.";
+      case "unauthenticated": return "Mini lost its session with this computer. Reload the window to reconnect.";
       case "forbidden": return "You do not have permission to do that.";
       case "not_found": return e.message || "That item no longer exists.";
       case "denied_by_rule": return e.message || "A rule blocks this action.";
@@ -41,7 +42,7 @@ export function explain(e: unknown): string {
       default: return e.message || "Something went wrong.";
     }
   }
-  if (e instanceof TypeError) return "Cannot reach Mini on this Mac. Is it still running?";
+  if (e instanceof TypeError) return "Cannot reach Mini on this computer. Is it still running?";
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -90,6 +91,25 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   relay?.dispose();
   relay = new RelayRpc(base, token);
   return { hostUrl: base, token };
+}
+
+/** The `data:` events of a streamed answer, parsed. Leaving the loop early closes the connection. */
+export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const reader = body.getReader(), text = new TextDecoder();
+  let left = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      left += done ? text.decode() : text.decode(value, { stream: true });
+      const events = left.split(/\r?\n\r?\n/);
+      left = done ? "" : events.pop() ?? "";
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+        if (data) yield JSON.parse(data) as T;
+      }
+      if (done) return;
+    }
+  } finally { void reader.cancel().catch(() => {}); }
 }
 
 /** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
@@ -189,7 +209,7 @@ export function normalizeReview(raw: any): InstallReview {
   const appId = String(raw?.appId ?? raw?.app?.id ?? "");
   return {
     reviewId: String(raw?.id ?? raw?.reviewId ?? ""),
-    app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
+    app: { id: appId, name: String(raw?.name ?? appId), version: String(raw?.version ?? ""), publisher: String(raw?.publisher ?? ""), icon: typeof raw?.icon === "string" && raw.icon ? raw.icon : appId ? `${base}/api/v1/apps/${appId}/icon` : undefined, description: raw?.description, category: raw?.category },
     capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
@@ -388,7 +408,7 @@ export interface DataProtectionStatus {
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
   /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
-  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
+  touchId?: { /** What the computer calls the check, inside a sentence: "Touch ID", "your computer password". Older hosts leave it out. */ name?: string; available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
@@ -703,6 +723,11 @@ export const api = {
     req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/started`, {
       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
     }),
+  /** The person puts the version before back, while the host keeps it (24 hours after an update). Not a failed start: that is `started`. */
+  rollBackApp: (app: Pick<InstalledApp, "id" | "scope" | "sha256" | "installedAt">) =>
+    req<{ rolledBack: boolean; from: string; version: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/rollback`, {
+      scope: app.scope, sha256: app.sha256, installedAt: app.installedAt,
+    }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
   uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>
     req("POST", `/api/v1/apps/${encodeURIComponent(id)}/uninstall-reviewed`, { scope, review, purge }),
@@ -728,8 +753,8 @@ export const api = {
   setSurface: (id: string, surface: string, body: { on?: boolean; placement?: string }) => req<SurfaceInfo>("PUT", `/api/v1/apps/${encodeURIComponent(id)}/surfaces/${encodeURIComponent(surface)}`, body),
   /** One look at a status surface: the host runs the surface's own action under its claim and checks the answer. */
   surfaceStatus: (id: string, surface: string) => req<{ data: StatusData; cached: boolean }>("POST", `/api/v1/surfaces/${encodeURIComponent(id)}/${encodeURIComponent(surface)}/status`),
-  /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. */
-  openViewAs: async (appToken: string, body: { appId: string; viewId: string; slot?: string; instance?: string; newInstance?: boolean; params?: unknown; context?: Context }) => {
+  /** Open a view *as an app* (host enforces the `shell.views` grant); the host then emits `view.open` to the shell. Without `viewId`, the app's first view. */
+  openViewAs: async (appToken: string, body: { appId: string; viewId?: string; slot?: string; instance?: string; newInstance?: boolean; params?: unknown; context?: Context }) => {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
   },
@@ -744,18 +769,28 @@ export const api = {
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
   },
-  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host. */
-  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon`,
+  /** The same for a capability that streams (`model/complete`): one parsed event at a time. Aborting `signal` ends the call at the host too. */
+  capStreamAs: async function* <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): AsyncGenerator<T> {
+    if (PREVIEW) throw new Error("a pack preview makes no request");
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
+    if (!r.ok || !r.body) {
+      const d = await r.json().catch(() => null);
+      throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
+    }
+    yield* readEvents<T>(r.body);
+  },
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
+  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
   /**
    * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
    * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two
    * means the icon is one piece.
    */
   iconLayers: (id: string, own: number): Promise<readonly string[]> =>
-    packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}`)),
+    packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}${iconVersion(id)}`)),
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
-  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
+  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[] }) => req<any>("POST", "/api/v1/packages/publish", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 
   // layout and views
@@ -1005,7 +1040,7 @@ export const api = {
  * The shell's own verdict refuses such controls before any press; this holds even if one slips past it.
  */
 export class HandHeldError extends Error {
-  constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
+  constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
   "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",

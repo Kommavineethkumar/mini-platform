@@ -1,19 +1,22 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle, textPx } from "@mini/kit";
+import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
+import { spotParams } from "./widgets";
+import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
-import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, toast, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
-import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
+import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
 import { useFold } from "./fold";
+import { useSlashKey } from "./pageSearch";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
@@ -32,7 +35,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={spotParams(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -57,15 +60,15 @@ function NoOrganisation() {
         <Tile icon="org" size={44} radius={12} />
         <div>
           <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
-          <p class="muted" style={{ fontSize: textPx(13.5), margin: "var(--sp-2) 0 0" }}>
+          <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
         </div>
-        <p class="muted" style={{ fontSize: textPx(12.5), margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
-        {tried && <p role="status" style={{ fontSize: textPx(12.5), margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
+        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
         <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
             <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
@@ -82,9 +85,9 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; answer?: AnswerLaunch }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpot, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpot?: Record<string, string>; answer?: AnswerLaunch }) {
   // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}) } };
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpot } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
@@ -104,10 +107,21 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     const args = cmd.args as { params?: unknown } | undefined;
     const page = pageParam(args?.params ?? args);
     if (page) { setPendingParams({ tab: "snapshots", snapshot: page }); setPending("shared"); return; }
+    // A row or the foot of the widget while the Portal is already open.
+    const at = (args?.params ?? args) as { section?: unknown } | undefined;
+    if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
     const entry = entryParam(args?.params ?? args);
     if (!entry) return;
     setPendingParams({ entry });
     setPending("knowledge");
+  }), []);
+
+  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    const project = projectOfKey(key);
+    if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
+    setPendingParams({ project, at: String(Date.now()) });
+    setPending("projects");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
@@ -126,6 +140,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
+  useSlashKey();
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
@@ -145,7 +160,8 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
+  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
@@ -176,6 +192,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const groups = drillAdmin
     ? [{ label: "Admin", items: inGroup("admin") }, { label: "Operator", items: inGroup("operator") }].filter((g) => g.items.length)
     : [{ label: s.org.name, items: inGroup("org") }];
+  useDrillFocus(!narrow ? null : !picking ? "page" : drillAdmin ? "admin" : "list");
   const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
   /** Back from a page shows the list it is on: the Admin list for an admin page. */
   const showList = () => { setDrillAdmin(inAdmin); setPicking(true); };
@@ -337,8 +354,8 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
         style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
         <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-          <span style={{ display: "block", fontWeight: 650, fontSize: textPx(13.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
-          <span class="muted" style={{ display: "block", fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
+          <span style={{ display: "block", fontWeight: 650, fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
+          <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
         </span>
         {many && <Icon name="down" size={13} color="var(--muted)" />}
       </button>

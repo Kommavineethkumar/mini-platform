@@ -3,11 +3,17 @@ import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen } from "../core";
-import { api, explain, handOff } from "./api";
+import { type RoutineRow, api, explain, handOff } from "./api";
 import { useData } from "./parts";
+import { nextRunOf } from "../skip";
 import { useSidebarRows } from "./sidebarRows";
 
 const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "main", params });
+/** When a routine runs next, past any runs being skipped: "14:30" today, else "Tomorrow 09:00". */
+const nextWhen = (r: RoutineRow, tz: number) => {
+  const now = Date.now(), next = nextRunOf(r, now);
+  return next ? formatWhen(next, tz, now, r.schedule.timeZone).replace(/^Today /, "") : "";
+};
 /** The panel shows at most this many rows at rest; the rest are one "N more" press away, in place. */
 const LIMIT = 10;
 
@@ -63,7 +69,7 @@ export function Sidebar() {
           <div class="item" key={r.id}>
             <Icon name="clock" size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
-            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{r.enabled ? (r.host?.nextAt ? formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone).replace(/^Today /, "") : "") : "Paused"}</span>
+            <span class="w" title={r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{r.enabled ? nextWhen(r, tz) : "Paused"}</span>
           </div>
         ))}
         {routineRows && more(routineCount - routineRows.length, () => setShowAllRoutines(true))}

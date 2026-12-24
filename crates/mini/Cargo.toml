@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 homepage = "https://mini-platform-downloads.web.app/"
-description = "Mini: one binary for the desktop app, headless host, portal server, MCP bridge and developer CLI."
+description = "browser, AI agent, terminal and notes in one window"
 
 [[bin]]
 name = "mini"
@@ -77,13 +77,18 @@ name = "mini"
 maintainer = "Mini <13811585+Kommavineethkumar@users.noreply.github.com>"
 copyright = "2026, Mini contributors"
 changelog = "../../packaging/linux/changelog"
+# The two texts a person sees in `apt show` and in a package installer: the package's `description` above, then this.
 extended-description = """\
-Mini is a small desktop core plus mini apps: workspaces, a sidebar, a browser, an agent, a terminal, an editor and \
-notes. One native binary runs the desktop app, a headless host (`mini serve`), a Portal server (`mini portal`) \
-and an MCP bridge for external agents (`mini mcp`)."""
-section = "web"
+Mini puts a browser, an AI agent, a terminal, an editor and your notes in one window. Everything beyond its small core \
+is a mini app that you install, turn off or remove, and the agent asks before it does anything external or destructive. \
+The same program also runs without a window (`mini serve`), as a server for teams (`mini portal`) and as a bridge for \
+other AI assistants (`mini mcp`). See `man mini`."""
+section = "utils"
 priority = "optional"
 depends = "$auto, libwebkit2gtk-4.1-0, libgtk-3-0"
+# File dialogs and links, saved secrets, and emoji: a full desktop has them, a minimal one may not.
+recommends = "xdg-desktop-portal, xdg-utils, gnome-keyring | kwalletmanager | keepassxc, fonts-noto-color-emoji"
+suggests = "fonts-noto-core, hunspell-en-us | hunspell-dictionary"
 assets = [
   ["target/release/mini", "usr/bin/", "755"],
   ["../../LICENSE", "usr/share/doc/mini/", "644"],
@@ -91,6 +96,7 @@ assets = [
   ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/mini/", "644"],
   ["../../packaging/linux/mini.desktop", "usr/share/applications/", "644"],
   ["../../packaging/linux/dev.mini.Mini.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["../../packaging/linux/dev.mini.Mini.policy", "usr/share/polkit-1/actions/", "644"],
   ["../../assets/brand/linux/hicolor/16x16/apps/mini.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
   ["../../assets/brand/linux/hicolor/22x22/apps/mini.png", "usr/share/icons/hicolor/22x22/apps/", "644"],
   ["../../assets/brand/linux/hicolor/24x24/apps/mini.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
@@ -103,5 +109,9 @@ assets = [
   ["../../assets/brand/linux/hicolor/scalable/apps/mini.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["../../assets/brand/linux/hicolor/symbolic/apps/mini-symbolic.svg", "usr/share/icons/hicolor/symbolic/apps/", "644"],
   ["../../packaging/linux/mini.1", "usr/share/man/man1/mini.1", "644"],
+  # Written by scripts/package-linux.sh from `mini completions`, like the changelog.
+  ["../../packaging/linux/completions/mini.bash", "usr/share/bash-completion/completions/mini", "644"],
+  ["../../packaging/linux/completions/_mini", "usr/share/zsh/vendor-completions/_mini", "644"],
+  ["../../packaging/linux/completions/mini.fish", "usr/share/fish/vendor_completions.d/mini.fish", "644"],
   ["../../packaging/linux/README.md", "usr/share/doc/mini/README.md", "644"],
 ]

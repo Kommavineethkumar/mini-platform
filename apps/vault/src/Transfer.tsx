@@ -2,9 +2,10 @@
 // transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
 import { Banner, Button, IconButton } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
 import type { Item } from "./core";
+import { focusFell } from "./focus";
 import { exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportOutcome, type ImportPlan, type NewLogin, type Skipped } from "./transferCore";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -47,6 +48,15 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
     if (hideSignal > 0 && current.current.step === "review") { reading.current++; setStage({ step: "choose" }); }
   }, [hideSignal]);
 
+  // Each step replaces the control that led to it, so focus moves to the new step: its file field, its Done, else the card.
+  const card = useRef<HTMLElement>(null);
+  const step = useRef(stage.step);
+  useLayoutEffect(() => {
+    if (step.current === stage.step) return;
+    step.current = stage.step;
+    if (focusFell()) (card.current?.querySelector<HTMLElement>(stage.step === "done" ? ".form-actions .btn" : "input") ?? card.current)?.focus({ preventScroll: true });
+  }, [stage.step]);
+
   async function chosen(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -82,16 +92,21 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
   }
 
   const busy = stage.step === "running";
-  return <section class="create-card transfer-card" aria-labelledby="import-title" onKeyDown={e => { if (e.key === "Escape" && !busy) onClose(); }}>
+  return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="import-title" onKeyDown={e => { if (e.key === "Escape" && !busy) onClose(); }}>
     <div class="card-head">
       <h2 id="import-title">Import logins</h2>
       {!busy && <IconButton icon="x" label="Close import" onClick={onClose} />}
     </div>
 
+    {/* One line per step, always there. Counting every login aloud ("Adding 7 of 200") would talk over everything else. */}
+    <p class="sr-only" role="status">{stage.step === "review" ? stage.plan.logins.length ? `${count(stage.plan.logins.length, "login", "logins")} ready to import.${stage.plan.skipped.length ? ` ${count(stage.plan.skipped.length, "row", "rows")} will be skipped.` : ""}` : "Nothing to add from this file."
+      : stage.step === "running" ? `Adding ${count(stage.of, "login", "logins")}…`
+      : stage.step === "done" ? `Import finished. Added ${stage.outcome.added} of ${count(stage.outcome.total, "row", "rows")}.` : ""}</p>
+
     {stage.step === "choose" && <>
       <p class="transfer-text">Choose the CSV file you exported from Chrome, Firefox, Bitwarden or 1Password. Vault shows what it found before anything is saved.</p>
-      <label class="field">Password file<input type="file" accept=".csv,text/csv,text/plain" onChange={e => void chosen(e)} /></label>
-      {stage.error && <p class="error" role="alert">{stage.error}</p>}
+      <label class="field">Password file<input type="file" accept=".csv,text/csv,text/plain" aria-invalid={!!stage.error} aria-describedby={stage.error ? "import-error" : undefined} onChange={e => void chosen(e)} /></label>
+      {stage.error && <p id="import-error" class="error" role="alert">{stage.error}</p>}
     </>}
 
     {stage.step === "review" && <>
@@ -108,9 +123,9 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
       </div>
     </>}
 
-    {stage.step === "running" && <p class="transfer-lead" role="status" aria-live="polite">Adding {Math.min(stage.done + 1, stage.of)} of {stage.of}…</p>}
+    {stage.step === "running" && <p class="transfer-lead">Adding {Math.min(stage.done + 1, stage.of)} of {stage.of}…</p>}
 
-    {stage.step === "done" && <div role="status">
+    {stage.step === "done" && <div>
       <p class="transfer-lead">Added {stage.outcome.added} of {count(stage.outcome.total, "row", "rows")}</p>
       {stage.outcome.stopped !== undefined && <p class="error" role="alert">The import stopped early. {refusalMessage(stage.outcome.stopped, "Check that the vault is unlocked and has room.")} Import the same file again to add the rest: logins already added are skipped.</p>}
       {stage.outcome.skipped.length > 0 && <>
@@ -149,11 +164,15 @@ function downloadText(name: string, text: string): boolean {
 
 export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => void }) {
   const [result, setResult] = useState<{ ok: boolean; name: string; count: number } | null>(null);
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (result && focusFell()) card.current?.querySelector<HTMLElement>(".form-actions .btn")?.focus({ preventScroll: true });
+  }, [result]);
   function exportNow() {
     const name = exportFileName();
     setResult({ ok: downloadText(name, exportCsv(items)), name, count: items.length });
   }
-  return <section class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+  return <section ref={card} tabIndex={-1} class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
     <div class="card-head">
       <h2 id="export-title">Export list</h2>
       <IconButton icon="x" label="Close export" onClick={onClose} />

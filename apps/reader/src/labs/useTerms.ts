@@ -6,7 +6,14 @@ import type { TermIndex } from "./terms";
 
 export type TermsState = { index: TermIndex } | "looking" | "failed" | null;
 
-export function useTerms(on: boolean, model: ReadingModel | null): TermsState {
+const build = async (model: ReadingModel, cancelled: () => boolean) => {
+  const { findTerms, indexTerms } = await import("./terms");
+  return indexTerms(await findTerms(model, { cancelled }));
+};
+export const useTerms = (on: boolean, model: ReadingModel | null): TermsState => useIndex(on, model, build);
+
+/** What `find` reads off the open PDF, kept for as long as the PDF is, and nothing while the switch is off. `find` must not change. */
+export function useIndex(on: boolean, model: ReadingModel | null, find: (model: ReadingModel, cancelled: () => boolean) => Promise<TermIndex>): TermsState {
   const [got, setGot] = useState<{ model: ReadingModel; index: TermIndex | null } | null>(null);
   const known = useRef(new WeakMap<ReadingModel, TermIndex>());
   useEffect(() => {
@@ -15,8 +22,7 @@ export function useTerms(on: boolean, model: ReadingModel | null): TermsState {
     if (kept) { setGot({ model, index: kept }); return; }
     let stop = false;
     void (async () => {
-      const { findTerms, indexTerms } = await import("./terms");
-      const index = indexTerms(await findTerms(model, { cancelled: () => stop }));
+      const index = await find(model, () => stop);
       known.current.set(model, index);
       if (!stop) setGot({ model, index });
     })().catch(() => { if (!stop) setGot({ model, index: null }); });

@@ -10,7 +10,8 @@ import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
-import { eventTaps, openView, readSetting, failToast, toast } from "./store";
+import { protection, showsLock } from "./lock";
+import { eventTaps, openView, pressLauncherRow, readSetting, failToast, toast } from "./store";
 
 export const shortcutOs: Os = osOf(platformKind());
 
@@ -23,6 +24,8 @@ export const recordingChord = signal(false);
 export const capsDown = signal(false);
 /** Hyper is held (⌃⌥⇧⌘, or Caps Lock when it is Hyper) long enough to light the map. */
 export const hyperHeldLit = signal(false);
+/** A launcher row the person asked a key for from its Actions menu: Settings › Shortcuts lists it and records one. Taken once. */
+export const rowWantsKey = signal<string | null>(null);
 /** The page's "Hold Hyper" button is pressed. */
 export const mapButtonHeld = signal(false);
 /** The page's "Keep the map lit": the map stays on while the Shortcuts page is open. */
@@ -55,9 +58,10 @@ export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
 export const keyRunTaps = new Set<(cmd: string) => void>();
 export const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
 
-/** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
+/** Run what a chord is bound to: a shell command, `open:<appId>` to open that app, or `row:<id>` to press that row of the launcher. */
 export function runBinding(cmd: string): void {
   if (cmd.startsWith("open:")) { openView({ appId: cmd.slice(5) }); return; }
+  if (cmd.startsWith("row:")) { if (!showsLock(protection.peek())) pressLauncherRow(cmd.slice(4)); return; }
   runCommandSoon(cmd);
 }
 
@@ -65,8 +69,9 @@ export function runBinding(cmd: string): void {
  * The frame asks this first for every key press. "run": a moved key or a Hyper chord ran (the press is the shell's now).
  * "pass": a default key whose action has moved away, so the shell leaves the press to the page. "default": the shell's
  * own handler decides, as before.
+ * `only`: the commands the asking window runs this way (a window of its own runs few); any other key is left as it was.
  */
-export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
+export function shortcutKey(e: KeyboardEvent, only?: ReadonlySet<string>): "run" | "pass" | "default" {
   if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
   // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt): never a chord, so the character is typed.
   if (e.getModifierState?.("AltGraph")) return "default";
@@ -75,6 +80,7 @@ export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   if (e.altKey && /^Numpad\d$/.test(e.code ?? "")) return "default";
   const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
+  if (only && !(d.kind === "run" && only.has(d.cmd))) return "default";
   if (d.kind === "run") {
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) { runBinding(d.cmd); tapKeyRun(d.cmd); } // a held key repeats: one press, one action
@@ -155,6 +161,7 @@ export function resetShortcutsForTest(): void {
   shortcutPrefs.value = EMPTY_PREFS;
   shortcutPrefsRead.value = false;
   recordingChord.value = false;
+  rowWantsKey.value = null;
   capsDown.value = false;
   mapButtonHeld.value = false;
   mapKeepLit.value = false;

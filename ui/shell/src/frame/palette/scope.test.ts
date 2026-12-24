@@ -1,5 +1,6 @@
 // Search this workspace (SRC-20) and the Agent's skills as rows (SRC-21): the palette's pure helpers.
 import { describe, expect, it } from "vitest";
+import { enterWord } from "@mini/kit";
 import type { PaletteItem } from "../../state/rank";
 import { OWN_GROUP_KEY, type PaletteGroup } from "./bar";
 import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browseRow, isSkillRow, parseSkills, pickAgentFrame, placeSkills, skillRows, skillSub, type PaneSkill, type SkillRowData } from "./agentSkills";
@@ -28,8 +29,8 @@ describe("groupByApp", () => {
   });
 
   it("says the scope, the heading and the empty line in words", () => {
-    expect(scopedLabel("Design")).toBe("Scoped to Design");
-    expect(scopedLabel(undefined)).toBe("Scoped to this workspace");
+    expect(scopedLabel("Design")).toBe("Only looking in Design");
+    expect(scopedLabel(undefined)).toBe("Only looking in this workspace");
     expect(scopeGroupLabel({ title: "Browser", count: 1 })).toBe("Browser, 1 result");
     expect(scopeGroupLabel({ title: "Browser", count: 3 })).toBe("Browser, 3 results");
     expect(scopedEmpty("", 2, "Design")).toBe("Type to search the open tabs, Editor files, Agent chats and more in Design.");
@@ -106,12 +107,12 @@ describe("run a skill by typing its name (skills in the command bar)", () => {
     expect(run("//triage").every(([, r]) => r === false)).toBe(true);
   });
 
-  it("says Press Return to run it on a run row only", () => {
-    expect(skillSub(SK[0] as PaneSkill, true)).toBe("Press Return to run it · Sort the inbox");
-    expect(skillSub({ name: "x", description: "", source: "" }, true)).toBe("Press Return to run it");
+  it(`says Press ${enterWord()} to run it on a run row only`, () => {
+    expect(skillSub(SK[0] as PaneSkill, true)).toBe(`Press ${enterWord()} to run it · Sort the inbox`);
+    expect(skillSub({ name: "x", description: "", source: "" }, true)).toBe(`Press ${enterWord()} to run it`);
     expect(skillSub(SK[0] as PaneSkill, false)).toBe("Sort the inbox");
     const rows = skillRows(SK, "triage", "p");
-    expect(rows[0]?.sub).toBe("Press Return to run it · Sort the inbox");
+    expect(rows[0]?.sub).toBe(`Press ${enterWord()} to run it · Sort the inbox`);
     expect(rows[1]?.sub).toBe("Sort it tomorrow");
   });
 });

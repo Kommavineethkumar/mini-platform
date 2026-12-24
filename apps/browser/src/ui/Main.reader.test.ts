@@ -6,6 +6,7 @@ import { mini, ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings } from "../state";
 import { fetchArticle, findIn, onFrameLoad, pages } from "../pages";
 import { KV } from "../core/types";
+import { readerLeave } from "../readerLeave";
 import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
@@ -152,8 +153,11 @@ it("retires the web Find when classic Reader opens and only searches the origina
     await articleVisible("Classic visible article");
     await act(async () => { finish({ found: true, count: 9 }); await late; });
     await openFind();
-    expect(root.textContent).toContain("Leave Reader mode to search the original page.");
-    expect(input()).toBeNull();
+    // Find looks through the article on screen, never the web page behind it.
+    await search("visible");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+    await search("original page");
+    expect(root.querySelector(".find-count")?.textContent).toBe("No matches");
     expect(findIn).toHaveBeenCalledTimes(1);
     await click("Leave reader mode");
     vi.mocked(findIn).mockResolvedValueOnce({ found: true, count: 4 });
@@ -554,4 +558,15 @@ it("drops previous article text when a frame completes without a start callback 
   expect(ask).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({
     page: { url: A, title: "Fresh same-address excerpt", text: "Fresh same-address excerpt" },
   }) }));
+});
+
+it("steps aside when the page behind it is opened at a passage, and only for that tab", async () => {
+  await go(A);
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Article to step aside"));
+  await startReader();
+  await articleVisible("Article to step aside");
+  await act(async () => { readerLeave.value = { tabId: "another-tab" }; });
+  expect(root.textContent).toContain("Article to step aside");
+  await act(async () => { readerLeave.value = { tabId }; });
+  expect(root.textContent).not.toContain("Article to step aside");
 });

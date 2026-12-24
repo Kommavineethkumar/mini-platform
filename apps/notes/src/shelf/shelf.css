@@ -2,13 +2,14 @@
 .notes .shelf-rail { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; padding: var(--sp-25) var(--sp-15); overflow-y: auto; background: var(--side); border-right: 1px solid var(--hair); }
 .notes .rail-group { display: flex; flex-direction: column; gap: 1px; }
 .notes .rail-cap { padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.notes .rail-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, 6px); background: transparent; color: var(--ink2); text-align: left; font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.notes .rail-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, 6px); background: transparent; color: var(--ink2); text-align: left; font: inherit; font-size: var(--fs-body); cursor: pointer; }
 .notes .rail-row:hover { background: var(--hover); color: var(--ink); }
 .notes .rail-row[aria-current="page"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .rail-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .rail-row > svg { flex: none; color: var(--muted); }
 .notes .rail-row .rail-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .rail-row .rail-count { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .rail-row[aria-current="page"] .rail-count { color: var(--ink2); } /* on the selection fill, as the time on the open note's row */
 .notes .rail-wait { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2); }
 .notes .rail-foot { margin: auto 0 0; padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .notes .shelf-rail .lock, .notes .shelf-head .lock, .notes .shelf-picker .lock { display: inline-flex; flex: none; color: var(--muted); }

@@ -2,7 +2,7 @@
 // state, see islandActivities.ts) and handed to the surfaces that live outside the main window: the menu bar popover and the notch
 // island. Those surfaces only draw it and say what the person pressed (`GlanceAct`); the main shell checks each press against the
 // model it last published (`glanceAllows`) before doing anything. Pure: no signals, no host calls.
-import type { ApprovalRequest, RequestKind, Risk } from "@mini/types";
+import { glanceOf, type ApprovalRequest, type RequestKind, type Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 import { summaryShown } from "./summaryShown";
@@ -87,7 +87,14 @@ export interface GlanceWidget {
    * (`{ library, areas }`). Never drawn: the row's words name them in plain names. Optional, as `library` is.
    */
   areas?: string[];
+  /**
+   * The widget's first button (`WidgetData.actions`, CONTRACT § 3.7 "Doing things in place"), or Undo for a few seconds after a
+   * press that offers it. The label and the action's id, never its input: the main shell looks the button up again in the data it
+   * holds before it runs anything. Never while presenting or locked, nor beside `library` (the widget stopped).
+   */
+  button?: GlanceWidgetButton;
 }
+export interface GlanceWidgetButton { id: string; label: string }
 export interface GlanceApp { appId: string; name: string }
 export interface GlanceAction { appId: string; id: string; label: string; icon?: string }
 /** A run at work (an Agent run, from the row its app publishes to the sidebar). `line` is the step it is on. */
@@ -98,7 +105,7 @@ export interface GlanceRecent { key: string; appId: string; appName: string; tit
 export type GlanceSwitch = "dnd" | "presenting";
 export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
 /** What the menu bar window was left with: the words not sent, where they were going, and which of its two resting views was up. */
-export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel" }
+export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel"; /** A picture or copied text waited too. It stays in that window; a new one can only say it is gone. */ files?: true }
 /** The longest a timed Do Not Disturb may be asked for from here: longer than any choice (`dndChoices`). */
 const DND_MAX_MS = 3 * 86_400_000;
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
@@ -180,6 +187,8 @@ export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
   | { kind: "action"; appId: string; id: string }
+  /** The button of a widget's row, named as the row showed it: if the widget has changed since (Pause became Resume), nothing runs. */
+  | { kind: "widget"; appId: string; widget: string; id: string; label: string }
   | { kind: "open"; target: GlanceTarget }
   /** Words typed in the menu bar's box: ask the Agent (with what the person copied, if they added it), start an app draft, or save a note. */
   | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string; /** Chat only. */ files?: GlanceFile[] }
@@ -338,7 +347,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     requestsMore: pending.length - shown.length,
     activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map((a) => (open || (a as { proactive?: unknown }).proactive ? activity(a) : unnamed(activity(a)))),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
-    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map(widgetRow),
+    widgets: input.widgets.slice(0, GLANCE_WIDGETS_MAX).map((w) => widgetRow(w, open)),
     actions: input.actions.slice(0, GLANCE_ACTIONS_MAX).map((a) => dropUndefined({ appId: a.appId, id: a.id, label: cut(a.label, 40), icon: kitIcon(a.icon) })),
     counts,
     ...busy,
@@ -356,13 +365,25 @@ export function buildGlance(input: GlanceInput): GlanceModel {
 }
 
 function keepFor(k: GlanceKeep | undefined, open: boolean): { keep?: GlanceKeep } {
-  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(k?.view ? { view: k.view } : {}) };
+  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(open && k?.files ? { files: true as const } : {}), ...(k?.view ? { view: k.view } : {}) };
   return Object.keys(keep).length ? { keep } : {};
 }
 
+/**
+ * A widget's button as its row shows it: a label made safe and cut like the widget's own glance words (24 characters), and the
+ * action's id. None when either is missing.
+ */
+export function glanceButton(a: unknown): GlanceWidgetButton | undefined {
+  if (!isRec(a) || !id(a.id)) return undefined;
+  const label = glanceOf({ glance: { text: a.label } }).text;
+  return label ? { id: a.id, label } : undefined;
+}
+
 /** A widget row as published: words cut to fit; `library` and its `areas` (round one hundred and forty-five) only together. */
-function widgetRow(w: GlanceWidget): GlanceWidget {
+function widgetRow(w: GlanceWidget, open: boolean): GlanceWidget {
   const row: GlanceWidget = { appId: w.appId, widget: w.widget, title: cut(w.title, 40), text: cut(w.text) };
+  const button = open && w.library !== true ? glanceButton(w.button) : undefined;
+  if (button) return { ...row, button };
   if (w.library !== true) return row;
   const areas = validAreas(w.areas);
   return { ...row, library: true, ...(areas?.length ? { areas } : {}) };
@@ -398,6 +419,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     }
     case "activity": return !!model.activities.find((a) => a.key === act.key)?.actions.some((x) => x.id === act.action);
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
+    case "widget": return model.audience !== "presenting" && model.widgets.some((w) => w.appId === act.appId && w.widget === act.widget && w.button?.id === act.id && w.button.label === act.label);
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.bot === undefined || (act.to === "agent" && (model.chat?.with?.id === act.bot || !!model.bots?.some((b) => b.id === act.bot)))) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
     case "steer": return model.chat?.busy === true;
@@ -422,6 +444,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "decide": return id(raw.id) && (raw.decision === "allow" || raw.decision === "deny") ? { kind: "decide", id: raw.id, decision: raw.decision } : null;
     case "activity": return id(raw.key) && id(raw.action) ? { kind: "activity", key: raw.key, action: raw.action } : null;
     case "action": return id(raw.appId) && id(raw.id) ? { kind: "action", appId: raw.appId, id: raw.id } : null;
+    case "widget": return id(raw.appId) && id(raw.widget) && id(raw.id) && id(raw.label) ? { kind: "widget", appId: raw.appId, widget: raw.widget, id: raw.id, label: raw.label } : null;
     case "open": {
       const t = raw.target;
       if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made") return { kind: "open", target: t };
@@ -454,8 +477,8 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       ? { kind: "switch", name: raw.name, on: raw.on, ...(raw.until === undefined ? {} : { until: raw.until as number }) } : null;
     case "keep": {
       if (!isRec(raw.keep)) return null;
-      const { text, to, view } = raw.keep, words = parseAskText(text);
-      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(view === "panel" ? { view } : {}) } };
+      const { text, to, view, files } = raw.keep, words = parseAskText(text);
+      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(files === true ? { files } : {}), ...(view === "panel" ? { view } : {}) } };
     }
     case "resume": return id(raw.key) ? { kind: "resume", key: raw.key } : null;
     case "stop": return id(raw.key) ? { kind: "stop", key: raw.key } : null;

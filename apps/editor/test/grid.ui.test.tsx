@@ -24,7 +24,7 @@ let root: HTMLDivElement, disk: string, mtime: number;
 const open = async (name: string) => {
   await vi.waitFor(() => expect(root.querySelector(`.trow[title="${name}"]`)).not.toBeNull());
   await act(async () => { must(root.querySelector<HTMLElement>(`.trow[title="${name}"]`)).click(); });
-  await vi.waitFor(() => expect(root.querySelector(`.tabs [aria-selected="true"][title="${name}"]`)).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(`.tabs .tab[data-on="true"][title="${name}"]`)).not.toBeNull());
 };
 const flip = async (on: boolean) => { mocks.settings = { labsGrid: on }; await act(async () => { for (const fn of [...mocks.listeners]) fn(mocks.settings); }); };
 const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);
@@ -147,13 +147,14 @@ it("the switch flipped while a table is open keeps the text, both ways", async (
 it("sorts and filters as a view only, and an edit in the sorted view lands in its own row", async () => {
   await open("items.csv"); await ready();
   await act(async () => { must(grid().querySelector<HTMLElement>('[aria-label="Sort by amount, small to large"]')).click(); });
-  expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]);
+  await vi.waitFor(() => { expect(shown().map((r) => r[0])).toEqual(["Lamp", "Chair", "Desk, oak"]); });
   expect(doc()).toBe(TEXT);
-  expect(root.querySelector(".g-bar")?.textContent).toContain("The file keeps its own order.");
+  await vi.waitFor(() => { expect(root.querySelector(".g-bar")?.textContent).toContain("The file keeps its own order."); });
   const filter = must(root.querySelector<HTMLInputElement>('[aria-label="Show only rows with this text"]'));
   await act(async () => { filter.value = "ana"; filter.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(shown().map((r) => r[0])).toEqual(["Chair", "Desk, oak"]);
-  expect(status()).toContain("2 of 3 rows");
+  await vi.waitFor(() => { expect(shown().map((r) => r[0])).toEqual(["Chair", "Desk, oak"]); });
+  await vi.waitFor(() => { expect(status()).toContain("2 of 3 rows"); });
+  expect(root.querySelector('.status [role="status"]')?.textContent).toContain("2 of 3 rows");
   await act(async () => { grid().focus(); });
   await key("Home", { ctrlKey: true });
   await type("Stool");
@@ -219,4 +220,19 @@ it("an empty file starts with a name typed, or a table pasted", async () => {
   await clip("paste", "name\tdue\nAna\tMonday\n");
   expect(doc()).toBe("name,due\nAna,Monday\n");
   expect(shown()).toEqual([["Ana", "Monday"]]);
+});
+
+it("an empty file has no bar over its first column, and gets one with its first cell", async () => {
+  disk = "";
+  await open("items.csv"); await ready();
+  expect(root.querySelector(".g-bar")).toBeNull();
+  await type("name");
+  await vi.waitFor(() => expect(root.querySelector(".g-bar")).not.toBeNull());
+});
+
+it("marks the row and the column of the cell in front", async () => {
+  await open("items.csv"); await ready();
+  await key("ArrowDown"); await key("ArrowRight");
+  expect([...grid().querySelectorAll(".g-head .in .g-tx")].map((h) => h.textContent)).toEqual(["owner"]);
+  expect([...grid().querySelectorAll(".g-num.in")].map((h) => h.textContent)).toEqual(["1"]);
 });

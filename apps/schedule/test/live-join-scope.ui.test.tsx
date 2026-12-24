@@ -106,7 +106,7 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
   const root = document.body.appendChild(document.createElement("div"));
   // Agenda shows one join per event: the Up next band stays out of Agenda.
   const joins = (title: string) => [...root.querySelectorAll(".next .card, .agenda .row")].flatMap(row => {
-    const label = row.querySelector(".t, .row-title")?.textContent;
+    const label = row.querySelector(".t")?.textContent;
     const button = row.querySelector<HTMLButtonElement>("button.join");
     return label?.startsWith(title) && button ? [button] : [];
   });

@@ -85,9 +85,9 @@ describe("the top bar at rest", () => {
     const b = band();
     expect(b.querySelector(".tb-right .tb-view")).toBeNull();
     expect(b.querySelector(".tb-lead .tb-view")).not.toBeNull();
-    // Two app actions in a wide window; the third waits behind More actions, with a quiet count beside it.
+    // Two app actions in a wide window; the third waits behind More actions, with quiet words beside it.
     expect(b.querySelectorAll(".tb-acts button[data-tbact]:not([data-tbact='more'])")).toHaveLength(2);
-    expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("1");
+    expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("1 more");
   });
 
   it("keeps the focused More actions button as the tab stop when the toolbar widens", () => {

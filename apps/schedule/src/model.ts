@@ -6,7 +6,7 @@
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
 export const SCHEDULE_ROOM = "schedule";
-/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
+/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
 export const PRIVATE_ROOM = "schedule-private";
 
 /** What people are meeting to do. A live session in Mini is any of these while it is running. */
@@ -55,7 +55,15 @@ export interface ScheduleEvent {
   skipped?: string[];
   /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
   live?: boolean;
+  /**
+   * What this time was set aside for, in another app. Kept only on events this person alone sees: it is taken off when an
+   * event moves to a shared schedule, and never read from one. A version from before it leaves it as it is.
+   */
+  about?: EventAbout;
 }
+
+/** The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was planned. */
+export interface EventAbout { app: string; task: string; title: string }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }
@@ -72,13 +80,32 @@ const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "st
 
 export function isJoinLink(x: unknown): x is string {
   if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  // Mini's workers have no URL. Without this an event with a link counted as damaged there, and was missing from every list, widget
+  // and reminder.
+  if (typeof URL === "undefined") return /^https:\/\/(?:[^\s/?#\\@]*@)?[\p{L}\p{N}[][^\s/?#\\@]*(?:[/?#]\S*)?$/iu.test(x);
   try { return new URL(x).protocol === "https:"; } catch { return false; }
+}
+
+const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
+const ABOUT_ID_MAX = 200;
+/** Whether a value says what an event is for: an app's id, an id of that app on one line, and a short title. */
+export function isAbout(x: unknown): x is EventAbout {
+  return isRecord(x) && typeof x.app === "string" && x.app.length <= 100 && APP_ID.test(x.app)
+    && typeof x.task === "string" && x.task.length > 0 && x.task.length <= ABOUT_ID_MAX && !/[\p{Cc}\s]/u.test(x.task)
+    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title;
+}
+
+/** The event as a shared schedule may hold it: without what the person set the time aside for. */
+export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
+  if (e.about === undefined) return e;
+  const { about: _about, ...rest } = e;
+  return rest;
 }
 
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live } = value;
+  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live, about } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -97,6 +124,7 @@ export function eventProblem(value: unknown): string | null {
   if (skipped !== undefined && (!Array.isArray(skipped) || !skipped.every((d) => typeof d === "string" && dayFromKey(d) !== null))) return "The list of skipped days is not valid.";
   if (Array.isArray(skipped) && skipped.length > LIMITS.skipped) return `At most ${LIMITS.skipped} days can be skipped. Delete the whole series instead.`;
   if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
+  if (about !== undefined && !isAbout(about)) return "What this event is for is not valid.";
   if (repeat !== undefined && repeat !== "none") {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
     // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
@@ -296,7 +324,7 @@ export function lastDay(e: ScheduleEvent): number | null {
 const MAX_OCCURRENCES = 800;
 
 /** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
-function firstIndexFrom(e: ScheduleEvent, day: number): number {
+export function firstIndexFrom(e: ScheduleEvent, day: number): number {
   let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
@@ -340,6 +368,25 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
     }
   }
   return out;
+}
+
+/** The start of the time an event happens on a local day (`YYYY-MM-DD`), or null when it does not happen then. A single event has only its own. */
+export function startOnDay(e: ScheduleEvent, day: string): number | null {
+  if ((e.repeat ?? "none") === "none") return e.start;
+  const at = dayFromKey(day);
+  if (at === null || e.skipped?.includes(day) || at > (lastDay(e) ?? Infinity) || indexOfDay(e, at) === null) return null;
+  return atMinute(at, minuteOfDay(e.start));
+}
+
+/** The local day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
+export function dayNear(e: ScheduleEvent, at: number, within: number): string | null {
+  if ((e.repeat ?? "none") === "none") return Math.abs(e.start - at) <= within ? dayKey(e.start) : null;
+  const k = firstIndexFrom(e, startOfDay(at));
+  const off = (day: number) => Math.abs(atMinute(day, minuteOfDay(e.start)) - at);
+  const near = [k - 1, k, k + 1].filter((i) => i >= 0).map((i) => nthDay(e, i)).sort((a, b) => off(a) - off(b))[0];
+  if (near === undefined || off(near) > within) return null;
+  const day = dayKey(near);
+  return startOnDay(e, day) === null ? null : day;
 }
 
 /**

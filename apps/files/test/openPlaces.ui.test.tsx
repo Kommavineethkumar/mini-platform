@@ -83,7 +83,7 @@ const ask = async (command: string, id = "") => {
 };
 const drafts = () => [...sdk.kv.keys()].filter((key) => key.includes("files:draft:"));
 const ids = () => [...sdk.rows.keys()];
-const title = () => root.querySelector(".preview-title strong")?.textContent;
+const title = () => root.querySelector(".preview-title h2")?.textContent;
 const button = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text) ?? null;
 const pick = async (name: string) => {
   await press([...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name) ?? null);

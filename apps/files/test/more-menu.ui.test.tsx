@@ -110,15 +110,15 @@ it("bookmarks a folder from More and then lists it there as a place to go", asyn
   expect(menuItem("research")).not.toBeNull();
 });
 
-it("shows three bookmarks at once and folds the rest behind More… in the same menu", async () => {
+it("shows the first bookmark of many at once and folds the rest behind More… in the same menu", async () => {
   const saved = Array.from({ length: 8 }, (_, i) => `place-${i + 1}`);
   api.bookmarks.mockResolvedValueOnce({ bookmarks: saved });
   await mount();
   await vi.waitFor(() => expect(moreRow(root, "Open checkpoints")).not.toBeNull());
   await openMore(root);
-  expect(saved.slice(0, 3).every(name => menuItem(name))).toBe(true);
-  expect(menuItem("place-4")).toBeNull();
-  // Simple first: with the sort and Trash rows, the menu still opens at about ten rows.
+  expect(menuItem("place-1")).not.toBeNull();
+  expect(menuItem("place-2")).toBeNull();
+  // Simple first: with the new folder, Add files, sort and Trash rows, the menu still opens at about ten rows.
   expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(10);
   await press(menuItem("More…"));
   expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
@@ -126,6 +126,15 @@ it("shows three bookmarks at once and folds the rest behind More… in the same 
   expect(last).not.toBeNull();
   await press(last);
   await vi.waitFor(() => expect(api.list.mock.calls.at(-1)?.[0]).toBe("place-8"));
+});
+
+it("shows both bookmarks when there are two", async () => {
+  api.bookmarks.mockResolvedValueOnce({ bookmarks: ["place-1", "place-2"] });
+  await mount();
+  await vi.waitFor(() => expect(moreRow(root, "Open checkpoints")).not.toBeNull());
+  await openMore(root);
+  expect(["place-1", "place-2"].every(name => menuItem(name))).toBe(true);
+  expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(11);
 });
 
 it("offers Go to parent folder and Rename folder only inside a subfolder", async () => {

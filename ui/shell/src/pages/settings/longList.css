@@ -1,0 +1,17 @@
+/* A long list in a settings card (LongList.tsx): what narrows it on one line, then its rows, then the way to the rest. Tokens only. */
+.set-long { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.set-long-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
+.set-long-n { font-size: var(--fs-sm); }
+.set-long-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
+.set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+/* Quicklinks: rows of fields, spaced as their editor spaces them, with no lines between. */
+.ql-ed > .set-long { padding: 0 0 var(--sp-1); }
+.ql-ed > .set-long-rows { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Try it, at the end of the line under a quicklink: seen while the row is worked on or pointed at (always under a finger), and never
+   making the line taller, so nothing moves under the pointer. */
+.ql-hint { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ql-try { flex: none; margin-block: calc((1lh - var(--hit-sm)) / 2); opacity: 0; }
+:is(.ql-row:focus-within, .ql-row:hover) .ql-try, :root[data-pointer="coarse"] .ql-try { opacity: 1; }
+.ql-ed > .set-long-more { padding: 0; border-top: 0; }
+/* The rows sit in a box of their own, so the first one needs its line back when something stands above it in the card. */
+.set-long + .set-long-rows > .set-row:first-child, .set-row + .set-long-rows > .set-row:first-child { border-top: 1px solid var(--hair); }

@@ -146,6 +146,19 @@ describe("a person's change to a card, from the board to the Agent and back", ()
     expect(words).toContain("At most 95% load");
   });
 
+  it("keeps it there while the task goes on drawing", { timeout: 60_000 }, async () => {
+    await watchRoom();
+    const out = await run(async (_, n) => {
+      if (n === 0) return drawIt();
+      if (n === 1) { await openBoard(); await edit("load", { Value: "At most 95% load" }); await told(1); return call("t1", "notes__create__v1", { text: "x" }); }
+      if (n === 2) return call("t2", "board_respond", { edit: join.deliveries()[0].input.edits[0].id, verdict: "decline", reason: "The shop times out above 70% load." });
+      if (n < 6) { await tick(150); return call(`t${n}`, "board_draw", { board: { thinking: [{ id: `n${n}`, kind: "noticed", title: `Noticed ${n}` }] } }); }
+      return say("Done.");
+    });
+    expect(out.status).toBe("done");
+    expect(shapes().map((s) => JSON.stringify(s.value)).join("\n")).toContain("At most 95% load");
+  });
+
   it("keeps a card where the person put it, and takes a change made to it in the same moment as the Agent's own", { timeout: 60_000 }, async () => {
     await watchRoom();
     let at = { x: 0, y: 0 };

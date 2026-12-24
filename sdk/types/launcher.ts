@@ -56,8 +56,16 @@ const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 // Control characters, as Rust's `char::is_control` has them.
 const CONTROL = /\p{Cc}/u;
-/** One line of 1 to `max` characters, without control characters. */
-const lineOk = (v: unknown, max: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !CONTROL.test(v);
+/** Characters that draw nothing, break the line or turn the text around: zero-width spaces, line separators, bidi overrides. */
+const HIDDEN = /[\u200b\u2028-\u202e\u2060-\u2069\ufeff]/u;
+/** Something other than spaces, joiners, marks and fillers. The same list as `draws` in crates/mini-contract/src/launcher.rs. */
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: single code points that draw nothing, none of them part of a joined character
+const DRAWS = /[^\s\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e01ef}]/u;
+/** One line of 1 to `max` characters that a person can see, without control or hidden characters. */
+export const launcherLineOk = (v: unknown, max: number): v is string => typeof v === "string" && DRAWS.test(v) && v.length <= max && !CONTROL.test(v) && !HIDDEN.test(v);
+const lineOk = launcherLineOk;
+/** Text an app took from somewhere else, as it is drawn: hidden characters are left out, so a pasted title is still a row. */
+const drawn = (v: unknown): unknown => (typeof v === "string" ? v.replace(/[\u2028\u2029]/gu, " ").replace(new RegExp(HIDDEN, "gu"), "") : v);
 const ICON = /^[a-z0-9-]{1,40}$/;
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 
@@ -82,8 +90,8 @@ export function launcherProblem(manifest: unknown): string | null {
     if (typeof c.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,39}$/.test(c.id)) return `${at}.id must be 1 to 40 characters of a-z, 0-9, . - _`;
     if (ids.has(c.id)) return `${at}.id: \`${c.id}\` is declared twice`;
     ids.add(c.id);
-    if (!lineOk(c.title, LAUNCHER_TITLE_MAX)) return `${at}.title must be one line of 1 to ${LAUNCHER_TITLE_MAX} characters`;
-    if (c.subtitle != null && !lineOk(c.subtitle, LAUNCHER_SUBTITLE_MAX)) return `${at}.subtitle must be one line of 1 to ${LAUNCHER_SUBTITLE_MAX} characters`;
+    if (!lineOk(c.title, LAUNCHER_TITLE_MAX)) return `${at}.title must be one line of 1 to ${LAUNCHER_TITLE_MAX} visible characters`;
+    if (c.subtitle != null && !lineOk(c.subtitle, LAUNCHER_SUBTITLE_MAX)) return `${at}.subtitle must be one line of 1 to ${LAUNCHER_SUBTITLE_MAX} visible characters`;
     if (c.icon != null && !(typeof c.icon === "string" && ICON.test(c.icon))) return `${at}.icon must be a kit icon name such as plus or search (a-z, 0-9, -)`;
     if (c.keywords != null && !(Array.isArray(c.keywords) && c.keywords.length <= LAUNCHER_KEYWORDS_MAX && c.keywords.every((k) => lineOk(k, LAUNCHER_KEYWORD_MAX)))) {
       return `${at}.keywords must be at most ${LAUNCHER_KEYWORDS_MAX} words of at most ${LAUNCHER_KEYWORD_MAX} characters`;
@@ -120,7 +128,7 @@ function argumentsProblem(at: string, c: Json): string | null {
     if (typeof a.name !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(a.name)) return `${here}.name must be 1 to 40 letters, digits or _, starting with a letter`;
     if (names.has(a.name)) return `${here}.name: \`${a.name}\` is declared twice`;
     names.add(a.name);
-    if (!lineOk(a.title, LAUNCHER_KEYWORD_MAX)) return `${here}.title must be one line of 1 to ${LAUNCHER_KEYWORD_MAX} characters`;
+    if (!lineOk(a.title, LAUNCHER_KEYWORD_MAX)) return `${here}.title must be one line of 1 to ${LAUNCHER_KEYWORD_MAX} visible characters`;
     const options = a.options ?? [];
     const good = Array.isArray(options) && options.length <= LAUNCHER_OPTIONS_MAX
       && options.every((o) => isObj(o) && lineOk(o.value, LAUNCHER_SUBTITLE_MAX) && lineOk(o.title, LAUNCHER_TITLE_MAX))
@@ -228,9 +236,9 @@ class Reader {
   /** Note a problem; always undefined, so a caller can return it. */
   no(what: string): undefined { this.problems.push(what); return undefined; }
   line(o: Json, k: string, max: number, at: string): string | undefined {
-    const v = o[k];
+    const v = drawn(o[k]);
     if (v === undefined || v === null) return undefined;
-    return lineOk(v, max) ? v : this.no(`${at}.${k} must be one line of 1 to ${max} characters`);
+    return lineOk(v, max) ? v : this.no(`${at}.${k} must be one line of 1 to ${max} visible characters`);
   }
   text(o: Json, k: string, max: number, at: string): string | undefined {
     const v = o[k];
@@ -255,11 +263,12 @@ class Reader {
 
   action = (v: unknown, at: string): LauncherAction | undefined => {
     if (!isObj(v)) return this.no(`${at} must be an object`);
-    if (!lineOk(v.title, LAUNCHER_TITLE_MAX)) return this.no(`${at}.title must be one line of 1 to ${LAUNCHER_TITLE_MAX} characters`);
+    const title = drawn(v.title);
+    if (!lineOk(title, LAUNCHER_TITLE_MAX)) return this.no(`${at}.title must be one line of 1 to ${LAUNCHER_TITLE_MAX} visible characters`);
     const icon = this.icon(v, at), section = this.line(v, "section", LAUNCHER_TITLE_MAX, at);
     const key = typeof v.key === "string" && KEY.test(v.key) && !RESERVED_KEYS.test(v.key) ? v.key : undefined;
     if (v.key != null && !key) this.no(`${at}.key must look like Mod+Shift+C, and not be Mod+K or Mod+1 to 9`);
-    const base: ActionBase = { title: v.title, ...(icon ? { icon } : {}), ...(section ? { section } : {}), ...(key ? { key } : {}), ...(v.tone === "danger" ? { tone: "danger" as const } : {}) };
+    const base: ActionBase = { title, ...(icon ? { icon } : {}), ...(section ? { section } : {}), ...(key ? { key } : {}), ...(v.tone === "danger" ? { tone: "danger" as const } : {}) };
     const input = this.object(v, "input", at);
     const own = typeof v.action === "string" && v.action ? v.action : null;
     switch (v.do) {
@@ -287,14 +296,17 @@ class Reader {
     return a.length ? { actions: a } : {};
   }
   tag = (v: unknown, at: string): LauncherTag | undefined => {
-    if (!isObj(v) || !lineOk(v.text, LAUNCHER_KEYWORD_MAX)) return this.no(`${at}.text must be one line of 1 to ${LAUNCHER_KEYWORD_MAX} characters`);
+    const text = isObj(v) ? drawn(v.text) : null;
+    if (!isObj(v) || !lineOk(text, LAUNCHER_KEYWORD_MAX)) return this.no(`${at}.text must be one line of 1 to ${LAUNCHER_KEYWORD_MAX} visible characters`);
     const tone = (LAUNCHER_TONES as readonly unknown[]).includes(v.tone) ? (v.tone as LauncherTone) : undefined;
     if (v.tone != null && !tone) this.no(`${at}.tone must be one of ${LAUNCHER_TONES.join(", ")}`);
     const icon = this.icon(v, at);
-    return { text: v.text, ...(tone ? { tone } : {}), ...(icon ? { icon } : {}) };
+    return { text, ...(tone ? { tone } : {}), ...(icon ? { icon } : {}) };
   };
-  fact = (v: unknown, at: string): LauncherFact | undefined =>
-    isObj(v) && lineOk(v.label, LAUNCHER_KEYWORD_MAX) && lineOk(v.value, LAUNCHER_SCREEN.subtitle) ? { label: v.label, value: v.value } : this.no(`${at} needs a label and a value, one line each`);
+  fact = (v: unknown, at: string): LauncherFact | undefined => {
+    const [label, value] = isObj(v) ? [drawn(v.label), drawn(v.value)] : [];
+    return lineOk(label, LAUNCHER_KEYWORD_MAX) && lineOk(value, LAUNCHER_SCREEN.subtitle) ? { label, value } : this.no(`${at} needs a label and a value, one line each`);
+  };
   detail(o: Json, at: string): LauncherDetail {
     const text = this.text(o, "text", LAUNCHER_SCREEN.text, at);
     const facts = this.many(o.facts, LAUNCHER_SCREEN.facts, `${at}.facts`, this.fact);
@@ -302,17 +314,19 @@ class Reader {
   }
   item = (v: unknown, at: string): LauncherItem | undefined => {
     if (!isObj(v)) return this.no(`${at} must be an object`);
-    if (!lineOk(v.id, LAUNCHER_SCREEN.title)) return this.no(`${at}.id must be one line of 1 to ${LAUNCHER_SCREEN.title} characters`);
-    if (!lineOk(v.title, LAUNCHER_SCREEN.title)) return this.no(`${at}.title must be one line of 1 to ${LAUNCHER_SCREEN.title} characters`);
+    // An id is what the app knows the row by, so it is taken as it is.
+    if (!(typeof v.id === "string" && v.id.trim() && v.id.length <= LAUNCHER_SCREEN.title && !CONTROL.test(v.id))) return this.no(`${at}.id must be one line of 1 to ${LAUNCHER_SCREEN.title} characters`);
+    const title = drawn(v.title);
+    if (!lineOk(title, LAUNCHER_SCREEN.title)) return this.no(`${at}.title must be one line of 1 to ${LAUNCHER_SCREEN.title} visible characters`);
     const subtitle = this.line(v, "subtitle", LAUNCHER_SCREEN.subtitle, at), icon = this.icon(v, at), mark = this.line(v, "mark", 16, at);
     const color = typeof v.color === "string" && /^#[0-9a-f]{6}$/i.test(v.color) ? v.color : undefined;
     if (v.color != null && !color) this.no(`${at}.color must look like #1a2b3c`);
-    const keywords = this.many(v.keywords, LAUNCHER_KEYWORDS_MAX, `${at}.keywords`, (k, here) => (lineOk(k, LAUNCHER_SUBTITLE_MAX) ? k : this.no(`${here} must be one line of text`)));
+    const keywords = this.many(v.keywords, LAUNCHER_KEYWORDS_MAX, `${at}.keywords`, (x, here) => { const k = drawn(x); return lineOk(k, LAUNCHER_SUBTITLE_MAX) ? k : this.no(`${here} must be one line of text`); });
     const tags = this.many(v.tags, LAUNCHER_SCREEN.tags, `${at}.tags`, this.tag);
     const detail = isObj(v.detail) ? this.detail(v.detail, `${at}.detail`) : undefined;
     if (v.detail != null && !detail) this.no(`${at}.detail must be an object`);
     return {
-      id: v.id, title: v.title, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), ...(mark ? { mark } : {}), ...(color ? { color } : {}),
+      id: v.id, title, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), ...(mark ? { mark } : {}), ...(color ? { color } : {}),
       ...(keywords.length ? { keywords } : {}), ...(tags.length ? { tags } : {}), ...(detail && (detail.text || detail.facts) ? { detail } : {}), ...this.actions(v, at),
     };
   };

@@ -6,6 +6,7 @@ import { api, type EnvironmentView } from "../api/client";
 import {
   current, currentLink, currentView, environments, environmentsAvailable, lastConnectedNote, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
 } from "../state/environments";
+import { THIS_DEVICE } from "../state/thisDevice";
 import { askConfirm, toast } from "../state/store";
 
 const NAME_MAX = 40;
@@ -31,10 +32,6 @@ if (typeof window !== "undefined") {
     }
   }, true);
 }
-// Until the host lists itself, the menu names this device the way the host does (environments/manager.rs local_name).
-const PLATFORM = typeof window === "undefined" ? undefined : (window as unknown as { __MINI__?: { platform?: string } }).__MINI__?.platform;
-/** This device's name, as the host gives it: "This Mac", "This PC" or "This computer". */
-export const THIS_DEVICE = PLATFORM === "macos" ? "This Mac" : PLATFORM === "windows" ? "This PC" : "This computer";
 const THIS_MAC: EnvironmentView = { id: "local", name: THIS_DEVICE, kind: "local", link: { state: "connected" } };
 
 const messageOf = (e: unknown, fallback: string): string => {

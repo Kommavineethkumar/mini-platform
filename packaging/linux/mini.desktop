@@ -3,13 +3,23 @@ Type=Application
 Version=1.5
 Name=Mini
 GenericName=Workspace
-Comment=Workspaces, a browser, an agent, a terminal, an editor and notes in one small app
+Comment=A browser, an AI agent, a terminal and notes in one window
 Exec=mini %u
 TryExec=mini
 Icon=mini
 Terminal=false
 StartupNotify=true
 StartupWMClass=mini
-Categories=Utility;
+SingleMainWindow=true
+Categories=Office;
 MimeType=x-scheme-handler/mini;x-scheme-handler/ai;
-Keywords=browser;agent;terminal;notes;editor;workspace;ai;
+Keywords=browser;web;agent;ai;assistant;chat;terminal;shell;editor;code;notes;files;tasks;calendar;workspace;
+Actions=browser;settings;
+
+[Desktop Action browser]
+Name=Open Browser
+Exec=mini "mini://open?app=dev.mini.browser"
+
+[Desktop Action settings]
+Name=Settings
+Exec=mini mini://settings

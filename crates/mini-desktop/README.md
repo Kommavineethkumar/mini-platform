@@ -58,7 +58,21 @@ host report against the actual window, verifies the cookie round trip and tests 
   the traffic lights are moved to the sidebar's first row (centre 25 pt below the top, 16 pt from the left; the
   title bar container is grown to 50 pt) and put back after every resize (not in full screen). The shell's theme
   sets the window's `NSAppearance` (`{type:"window",op:"appearance"}`). WebKit's automatic content insets are switched
-  off on the shell webview so CSS `y = 0` is the window's top. Linux: normal decorations, opaque.
+  off on the shell webview so CSS `y = 0` is the window's top.
+* Linux: normal decorations, opaque (`src/gtk_window.rs`, `src/gtk_appearance.rs`).
+  * A frame the desktop draws (KDE, X11) is never touched. Where GTK draws the title bar (GNOME on Wayland) it keeps its height
+    and buttons and takes the colour of the shell's top edge (`edge` of `{type:"window",op:"ground"}`), as does the area behind
+    the web view, so nothing of the GTK theme's grey shows.
+  * The title is what is open, then the window's name: "Notes - Mini" (`op:"title"` from the main window; other systems ignore it).
+  * Sizes come from `gtk_window_get_size`: tao's `inner_size` counts a client-side title bar and its shadow. On Wayland no
+    position is saved, since there is none to read.
+  * Light or Dark chosen in Mini holds whatever the desktop prefers; System follows the settings portal, or GNOME's own setting
+    where no portal runs. System accent is the desktop's accent colour (portal `accent-color`, GNOME 47 `accent-color`), shown as
+    the nearest of Mini's accents.
+  * The palette and tray popover are dialogs with no taskbar entry on the pointer's monitor. On Wayland the desktop places them:
+    over Mini's window when it has the keyboard, else where the desktop puts a new window.
+  * A second launch hands its activation token over (`<profile>/activation-token`, one use), so the running window may take the keyboard.
+  * Fields are spell checked when a dictionary for the desktop's language is installed (enchant: hunspell, aspell).
 * The shell webview loads the host URL. An initialization script (main frame only, so app iframes never see it) sets
   `window.__MINI__ = { token, hostUrl, desktop: true, platform: "macos" | "linux" | "windows", vibrant, windowId, windows: true }`
   (`windowId` is `main` here; `windows: true` says the desktop can open pop-outs) and the classes
@@ -203,7 +217,8 @@ own and rounds edges, `ui/shell/src/frame/rect.ts`) plus the app's container off
 message, normally 0), `snap` to whole device pixels at the backing scale, and on macOS `appkit_frame` (bottom-left
 origin unless the parent view is flipped), set directly with `setFrame` in f64. Pages are re-placed on every window
 resize. Linux: each page is a `GtkOverlay` child whose exact rect is returned from `get-child-position` (with FILL
-alignment; START alignment let the webview's natural width win, so pages could not shrink). The shell re-sends the
+alignment; START alignment let the webview's natural width win, so pages could not shrink); there is no top inset, and the zoom
+is the desktop's text scale (GNOME's Large Text, a font DPI over 96), by which WebKitGTK draws every page larger. The shell re-sends the
 rect on every layout change: ResizeObserver, layout and sidebar signals, drags, CSS transitions, window resize and
 full screen, coalesced per animation frame and only when it changed.
 
@@ -538,6 +553,7 @@ names and counts are printed.
 | `src/ipc.rs` | shell IPC messages, `window.open` requests and the pop-out URL, `openExternal` |
 | `src/window_state.rs` | `window.json` (main) and `windows.json` (pop-outs): placement, cascade, clamping |
 | `src/cookies.rs` | cookie type, validation, JSON and per-engine conversions (platform neutral, unit tested) |
+| `src/gtk_window.rs`, `src/gtk_appearance.rs` | Linux windows: title bar colours, content size, icons, focus, page menu, spell checking; light, dark and accent |
 | `src/gtk_cookies.rs` | Linux cookie export/import (`cfg(target_os = "linux")`) |
 | `src/win.rs` | Windows: backdrop, title bar theme, snapshots, cookies, folders, links, random bytes (`cfg(windows)`) |
 | `src/notifications/` | native OS notifications: `mod.rs` (backend trait, wiring to the host), `linux.rs` (+ mock-server tests), `macos.rs`, `windows.rs` |

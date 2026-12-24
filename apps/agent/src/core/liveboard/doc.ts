@@ -1,6 +1,8 @@
 // Live board: the doc. Built from the run's plan or checklist, changed by `board_draw`, and rendered for Canvas.
 import type { PlanArtifact, TodoItem } from "../types";
 import { currentStep } from "./current";
+import type { BoardKit } from "@mini/boardkit";
+import { filmFor } from "./film";
 import { drawPicture, type Drawer } from "./picture";
 import { MAX_DETAIL_LINES, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, type LiveBoardDoc, type LiveBoardState, type LiveBoardStep, type StepStatus } from "./types";
 
@@ -87,7 +89,7 @@ const lines = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.map((l
  * `board_draw`: draw the picture or change it (`board`), add, change, reorder or remove steps, post ideas and "noticed" items, link to other tasks' frames, move the
  * cursor. Steps are matched by id: a known id is changed, a new one is added (it needs text). Returns what changed, or an error.
  */
-export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix: string) => string, by: Drawer = { run: state.doc.task, now: Date.now() }): { changed: string[]; fixed?: string[] } | { error: string } {
+export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix: string) => string, by: Drawer = { run: state.doc.task, now: Date.now() }, kit?: BoardKit): { changed: string[]; fixed?: string[]; scene?: string } | { error: string } {
   if (!isRecord(input)) return { error: "Provide an object." };
   let raw = input;
   const doc: LiveBoardDoc = structuredClone(state.doc);
@@ -99,11 +101,12 @@ export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix:
     doc.title = title;
     changed.push("title");
   }
-  let fixed: string[] = [];
+  let fixed: string[] = [], scene: string | undefined;
   if (raw.board !== undefined) {
-    const drawn = drawPicture(doc, raw.board, by);
+    const drawn = drawPicture(doc, raw.board, by, kit);
     if ("error" in drawn) return drawn;
     fixed = drawn.fixed;
+    scene = drawn.scene;
     changed.push("picture");
     if (drawn.steps.length) raw = { ...raw, steps: [...drawn.steps, ...(Array.isArray(raw.steps) ? raw.steps : [])] };
   }
@@ -205,7 +208,7 @@ export function applyDraw(state: LiveBoardState, input: unknown, newId: (prefix:
   if (!changed.length) return { error: "Nothing to draw: give board, steps, order, ideas, noticed, links, focus or title." };
   state.doc = doc;
   state.origin = origin;
-  return { changed, ...(fixed.length ? { fixed } : {}) };
+  return { changed, ...(fixed.length ? { fixed } : {}), ...(scene ? { scene } : {}) };
 }
 
 /** Pin a note to a step or an edit. */
@@ -227,6 +230,9 @@ export function renderDoc(state: LiveBoardState): LiveBoardDoc {
   const focus = currentStep(doc) ?? doc.steps.find((s) => s.status === "holding")?.id;
   if (focus) doc.focus = focus;
   else delete doc.focus;
+  const film = filmFor(state);
+  if (film.length) doc.film = film;
+  if (state.said?.length) doc.said = structuredClone(state.said);
   for (const key of ["ideas", "noticed", "notes", "links"] as const) if (!doc[key]?.length) delete doc[key];
   return doc;
 }

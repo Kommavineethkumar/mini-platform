@@ -6,6 +6,7 @@
 // `editor.write.v1` has no compare-and-swap, so each file is checked (re-read and hashed) just before it is written and
 // a write that fails part way leaves earlier files written until the rollback puts them back. Every record says so
 // (`atomic: false`) and lists each file's outcome: applied, reverted, failed, conflict, left or untouched.
+import { pathName } from "@mini/kit/src/nativePath";
 import { computeUnifiedDiff } from "./diff";
 import { PATH_WRITERS } from "./files";
 import { OWNER_TIMEOUT_MS as CLAIM_TIMEOUT_MS } from "./resume";
@@ -255,7 +256,7 @@ const snapshotOf = (f: ChangeSetFile, at: number): FileSnapshot => ({
   action: WRITE,
   app: "editor",
   path: f.path,
-  title: f.path.split("/").pop() || f.path,
+  title: pathName(f.path) || f.path,
   existed: f.existed,
   beforeContent: f.before,
   afterContent: f.after,

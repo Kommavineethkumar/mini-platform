@@ -16,6 +16,6 @@ export const PERSONAS: { value: BotPersonaPreset; label: string }[] = [
 ];
 
 /** The models a bot can be given, after the choice that means "none of its own" (`none` says what it then uses). */
-export function botModelOptions(s: Pick<UiState, "models">, none = "Same as the composer") {
+export function botModelOptions(s: Pick<UiState, "models">, none = "Same as your chats") {
   return [{ value: "", label: none }, ...s.models.map((m) => ({ value: modelKey(m), label: m.name ?? m.id }))];
 }

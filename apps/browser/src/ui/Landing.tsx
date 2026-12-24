@@ -4,7 +4,7 @@
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, useListMotion } from "@mini/kit";
 import { canOpenInReader, nameWarning, sourceLine, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfHistory, shelfOpen, takeOffShelf } from "../landing";
@@ -61,8 +61,10 @@ export function DownloadLanding() {
     }
     void openShelf();
   };
-  if (!drawn) return null;
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
+  const row = useRef<HTMLDivElement>(null);
+  useListMotion(row, [...cards, ...rest].map((d) => d.id));
+  if (!drawn) return null;
   const count = onShelf.length;
   return (
     <section ref={strip} class="dl-land" role="region" aria-label="Downloads that landed" data-mini-region="downloads-land" data-mini-region-label="Downloads that landed"
@@ -71,7 +73,7 @@ export function DownloadLanding() {
         if (retryAnchor.current === e.target) retryAnchor.current = undefined;
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocusWithin(false);
       }}>
-      <div class="dll-row" role="list">
+      <div ref={row} class="dll-row" role="list">
         {cards.map((d) => <LandCard key={d.id} d={d} fresh />)}
         {rest.map((d) => <LandCard key={d.id} d={d} />)}
         {open && history === "loading" && <span class="dll-empty" role="status">Loading the download shelf…</span>}
@@ -106,7 +108,7 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
   const from = origin ? downloadOriginLine(origin) : sourceLine(d);
   const warning = nameWarning(d);
   return (
-    <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" draggable={!!payload} data-download={d.id}
+    <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" data-flip-key={d.id} draggable={!!payload} data-download={d.id}
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
       onDragStart={(e) => {
         const dt = e.dataTransfer;

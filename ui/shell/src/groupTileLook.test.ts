@@ -62,10 +62,22 @@ describe("shell group and tile surfaces read the look", () => {
     it(`${file}: reads no other --c- variable than the ones listed above`, () => {
       const own = SURFACES.filter((s) => s.file === file).map((s) => s.name).sort();
       // the launcher's list row (.lc-row) hooks the row pair (hover fill and radius), as its strict pair needs
-      const listed = (file === LAUNCHER ? [...own, "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-dlg-r", "--c-pop-sh", ...Array(reads(current(file)).filter((v) => v === "--c-btn-r").length).fill("--c-btn-r")] : own).sort();
+      const listed = (file === LAUNCHER ? [...own, "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-dlg-r", "--c-pop-sh", ...Array(reads(current(file)).filter((v) => v === "--c-btn-r").length).fill("--c-btn-r")]
+        // an open Labs group's name stays over its scrolling rows, filled as the card it is in (checked below)
+        : file === SETTINGS ? [...own, "--c-group-c"] : own).sort();
       expect(reads(current(file)).sort()).toEqual(listed);
     });
   }
+
+  it("an open Labs group's name is filled as its card, over solid ground, so the rows under it never show through", () => {
+    const all = declarations(current(SETTINGS));
+    const card = all.find((d) => d.ctx === "" && d.selector === ".set-group" && d.prop === "background");
+    const fill = (selector: string) => all.filter((d) => d.ctx === "" && d.selector === selector && d.prop === "background").map((d) => squash(d.value));
+    // Two layers, so a look's group fill is read whole: the solid ground, and the card's fill drawn over it and under the name.
+    expect(fill(".lab-group[open] > summary")).toEqual(["var(--ground-solid)"]);
+    // Not `inherit`: a summary sits in a slot the browser makes, which has no background to pass on.
+    expect(fill(".lab-group[open] > summary::after")).toEqual([squash(card?.value ?? "")]);
+  });
 
   it("the launcher tile that draws an app's own icon stays transparent and flat whatever the look says", () => {
     const own = declarations(current(LAUNCHER)).filter((d) => d.selector === ".lc-ico:has(.mini-app-icon)");

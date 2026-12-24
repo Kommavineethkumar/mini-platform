@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOSING_WARN_MS, IDLE_STOP_MS, VoiceController, type Platform } from "../src/controller";
+import { CLOSING_WARN_MS, IDLE_STOP_MS, SAME_SEND_MS, SILENCE_MS, VoiceController, type Platform } from "../src/controller";
 import { speechProviders } from "../src/core/providers";
 import { DEFAULTS } from "../src/core/settings";
 import { explainMic } from "../src/core/errors";
@@ -13,7 +13,7 @@ const flush = async (n = 16) => { for (let i = 0; i < n; i++) await Promise.reso
 function rig(over: { settings?: Partial<VoiceSettings>; transcript?: string; peak?: number; stopFails?: boolean } = {}) {
   let now = 1_000;
   const log = { spoken: [] as string[], handOffs: 0, notes: [] as string[], cancelledRecs: 0, allow: 0, timers: [] as { ms: number; fn: () => void; live: boolean }[] };
-  let raw: ((v: number) => void) | undefined;
+  let raw: ((v: number) => void) | undefined, level: ((v: number) => void) | undefined;
   const settings: VoiceSettings = { ...DEFAULTS, ...over.settings };
   const tts: Tts = { speak(text, _o, done) { log.spoken.push(text); void done; }, cancel() {}, voices: () => [], onVoices: () => () => {} };
   const rec: Recording = {
@@ -26,7 +26,7 @@ function rig(over: { settings?: Partial<VoiceSettings>; transcript?: string; pea
     navigatorLanguage: () => "en-US",
     speechProviders: async () => speechProviders([{ provider: "oa", kind: "openai", id: "gpt-5" }] as never),
     webSpeech: null, canRecord: () => true,
-    startRecording: async (o) => { raw = o.onRaw; return rec; },
+    startRecording: async (o) => { raw = o.onRaw; level = o.onLevel; return rec; },
     startMeter: async () => null,
     startWebSpeech: () => { throw new Error("no"); },
     transcribe: async () => over.transcript ?? "Open the parity inventory.",
@@ -34,7 +34,7 @@ function rig(over: { settings?: Partial<VoiceSettings>; transcript?: string; pea
     notify: (t) => log.notes.push(t), allowMic: () => { log.allow++; }, tts,
   };
   const ctl = new VoiceController(p);
-  return { ctl, log, advance: (ms: number) => { now += ms; }, raw: (v: number) => raw?.(v), idleTimers: () => log.timers.filter((t) => t.ms === IDLE_STOP_MS - CLOSING_WARN_MS || t.ms === CLOSING_WARN_MS) };
+  return { ctl, log, advance: (ms: number) => { now += ms; }, raw: (v: number) => raw?.(v), level: (v: number) => level?.(v), idleTimers: () => log.timers.filter((t) => t.ms === IDLE_STOP_MS - CLOSING_WARN_MS || t.ms === CLOSING_WARN_MS) };
 }
 
 /** Run a fake timer the way a real one runs: once, and then it is no longer waiting. */
@@ -170,6 +170,41 @@ describe("echo and non-speech", () => {
     await r.ctl.stop();
     await flush();
     expect(r.log.spoken).not.toContain("Let me check.");
+  });
+});
+
+describe("Send pressed just as Voice sends by itself", () => {
+  const talkThenPause = async () => {
+    const r = rig({ transcript: "what is on my calendar today", settings: { noiseGate: false } });
+    await r.ctl.start("button");
+    await flush();
+    r.level(0.6);
+    r.advance(SILENCE_MS);
+    r.level(0);
+    expect(r.ctl.s.phase).toBe("thinking");
+    return r;
+  };
+  it("is the same Send: the words still go", async () => {
+    const r = await talkThenPause();
+    r.advance(200);
+    r.ctl.done();
+    await flush();
+    expect(r.log.handOffs).toBe(1);
+  });
+  it("is End a moment later, and End after a Send of the person's own", async () => {
+    const r = await talkThenPause();
+    r.advance(SAME_SEND_MS);
+    r.ctl.done();
+    await flush();
+    expect(r.log.handOffs).toBe(0);
+    expect(r.ctl.open).toBe(false);
+    const own = rig();
+    await own.ctl.start("button");
+    await flush();
+    own.ctl.done();
+    expect(own.ctl.s.phase).toBe("thinking");
+    own.ctl.done();
+    expect(own.ctl.open).toBe(false);
   });
 });
 

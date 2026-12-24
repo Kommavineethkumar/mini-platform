@@ -53,7 +53,7 @@ fn s(p: &Path) -> String {
 }
 
 #[test]
-fn only_unbound_default_portal_root_certifies_no_workspace_folder() {
+fn only_a_known_unbound_default_root_certifies_no_workspace_folder() {
     let f = fx();
     let portal = Context { workspace: "account/workspace".into(), account: Some("account".into()), ..Default::default() };
     let missing = |ctx: &Context, roots: Value| {
@@ -67,8 +67,15 @@ fn only_unbound_default_portal_root_certifies_no_workspace_folder() {
     let mixed = missing(&portal, json!(["${workspace}", s(&f.ws.join("missing"))]));
     assert_eq!(mixed.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
     let local = Context { workspace: "local:workspace".into(), ..Default::default() };
+    // Not proven: the host could not say whether this personal workspace has a folder.
     let e = missing(&local, json!(["${workspace}"]));
     assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
+    *f.env.personal_unbound.lock().unwrap() = true;
+    let e = missing(&local, json!(["${workspace}"]));
+    assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder","unboundWorkspace":"local:workspace"}));
+    let mixed = missing(&local, json!(["${workspace}", s(&f.ws.join("missing"))]));
+    assert_eq!(mixed.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
+    *f.env.personal_unbound.lock().unwrap() = false;
     *f.env.workspace.lock().unwrap() = Some(f.ws.join("removed"));
     let e = missing(&portal, json!(["${workspace}"]));
     assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder"}));

@@ -33,6 +33,7 @@ import { madeTogetherText, mini, togetherBusy, togetherTurn, WORK_TOGETHER_CREDI
 import type { Board, CardAbout, Entry, Item, Kind, Person } from "./model";
 import { AboutChip, AboutLab } from "./AboutChip";
 import { aboutCountText, aboutKey, aboutOf, PART_WORD, writeAboutLabel } from "./aboutPart";
+import { onDevice } from "./kept";
 import type { Room } from "./rooms";
 import { sendTo } from "./handoff";
 import {
@@ -78,8 +79,8 @@ export function TogetherMenuRow({ kind, onPick }: { kind: Kind; onPick: () => vo
 }
 
 const KEY = (session: string) => `creative.together.${session}`;
-function readHidden(session: string): boolean { try { return localStorage.getItem(KEY(session)) === "0"; } catch { return false; } }
-function keepHidden(session: string, hidden: boolean): void { try { if (hidden) localStorage.setItem(KEY(session), "0"); else localStorage.removeItem(KEY(session)); } catch { /* this visit only */ } }
+function readHidden(session: string): boolean { return onDevice.getItem(KEY(session)) === "0"; }
+function keepHidden(session: string, hidden: boolean): void { if (hidden) onDevice.setItem(KEY(session), "0"); else onDevice.removeItem(KEY(session)); }
 
 export interface BuildTogetherProps {
   room: Room<Item>;
@@ -442,15 +443,24 @@ function SteerLine({ up, todo, onSend }: {
   const [words, setWords] = useState("");
   const [pick, setPick] = useState<string | null>(null);
   const chosen = (pick && todo.find((c) => c.id === pick)) || null;
+  // Opening the choices and leaving them each take away the button that was pressed: the keyboard goes to the first choice,
+  // and back to that button.
+  const line = useRef<HTMLDivElement>(null);
+  const was = useRef(other);
+  useEffect(() => {
+    if (was.current === other) return;
+    was.current = other;
+    line.current?.querySelector<HTMLElement>(other ? "input, textarea" : ".tg-other")?.focus();
+  }, [other]);
   return (
-    <div class="tg-steer-line">
+    <div ref={line} class="tg-steer-line">
       {!other && (
         <>
           <p class="tg-words">{up ? <><span class="muted">Up next: </span>{up.text}</> : <span class="muted">Nothing in To build yet. Write what to build next.</span>}</p>
           {up && <AboutChip about={up.about} />}
           <span class="grow" />
           {up && <Button size="sm" kind="primary" icon="send" onClick={() => onSend(up.text, up.id, up.about)}>Send to build</Button>}
-          <Button size="sm" kind="ghost" onClick={() => setOther(true)}>{up ? "Choose another" : "Write it"}</Button>
+          <Button size="sm" kind="ghost" class="tg-other" onClick={() => setOther(true)}>{up ? "Choose another" : "Write it"}</Button>
         </>
       )}
       {other && (

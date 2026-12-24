@@ -3,12 +3,13 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
+import { isWebUrl } from "../core/url";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -26,6 +27,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
+import { useStripRoom } from "./rowMotion";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -33,7 +35,7 @@ type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElemen
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
-const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
+const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
   DAILY_TAB_IDS.has(id) || ((id === "mute" || id === "unmute") && (sounding || !!t.muted));
@@ -145,6 +147,8 @@ export const TabStrip = memo(function TabStrip() {
   const [focusRequest, setFocusRequest] = useState<{ id: string; from: HTMLElement } | null>(null);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
+  const front = shown[curIndex];
+  const curName = front ? titleOf(front) : "";
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
     if (focusedId === null || visibleFocusId) return;
@@ -266,7 +270,16 @@ export const TabStrip = memo(function TabStrip() {
       }
     }
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [cur, virtualized, curIndex, onStripScroll]);
+    // The tab in front grows when its page names itself: its end and close button stay in sight.
+  }, [cur, curName, virtualized, curIndex, onStripScroll]);
+  // A closed tab fades where it stood and the rest close up; one that was dropped elsewhere travels there. After the strip has
+  // scrolled (above), so every tab goes to where it will really be. The plus button comes last and follows them. Not while only a
+  // window of the tabs is drawn.
+  const rowRef = useRef<HTMLDivElement>(null);
+  useStripRoom(stripRef, shown.length);
+  useListMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
+  // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
+  useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};
   for (const id in asking) {
     if (!findTab(shown, id)) continue;
@@ -293,7 +306,7 @@ export const TabStrip = memo(function TabStrip() {
     <div aria-hidden="true" style={{ flex: `0 0 ${count * EST_TAB_WIDTH}px`, width: `${count * EST_TAB_WIDTH}px` }} />;
 
   return (
-    <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
+    <div ref={rowRef} class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
       <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onScroll={virtualized ? onStripScroll : undefined} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
         onFocusIn={(e) => {
           const chip = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="tab"][data-tab-id]') : null;
@@ -346,7 +359,7 @@ export const TabStrip = memo(function TabStrip() {
         </Popup>
       )}
       {renameAsk && renaming && (
-        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+        <RenameTabDialog current={renameAsk.current} url={renaming.url} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
           onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)}
           onDismissWithFocus={renameAsk.returnFocus && (() => {
             returnAfterRename.current = renameAsk.returnFocus;
@@ -357,10 +370,20 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
+/** A tab's tooltip: its whole title, which the strip cuts short, over its address. */
+const tabTip = (t: Tab) => {
+  if (t.private) return "Private tab";
+  const name = titleOf(t);
+  const asleep = t.sleeping ? ` · ${SLEEP_MARK.toLowerCase()}` : "";
+  // One of Mini's own pages (a new tab, History) has no address worth reading: its name is enough.
+  if (!isWebUrl(t.url)) return (name || t.url) + asleep;
+  return name && name !== t.url ? `${name}\n${t.url}${asleep}` : t.url + asleep;
+};
+
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
+    <div role="tab" data-tab-id={t.id} data-flip-key={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
@@ -472,7 +495,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   return (
     <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, false); }}>
-      <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
+      <span class={t.muted ? "br-chip-muted" : "br-chip-sound"}><Icon name="speaker" size={12} /></span>
     </button>
   );
 });

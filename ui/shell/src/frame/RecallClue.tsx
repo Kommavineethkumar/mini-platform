@@ -48,7 +48,7 @@
 // "Nothing left. Loosen “workspace Design”?" press looks in every workspace, with Put it back. Nothing is restored until a
 // layout is picked. The sketch still reads every workspace, and says so.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Kbd } from "@mini/kit";
+import { Button, Kbd, formatShortcut } from "@mini/kit";
 import {
   RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, forgotLine, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
   recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip, type RecallWorkspaceClue,
@@ -452,7 +452,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
                 {r.notIt > 0 && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(e); }} aria-label={takeBackLabel(recallApps(e, recallAppName))}>{TAKE_BACK}</button>}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(e); }} aria-label={`Forget this layout: ${recallApps(e, recallAppName)}`}>Forget</button>
-                {selected && <Kbd>↵</Kbd>}
+                {selected && <Kbd silent>{formatShortcut("Enter")}</Kbd>}
               </span>
             </div>
           );
@@ -475,8 +475,8 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
         <PanePicker entry={pickedEntry} picks={picking.picks} onToggle={togglePane} onRestore={restoreSome} onCancel={cancelPick} when={recallWhen(pickedEntry.at, now)} />
       )}
       <div class="rcl-foot">
-        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
-        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>{formatShortcut("Tab")}</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
+        <span><Kbd>{formatShortcut("Enter")}</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>{formatShortcut("Backspace")}</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>{formatShortcut("Shift+Backspace")}</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </div>
   );
@@ -487,9 +487,9 @@ export function RecallNarrowHint({ onNarrow, thing = false, workspace }: { onNar
   return (
     <div class="rcl-hint">
       {workspace
-        ? <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, starting with only {workspace}. Press <Kbd>⇥</Kbd>.</div>
-        : <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>}
-      {thing && <div class="muted"><Kbd>↵</Kbd> opens it beside the pane you are in. <Kbd>⇧↵</Kbd> opens it here, in that pane's place.</div>}
+        ? <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, starting with only {workspace}. Press <Kbd>{formatShortcut("Tab")}</Kbd>.</div>
+        : <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>{formatShortcut("Tab")}</Kbd>.</div>}
+      {thing && <div class="muted"><Kbd>{formatShortcut("Enter")}</Kbd> opens it beside the pane you are in. <Kbd>{formatShortcut("Shift+Enter")}</Kbd> opens it here, in that pane's place.</div>}
       <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
     </div>
   );

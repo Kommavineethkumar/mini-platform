@@ -1,7 +1,7 @@
 // Change several tasks (Labs), the pure part: a range, which tasks take a change and why one does not, and the words.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/core";
-import { before, changeBack, confirms, failure, patchOf, progressWords, rangeOf, resultWords, undoneWords, whyNot, whyNotBack, withSaved } from "../src/severalTasks";
+import { before, changeBack, confirms, failure, mayHaveSaved, patchOf, progressWords, rangeOf, resultWords, undoneWords, whyNot, whyNotBack, withSaved } from "../src/severalTasks";
 import type { Change } from "../src/severalTasks";
 
 const task = (id: string, o: Partial<Task> = {}): Task => ({
@@ -44,7 +44,15 @@ it("puts a task back only when nobody touched it since, to the place it had", ()
   const was = { ...before(tasks, tasks[1] ?? task("b"), board), stamp: 5 };
   expect(was).toMatchObject({ column: "todo", index: 1, due: "2026-01-02" });
   expect([changeBack(was, "move"), changeBack(was, "hand"), changeBack(was, "due")]).toEqual([to("todo"), { kind: "hand", to: "bot:u/helper" }, { kind: "due", to: "2026-01-02" }]);
-  expect([whyNotBack(was, task("b", { updatedAt: 5 })), whyNotBack(was, task("b", { updatedAt: 6 })), whyNotBack(was, undefined)]).toEqual([null, "“B” has changed since, so it was left as it is.", "“B” is no longer on this board."]);
+  expect([whyNotBack(was, task("b", { updatedAt: 5, column: "doing" }), to("doing")), whyNotBack(was, task("b", { updatedAt: 6, column: "doing" }), to("doing")), whyNotBack(was, undefined, to("doing"))]).toEqual([null, "“B” has changed since, so it was left as it is.", "“B” is no longer on this board."]);
+});
+
+it("goes by what a task was changed to when the answer was lost", () => {
+  const was = { ...before([task("a")], task("a"), board), stamp: null };
+  const back = (column: string) => whyNotBack(was, task("a", { column, updatedAt: 9 }), to("doing"));
+  expect([back("doing"), back("todo"), back("review")]).toEqual([null, "same", "“A” has changed since, so it was left as it is."]);
+  expect([mayHaveSaved({ code: "upstream_error" }), mayHaveSaved({ code: "timeout" }), mayHaveSaved(new Error("x")), mayHaveSaved({ code: "conflict" }), mayHaveSaved({ code: "forbidden" })]).toEqual([true, true, true, false, false]);
+  expect(failure("A", { code: "conflict", detail: { reason: "field_conflict" } })).toEqual({ text: "“A” was changed a moment ago, so it was left as it is.", goOn: true });
 });
 
 it("sends what the board's own save takes, and believes only an answer that says so", () => {
@@ -68,6 +76,7 @@ it("says what happened in one line", () => {
   const one = { done: 1, same: 0, not: 0, left: 0, stopped: false };
   expect([resultWords({ kind: "hand", to: "user:z" }, "Zoe", one), resultWords({ kind: "hand", to: "" }, "nobody", one), resultWords({ kind: "due", to: "2026-03-01" }, "", one), resultWords({ kind: "due", to: null }, "", one)])
     .toEqual(["1 task is with Zoe now.", "1 task is unassigned now.", "1 task is due Mar 1 now.", "1 task has no due date now."]);
-  expect([resultWords(to("doing"), "Doing", { ...one, done: 0, not: 1 }), undoneWords(one), undoneWords({ ...one, done: 0, not: 1 })]).toEqual(["Nothing was changed. 1 was not.", "1 task put back.", "Nothing was put back. 1 was not."]);
+  expect([resultWords(to("doing"), "Doing", { ...one, done: 0, not: 1 }), undoneWords(one), undoneWords({ ...one, done: 0, not: 1 }), undoneWords({ ...one, done: 0, same: 1 }), resultWords(to("doing"), "Doing", { ...one, done: 0, maybe: 1 })])
+    .toEqual(["Nothing was changed. 1 was not.", "1 task put back.", "Nothing was put back. 1 was not.", "1 already was back.", "1 may have changed."]);
   expect(progressWords("undo", 1, 3)).toBe("Putting back 1 of 3");
 });

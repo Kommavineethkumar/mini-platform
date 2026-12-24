@@ -26,7 +26,7 @@ export function SeasonsPage(props: PageProps) {
     return (
       <Page><Body max={760}>
         <PageHead icon="cal" title="Seasons" />
-        <Empty icon="cal" title="Seasons is a lab" sub="Turn it on in Settings, Labs, to name a few seasons of your week and let Mini change between them."
+        <Empty level={2} icon="cal" title="Seasons is a lab" sub="Turn it on in Settings, Labs, to name a few seasons of your week and let Mini change between them."
           action={<Button onClick={() => props.navigate("settings", { section: "labs" })}>Open Labs</Button>} />
       </Body></Page>
     );

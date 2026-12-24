@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { QUICKLINK_URL_MAX } from "../../state/quicklinks";
-import { QuicklinksEditor, quicklinkError } from "./Quicklinks";
+import { QuicklinksEditor, completeUrl, quicklinkError } from "./Quicklinks";
 
 describe("quicklinkError", () => {
   it("lets an empty row or a good row through", () => {
@@ -20,6 +20,13 @@ describe("quicklinkError", () => {
   });
 });
 
+describe("completeUrl", () => {
+  it("adds https:// to an address typed the way people say it, and leaves the rest alone", () => {
+    expect(completeUrl(" github.com ")).toBe("https://github.com");
+    expect(completeUrl("docs.example.com:8080/search?q={query}")).toBe("https://docs.example.com:8080/search?q={query}");
+    for (const u of ["", "git", "github.", "https://a.test", "mailto:mia@a.test", "javascript:alert(1)", "mia@a.test", "1.5", "two words.com"]) expect(completeUrl(u), u).toBe(u);
+  });
+});
 
 describe("QuicklinksEditor add focus", () => {
   const value = [{ title: "Docs", url: "https://sample.invalid" }];
@@ -93,5 +100,49 @@ describe("QuicklinksEditor add focus", () => {
     expect(root.querySelector('[aria-label="Quicklink 3 name"]')).not.toBeNull();
     expect(name.value).toBe("");
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("takes github.com, keeps quiet about it while it is typed, and saves it with https://", () => {
+    add.focus();
+    const [name, address] = addRow(0);
+    type(name, "GitHub");
+    address.focus();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    type(address, "git");
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    type(address, "github.com");
+    act(() => add.focus());
+    expect(field("Quicklink 2 address").value).toBe("https://github.com");
+    expect(save).toHaveBeenCalledExactlyOnceWith("palette.quicklinks", [...value, { title: "GitHub", url: "https://github.com" }]);
+  });
+
+  it("saves the finished rows while another is not finished, and says one is waiting", async () => {
+    add.focus();
+    const [name] = addRow(0);
+    type(name, "Half");
+    act(() => add.focus());
+    expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/web address/);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("1 is not finished, so not saved yet.");
+    const first = field("Quicklink 1 name");
+    act(() => first.focus());
+    type(first, "Handbook");
+    await act(async () => { add.focus(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("palette.quicklinks", [{ title: "Handbook", url: "https://sample.invalid" }]);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Saved 1 quicklink. 1 is not finished, so not saved yet.");
+  });
+
+  it("removing one saves even when another is not finished, and an address broken by mistake keeps the one it had", async () => {
+    add.focus();
+    addRow(0);
+    type(field("Quicklink 2 name"), "Mail");
+    type(field("Quicklink 2 address"), "mail.example");
+    await act(async () => { add.focus(); });
+    save.mockClear();
+    act(() => field("Quicklink 2 address").focus());
+    type(field("Quicklink 2 address"), "oops");
+    await act(async () => { add.focus(); });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="Remove Docs"]')?.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("palette.quicklinks", [{ title: "Mail", url: "https://mail.example" }]);
   });
 });

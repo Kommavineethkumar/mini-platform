@@ -1,6 +1,6 @@
 import type { ComponentChild } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Kbd } from "@mini/kit";
+import { Kbd, useExit, useFocusScope, formatShortcut } from "@mini/kit";
 
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
@@ -63,6 +63,10 @@ export function HistoryPicker(props: {
   const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  // One field over the terminal: Tab stays in it, so the picker is never left open behind a keyboard that went elsewhere.
+  const root = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useFocusScope(root, { trap: true, restore: false, autofocus: false });
   const results = useMemo(() => props.search(q), [q, props.search]);
   // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
   useLayoutEffect(() => { input.current?.focus(); }, []);
@@ -89,7 +93,7 @@ export function HistoryPicker(props: {
   const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
 
   return (
-    <div class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
+    <div ref={root} class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       <input
         ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list" aria-describedby="hist-note"
         aria-activedescendant={results.length ? `hist-o-${active}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
@@ -105,7 +109,7 @@ export function HistoryPicker(props: {
           </div>
         ))}
       </div>
-      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}>{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert, not run </>}<Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
+      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}>{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run </>}<Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
     </div>
   );
 }

@@ -81,7 +81,7 @@ it("creates one reviewed new file and keeps its name when the Host refuses", asy
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(mocks.cap).toHaveBeenCalledTimes(2);
     expect(mocks.cap.mock.calls[0]).toEqual(mocks.cap.mock.calls[1]);
-    await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')?.textContent).toContain("new-note.txt"));
+    await vi.waitFor(() => expect(root.querySelector('.tabs li')?.textContent).toContain("new-note.txt"));
   } finally { refuse(new Error("Fixture cleanup")); }
 });
 
@@ -120,7 +120,7 @@ it("asks before closing even when the last edit has not repainted the tab", asyn
     view.dispatch({ changes: { from: view.state.doc.length, insert: " unsaved line" } });
     close.click();
   });
-  expect(root.querySelector('[role="tab"]')).not.toBeNull();
+  expect(root.querySelector('.tab')).not.toBeNull();
   const review = document.querySelector('[role="dialog"]');
   expect(review?.textContent).toContain("Save changes to a.txt?");
   expect(view.state.doc.toString()).toBe("a unsaved line");
@@ -139,7 +139,7 @@ it("closes cleanly if the buffer returned to the saved text before the tab repai
     view.dispatch({ changes: { from: 1, to: 2 } });
     root.querySelector<HTMLButtonElement>('[aria-label="Close a.txt"]')!.click();
   });
-  expect(root.querySelector('[role="tab"]')).toBeNull();
+  expect(root.querySelector('.tab')).toBeNull();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(mocks.write).not.toHaveBeenCalled();
 });
@@ -152,7 +152,7 @@ it("keeps a dirty tab open when save fails, and after edits during save", async 
   mocks.write.mockRejectedValueOnce(new Error("disk full"));
   const save = () => [...document.querySelectorAll('button')].find((b) => b.textContent === "Save")!;
   await act(async () => { save().click(); }); await flush();
-  expect(root.querySelector('[role="tab"]')).toBeTruthy();
+  expect(root.querySelector('.tab')).toBeTruthy();
   expect(root.textContent).toContain("disk full");
   await click('[aria-label="Close a.txt"]');
   let finish!: () => void;
@@ -160,7 +160,7 @@ it("keeps a dirty tab open when save fails, and after edits during save", async 
   await act(async () => { save().click(); }); await flush();
   act(() => { view.dispatch({ changes: { from: 2, insert: "y" } }); });
   await act(async () => { finish(); }); await flush();
-  expect(root.querySelector('[role="tab"]')).toBeTruthy();
+  expect(root.querySelector('.tab')).toBeTruthy();
   expect(root.textContent).toContain("Unsaved");
 });
 
@@ -168,7 +168,7 @@ it("keeps a dirty tab open when save fails, and after edits during save", async 
 it("opens a file the host refuses as non-UTF-8 text as a binary note, not an error", async () => {
   mocks.read.mockRejectedValueOnce(Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" }));
   await click('.trow[title="a.txt"]');
-  expect(root.querySelector('[role="tab"]')?.textContent).toContain("a.txt");
+  expect(root.querySelector('.tab')?.textContent).toContain("a.txt");
   expect(root.textContent).toContain("binary file");
   expect(root.textContent).not.toContain("not valid UTF-8");
   expect(root.querySelector(".cm-host")?.classList.contains("off")).toBe(true); // the editor stays mounted, hidden
@@ -194,19 +194,19 @@ it("says why when the editor cannot be loaded, opens no tab, and loads it on the
   chunk.fail = true;
   await press('.trow[title="a.txt"]');
   await vi.waitFor(() => expect(root.textContent).toContain("The text editor could not be loaded"));
-  expect(root.querySelector('[role="tab"]')).toBeNull();
+  expect(root.querySelector('.tab')).toBeNull();
   expect(root.querySelector(".cm-editor")).toBeNull();
   expect(lazy.loadedEditorCore()).toBeUndefined();
   // The same failure again reads the same.
   await press('.trow[title="a.txt"]');
   await vi.waitFor(() => expect(chunk.requests).toBe(2));
   await expect(lazy.loadEditorCore()).rejects.toThrow("The text editor could not be loaded. Open the file again to retry.");
-  expect(root.querySelector('[role="tab"]')).toBeNull();
+  expect(root.querySelector('.tab')).toBeNull();
   chunk.fail = false;
   await press('.trow[title="a.txt"]');
   const view = await editorView();
   expect(view.state.doc.toString()).toBe("a");
-  expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(1);
+  expect(root.querySelectorAll('.tabs li')).toHaveLength(1);
   expect(root.textContent).not.toContain("could not be loaded");
 });
 
@@ -218,18 +218,18 @@ it("loads the editor once for files opened together, and each gets one tab", asy
   await press('.trow[title="b.txt"]');
   await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3)); // the files are read while the chunk is still on its way
   expect(chunk.requests).toBe(1);
-  expect(root.querySelector('[role="tab"]')).toBeNull(); // no tab before its text can show
+  expect(root.querySelector('.tab')).toBeNull(); // no tab before its text can show
   release();
   await editorView();
-  await vi.waitFor(() => expect([...root.querySelectorAll('.tabs [role="tab"]')].map((t) => t.textContent?.includes("b.txt"))).toEqual([false, true]));
-  expect(root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent).toContain("b.txt"); // the one asked for last is in front
+  await vi.waitFor(() => expect([...root.querySelectorAll('.tabs li')].map((t) => t.textContent?.includes("b.txt"))).toEqual([false, true]));
+  expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("b.txt"); // the one asked for last is in front
   expect(chunk.requests).toBe(1);
 });
 
 it("leaves the tab picked meanwhile in front when a file's editor arrives late, and keeps the late file one click away", async () => {
   let release!: () => void;
   chunk.hold = new Promise<void>((resolve) => { release = resolve; });
-  const selected = () => root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent;
+  const selected = () => root.querySelector('.tabs li[data-on="true"]')?.textContent;
   await press('.trow[title="a.txt"]');
   await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1));
   // b.txt is not text, so it needs no editor and opens while a.txt still waits for one.
@@ -237,9 +237,9 @@ it("leaves the tab picked meanwhile in front when a file's editor arrives late, 
   await press('.trow[title="b.txt"]');
   await vi.waitFor(() => expect(selected()).toContain("b.txt"));
   release();
-  await vi.waitFor(() => expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(2));
+  await vi.waitFor(() => expect(root.querySelectorAll('.tabs li')).toHaveLength(2));
   expect(selected()).toContain("b.txt");
-  await press('.tabs [role="tab"][aria-selected="false"] button');
+  await press('.tabs li[data-on="false"] button');
   expect((await editorView()).state.doc.toString()).toBe("a");
   expect(selected()).toContain("a.txt");
 });
@@ -253,11 +253,11 @@ it("keeps the tab picked while the remembered tab is still restoring", async () 
   await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1));
 
   mocks.read.mockRejectedValueOnce(Object.assign(new Error("file is not valid UTF-8 text"), { code: "invalid_input" }));
-  const selected = () => root.querySelector('.tabs [role="tab"][aria-selected="true"]')?.textContent;
+  const selected = () => root.querySelector('.tabs li[data-on="true"]')?.textContent;
   await press('.trow[title="b.txt"]');
   await vi.waitFor(() => expect(selected()).toContain("b.txt"));
   release();
-  await vi.waitFor(() => expect(root.querySelectorAll('.tabs [role="tab"]')).toHaveLength(2));
+  await vi.waitFor(() => expect(root.querySelectorAll('.tabs li')).toHaveLength(2));
   expect(selected()).toContain("b.txt");
 });
 
@@ -294,6 +294,6 @@ it("retires old actions on Cancel and saves a dirty tab only once on a fresh rev
   await click('[aria-label="Close a.txt"]');
   const save = button("Save");
   await act(() => { save.click(); save.click(); });
-  await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')).toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('.tabs li')).toBeNull());
   expect(mocks.write).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/a\.txt$/), "a unsaved", undefined);
 });

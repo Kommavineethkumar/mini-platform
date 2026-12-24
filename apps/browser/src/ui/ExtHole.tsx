@@ -31,14 +31,14 @@ export function HolePiece({ hole, active, onOpen }: { hole: HoleRead | undefined
 }
 
 /** Where "Use this" goes in the Browser itself; the panel's owner (Main) opens these. */
-export type HoleMenu = "more" | "site" | "downloads" | "lens";
+export type HoleMenu = "more" | "site" | "downloads";
 
 export interface HolePanelProps {
   tab: HoleTab;
   /** Runs a script in the tab's page (pages.ts `evalIn`): only the listing read script. */
   run(script: string): Promise<unknown>;
   onMenu(kind: HoleMenu): void;
-  onBookmarks(): void;
+  onReadLater(): void;
   onDone(): void;
 }
 
@@ -48,7 +48,6 @@ const VIA: Record<Offer["via"], string> = { builtin: "Mini already does this", l
 const LAB_ON: Record<LabRef["id"], HoleMenu | string> = {
   xray: "site",
   downloads: "downloads",
-  lens: "lens",
   lookagain: "Look again is on: pages you visit are kept on this device, and the address bar says when one has changed.",
   gathered: "Gathered highlights is on: open an article in Reader and select a passage to mark it.",
   rewrite: "Rewrite for me is in Reader: open an article and press Reader mode.",
@@ -60,7 +59,7 @@ const open = (o: Parameters<typeof mini.ui.openView>[0], missing: string) => {
   try { mini.ui.openView(o); } catch { quietToast(missing); }
 };
 
-export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelProps) {
+export function HolePanel({ tab, run, onMenu, onReadLater, onDone }: HolePanelProps) {
   const hole = holeFor(tab);
   useEffect(() => { void readHole(tab, run); }, [tab.id, tab.url]);
   const s = settings.value;
@@ -92,13 +91,13 @@ export function HolePanel({ tab, run, onMenu, onBookmarks, onDone }: HolePanelPr
     switch (t.kind) {
       case "reader": onDone(); quietToast("Reader is ready: open an article and press Reader mode. Reader settings has a dark theme."); return;
       case "menu": onMenu("more"); quietToast(t.label); return;
-      case "bookmarks": onDone(); onBookmarks(); return;
+      case "readlater": onDone(); onReadLater(); return;
       case "vault": onDone(); open({ app: "dev.mini.vault", view: "main", slot: "pane" }, "Vault isn't installed here."); return;
       case "recipe": onDone(); open({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: t.id } }, "Recipes isn't installed here."); return;
       case "appearance": onDone(); open({ app: "core", view: "settings", params: { section: "appearance" } }, "Settings couldn't be opened from here."); return;
       case "lab": {
         const where = LAB_ON[t.lab.id];
-        if (where === "site" || where === "downloads" || where === "lens") onMenu(where);
+        if (where === "site" || where === "downloads") onMenu(where);
         else { onDone(); quietToast(where); }
         return;
       }

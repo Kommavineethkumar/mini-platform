@@ -38,7 +38,7 @@ const host: Host = {
   packs: async () => { throw new Error("no packs"); },
   pack: async () => { throw new Error("no packs"); },
   browserVoice: true,
-  forgetRecent: async () => { forgot++; },
+  forgetRecent: async () => { forgot++; }, forgetOne: async () => null, putBackOne: async () => {},
 };
 let forgot = 0;
 

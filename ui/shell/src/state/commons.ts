@@ -5,6 +5,7 @@
 //
 // Angles are degrees, 0 straight ahead, negative to your left, wrapped to [-180, 180). The pane you face is the shell's
 // focused pane (state/store.ts `focusView`), the one signal ⌘K and everything that acts on "this pane" already follow.
+import { formatShortcut } from "@mini/kit";
 
 /** How the cards stand around you. */
 export type Arrangement = "arc" | "ring" | "wall";
@@ -136,7 +137,7 @@ export const cardText = (c: CardName): string => (c.title ? `${c.app} · ${c.tit
  * of them, and that one is what ⌘K acts on.
  */
 export function sayPair(halves: readonly [CardName, CardName], focused: CardName): string {
-  return `Facing ${cardText(halves[0])} and ${cardText(halves[1])}, a split pair that turns together. ${cardText(focused)} is the focused pane: ⌘K and anything that acts on the focused pane act on it.`;
+  return `Facing ${cardText(halves[0])} and ${cardText(halves[1])}, a split pair that turns together. ${cardText(focused)} is the focused pane: ${formatShortcut("Mod+K")} and anything that acts on the focused pane act on it.`;
 }
 
 /**
@@ -144,7 +145,7 @@ export function sayPair(halves: readonly [CardName, CardName], focused: CardName
  * still is gets named, because the shell always has one.
  */
 export function sayLine(facing: CardName | null, stillFocused: CardName | null): string {
-  if (facing) return `Facing ${cardText(facing)}. It is the focused pane: ⌘K and anything that acts on the focused pane act on it.`;
+  if (facing) return `Facing ${cardText(facing)}. It is the focused pane: ${formatShortcut("Mod+K")} and anything that acts on the focused pane act on it.`;
   if (stillFocused) return `Between cards. The focus stays on ${cardText(stillFocused)} until you face another card.`;
   return "Between cards. Nothing on screen to face yet.";
 }

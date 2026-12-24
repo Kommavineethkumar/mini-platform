@@ -51,8 +51,8 @@ describe("names and sizes", () => {
     expect(sellingPoint(chromium({ features: {} }))).toBe("For developers: DevTools and Chromium compatibility.");
   });
   it("lists features", () => {
-    expect(featureRows(chromium()).map((r) => [r.label, r.value, r.on])).toEqual([["Extensions", "Chrome extensions", true], ["DevTools", "Supported", true], ["DRM video", "No result reported", false]]);
-    expect(featureRows(system({ features: { devtools: true, drm: [] } })).find((r) => r.label === "DRM video")!.value).toBe("No key systems reported");
+    expect(featureRows(chromium()).map((r) => [r.label, r.value, r.on])).toEqual([["Extensions", "Chrome extensions", true], ["DevTools", "yes", true], ["DRM video", "not known", false]]);
+    expect(featureRows(system({ features: { devtools: true, drm: [] } })).find((r) => r.label === "DRM video")!.value).toBe("no");
     expect(featureSummary(system())).toEqual(["DevTools", "DRM (FairPlay)"]);
     expect(featureRows(webkit()).every((r) => !r.on)).toBe(true);
   });
@@ -408,7 +408,7 @@ describe("engine client", () => {
     const [, card] = onboardingCards(list, "linux");
     expect(card).toMatchObject({ size: "194 MB", downloads: true, disabled: false });
     expect(card?.sub).toBe("For developers: DevTools."); // the pack's own features: no Chrome extensions
-    expect(featureRows(list[1] as EngineInfo)[0]).toEqual({ label: "Extensions", value: "Not supported", on: false });
+    expect(featureRows(list[1] as EngineInfo)[0]).toEqual({ label: "Extensions", value: "no", on: false });
   });
 
   it("calls the contract's endpoints", async () => {

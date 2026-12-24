@@ -25,8 +25,8 @@ async function holdRoutes(q, s) {
   return false;
 }
 
-// Labs live check for the Browser app's nine labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
-// xray, lens) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
+// Labs live check for the Browser app's eight labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
+// xray) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
@@ -45,13 +45,13 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const BROWSER = "dev.mini.browser";
 const LABS = {
-  labsHands: "Visible hands", labsLookAgain: "Look again", labsAskWhere: "Ask from where it asked", labsGathered: "Gathered highlights",
-  labsDownloads: "Downloads land", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "X-ray", labsLens: "Engine as a lens",
+  labsHands: "Pause the Agent's pointer", labsLookAgain: "What changed on a page", labsAskWhere: "Answer a site under its address", labsGathered: "Gathered highlights",
+  labsDownloads: "A card for finished downloads", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "Other sites a page contacts",
 };
 // Each switch's row on the Labs page, by the lab's id in the registry.
 const ROWS = {
   labsHands: "hands", labsLookAgain: "lookagain", labsAskWhere: "askwhere", labsGathered: "gathered", labsDownloads: "downloads",
-  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray", labsLens: "lens",
+  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray",
 };
 const SHORT ="The keeper reads the tide ledger aloud each evening.";
 
@@ -108,7 +108,7 @@ const toLabs = async () => {
   await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
   await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
   await openLabsMore(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {
@@ -117,12 +117,12 @@ const waitFor = async (what, fn, ms = 10000) => {
 };
 
 try {
-  await check("before the Browser is installed its nine switches are there, off, and cannot be turned on", async () => {
+  await check("before the Browser is installed its eight switches are there, off, and cannot be turned on", async () => {
     await shellPage.goto(t.host.url); await shellPage.waitForTimeout(2000);
     await shellPage.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
     await toLabs();
     // The switches can be turned until the list of installed apps has loaded.
-    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsLens").isDisabled());
+    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsXray").isDisabled());
     for (const k of Object.keys(LABS)) {
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
       assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);

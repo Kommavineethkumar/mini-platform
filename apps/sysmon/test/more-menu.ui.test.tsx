@@ -37,6 +37,20 @@ const EDITOR = "dev.mini.editor";
 const focus: AddOnFocus = { host: EDITOR, hostName: "Editor", apps: [{ id: "dev.x.blame", name: "Blame" }] };
 const blame: MetricsGroup = { id: "webview:dev.x.blame", kind: "webview", label: "Blame", appId: "dev.x.blame", processes: 1, cpu: 1, rssBytes: 10 * 1024 * 1024, procs: [] };
 
+it("keeps the page's places while the first numbers are read, and shows nothing for a read that is over at once", async () => {
+  vi.useFakeTimers();
+  try {
+    const live = new Live(fakeDeps(() => snapshot()).deps);
+    const actions: Actions = { copy: vi.fn(async () => true), openCacheFolder: vi.fn(async () => {}), clearCaches: vi.fn(async () => ({ freedBytes: 0, folders: 0, skippedRunning: [] })) };
+    await act(() => { render(<App mode="diagnostics" live={live} actions={actions} appVersion="1.0.0" openDiagnostics={vi.fn()} openLibrary={vi.fn()} addOns={null} />, host); });
+    expect(q("main [role=status]")?.textContent).toBe("Reading how much Mini uses…");
+    expect(q(".tile")).toBeNull();
+    await act(() => { vi.advanceTimersByTime(1000); });
+    expect(qa(".sm-wait .tile-l").map((e) => e.textContent)).toEqual(["Processor", "Memory", "Disk", "Health"]);
+    expect(qa(".sm-wait h2").map((e) => e.textContent)).toEqual(["Processor", "Memory"]);
+  } finally { vi.useRealTimers(); }
+});
+
 async function mount(addOns: AddOnFocus | null = null) {
   const base = snapshot();
   const snap = snapshot({ groups: [...base.groups, blame] });

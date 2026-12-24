@@ -6,8 +6,11 @@ import type { PaletteItem, PaletteKind } from "../../state/rank";
 
 /** A pane narrower than this keeps today's window-centred palette: an anchored bar would be too cramped to read. */
 export const BAR_MIN_PANE = 420;
-/** The widest an anchored bar gets (today's palette is up to 740 px; anchored bars are smaller, as in screen 07). */
-export const BAR_MAX_WIDTH = 640;
+/** An anchored bar's usual width (screen 07), and the widest it gets: over a wide pane it takes `BAR_SHARE` of the pane, so
+ *  it keeps its proportion there and still leaves the pane it acts on in view. */
+export const BAR_WIDTH = 640;
+export const BAR_MAX_WIDTH = 860;
+export const BAR_SHARE = 0.62;
 /** Space kept between the bar and the pane's sides, and between the bar and the window's edges. */
 export const BAR_PANE_INSET = 12;
 export const BAR_EDGE = 8;
@@ -34,11 +37,12 @@ export interface BarPlacement {
 
 /**
  * Where the bar opens over a pane: centred on it, just under its header, clamped to the window. Null (today's centred
- * palette) when there is no pane box or the pane is narrower than `BAR_MIN_PANE`.
+ * palette) when there is no pane box or the pane is narrower than `BAR_MIN_PANE`. `scale` is the person's text size: larger
+ * words get a wider bar, as far as the pane goes.
  */
-export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: number; h: number }): BarPlacement | null {
+export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: number; h: number }, scale = 1): BarPlacement | null {
   if (!pane || !(pane.width >= BAR_MIN_PANE) || !(pane.height > 0)) return null;
-  const width = Math.max(0, Math.min(BAR_MAX_WIDTH, pane.width - 2 * BAR_PANE_INSET, win.w - 2 * BAR_EDGE));
+  const width = Math.max(0, Math.min(Math.min(Math.max(BAR_WIDTH, pane.width * BAR_SHARE), BAR_MAX_WIDTH) * scale, pane.width - 2 * BAR_PANE_INSET, win.w - 2 * BAR_EDGE));
   if (width <= 0) return null;
   const paneCentre = pane.left + pane.width / 2;
   const half = width / 2;
@@ -48,15 +52,16 @@ export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: num
   return { centre: Math.round(centre), top: Math.round(top), width: Math.round(width), tail: Math.round(tail) };
 }
 
-/** Is this palette row one of `appId`'s own commands: a manifest action, or a quick action run by that app. */
+/** Is this palette row one of `appId`'s own commands: one of its launcher commands, a manifest action, or a quick action run by that app. */
 export function isOwnItem(item: PaletteItem, appId: string): boolean {
+  if (item.kind === "launch") { const data = item.data as { from?: string; appId?: string } | undefined; return data?.from === "app" && data.appId === appId; }
   if (item.kind === "action") return (item.data as ActionInfo | undefined)?.appId === appId;
   if (item.kind === "verb") return (item.data as { action?: ActionInfo } | undefined)?.action?.appId === appId;
   return false;
 }
 
 /** Kinds scored on the palette's one scale (`scoreItem`), so their scores can be compared with the app's own. */
-const SCORED: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["action", "app", "view", "setting", "clipboard", "tiling", "sysapp", "system"]);
+const SCORED: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["launch", "action", "app", "view", "setting", "clipboard", "tiling", "sysapp", "system"]);
 /** Kinds that always lead the list (the calculation, quicklinks): the app's section goes after them. */
 const LEADING: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["calc", "quicklink"]);
 
@@ -89,7 +94,9 @@ export function leadWithApp(groups: PaletteGroup[], opts: { appId: string; title
     if (!mine.length) return groups;
     const best = Math.max(...mine.map((m) => m.s));
     if (best < bestOther) return groups;
-    lead = mine.sort((a, b) => b.s - a.s || a.idx - b.idx).map((m) => m.item);
+    // A command the app wrote for the launcher goes before its bare action of the same score: it asks for what it needs.
+    const later = (it: PaletteItem) => (it.kind === "launch" ? 0 : 1);
+    lead = mine.sort((a, b) => b.s - a.s || later(a.item) - later(b.item) || a.idx - b.idx).map((m) => m.item);
     const ids = new Set(lead.map((i) => i.id));
     rest = groups.map((g) => ({ ...g, items: g.items.filter((i) => !ids.has(i.id)) })).filter((g) => g.items.length > 0);
   }

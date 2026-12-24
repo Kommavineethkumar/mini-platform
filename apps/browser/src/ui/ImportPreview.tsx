@@ -98,6 +98,14 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
     currentUnticked.current = next;
     setUnticked(next);
   };
+  // One press for "none of these, then the two I want", and back. It covers every folder, not only the ones a search shows.
+  const anyTicked = rows.some((r) => r.depth === 0 && !unticked.has(r.key)) || (tree.loose > 0 && !unticked.has(LOOSE_KEY));
+  const toggleAll = (on: boolean) => {
+    if (retired.current || busy.current) return;
+    const next = new Set(on ? [] : [...rows.filter((r) => r.depth === 0).map((r) => r.key), LOOSE_KEY]);
+    currentUnticked.current = next;
+    setUnticked(next);
+  };
   // A folder inside an unticked one is left out with it: shown unticked and not tickable until its outer folder is.
   const parentOff = (r: ImportFolderNode, excluded = unticked) => rows.some((p) => p.depth < r.depth && excluded.has(p.key) && r.key.startsWith(`${p.key}\u001f`));
   const go = async () => {
@@ -135,6 +143,7 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
         <div class="imp-find">
           <ListFilterField value={query} onInput={setQuery} label="Find a folder" placeholder="Find a folder"
             count={query.trim() ? `${shownTotal.toLocaleString()} of ${n(folderTotal, "folder")}` : n(folderTotal, "folder")} />
+          <Button size="sm" kind="ghost" disabled={working} onClick={() => toggleAll(!anyTicked)}>{anyTicked ? "Untick all" : "Tick all"}</Button>
         </div>
       )}
       {query.trim() && shownTotal === 0 && <p class="imp-none muted">No folder named like “{query.trim()}”. Hidden folders keep their ticks.</p>}
@@ -145,23 +154,23 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
           const count = included !== undefined && included < r.total
             ? `${included.toLocaleString()} of ${r.total.toLocaleString()} selected` : r.total.toLocaleString();
           return (
-            <li key={r.key} style={{ paddingLeft: `calc(${r.depth} * var(--sp-4))` }}>
+            <li key={r.key} style={{ paddingLeft: `calc(var(--sp-3) + ${r.depth} * var(--sp-5))` }}>
               <Checkbox checked={!off && !unticked.has(r.key)} disabled={off || working} onChange={(on) => {
                 // A retained child control must respect its parent's latest choice before paint.
                 if (!parentOff(r, currentUnticked.current)) toggle(r.key, on);
               }}
-                label={<>{r.name} <span class="muted imp-count">{count}</span>{nameContext.has(r.key) && <span class="sr-only">{nameContext.get(r.key)}</span>}</>} />
+                label={<span class="imp-row"><span>{r.name}</span> <span class="muted imp-count">{count}</span>{nameContext.has(r.key) && <span class="sr-only">{nameContext.get(r.key)}</span>}</span>} />
             </li>
           );
         })}
         {tree.loose > 0 && looseShown && (
           <li key="loose">
             <Checkbox checked={!unticked.has(LOOSE_KEY)} disabled={working} onChange={(on) => toggle(LOOSE_KEY, on)}
-              label={<>{UNFILED} <span class="muted imp-count">{tree.loose.toLocaleString()}</span></>} />
+              label={<span class="imp-row"><span>{UNFILED}</span> <span class="muted imp-count">{tree.loose.toLocaleString()}</span></span>} />
           </li>
         )}
       </ul>
-      {rows.length > 0 && <div class="hint">A browser's own folders, like Bookmarks bar, come in unfiled; a folder inside a folder joins its outer one.</div>}
+      {rows.length > 0 && <div class="hint">Bookmarks kept outside your own folders, as on the bookmarks bar, go to Unfiled. A folder inside another folder is merged into it.</div>}
     </Dialog>
   );
 }

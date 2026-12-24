@@ -27,6 +27,13 @@ export interface OpenViewOptions {
    * `context` or `newInstance`. Another app's view still needs `shell.views`.
    */
   ifOpen?: boolean;
+  /**
+   * How a pane this adds arrives (shell 2026-12-24 or later; an older one opens it as usual). `"glow"`: a line of light
+   * sweeps from the pane's outer edge to the divider, over a pane that is already there and usable. For a pane the app opens
+   * by itself, so the person sees where it came from; leave it out for one they pressed for. Never for a view that is
+   * already open, and nothing extra under reduced motion.
+   */
+  arrive?: "glow";
 }
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */

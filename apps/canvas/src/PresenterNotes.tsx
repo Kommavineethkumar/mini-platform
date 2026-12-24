@@ -6,7 +6,8 @@
 // notes take to say, as a thin line that fills and a few words. Over time it turns a calm warning tone, never red and
 // never moving, so a glance tells the presenter to wrap up without pulling their eye. The time still to say, for this
 // slide and the ones after it, sits at the end: the talk's length as it goes, not just as it was planned.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { SETTLE_SM, useSettle } from "@mini/kit";
 import type { ShapeId } from "./model";
 import { aboutWords, paceOf, sayingSeconds } from "./speakerNotes";
 import "./speakerNotes.css";
@@ -33,6 +34,8 @@ export function PresenterNotes({ slide, after, notes, name, now = Date.now }: Pr
     const tick = setInterval(() => setAt(now()), PACE_TICK_MS);
     return () => clearInterval(tick);
   }, []);
+  const say = useRef<HTMLDivElement>(null);
+  useSettle(say, slide, SETTLE_SM);
   const text = notes(slide);
   const planned = sayingSeconds(text);
   const pace = paceOf((at - since) / 1000, planned);
@@ -40,7 +43,7 @@ export function PresenterNotes({ slide, after, notes, name, now = Date.now }: Pr
   const left = planned + after.reduce((sum, id) => sum + sayingSeconds(notes(id)), 0);
   return (
     <aside class="canvas-notes-strip" aria-label="Speaker notes" data-over={pace.over ? "" : undefined}>
-      <div class="canvas-notes-say">
+      <div ref={say} class="canvas-notes-say">
         {text ? text.split("\n").map((line, i) => <p key={i}>{line || "\u00a0"}</p>)
           : <p class="canvas-notes-none">No notes for this slide.</p>}
       </div>

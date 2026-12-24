@@ -1539,7 +1539,23 @@ CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
 "# },
     // An organisation page (D93) is a shared snapshot its author can bring up to date: which revision it is, and who changed it when.
     Migration { name: "org_pages", hooks: &[org_page_columns], sql: "SELECT 1;" },
+    // An app shared with named people of a workspace or project (`listings.people_json`), and the inbox rows that tell people
+    // about a shared app (docs/design/builder-share.md). In a table of their own: they point at a listing, not at a task or message.
+    Migration { name: "listing_people", hooks: &[listing_people_column], sql: r#"
+CREATE TABLE IF NOT EXISTS listing_notices(
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('app_shared','app_review','app_decided')),
+  recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, sender_id TEXT NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL, read_at INTEGER NULL,
+  UNIQUE(listing_id, kind, recipient_id));
+CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, recipient_id, created_at DESC);
+"# },
 ];
+
+fn listing_people_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("listings", "people_json", "ALTER TABLE listings ADD COLUMN people_json TEXT NULL")])
+}
 
 fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
     ensure_columns(
@@ -2627,7 +2643,7 @@ fn version_row(r: &Row) -> rusqlite::Result<PackageVersion> {
 }
 const LISTING_COLS: &str =
     "id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
-    requested_by, requested_at, decided_by, decided_at, note";
+    requested_by, requested_at, decided_by, decided_at, note, people_json";
 fn listing_row(r: &Row) -> rusqlite::Result<Listing> {
     Ok(Listing {
         id: r.get(0)?,
@@ -2643,6 +2659,7 @@ fn listing_row(r: &Row) -> rusqlite::Result<Listing> {
         decided_by: r.get(10)?,
         decided_at: r.get(11)?,
         note: r.get(12)?,
+        people: r.get::<_, Option<String>>(13)?.map(|p| serde_json::from_str(&p).unwrap_or_default()),
     })
 }
 const TEMPLATE_COLS: &str =
@@ -4612,7 +4629,7 @@ impl SqliteTx<'_> {
     pub fn insert_listing(&mut self, l: &Listing) -> MiniResult<()> {
         self.exec(
             "INSERT INTO listings(id, package_id, version, scope_kind, scope_id, org_id, availability, status, \
-             requested_by, requested_at, decided_by, decided_at, note) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+             requested_by, requested_at, decided_by, decided_at, note, people_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 l.id,
                 l.package_id,
@@ -4626,10 +4643,32 @@ impl SqliteTx<'_> {
                 l.requested_at,
                 l.decided_by,
                 l.decided_at,
-                l.note
+                l.note,
+                l.people.as_ref().map(|p| serde_json::json!(p).to_string())
             ],
         )?;
         Ok(())
+    }
+    pub fn listing_notice_put(&mut self, org: &str, listing: &str, kind: ListingNoticeKind, recipient: &str, sender: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO listing_notices(id, org_id, listing_id, kind, recipient_id, sender_id, created_at) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT DO NOTHING",
+            params![mini_contract::new_id("ntf"), org, listing, kind.as_str(), recipient, sender, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// The recipient's inbox rows about shared apps, newest first: `(listing id, row)`. Who may still read one is the caller's to check.
+    pub fn listing_notices(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<(String, Value)>> {
+        self.many(
+            "SELECT n.id, n.kind, n.listing_id, n.created_at, n.read_at, u.name FROM listing_notices n JOIN users u ON u.id = n.sender_id \
+             WHERE n.org_id = ?1 AND n.recipient_id = ?2 ORDER BY n.created_at DESC LIMIT 100",
+            params![org, recipient],
+            |r| {
+                let listing: String = r.get(2)?;
+                let row = serde_json::json!({"id": r.get::<_, String>(0)?, "kind": r.get::<_, String>(1)?, "listingId": listing,
+                    "createdAt": r.get::<_, i64>(3)?, "readAt": r.get::<_, Option<i64>>(4)?, "sender": r.get::<_, String>(5)?});
+                Ok((listing, row))
+            },
+        )
     }
     pub fn listing_by_id(&mut self, id: &str) -> MiniResult<Option<Listing>> {
         self.one(
@@ -5534,7 +5573,9 @@ impl SqliteTx<'_> {
         )
     }
     pub fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
-        self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;Ok(())
+        self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
+        self.exec("UPDATE listing_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
+        Ok(())
     }
     pub fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
         self.one("SELECT task_id,state FROM org_notifications

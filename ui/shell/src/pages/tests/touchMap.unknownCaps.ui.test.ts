@@ -8,6 +8,7 @@ import { api, type InstallReview } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { capabilityInfo } from "../common/capabilities";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { hereWords } from "../common/hereWords";
 
 let root: HTMLElement;
 beforeEach(() => {
@@ -76,6 +77,6 @@ it("confirms an unknown capability only while its tile stays lit", async () => {
 it("marks the same capabilities sensitive in the ordinary list with the switch off", async () => {
   await openReview();
   expect(document.body.querySelector('[data-testid="capability-map"]')).toBeNull();
-  expect(document.body.textContent).toContain("Keep a helper program running on this Mac");
+  expect(document.body.textContent).toContain(hereWords("Keep a helper program running on this computer"));
   expect(document.body.textContent).toContain("Not recognised by this version of Mini");
 });

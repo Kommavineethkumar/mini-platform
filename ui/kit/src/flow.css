@@ -8,6 +8,8 @@
   border-radius: var(--r-pill); background: var(--wash); box-shadow: inset 0 0 0 .5px var(--hair2); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh-tight); white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease);
 }
+/* A whole pixel below a 2x screen, one step lighter: at half a pixel the pill kept only its top and left edge there. */
+@media (max-resolution: 1.99dppx) { .conn-pill { box-shadow: inset 0 0 0 1px var(--hair); } }
 .conn-pill .conn-glyph { flex: none; display: block; color: var(--conn-idle); }
 .conn-pill .conn-word { font-weight: var(--fw-semibold); }
 .conn-pill .conn-lat { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -33,12 +35,18 @@
 .code-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .code-cell[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); background: var(--danger-wash); }
 .code-cell[data-valid] { box-shadow: inset 0 0 0 1.5px var(--ok); background: var(--ok-wash); }
+/* Below a 2x screen these rings are whole pixels, so all four sides of a cell are the same (controls.css says why). */
+@media (max-resolution: 1.99dppx) {
+  .code-cell[aria-invalid="true"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--danger); }
+  .code-cell[data-valid] { box-shadow: inset 0 0 0 var(--bw-strong) var(--ok); }
+}
 .code-ok { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); color: var(--ok-ink); font-size: var(--fs-meta); }
 .code-help { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .conn-pill .conn-note { color: var(--muted); font-weight: var(--fw-regular); }
 .code-cell:disabled { opacity: var(--op-disabled); }
 .code-input[data-shake] .code-cells { animation: code-shake var(--dur-layout) var(--ease-in-out); }
 .code-err { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--danger-ink); font-size: var(--fs-meta); line-height: var(--lh); }
+.code-err > svg { flex: none; margin-top: var(--icon-top-14); }
 @keyframes code-shake { 0%, 100% { transform: none } 20% { transform: translateX(-4px) } 40% { transform: translateX(4px) } 60% { transform: translateX(-3px) } 80% { transform: translateX(3px) } }
 :root[data-motion="reduced"] .code-input[data-shake] .code-cells { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .code-input[data-shake] .code-cells { animation: none; } }
@@ -48,6 +56,8 @@
 .flow-state .mini-empty { max-width: min(380px, 100%); }
 .flow-state-load { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; max-width: 380px; }
 .flow-state-load .et { font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+/* The line under a loading title is centred like the title, and like the same line in the empty, error and offline states. */
+.flow-state-load .es { text-align: center; }
 .flow-state-load :is(.et, .es) { overflow-wrap: break-word; }
 .flow-state[data-kind="error"] .et { color: var(--danger-ink); }
 
@@ -73,6 +83,8 @@
 .stepper[data-orientation="vertical"] li[data-state="done"]:not(:last-child)::after { background: var(--ok); }
 .stepper .step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stepper[data-orientation="vertical"] .step-label { overflow: visible; text-overflow: clip; white-space: normal; padding-top: 1px; line-height: 1.35; }
+/* The first line of a name sits level with the middle of its mark, at any text size (it was two pixels high). */
+.stepper[data-orientation="vertical"] .step-label { padding-top: max(0px, calc((var(--sp-5) - 1lh) / 2)); }
 .stepper[data-labels="false"] .step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .stepper[data-labels="false"] li + li::before { width: var(--sp-3); }
 /* Fit (set by measuring, see fitStepper): "measure" lays the full names out uncut so they can be compared with the room;

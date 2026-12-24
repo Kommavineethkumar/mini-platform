@@ -1,0 +1,333 @@
+// @vitest-environment happy-dom
+// What a person can do right after a command ends, through the whole app: Run the last command again, Ask the Agent about it, and
+// (Labs) the line at the foot of the pane after a failure. The real App, `LiveSession`, xterm and `PtyLink`, with a fake WebSocket
+// and a fake Mini. The first two work with every lab off.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const f = vi.hoisted(() => ({
+  settings: {} as Record<string, unknown>,
+  slot: "pane",
+  on: new Map<string, (payload?: unknown) => void>(),
+  toast: vi.fn<(m: string) => void>(),
+  copied: vi.fn<(t: string) => Promise<void>>(async () => {}),
+  sent: vi.fn(async (_: unknown) => ({ ok: true })),
+  kvSet: vi.fn(async (_key: string, _value: unknown) => {}),
+  stored: {} as Record<string, unknown>,
+  sessions: null as unknown[] | null,
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
+  openView: vi.fn<(o: unknown) => void>(),
+  active: null as null | ((v: boolean) => void),
+}));
+
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    theme: "light", get settings() { return f.settings; }, view: { get slot() { return f.slot; } }, visible: true,
+    wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
+    on: (event: string, cb: (payload?: unknown) => void) => { f.on.set(event, cb); return () => { f.on.delete(event); }; },
+    handle: (id: string, fn: (input: unknown, ctx?: unknown) => unknown) => { f.handlers.set(id, fn); return () => { f.handlers.delete(id); }; },
+    onActive: (notify: (value: boolean) => void) => { f.active = notify; notify(true); return () => { f.active = null; }; },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: vi.fn(), kill: vi.fn(), list: async () => f.sessions ?? [{ id: "one", customName: "First", status: "running", cwd: "/w" }, { id: "two", customName: "Second", status: "running", cwd: "/w" }],
+      keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
+    kv: { get: async (k: string) => f.stored[k], set: f.kvSet, delete: async () => {} },
+    intents: { send: f.sent },
+    actions: { list: async () => [{ appId: "dev.mini.agent", id: "agent.chat.v1" }] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
+    updateSettings: vi.fn(async () => {}),
+  },
+}));
+
+class FakeWs {
+  static all: FakeWs[] = [];
+  binaryType = ""; readyState = 0;
+  onopen: (() => void) | null = null; onclose: (() => void) | null = null; onerror: (() => void) | null = null; onmessage: ((e: { data: unknown }) => void) | null = null;
+  sent: unknown[] = [];
+  constructor(readonly url: string) { FakeWs.all.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '{"type":"hello","resume":{"start":0,"delta":false}}' }); }); }
+  send(d: unknown) { this.sent.push(d); }
+  close() { this.readyState = 3; }
+  typed() { return this.sent.filter((x): x is Uint8Array => x instanceof Uint8Array).map((x) => new TextDecoder().decode(x)).join(""); }
+}
+vi.stubGlobal("WebSocket", FakeWs);
+Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: f.copied } });
+
+const { App } = await import("../src/App");
+const { FIXED_MS } = await import("../src/afterFailBar");
+const root = document.createElement("div");
+const ESC = "\u001b", BEL = "\u0007";
+const osc = (s: string) => `${ESC}]${s}${BEL}`;
+const prompt = (cwd = "/w") => `${osc(`7;file://h${cwd}`)}${osc("133;A")}$ `;
+const start = (cmd: string) => `${cmd}\r\n${osc(`7771;cmd;${btoa(cmd)}`)}${osc("133;C")}`;
+const ran = (cmd: string, out = "", code = 0, cwd?: string) => `${start(cmd)}${out}${osc(`133;D;${code}`)}${prompt(cwd)}`;
+
+const pause = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const socket = (id: string) => { const s = FakeWs.all.filter((w) => w.url.endsWith(`/${id}`)).at(-1); if (!s) throw new Error(`no socket for ${id}`); return s; };
+const feed = async (s: string, id = "one") => { const ws = socket(id); act(() => ws.onmessage?.({ data: new TextEncoder().encode(s).buffer })); await pause(180); };
+const setLabs = async (next: Record<string, unknown>) => { f.settings = next; await act(async () => { f.on.get("settings")?.(); }); await pause(20); };
+const by = <T extends HTMLElement = HTMLElement>(sel: string, words: string | RegExp) => [...document.querySelectorAll<T>(sel)].find((e) => (typeof words === "string" ? e.textContent?.includes(words) || e.getAttribute("aria-label") === words : words.test(e.textContent ?? "")));
+const press = async (e: HTMLElement | undefined) => { if (!e) throw new Error("nothing to press"); await act(async () => { e.click(); }); await pause(30); };
+const chord = async (key: string, on: EventTarget = window) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); }); await pause(60); };
+
+async function boot(settings: Record<string, unknown> = {}) {
+  f.settings = settings;
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await pause(30);
+  await feed(prompt()); // the first chunk is a replay: what follows is news
+}
+
+beforeEach(() => { FakeWs.all = []; });
+afterEach(async () => {
+  vi.useRealTimers();
+  await act(async () => { render(null, root); });
+  root.remove(); document.body.replaceChildren();
+  f.on.clear(); f.stored = {}; f.sessions = null; f.slot = "pane";
+  for (const m of [f.toast, f.copied, f.sent, f.kvSet, f.openView]) m.mockClear();
+});
+
+const bar = () => root.querySelector<HTMLElement>(".pane-term:not(.hidden) .after-line");
+const lastToast = () => f.toast.mock.lastCall?.[0];
+const typed = (id = "one") => socket(id).typed();
+const more = async (item: string) => { await press(by("button", "More")); await press(by('[role="menuitem"]', item)); };
+interface Asked { intent: string; data: { prompt: string; attachments: { kind: string; title: string; text: string }[] } }
+const asked = async (): Promise<Asked> => { await vi.waitFor(() => expect(f.sent).toHaveBeenCalled()); return f.sent.mock.lastCall?.[0] as Asked; };
+const ERRORS = (n: number) => Array.from({ length: n }, (_, i) => `a.c:${i + 1}:5: error: e${i + 1}\r\n`).join("");
+
+it("runs the last command again from More, only once a command has finished, with every lab off", async () => {
+  await boot();
+  await press(by("button", "More"));
+  expect(by('[role="menuitem"]', "Run the last command again")).toBeUndefined();
+  await press(by("button", "More"));
+  await feed(ran("npm test", "no\r\n", 1));
+  await more("Run the last command again");
+  expect(typed()).toBe("npm test\r");
+  expect(f.toast).not.toHaveBeenCalled(); // it is there to see
+  expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+});
+
+it("runs it on its shortcut, once per press, also where the person came from another field", async () => {
+  await boot();
+  await feed(ran("npm test"));
+  await chord("y"); await chord("y");
+  expect(typed()).toBe("npm test\r"); // the second press came before the shell had started it
+  await feed(ran("npm test"));
+  await chord("y");
+  expect(typed()).toBe("npm test\rnpm test\r");
+  await feed(ran("npm test"));
+  const field = document.createElement("textarea");
+  document.body.append(field);
+  await chord("y", field);
+  expect(typed()).toBe("npm test\rnpm test\r");
+});
+
+it("refuses while something runs, at a half typed line, and when it does not know the command", async () => {
+  await boot();
+  await chord("y");
+  expect(lastToast()).toBe("Run a command first, then you can run it again");
+  await feed(ran("npm test") + start("sleep 9"));
+  await chord("y");
+  expect(lastToast()).toBe("A program is still running in this terminal. Nothing was run");
+  await feed(`${osc("133;D;0")}${prompt()}`);
+  await feed(ran("export TOKEN=abc"));
+  await chord("y");
+  expect(lastToast()).toBe("Terminal did not keep that command. Press the up arrow in the terminal to bring it back");
+  await feed(ran("npm test"));
+  const input = root.querySelector<HTMLTextAreaElement>(".pane-term:not(.hidden) textarea");
+  await act(async () => { input?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", keyCode: 38, bubbles: true, cancelable: true } as KeyboardEventInit)); });
+  await feed("git push");
+  const before = typed();
+  await chord("y");
+  expect(lastToast()).toBe("Something is already typed at the prompt. Clear it, then run the command again");
+  expect(typed()).toBe(before);
+});
+
+it("says that Shell integration is off", async () => {
+  f.settings = { shellIntegration: false };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(FakeWs.all.length).toBeGreaterThan(0));
+  await feed("$ ");
+  await chord("y");
+  expect(lastToast()).toBe("Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
+});
+
+it("puts several lines at the prompt instead of running them, and says the folder when it changed", async () => {
+  await boot();
+  await feed(ran("echo a\necho b"));
+  await chord("y");
+  expect(typed()).toBe("");
+  expect(lastToast()).toBe("This command has several lines, and this shell would run them at once. Press the up arrow in the terminal to bring it back");
+  await feed(`${ESC}[?2004h`);
+  await chord("y");
+  expect(typed()).toBe(`${ESC}[200~echo a\recho b${ESC}[201~`);
+  expect(lastToast()).toBe("It has several lines, so it is at the prompt. Press Enter to run it");
+});
+
+it("runs in the folder the shell is in now, and says so when it is another one", async () => {
+  await boot();
+  await feed(ran("cd web", "", 0, "/w/web"));
+  await chord("y");
+  expect(typed()).toBe("cd web\r");
+  expect(lastToast()).toBe("Running it again in /w/web");
+});
+
+it("is each session's own last command", async () => {
+  await boot();
+  await feed(ran("npm test"));
+  await press(by('[role="tab"]', "Second"));
+  await feed(prompt() , "two");
+  await feed(ran("make"), "two");
+  await chord("y");
+  expect([typed(), typed("two")]).toEqual(["", "make\r"]);
+});
+
+it("asks the Agent about the last command when nothing is selected, and never sends what looks like a secret", async () => {
+  await boot();
+  await chord("A");
+  expect(lastToast()).toBe("Select some terminal output first");
+  await feed(ran("make", `API_TOKEN=s3cr3t-value\r\n${ERRORS(2)}`, 2));
+  await chord("A");
+  const { intent, data } = await asked();
+  expect(intent).toBe("ask.agent");
+  expect(data.prompt).toBe("Find out why this failed and fix it.");
+  expect(data.attachments).toHaveLength(1);
+  expect(data.attachments[0]).toMatchObject({ kind: "terminal", title: "make" });
+  expect(data.attachments[0]?.text).toContain("Command: make\nFolder: /w\nExit code: 2\nTook: under 1s\nValues that look like secrets are covered.\n\nErrors it named:\na.c:1:5 e1\na.c:2:5 e2\n\nOutput:\n");
+  expect(JSON.stringify(data)).not.toContain("s3cr3t");
+});
+
+it("asks to explain one that passed, from the right-click menu, where a selection keeps its own question", async () => {
+  await boot();
+  await feed(ran("ls", "x\r\n"));
+  const pane = root.querySelector(".pane-term:not(.hidden)");
+  await act(async () => { pane?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
+  expect(by('[role="menuitem"]', "Run the last command again")).toBeDefined();
+  await press(by('[role="menuitem"]', "Ask the Agent about it"));
+  expect((await asked()).data.prompt).toBe("Explain this output.");
+});
+
+it("answers Mini's bar for the person only, and only while Terminal is in sight", async () => {
+  await boot();
+  await feed(ran("npm test", "", 1));
+  const call = async (id: string, ctx: unknown, input: unknown = {}) => { let r: unknown; await act(async () => { r = await Promise.resolve().then(() => f.handlers.get(id)?.(input, ctx)).catch((e: Error) => e.message); }); return r; };
+  const me = { actor: { kind: "user" } };
+  for (const ctx of [{ actor: { kind: "agent", runId: "r", appId: "" } }, { actor: { kind: "app", appId: "x" } }, { task: "t" }]) {
+    for (const id of ["terminal.last.run.v1", "terminal.last.ask.v1"]) expect(await call(id, ctx)).toBe("Only the person using Mini can do this");
+  }
+  act(() => f.active?.(false));
+  expect(await call("terminal.last.run.v1", me)).toBe("Open Terminal first, so you can see the command");
+  act(() => f.active?.(true));
+  expect([typed(), f.sent.mock.calls.length]).toEqual(["", 0]);
+  expect(await call("terminal.last.run.v1", me)).toEqual({ ok: true });
+  expect(typed()).toBe("npm test\r");
+  expect(await call("terminal.last.ask.v1", me)).toEqual({ ok: true });
+  await asked();
+  // "Show" on an alert
+  expect(await call("terminal.show.v1", me, { sessionId: "two" })).toEqual({ sessionId: "two" });
+  expect(by('[role="tab"][aria-selected="true"]', "Second")).toBeDefined();
+  expect(f.openView).toHaveBeenLastCalledWith({ view: "main", params: { sessionId: "two" } });
+  expect(await call("terminal.show.v1", me, { sessionId: "gone" })).toBe("That session has closed");
+});
+
+// ------------------------------------------------------------------ Labs: What to do after a command fails
+
+const failedBar = async (words: string) => { await vi.waitFor(() => expect(bar()?.querySelector(".after-said")?.textContent).toBe(words)); };
+
+it("shows no line with the lab off", async () => {
+  await boot();
+  await feed(ran("make", ERRORS(3), 2));
+  await pause(60);
+  expect(root.querySelector(".after-box, .has-after")).toBeNull();
+});
+
+it("offers what comes next after a failure, and goes when the next command starts", async () => {
+  await boot({ labsAfterFail: true });
+  const keyboard = document.activeElement;
+  await feed(ran("make", ERRORS(3), 2));
+  await failedBar("Failed in under 1s");
+  expect(document.activeElement).toBe(keyboard);
+  const buttons = () => [...(bar()?.querySelectorAll("button") ?? [])];
+  expect(buttons().map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["3 errors", "Ask the Agent", "Run again", "Close"]);
+  expect(by("button", /to open/)).toBeUndefined(); // the other lab is off, and stays off
+  await press(buttons()[0]);
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", mime: "text/plain", page: { line: 1, column: 5 } } });
+  expect(buttons()[0]?.textContent).toBe("Next: 2 of 3");
+  await press(buttons()[0]);
+  expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.file", data: { path: "/w/a.c", mime: "text/plain", page: { line: 2, column: 5 } } });
+  await press(buttons()[1]);
+  await vi.waitFor(() => expect((f.sent.mock.lastCall?.[0] as Asked | undefined)?.intent).toBe("ask.agent"));
+  await press(buttons()[2]);
+  expect(typed()).toBe("make\r");
+  await feed(start("make"));
+  expect(root.querySelector(".after-box, .has-after")).toBeNull();
+});
+
+it("counts the errors down over the runs, and says for a moment that it passes", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("make", ERRORS(5), 2));
+  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("5 errors"));
+  await feed(ran("git status", "x\r\n"));
+  expect(bar()).toBeNull();
+  await feed(ran("make", ERRORS(2), 2));
+  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("2 of 5 errors left"));
+  const later = setTimeout;
+  const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => later(fn, ms === FIXED_MS ? 600 : ms)) as typeof setTimeout);
+  await feed(ran("make", "ok\r\n"));
+  await failedBar("Fixed: passed after 3 tries");
+  expect(bar()?.querySelectorAll("button")).toHaveLength(0);
+  expect(bar()?.getAttribute("role")).toBe("status");
+  await vi.waitFor(() => expect(bar()).toBeNull(), { timeout: 2000 });
+  clock.mockRestore();
+});
+
+it("stays away for what was stopped or only looked, for a command from before, and once it is closed or the lab is off", async () => {
+  await boot();
+  await feed(ran("make", ERRORS(1), 2));
+  await setLabs({ labsAfterFail: true });
+  await pause(60);
+  expect(bar()).toBeNull();
+  for (const [cmd, code] of [["npm run dev", 130], ["grep x a", 1], ["true", 0]] as const) { await feed(ran(cmd, "", code)); await pause(40); expect(bar(), cmd).toBeNull(); }
+  await feed(ran("false; npm test", "it broke\r\n", 1));
+  await failedBar("Failed in under 1s");
+  expect(bar()?.querySelector("button")?.textContent).toBe("Ask the Agent"); // no error with a place, so none to open
+  await press(by(".after-line button", "Close"));
+  expect(bar()).toBeNull();
+  await feed(ran("npm test", "", 1));
+  await failedBar("Failed in under 1s");
+  await setLabs({});
+  expect(root.querySelector(".after-box, .has-after")).toBeNull();
+});
+
+it("offers no Run again for a command that was not kept, and belongs to its own session", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("curl -H 'Authorization: Bearer abcdefghijkl' x; make", ERRORS(1), 2));
+  await failedBar("Failed in under 1s");
+  expect(by(".after-line button", "Run again")).toBeUndefined();
+  await press(by('[role="tab"]', "Second"));
+  expect(bar()).toBeNull();
+  await press(by('[role="tab"]', "First"));
+  await failedBar("Failed in under 1s");
+});
+
+it("moves the drawn terminal up only where the line would cover the prompt, and back after", async () => {
+  await boot({ labsAfterFail: true });
+  const pane = root.querySelector<HTMLElement>(".pane-term:not(.hidden)");
+  const rect = (top: number, height: number) => ({ top, height, bottom: top + height, left: 0, right: 100, width: 100, x: 0, y: top, toJSON() {} }) as DOMRect;
+  if (!pane) throw new Error("no pane");
+  const shift = () => Number.parseInt(pane.style.getPropertyValue("--after-shift") || "0", 10);
+  vi.spyOn(pane, "getBoundingClientRect").mockReturnValue(rect(0, 250));
+  const screen = pane.querySelector<HTMLElement>(".xterm-screen");
+  if (!screen) throw new Error("no screen");
+  vi.spyOn(screen, "getBoundingClientRect").mockImplementation(() => rect(shift(), 240)); // 24 rows of 10
+  const high = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(30);
+  await feed(ran("make", "x\r\n", 2));
+  await failedBar("Failed in under 1s");
+  expect(shift()).toBe(0); // the prompt is far above it
+  await feed(ran("make", "x\r\n".repeat(60), 2));
+  await vi.waitFor(() => expect(shift()).toBe(-20)); // written to 240, and the line starts at 220
+  await feed("npm"); // typing does not move it again
+  expect(shift()).toBe(-20);
+  await press(by(".after-line button", "Close"));
+  expect(shift()).toBe(0);
+  high.mockRestore();
+});

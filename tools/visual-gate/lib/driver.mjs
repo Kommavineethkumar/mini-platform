@@ -49,7 +49,7 @@ export function byName(page, name, { exact = false, scope } = {}) {
   const root = scope ? page.locator(scope) : page;
   const esc = name.replace(/["\\]/g, "\\$&");
   const css = exact ? `[aria-label="${esc}"]:visible, [title="${esc}"]:visible` : `[aria-label^="${esc}"]:visible, [title^="${esc}"]:visible`;
-  return root.locator(`${css}`).or(root.getByRole("button", { name, exact }).or(root.getByRole("tab", { name, exact })).or(root.getByRole("menuitem", { name, exact })).or(root.getByRole("link", { name, exact }))).first();
+  return root.locator(`${css}`).or(root.getByRole("button", { name, exact }).or(root.getByRole("tab", { name, exact })).or(root.getByRole("radio", { name, exact })).or(root.getByRole("menuitem", { name, exact })).or(root.getByRole("link", { name, exact }))).first();
 }
 
 export async function settle(page, { max = 1500, extra = 250 } = {}) {

@@ -2,17 +2,18 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Empty, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
-import { createContext, type ComponentChildren, type JSX } from "preact";
+import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
+import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
+import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -21,14 +22,17 @@ import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
-import { SourceIcon } from "./AnswerLink";
+import { Sources } from "./AnswerSources";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
+import { FailedPlaces, commandFailed } from "./FailedPlaces";
+import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
+import { justSent, useActedSettle } from "./motion";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -45,7 +49,7 @@ import { PlanCard, ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
-import { runSummaryLine, stepCount } from "./run/summary";
+import { retryWords, runSummaryLine, stepCount } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
@@ -241,6 +245,7 @@ function TerminalView({ step, masked }: { step: Step; masked?: boolean }) {
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText(out ? [command && `$ ${command}`, out].filter(Boolean).join("\n") : `$ ${written}`)} />}
       </div>
       {out && <Clip text={out} lines={TERM_LINES} more="Show all" term />}
+      {commandFailed(step.status, code) && <FailedPlaces command={written} output={terminalOut(step)} masked={masked} />}
     </div>
   );
 }
@@ -310,7 +315,7 @@ function McpView({ step, masked }: { step: Step; masked?: boolean }) {
 // Round two hundred and twenty-four: a step's diff in the thread once it ran is shown as the request card shows it, with a
 // card or routing number masked (`maskNumbers`); Open in Editor still opens the real path.
 function EditView({ step, c, masked }: { step: Step; c?: Controller; masked?: boolean }) {
-  const open = c ? (path: string, line?: number) => { openInEditor(c, path, line); } : undefined;
+  const open = c ? (path: string, line?: number) => { openFileAt(c, path, line); } : undefined;
   if (step.diff) return <DiffView diff={step.diff} onOpenInEditor={open} maskNumbers />;
   const i = rec(step.input);
   const content = firstStr(i, "content", "text", "body", "markdown");
@@ -431,7 +436,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   // The step count is drawn as a fan-out child's is ("2 steps", none at zero); tokens a screen reader still reads, on
-  // screen they wait behind Open trace.
+  // screen they wait behind See steps.
   const stepCount = steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "";
   const counts = tokens > 0 ? `${kTokens(tokens)} tokens` : "";
   // Earlier steps are those before the window of last steps. The step a request card shows is left out before the
@@ -464,13 +469,13 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         {visibleState && <AgentTime class="run-clock" node={{ state: visibleState, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />}
         {stepCount && <span class="sub-count num">{stepCount}</span>}
         {counts && <span class="visually-hidden">{counts}</span>}
-        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
+        {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and See steps, then View at the end. */}
         <span class="sub-acts">
           {unconfirmed && unavailable && canRead && <LinkButton tone="muted" onClick={() => retryStarter.current?.()}>Retry status</LinkButton>}
           {subRunId && c && (
             <span class="sub-more">
               {going && <LinkButton tone="muted" label={`Cancel sub-agent: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel sub-agent</LinkButton>}
-              <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
+              <LinkButton tone="muted" label={`See steps of ${name}`} onClick={() => openRun(c, subRunId)}>See steps</LinkButton>
             </span>
           )}
           {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
@@ -565,7 +570,7 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`See steps of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>See steps</LinkButton>}
               {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
             </span>
           )}
@@ -750,8 +755,10 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
  */
 export const namedMasked = (step: Step): Step => ({ ...step, title: stepTitleMasked(step), input: valueMasked(step.input) });
 
-export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
-  const [open, setOpen] = useState(false);
+export function StepRow({ step, compact, c, trace, mark, runId, startOpen }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string; /** Drawn with its input and output already showing. */ startOpen?: boolean }) {
+  const [open, setOpen] = useState(!!startOpen);
+  // Read once, as the row is first drawn: a step that began this moment fades in; one read back, or let go on after a wait, does not.
+  const [began] = useState(() => step.status === "running" && justSent(step.startedAt));
   const detailId = useId();
   // The run the row belongs to (the block's, or a sub-agent's on its card), so a jump to this step finds it (`stepJump.ts`).
   const listedIn = useContext(ReplayRunContext);
@@ -787,11 +794,14 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // plain words.
   // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
   const summary = masked && step.summary ? shownMasked(step.summary) : step.summary;
+  // The row says an address without its `http://`; the tooltip has it whole.
+  const at = rec(step.input).url;
+  const address = typeof at === "string" && /^https?:/i.test(at) && !title.includes(at) ? (masked ? shownMasked(at) : at) : "";
   const said = nested ? "" : withoutEngineIds(step.subRunId && summary ? childLine(summary) : summary);
   // A tool whose server is not running says so in words (and offers the Tools list); other failures keep the host's message.
   // Keyed on the action, not the family: a tool that takes a `command` argument is a "command" step but still an MCP call.
   const toolWords = step.kind === "tool" && step.status === "error" && shortAction(step.action).startsWith("mcp.") ? mcpFailureWords(step.error) : undefined;
-  const errorWords = toolWords ?? step.error;
+  const errorWords = toolWords ?? (step.error === undefined ? undefined : plainFailure(step.error));
   const error = masked && errorWords ? shownMasked(errorWords) : errorWords;
   const openTools = !compact && toolWords && c
     ? <Button size="sm" kind="ghost" icon="gear" onClick={() => openView(c, { app: "core", view: "settings", params: { section: "mcp-servers" } })}>Open tools</Button>
@@ -806,9 +816,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   }
   return (
     <>
-      <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${shownStatus}`} data-began={began ? "" : undefined} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={shownStatus} step={step} c={c} small={compact} />
-        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
+        <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}${address ? `\n${address}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
         {held && !cardBelow && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
@@ -831,6 +841,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
           {error && <div class="step-error">{error}</div>}
+          {/* The words the app gave, when the line above says them another way: for a report or a search. */}
+          {!toolWords && step.error && errorWords !== step.error.trim() && <div class="step-id">{masked ? shownMasked(step.error) : step.error}</div>}
           {openTools}
           {family === "edit" ? <EditView step={step} c={c} masked={masked} /> : family === "command" ? <TerminalView step={step} masked={masked} /> : family === "read" || family === "page" ? <ReadView step={step} masked={masked} /> : family === "mcp" ? <McpView step={step} masked={masked} /> : <GenericView step={step} masked={masked} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} masked={masked} />
@@ -920,7 +932,7 @@ export function headFamilies(steps: readonly Step[]): string {
   return parts.flatMap((p) => (/^\d+ reads?$/.test(p) && reads ? reads.split(", ").map(looked) : [p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)])).join(" · ");
 }
 
-export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
+export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean; root?: RefObject<HTMLDivElement> }) {
   // Open while the run works: reads fold into their own batches, so what is left on show is what matters (edits, commands,
   // requests, sub-agents). Once the run ended the block folds to its head, unless a step still waits on the person or was
   // stopped at customs. A click folds or opens it, and that choice wins.
@@ -936,6 +948,8 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const attention = steps.some((s) => s.status === "waiting" || !!s.customs);
   const open = compact || (chosen ?? (zoomLevel === "full" && !folded && (!ended || attention)));
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  useActedSettle(list, open);
   // A jump to one of these steps (a Stain copy's row, `stepJump.ts`) while the block is folded: open it, then show the step.
   const [reveal, setReveal] = useState<StepAt | undefined>(undefined);
   useEffect(() => {
@@ -971,7 +985,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
   return (
     <NumbersMasked.Provider value={true}>
-    <div class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
+    <div ref={root} class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
         <div class="steps-head">
           <button type="button" class="steps-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setChosen(!open)}>
@@ -988,11 +1002,11 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
               {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
             </span>
           </button>
-          {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
+          {live && <LinkButton tone="muted" class="steps-trace" label="See steps of this run" onClick={() => openRun(c, run.id)}>See steps</LinkButton>}
         </div>
       )}
       {open
-        ? <div class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
+        ? <div ref={list} class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -1001,7 +1015,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; text: string }) {
+export function ThreadNote({ kind, text, live }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1012,32 +1026,11 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
     );
   }
   return (
-    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
   );
 }
 
-export function Sources({ sources }: { sources: Source[] }) {
-  if (!sources.length) return null;
-  return (
-    <div class="chips sources" aria-label="Sources">
-      <span class="sources-label muted">Sources ({sources.length})</span>
-      {sources.slice(0, 8).map((s) => {
-        let host = s.url;
-        try {
-          host = new URL(s.url).hostname.replace(/^www\./, "");
-        } catch {
-          // keep url
-        }
-        return (
-          <a class="chip" href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>
-            <SourceIcon url={s.url} />{s.title ? (s.title.length > 28 ? s.title.slice(0, 27) + "…" : s.title) : host}
-          </a>
-        );
-      })}
-      {sources.length > 8 && <span class="sources-more muted">+{sources.length - 8} more</span>}
-    </div>
-  );
-}
+export { Sources } from "./AnswerSources";
 
 /**
  * The model's reasoning, collapsed: a line to open, plain text inside (it is a summary, not an answer). `ms` is how long
@@ -1090,7 +1083,7 @@ export interface RunHooks {
 
 /**
  * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
- * your Mac"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
+ * your computer"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
  * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
@@ -1216,6 +1209,12 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
+/** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
+ *  must not raise an alert each time its chat is opened. */
+const RunError = ({ text }: { text: string }) => (
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5), overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
+);
+
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
 function FlowingReply({ text, writing }: { text: string; writing: boolean }) {
   return <Markdown text={useFlowedText(text, writing)} caret={writing} />;
@@ -1268,6 +1267,9 @@ function OwnAskCard({ step, run, c, by }: { step: Step; run: Run; c: Controller;
  */
 function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean; asking: boolean; below: readonly ChildRequest[]; now: number }) {
   const shown = asking ? withoutHeldStep(steps, run, now) : steps;
+  // The card answered, its step takes its place: it settles in there, as the answer under it does.
+  const block = useRef<HTMLDivElement>(null);
+  useActedSettle(block, shown.length > 0);
   const kept = new Set(shown.map((x) => x.id));
   const shownGroups = groups && shown.length !== steps.length
     ? groups.flatMap((g): StepGroup[] => {
@@ -1278,7 +1280,7 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
     : groups;
   if (!shown.length) return null;
   const ids = below.length ? new Set(below.flatMap((r) => (r.viaStepId ? [r.viaStepId] : []))) : NO_STEPS;
-  return <CardBelow.Provider value={ids}><StepsBlock steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
+  return <CardBelow.Provider value={ids}><StepsBlock root={block} steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
 }
 
 /**
@@ -1286,13 +1288,17 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
  * row fold into one disclosure ("Approved 3 actions") that keeps every line, so the trail of who allowed what stays one click away.
  */
 function AnsweredLines({ lines }: { lines: readonly string[] }) {
+  // The answer just given settles in where its card was; lines read back with the chat are simply there.
+  const said = useRef<HTMLElement | null>(null);
+  const hold = (el: HTMLElement | null) => { said.current = el; };
+  useActedSettle(said, lines.length);
   if (!lines.length) return null;
-  const line = (t: string, i: number, own = false) => <div key={i} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
+  const line = (t: string, i: number, own = false) => <div key={i} {...(own ? { ref: hold } : {})} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
   if (lines.length === 1) return line(lines[0] ?? "", 0, true);
   // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
   const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
   return (
-    <details class="ask-fold">
+    <details ref={hold} class="ag-fold ask-fold">
       <summary class="ask-answered ask-fold-head">{head}</summary>
       {lines.map((t, i) => line(t, i))}
     </details>
@@ -1328,7 +1334,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
@@ -1352,18 +1358,26 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
       )}
-      {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
+      {(reply || (acts.latest && run.status === "done")) && (
+        <div class="msg-actions">
+          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
+          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
+          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
+        </div>
+      )}
       {run.status === "interrupted" && (
-        <div class="run-stopped" role="status">
+        <div class="run-stopped">
           <span>Interrupted. Resume from the last saved step?</span>
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
+          <RunError text={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
           {acts.can && (retryNeedsReview ? <>
             <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
@@ -1373,15 +1387,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       )}
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
-      {(reply || (acts.latest && run.status === "done")) && (
-        <div class="msg-actions">
-          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
-          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
-          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
-        </div>
-      )}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
-      {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
+      {!compact && !isResearchReport(run, reply) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
@@ -1394,7 +1401,7 @@ export function NoModels({ c }: { c: Controller }) {
   return (
     <Empty
       icon="cpu"
-      title="Choose a model to start"
+      title={<h2 style={{ font: "inherit", margin: 0 }}>Choose a model to start</h2>}
       sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />

@@ -144,7 +144,10 @@ describe("a dialog whose body is taller than it", () => {
     expect(body.dataset.more).toBeUndefined();
     tall(body);
     body.appendChild(document.createElement("p"));
+    // The mark is written on the next frame. Let the observer ask for that frame first, then wait for one of our own: frames run in
+    // the order they were asked for. A zero timer alone races the frame, and sometimes runs before it.
     await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
     expect(body.dataset.more).toBe("below");
   });
 });

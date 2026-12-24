@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
-import { RedactedBody, Ring, WidgetBody, WidgetCard, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+import { RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -92,6 +92,8 @@ describe("rich slots and hidden rows", () => {
     render(<WidgetCard size="m" title="Rows" data={many} />, root);
     expect(root.querySelectorAll(".wg-solid .wv-title")).toHaveLength(3);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+6 more");
+    render(<WidgetCard size="m" title="Rows" data={{ ...many, value: 40 }} />, root);
+    expect(root.querySelector(".wv-more")?.textContent).toBe("+37 more");
     render(<WidgetBody data={{ kind: "table", columns: ["A"], rows: [[1], [2], [3], [4]] }} size="m" />, root);
     expect(root.querySelector(".wv-more")!.textContent).toBe("+1 more");
   });
@@ -103,6 +105,43 @@ describe("bodies", () => {
     const r = root.querySelector('[role="progressbar"]')!;
     expect([r.getAttribute("aria-valuenow"), r.getAttribute("aria-valuemax"), r.getAttribute("aria-label")]).toEqual(["30", "120", "Quota"]);
     expect(r.textContent).toBe("25%");
+  });
+
+  it("says a ring's words once, and lists what is left beside it when the app names it", () => {
+    render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5, label: "Two before noon" } }} />, root);
+    expect(root.textContent?.split("Two before noon")).toHaveLength(2);
+    expect(root.querySelector(".wg-solid")?.textContent).toContain("2 left");
+    render(<WidgetCard size="m" title="Delivered today" data={{ kind: "progress", progress: { value: 3, max: 5 }, items: [{ title: "Lee Wong" }, { title: "Sara Holm" }] }} />, root);
+    expect(root.querySelector(".wg-glass")?.textContent).toContain("3 of 5");
+    expect(root.querySelector(".wg-solid")?.textContent).toMatch(/Lee Wong.*Sara Holm/);
+  });
+
+  it("keeps what is left readable: beside the ring when a small card has a button, and never said twice", () => {
+    const data: WgData = { kind: "progress", progress: { value: 13, max: 25, label: "12 min left" }, actions: [{ id: "x.pause.v1", label: "Pause" }] };
+    render(<WidgetCard size="s" title="Timer" data={data} act={{ run: () => true }} />, root);
+    expect(root.querySelector(".wv-progress .wv-ptext")?.textContent).toBe("12 min left");
+    expect(root.querySelector(".wv-acts button")?.textContent).toBe("Pause");
+    render(<WidgetCard size="m" title="Timer" data={data} />, root);
+    expect(root.querySelector(".wg-solid")?.textContent).toContain("13 of 25");
+    expect(root.textContent?.split("left")).toHaveLength(2);
+  });
+
+  it("says a chart's caption once", () => {
+    const points = [["Mon", 3], ["Tue", 7]] as [string, number][];
+    render(<WidgetCard size="m" title="This week" data={{ kind: "chart", caption: "Best on Tuesday", series: [{ name: "Best on Tuesday", points }] }} />, root);
+    expect(root.textContent?.split("Best on Tuesday")).toHaveLength(2);
+    render(<WidgetCard size="m" title="This week" data={{ kind: "chart", caption: "Best on Tuesday", series: [{ name: "Orders", points }] }} />, root);
+    expect(root.textContent).toMatch(/Orders.*Best on Tuesday/);
+  });
+
+  it("shows the figure an app gives for a chart, and the newest point without one", () => {
+    const series = [{ name: "", points: [["Mon", 3], ["Tue", 7], ["Wed", 5]] as [string, number][] }];
+    for (const size of ["s", "m"] as const) {
+      render(<WidgetCard size={size} title="This week" data={{ kind: "chart", chart: "bar", value: 15, series }} />, root);
+      expect([root.querySelector(".wv-value")?.textContent, root.textContent?.includes("since")]).toEqual(["15", false]);
+      render(<WidgetCard size={size} title="Weight" data={{ kind: "chart", series }} />, root);
+      expect(root.querySelector(".wv-value")?.textContent).toBe("5");
+    }
   });
 
   it("marks the item that is now (the next one to come) in a timeline", () => {
@@ -204,5 +243,70 @@ describe("an empty list", () => {
       expect(b?.textContent).toBe("Add a task");
       render(null, root);
     }
+  });
+});
+
+describe("doing things in place", () => {
+  const list: WgData = { kind: "list", items: [{ id: "a", title: "Send the invoice", icon: "check", action: { id: "t.done.v1", label: "Done", icon: "check", input: { id: "a" }, done: "Marked done", undo: { id: "t.open.v1" } } }] };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("draws an item's check action as a tick box named after the row, and runs it with its undo", () => {
+    const run = vi.fn(async () => true);
+    render(<WidgetBody data={list} act={{ run }} />, root);
+    const b = root.querySelector<HTMLButtonElement>("button.wv-tick") as HTMLButtonElement;
+    expect(b.getAttribute("aria-label")).toBe("Done: Send the invoice");
+    expect(root.querySelector(".wv-act")).toBeNull();
+    b.click();
+    expect(run).toHaveBeenCalledWith(list.items?.[0]?.action);
+  });
+
+  it("draws at most three buttons for the widget, one in the small form, and words only in a preview", () => {
+    const d: WgData = { kind: "metric", value: "12 min", actions: [1, 2, 3, 4].map((n) => ({ id: `f.${n}.v1`, label: `Go ${n}` })) };
+    render(<WidgetBody data={d} act={{ run: () => true }} />, root);
+    expect([...root.querySelectorAll("button.wv-act")].map((b) => b.textContent)).toEqual(["Go 1", "Go 2", "Go 3"]);
+    render(<WidgetBody data={d} size="s" act={{ run: () => true }} />, root);
+    expect(root.querySelectorAll("button.wv-act")).toHaveLength(1);
+    render(<WidgetBody data={d} />, root);
+    expect(root.querySelectorAll("button")).toHaveLength(0);
+    expect(root.querySelectorAll(".wv-act-t")).toHaveLength(3);
+  });
+
+  it("sends the typed line as the action's field, empties the box when it worked and keeps the words when it did not", async () => {
+    const run = vi.fn<(a: unknown) => Promise<boolean>>().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label: "Add a task", field: "title", input: { due: "today" }, done: "Added" } }} act={{ run }} />, root);
+    const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+    expect(input.getAttribute("aria-label")).toBe("Add a task");
+    const type = async (v: string) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); await tick(); };
+    const send = async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await tick(); await tick(); };
+    await send();
+    expect(run).not.toHaveBeenCalled();
+    await type("  Call Priya ");
+    await send();
+    expect(run).toHaveBeenCalledWith({ id: "t.add.v1", label: "Add a task", input: { due: "today", title: "Call Priya" }, done: "Added" });
+    expect(input.value.trim()).toBe("Call Priya");
+    await send();
+    expect(input.value).toBe("");
+  });
+
+  it("a medium card gives up a row for a box, and another when it has buttons too", () => {
+    const items = ["A", "B", "C"].map((title) => ({ title, subtitle: "Today" }));
+    const add = { id: "t.add.v1", label: "Add", field: "title" }, actions = [{ id: "t.join.v1", label: "Join" }];
+    const rows = (d: object) => { render(<WidgetDetail size="m" data={{ kind: "list", items, ...d }} act={{ run: () => true }} />, root); const n = root.querySelectorAll(".wv-title").length; render(null, root); return n; };
+    expect([rows({ add }), rows({ actions }), rows({ add, actions })]).toEqual([2, 2, 1]);
+  });
+
+  it("says Add for a box that adds, and Send for one that asks or describes", async () => {
+    for (const [label, word] of [["Add a task", "Add"], ["Ask the agent", "Send"]] as const) {
+      render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label, field: "title" } }} act={{ run: () => true }} />, root);
+      const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+      input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+      expect(root.querySelector(".wv-add button")?.textContent).toBe(word);
+      render(null, root);
+    }
+  });
+
+  it("offers no box where nothing can be pressed", () => {
+    render(<WidgetBody data={{ kind: "list", items: [{ title: "A" }], add: { id: "t.add.v1", label: "Add", field: "title" } }} />, root);
+    expect(root.querySelector("form")).toBeNull();
   });
 });

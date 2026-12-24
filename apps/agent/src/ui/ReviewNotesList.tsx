@@ -1,9 +1,11 @@
 // The queue of line review notes in the Changes pane: each note with its quoted line, whether the agent was given it,
 // and sending, editing and clearing. Presentational: the pane owns the queue.
-import { Button, IconButton, Pill } from "@mini/kit";
+import { Button, IconButton, Pill, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { matchesNoteVersion, noteCounts, noteVersion, unsentNotes, type ReviewNote, type SentSnapshot } from "./reviewNotes";
+
+const comments = (n: number) => (n === 1 ? "1 comment" : `${n} comments`);
 
 export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, onSend, onClearSent, onClearUnsent }: {
   notes: readonly ReviewNote[];
@@ -63,10 +65,12 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     const doc = owned.ownerDocument;
     if (target.ownerDocument === doc && doc.hasFocus() && doc.activeElement === doc.body) target.focus({ preventScroll: true });
   }, [orphan, owned]);
+  const list = useRef<HTMLElement>(null);
+  useListMotion(list, notes.map((n) => n.id), { layout: editing?.id ?? "" });
   if (!notes.length && !orphan) return null;
   const counts = noteCounts(notes);
   const summary = [
-    counts.unsent ? `${counts.unsent} pending comments` : "",
+    counts.unsent ? `${counts.unsent} pending ${counts.unsent === 1 ? "comment" : "comments"}` : "",
     counts.stale ? `${counts.stale} stale` : "",
     counts.sent ? `${counts.sent} sent` : "",
   ].filter(Boolean).join(" · ");
@@ -105,7 +109,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
     if (path === undefined) onSend(); else onSend(path);
   };
   return (
-    <section class="ag-notes" aria-label="Review notes">
+    <section ref={list} class="ag-notes" aria-label="Review notes">
       {summary && <div role="status">{summary}</div>}
       {orphan && <div class="ag-notes-file">
         <p role="status">The saved comment was removed. You can copy your unsent wording here; it cannot be saved to that comment.</p>
@@ -121,7 +125,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
             <div class="ag-notes-head">
               <bdi class="ag-notes-path">{path}</bdi>
               {pending > 0 && counts.files > 1 && (
-                <Button size="sm" kind="ghost" disabled={sendDisabled || editingPath === path} label={`Send ${pending} comments on ${path} to agent`} onClick={() => send(path)}>Send {pending} for this file</Button>
+                <Button size="sm" kind="ghost" disabled={sendDisabled || editingPath === path} label={`Send ${comments(pending)} on ${path} to agent`} onClick={() => send(path)}>Send {pending} for this file</Button>
               )}
             </div>
             <ul class="ag-notes-list">
@@ -132,7 +136,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
                 const next = draft?.text.trim() ?? "";
                 const changed = draft !== null && !matchesNoteVersion(n, draft.original);
                 return (
-                  <li key={n.id} class="ag-note">
+                  <li key={n.id} data-flip-key={n.id} class="ag-note">
                     <div class="ag-note-head">
                       <span class="muted">{where}</span>
                       {n.sentAt !== undefined && <Pill kind="ok">Sent</Pill>}
@@ -190,8 +194,8 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
         );
       })}
       <div class="ag-notes-acts">
-        {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {counts.unsent} comments to agent</Button>}
-        {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Cancel comments</Button>}
+        {counts.unsent > 0 && <Button size="sm" kind="primary" disabled={sendDisabled || editingPath !== undefined} onClick={() => send()}>Send {comments(counts.unsent)} to agent</Button>}
+        {counts.unsent > 0 && <Button size="sm" kind="ghost" disabled={protectPending} onClick={() => clear("pending")}>Delete unsent comments</Button>}
         {counts.sent > 0 && <Button size="sm" kind="ghost" disabled={protectSent} onClick={() => clear("sent")}>Clear sent</Button>}
       </div>
       {editingPath !== undefined && <div class="muted" role="status">Save or cancel your edit before sending that comment.</div>}

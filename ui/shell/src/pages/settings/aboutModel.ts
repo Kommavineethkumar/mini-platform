@@ -23,6 +23,9 @@ export const BUILD_ID_CHARS = 12;
 const OS_NAME: Record<ShellOs, string> = { mac: "macOS", windows: "Windows", linux: "Linux", other: "" };
 const ROLE_NAME: Record<string, string> = { desktop: "the desktop app", server: "mini serve", mobile: "the phone app" };
 
+/** What this Mini runs as, in words ("the desktop app"); a role this build does not know keeps its own name. */
+export const roleName = (role: string): string => ROLE_NAME[role] ?? role;
+
 export function shortBuild(id: string | undefined): string {
   const s = (id ?? "").trim().toLowerCase();
   return /^[0-9a-f]{8,}$/.test(s) ? s.slice(0, BUILD_ID_CHARS) : "";

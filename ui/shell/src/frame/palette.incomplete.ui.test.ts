@@ -45,12 +45,14 @@ describe("palette with the host failing", () => {
     expect(retry()).not.toBeNull();
   });
 
-  it("keeps the footer's own hints in the layout, hidden, so appearing moves nothing; the hints are only hidden by the note's data flag", async () => {
+  it("takes the place of the row's name in the foot and leaves the hints and buttons beside it", async () => {
     await openPalette();
     const foot = must(root.querySelector<HTMLElement>(".pal-foot"));
     expect(foot.hasAttribute("data-incomplete")).toBe(true);
-    // the hints are still children of the foot (the stylesheet hides them with visibility, which keeps their boxes)
-    expect([...foot.querySelectorAll(":scope > span")].map((s) => s.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("move"), expect.stringContaining("close")]));
+    expect(foot.firstElementChild).toBe(note());
+    expect(foot.querySelector(".lp-foot-name")).toBeNull();
+    expect(foot.textContent).toContain("esc close");
+    expect(foot.textContent).toContain("Actions");
   });
 
   it("Retry asks the host again and clears the line when it answers", async () => {
@@ -80,10 +82,10 @@ describe("palette with the host failing", () => {
 });
 
 describe("the stylesheet", () => {
-  it("lays the note over the hints without taking room, and hides the hints but not 'esc close'", async () => {
+  it("gives the note the same share of the foot as the name it replaces, so appearing moves nothing", async () => {
     const { readFileSync } = await import("node:fs");
-    const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
-    expect(css).toMatch(/\.pal-foot\[data-incomplete\] > span:not\(:last-of-type\)\s*\{\s*visibility:\s*hidden/);
-    expect(css).toMatch(/\.pal-foot-note\s*\{[^}]*position:\s*absolute/);
+    const css = (f: string) => readFileSync(`${process.cwd()}/src/${f}`, "utf8");
+    expect(css("styles.css")).toMatch(/\.pal-foot-note \{ flex: 1 1 8em;/);
+    expect(css("frame/picker/picker.css")).toMatch(/\.lp-foot-name \{ flex: 1 1 8em;/);
   });
 });

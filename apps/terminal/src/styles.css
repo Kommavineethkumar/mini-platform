@@ -5,6 +5,9 @@ body { overflow: hidden; }
 
 /* Restraint-first terminal chrome: flat 34px bar, edge-to-edge --term-bg viewport, quiet session list. */
 .term {
+  /* The bar of tabs and the heads beside it: 34 px and the line, an even height, so a 24 px tab and a 26 px button start on a whole
+     pixel. One number for all of them, so their lines meet for a finger too. */
+  --bar-h: max(35px, calc(var(--icon-hit) + 9px));
   display: flex;
   height: 100%;
   min-width: 0;
@@ -17,8 +20,7 @@ body { overflow: hidden; }
   flex: none;
   display: flex;
   align-items: center;
-  /* 34 px and the line: an even height, so a 24 px tab and a 26 px button start on a whole pixel, and the Sessions head's line meets this one. */
-  height: 35px;
+  height: var(--bar-h);
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
@@ -47,8 +49,11 @@ body { overflow: hidden; }
 .term :is(.session, .tab, .srow).ended .dot { background: var(--faint); }
 
 .term .acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.term .acts .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+
+/* Its list is open: the button stays held. */
+.term .acts .btn[aria-expanded="true"] { background: var(--sel); }
 
 .term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; min-width: 0; }
 /* The tabs scroll on their own; New tab and the bar's actions stay put. Where more tabs are hidden, that edge fades. */
@@ -62,7 +67,7 @@ body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
-  height: 24px;
+  height: var(--hit-sm);
   padding: 0 9px;
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));
@@ -112,7 +117,7 @@ body { overflow: hidden; }
   background: var(--side);
 }
 .term .side .head {
-  height: 35px;
+  height: var(--bar-h);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -157,6 +162,8 @@ body { overflow: hidden; }
 .term .srow[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .srow .t { flex: 1; min-width: 0; }
 .term .srow .t b { display: flex; gap: var(--sp-15); font-weight: var(--fw-medium); font-size: calc(12.5px * var(--text-scale)); font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.term .srow .tdup { color: var(--muted); font-variant-numeric: tabular-nums; } /* quiet, as on the tab */
+.term .srow[aria-current="true"] .tdup { color: var(--ink2); }
 .term .srow .sname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term .srow .t > span { display: block; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -191,6 +198,13 @@ body { overflow: hidden; }
 .term .pane-term.boot { visibility: hidden; }
 .term .pane-term.hidden { display: none; }
 
+/* What opens over the terminal by a press or a shortcut grows in from its top edge, takes keys from its first frame, and is gone at once
+   when it closes: only a picture of it fades (exit.ts). The bar stands in its corner, the lists are centred by a transform. */
+.term :is(.findbar, .histpick) { animation: mini-menu-in var(--dur-overlay) var(--ease-settle); transform-origin: top right; --exit: on; --exit-y: calc(var(--motion-shift) * -1); }
+.term .histpick { animation-name: mini-pop; transform-origin: top center; --exit-scale: .98; }
+:root[data-motion="reduced"] .term :is(.findbar, .histpick) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term :is(.findbar, .histpick) { animation-name: mini-fade; } }
+
 /* Find bar */
 .term .findbar {
   position: absolute;
@@ -208,17 +222,17 @@ body { overflow: hidden; }
   background: var(--c-pop-c, var(--pop));
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
-.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--c-field-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
+.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: max(26px, var(--hit-sm)); border-radius: var(--c-field-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
 .term .findbar .findfield { position: relative; display: flex; align-items: center; width: calc(var(--sp-12) * 4); flex: 1 1 calc(var(--sp-12) * 2); min-width: var(--sp-10); }
 .term .findbar .findfield .findq { flex: 1 1 auto; width: auto; min-width: 0; border-radius: var(--r-pill); padding-inline: calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-10) + var(--sp-1)); }
 .term .findbar .findicon { position: absolute; inset-inline-start: var(--sp-25); display: inline-flex; color: var(--muted); pointer-events: none; }
 .term .findbar .findkey { position: absolute; inset-inline-end: var(--sp-15); display: inline-flex; pointer-events: none; }
 .term .findbar .findn { min-width: 56px; text-align: right; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .term .findbar .findn[data-empty="true"] { color: var(--danger-ink, var(--muted)); }
-.term .findbar .fbtn { min-height: 24px; min-width: 24px; padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 calc(11.5px * var(--text-scale)) var(--mono); cursor: pointer; }
+.term .findbar .fbtn { min-height: var(--hit-sm); min-width: var(--hit-sm); padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 calc(11.5px * var(--text-scale)) var(--mono); cursor: pointer; }
 .term .findbar .fbtn:hover { background: var(--hover); }
 .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
-.term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: var(--c-btn-r, 5px); }
+.term .findbar .ib { width: var(--hit-sm); height: var(--hit-sm); min-width: var(--hit-sm); min-height: var(--hit-sm); border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
 .term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
@@ -264,10 +278,10 @@ body { overflow: hidden; }
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
+.term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
-.term .tabs .tab:hover .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
-.term .tabs .tab .tclose:focus-visible { opacity: 1; outline-offset: -2px; }
+.term .tabs .tab:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
+.term .tabs .tab .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
 .term .tabs .tab .tabname { font: var(--fs-sm) var(--mono); box-sizing: border-box; width: clamp(88px, 34vw, 170px); height: var(--hit-sm); padding: 0 var(--sp-1); outline: 0; border: 1px solid var(--focus-ring); /* one frame, inside the tab strip: it cuts off what stands out above and below */ border-radius: var(--c-field-r, var(--r-xs)); background: var(--term-bg); color: var(--ink); }
 .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn); }
@@ -276,9 +290,9 @@ body { overflow: hidden; }
 .term :is(.tab, .srow).failed .dot { background: var(--danger); border-radius: 0; }
 .term :is(.tab, .srow).busy .dot { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: the running halo, as on the waiting mark */ animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
 .term :is(.tab.bell, .srow.waiting) .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
-.term :is(.tab, .srow).ended .dot { background: transparent; border-radius: var(--r-round); transform: none; box-shadow: inset 0 0 0 1.5px var(--faint); animation: none; /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term :is(.tab, .srow).ended .dot { box-sizing: border-box; background: transparent; border: var(--bw-md) solid var(--muted); /* a border falls on whole pixels, so the ring is round and open on an ordinary screen; as a shadow its hole was a smudge */ border-radius: var(--r-round); transform: none; box-shadow: none; animation: none; }
 /* It ended with an error: the same ring, in red. */
-.term .srow.ended.err .dot { box-shadow: inset 0 0 0 1.5px var(--danger); /* style-ok: a hollow dot is a ring, not a shadow */ }
+.term .srow.ended.err .dot { border-color: var(--danger); }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
@@ -317,6 +331,8 @@ body { overflow: hidden; }
 .term .divider.col::after { inset: calc(-1 * var(--sp-05)) 0; }
 .term .divider:is(:hover, :active)::before { inset: 0 1px; background: var(--focus-ring); }
 .term .divider.col:is(:hover, :active)::before { inset: 1px 0; }
+/* With the keyboard on it the divider is a line in the ring's colour. */
+.term .divider:focus-visible { background: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* In the pane's left padding, clear of the first letter of the prompt it marks. */
 .term .xterm .cmd-fail { background: var(--danger); width: 3px !important; margin-left: calc(-1 * var(--sp-2)); border-radius: var(--r-2xs); }
 
@@ -337,6 +353,9 @@ body { overflow: hidden; }
 .term .snipform > :is(.histn, .histfoot) { padding-inline: 0; } /* one left edge with the labels and fields */
 .term .snipform > .histfoot { display: block; } /* a sentence: as a flex row it broke after the {{name}} */
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+/* A dialog spaces its own parts; the browser's margins on a paragraph came on top. */
+.term .mini-dialog .db > p { margin: 0; }
+.term .mini-dialog .db > p[role="alert"] { color: var(--danger-ink); } /* as in Set-ups: it did not work */
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
@@ -410,6 +429,7 @@ body { overflow: hidden; }
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 1px solid var(--hair2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; /* dashed is the pane that would change; the words sit on a plain card */
 }
+:root[data-material="liquid"] .term .bar-dry { background: var(--pop); } /* --raised is clear there, and what is under the strip read through its words */
 .term .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .term .bar-dry-pane .bar-dry-tag { padding: var(--sp-1) var(--sp-25); background: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)), var(--term-bg); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); }
@@ -454,22 +474,24 @@ body { overflow: hidden; }
   box-shadow: var(--pop-shadow);
 }
 .term .askpill.start { transform: none; } /* no room on the left: the left edge sits at the selection's end */
-.term .askpill:hover { background: var(--fill2); }
+.term .askpill:hover { background: linear-gradient(var(--fill2), var(--fill2)), var(--sheet); } /* still solid: the terminal's text showed through its words */
 .term .askpill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* The focused session's command status pill (running clock, or how the last command ended). */
 .cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); font-variant-numeric: tabular-nums; }
 
 /* Chat view: the pane's agent session as a conversation. Warm paper surface, one centred column, a rounded composer. */
-.term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: 2px; gap: 2px; border-radius: var(--r-pill); background: var(--fill2); }
-.term .viewswitch button { border: 0; border-radius: var(--r-pill); padding: 2px var(--sp-25); background: transparent; color: var(--ink2); font: var(--fw-medium, 500) var(--fs-sm)/1.5 inherit; font-family: inherit; cursor: pointer; }
+.term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
+.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/1.5 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
+.term .viewswitch button:hover { color: var(--ink); }
 .term .viewswitch button[aria-pressed="true"] { background: var(--pill); color: var(--ink); box-shadow: var(--pill-shadow); }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
-.term .chatview { position: absolute; z-index: 3; display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/1.6 var(--sans, system-ui, sans-serif); }
+.term .chatview { position: absolute; z-index: 3; /* style-ok: over the terminal screen it covers, level with the split divider and the find bar (3), under the history list (4) */ display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/1.6 var(--sans, system-ui, sans-serif); }
 .term .chatview .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-4) var(--sp-3); }
+.term .chatview .chat-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-col { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
 .term .chatview .chat-msg.user { display: flex; justify-content: flex-end; }
-.term .chatview .chat-bubble { max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: 16px; background: var(--fill2, rgba(127, 127, 127, .14)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .chatview .chat-bubble { max-width: 85%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--fill2, rgba(127, 127, 127, .14)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .chatview .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .chatview .chat-msg.note .chat-text { color: var(--muted); font-size: var(--fs-sm); }
 .term .chatview .chat-tool { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); font: var(--fs-sm)/1.45 var(--mono); }
@@ -488,29 +510,32 @@ body { overflow: hidden; }
 .term .chatview .chat-status { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
 .term .chatview .chat-status.waiting { color: var(--warn-ink); }
 .term .chatview .chat-status.failed { color: var(--danger-ink); }
-.term .chatview .chat-dots { display: inline-flex; gap: 3px; }
-.term .chatview .chat-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent, currentColor); animation: chat-dot var(--dur-loop-fast) var(--ease-in-out) infinite; }
-.term .chatview .chat-dots i:nth-child(2) { animation-delay: .15s; }
-.term .chatview .chat-dots i:nth-child(3) { animation-delay: .3s; }
+.term .chatview .chat-dots { display: inline-flex; gap: var(--sp-1); }
+.term .chatview .chat-dots i { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--accent, currentColor); animation: chat-dot var(--dur-loop-fast) var(--ease-in-out) infinite; }
+.term .chatview .chat-dots i:nth-child(2) { animation-delay: calc(var(--dur-loop-fast) / 8); }
+.term .chatview .chat-dots i:nth-child(3) { animation-delay: calc(var(--dur-loop-fast) / 4); }
 @keyframes chat-dot { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
 :root[data-motion="reduced"] .term .chatview .chat-dots i { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .chatview .chat-dots i { animation: none; opacity: .6; } }
 .term .chatview .chat-ask { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.term .chatview .chat-empty { margin: 12vh auto 0; text-align: center; color: var(--ink2); max-width: 420px; }
+.term .chatview .chat-empty { margin: calc(12 * var(--dvh)) auto 0; text-align: center; color: var(--ink2); max-width: 420px; }
 .term .chatview .chat-empty h2 { margin: var(--sp-2) 0 var(--sp-1); font: var(--fw-semibold) var(--fs-head)/1.3 var(--sans); letter-spacing: var(--track-head); color: var(--ink); }
 .term .chatview .chat-empty p { margin: 0; }
+.term .chatview .chat-start { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-4); }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
 .term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
-.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: 18px; background: var(--field); box-shadow: var(--card-shadow); }
+.term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
 .term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
 /* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
 .term .chatview .chat-go { flex: none; display: inline-flex; }
 .term .chatview .chat-go .ib { border-radius: var(--r-pill); }
 .term .chatview .chat-go .ib:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
 .term .chatview .chat-go[data-stop] .ib { background: var(--fill2); color: var(--ink); }
+.term .chatview .chat-go .ib:hover:not(:disabled) { filter: brightness(1.07); } /* as the kit's primary button: the icon button's own hover fill does not show on a filled one */
+.term .chatview .chat-go[data-stop] .ib:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); }
 .term .chatview .chat-go[data-stop] svg { fill: currentColor; }
 .term .chatview textarea { flex: 1; box-sizing: border-box; /* ChatView sets its height to scrollHeight */ min-width: 0; min-height: max(var(--icon-hit), calc(1.6em + var(--sp-1))); max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; padding: var(--sp-05) 0; }
-.term .chatview .chat-hint { max-width: 720px; margin: var(--sp-1) auto 0; text-align: center; color: var(--muted); font-size: var(--fs-meta, 11px); }
+.term .chatview .chat-hint { max-width: 720px; margin: var(--sp-1) auto 0; text-align: center; color: var(--muted); font-size: var(--fs-meta); }
 .cmdpill { display: inline-flex; align-items: center; margin-inline-end: var(--sp-1); padding: 0; border: 0; background: none; border-radius: var(--r-pill); cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
 .cmdpill:hover { filter: brightness(1.08); }
 .cmdpill:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
@@ -523,18 +548,18 @@ body { overflow: hidden; }
   .term .chatview .chat-composer { padding: 0 var(--sp-2) var(--sp-2); }
   .term .chatview .chat-bubble { max-width: 96%; }
   .term .chatview .chat-hint { display: none; }
-  .term .chatview .chat-empty { margin-top: 6vh; }
+  .term .chatview .chat-empty { margin-top: calc(6 * var(--dvh)); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */
-.term .chatview .chat-bubble { border-end-end-radius: 4px; }
-.term .chatview .chat-shimmer { background: linear-gradient(90deg, var(--ink2) 0%, var(--ink2) 40%, var(--ink) 50%, var(--ink2) 60%, var(--ink2) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-shimmer 2.2s linear infinite; }
+.term .chatview .chat-bubble { border-end-end-radius: var(--r-xs); }
+.term .chatview .chat-shimmer { background: linear-gradient(90deg, var(--ink2) 0%, var(--ink2) 40%, var(--ink) 50%, var(--ink2) 60%, var(--ink2) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-shimmer var(--dur-loop-slow) linear infinite; }
 @keyframes chat-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 :root[data-motion="reduced"] .term .chatview .chat-shimmer { animation: none; background: none; color: inherit; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .chatview .chat-shimmer { animation: none; background: none; color: inherit; } }
-.term .chatview .chat-hint kbd { font: inherit; padding: 0 var(--sp-1); border-radius: 4px; background: var(--fill2, rgba(127, 127, 127, .14)); box-shadow: inset 0 0 0 1px var(--hair); }
+.term .chatview .chat-hint kbd { font: inherit; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2, rgba(127, 127, 127, .14)); box-shadow: inset 0 0 0 1px var(--hair); }
 /* Reading comfort: tool steps in a row sit close together, a reply can be copied, and "Latest" brings you back down. */
 .term .chatview .chat-tool + .chat-tool { margin-top: calc(var(--sp-2) * -1); }
 .term .chatview .chat-msg.assistant { position: relative; }
@@ -544,7 +569,7 @@ body { overflow: hidden; }
 .term .chatview .chat-msg.assistant:hover .chat-copy, .term .chatview .chat-copy:focus-within, .term .chatview .chat-msg.assistant:last-of-type .chat-copy { opacity: 1; }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
-.term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+.term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
 @media (forced-colors: active) {

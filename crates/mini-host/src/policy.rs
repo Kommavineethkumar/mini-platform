@@ -10,7 +10,6 @@
 //! is shown as "Not enforced yet". A key may not be relabelled without both (the `ENFORCEMENT` table is
 //! mirrored in `apps/portal/src/policy.ts`, and a portal test compares the two).
 
-use crate::dispatch::glob_match;
 use crate::orgdata;
 use crate::state::{HostState, S};
 use crate::portal;
@@ -68,6 +67,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("dashboard.proactive", "host"),
     ("publishing.publishRequires", "portal"),
     ("publishing.approverCanApproveOrg", "portal"),
+    ("publishing.memberShare", "portal"),
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -439,15 +439,6 @@ pub struct RiskHit {
     pub rule: String,
 }
 
-fn applies_to(spec: &str, role: Option<&str>) -> bool {
-    let s = spec.trim().to_ascii_lowercase();
-    if s.is_empty() || s == "everyone" || s == "all" || s == "anyone" {
-        return true;
-    }
-    let want = s.strip_suffix('s').unwrap_or(&s);
-    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(&s))
-}
-
 /// The first `agent.highRisk` rule that matches this call by an agentic actor, if any.
 pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Option<RiskHit> {
     if eff.org.is_none() || !actor.is_agentic() {
@@ -456,16 +447,10 @@ pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Opt
     let rules = eff.area("agent")?.get("highRisk")?.as_array()?;
     let hay = crate::dispatch::canonical_json(input).to_ascii_lowercase();
     for r in rules {
-        let Some(spec) = r["action"].as_str() else { continue };
-        let mut words = spec.split_whitespace();
-        let Some(pat) = words.next() else { continue };
-        let id_hit = glob_match(pat, id) || (!pat.contains('*') && glob_match(&format!("{pat}.*"), id));
-        if !id_hit || !words.all(|w| hay.contains(&w.to_ascii_lowercase()) || id.to_ascii_lowercase().contains(&w.to_ascii_lowercase())) {
+        if !mini_contract::policy_rule_matches(r, eff.role.as_deref(), id, &hay) {
             continue;
         }
-        if !applies_to(r["appliesTo"].as_str().unwrap_or("Everyone"), eff.role.as_deref()) {
-            continue;
-        }
+        let spec = r["action"].as_str().unwrap_or_default();
         let decision = match r["decision"].as_str() {
             Some("blocked") => RiskDecision::Blocked,
             Some("member") => RiskDecision::Member,

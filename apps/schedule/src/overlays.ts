@@ -2,14 +2,14 @@
 // its own app publishes (the way Check-ins gathers them), shaped here into items that carry a day, or a day and a time.
 // Pure apart from `gatherOverlays`, which only calls the client it is given.
 import { MiniApiError } from "@mini/sdk";
-import { MINUTE, atMinute, dayFromKey, dayKey, spanInDay, type Span } from "./model";
+import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, type Span } from "./model";
 
-export const OVERLAY_SOURCES = ["board", "focus", "capital"] as const;
+export const OVERLAY_SOURCES = ["board", "focus", "capital", "notes"] as const;
 export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
-export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours" };
-export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart" };
+export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours", notes: "To-dos from Notes" };
+export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart", notes: "note" };
 /** The words for the app an item comes from, as a person says them. */
-export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital" };
+export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital", notes: "Notes" };
 
 export interface OpenTarget { app: string; view: string; params?: Record<string, string> }
 
@@ -38,7 +38,7 @@ export const isTimed = (i: OverlayItem): i is Timed => i.start !== undefined && 
 // ------------------------------------------------------------------ which sources are shown
 
 export type Shown = Record<OverlaySource, boolean>;
-export const DEFAULT_SHOWN: Shown = { board: true, focus: true, capital: true };
+export const DEFAULT_SHOWN: Shown = { board: true, focus: true, capital: true, notes: true };
 /** The `storage.kv` key the choice is remembered under. */
 export const SHOWN_KEY = "schedule:show";
 
@@ -59,6 +59,7 @@ const TARGET: Record<OverlaySource, OpenTarget> = {
   board: { app: "dev.mini.teamboard", view: "main" },
   focus: { app: "dev.mini.focus", view: "main" },
   capital: { app: "dev.mini.capital", view: "main" },
+  notes: { app: "dev.mini.notes", view: "main" },
 };
 
 /** The most a focus session is drawn as lasting. */
@@ -87,6 +88,15 @@ export function dueMinuteOf(due: string): number | undefined {
  * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
+  return boardRows(out)?.flatMap((t): OverlayItem[] => t.done || !t.due ? []
+    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: { ...TARGET.board, params: { task: t.id } } }]) ?? null;
+}
+
+/** A task as the Board tells it, whether or not it is finished or has a date. */
+export interface BoardRow { id: string; title: string; column: string; done: boolean; assignee: string; due?: string; dueMinute?: number }
+
+/** Every task in the Board's answer, finished ones too; null when the answer does not have that shape. */
+export function boardRows(out: unknown): BoardRow[] | null {
   const r = rec(out);
   if (!r || !Array.isArray(r.tasks)) return null;
   const board = rec(r.board);
@@ -95,16 +105,17 @@ export function boardOverlays(out: unknown): OverlayItem[] | null {
   const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
   const doneId = (configured || str(done?.id)).toLowerCase();
   const doneName = str(done?.name).toLowerCase();
-  return r.tasks.flatMap((x): OverlayItem[] => {
+  return r.tasks.flatMap((x): BoardRow[] => {
     const t = rec(x);
     const id = t && str(t.id), title = t && oneLine(str(t.title));
-    const due = t ? /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1] : undefined;
-    if (!t || !id || !title || !due || dayFromKey(due) === null) return [];
+    if (!t || !id || !title) return [];
+    const day = /^(\d{4}-\d{2}-\d{2})/.exec(str(t.due))?.[1];
+    const due = day && dayFromKey(day) !== null ? day : undefined;
     const columnId = str(t.columnId).toLowerCase();
     const column = str(t.column).toLowerCase();
-    if (columnId ? columnId === doneId : column && (column === doneId || column === doneName)) return [];
-    const dueMinute = dueMinuteOf(str(t.due));
-    return [{ id: `board:${id}`, source: "board", title, day: due, ...(dueMinute !== undefined ? { dueMinute } : {}), detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
+    const finished = columnId ? columnId === doneId : !!column && (column === doneId || column === doneName);
+    const dueMinute = due ? dueMinuteOf(str(t.due)) : undefined;
+    return [{ id, title, column: str(t.column), done: finished, assignee: str(t.assignee), ...(due ? { due } : {}), ...(dueMinute !== undefined ? { dueMinute } : {}) }];
   });
 }
 
@@ -151,6 +162,24 @@ export function capitalOverlays(out: unknown): OverlayItem[] | null {
   });
 }
 
+/**
+ * "To-dos from your notes" (Labs): open checkboxes whose line names a date (`notes.todos.dated.v1`: `{ todos }`), as all-day
+ * items on that date. Each opens its note at its line.
+ */
+export function notesOverlays(out: unknown): OverlayItem[] | null {
+  const list = rec(out)?.todos;
+  if (!Array.isArray(list)) return null;
+  return list.flatMap((x): OverlayItem[] => {
+    const t = rec(x);
+    const id = t && str(t.id), noteId = t && str(t.noteId), title = t && oneLine(str(t.text)), day = str(t?.due);
+    if (!t || !id || !noteId || !title || !/^\d{4}-\d{2}-\d{2}$/.test(day) || dayFromKey(day) === null) return [];
+    const at = str(t.open);
+    return [{ id: `notes:${id}`, source: "notes", title, day, detail: oneLine(str(t.note)) || undefined, open: { ...TARGET.notes, params: { noteId, ...(at ? { todo: at } : {}) } } }];
+  });
+}
+/** How far around today the to-dos of Notes are read, in days: a year back and a year on. */
+const NOTES_DAYS = 366;
+
 // ------------------------------------------------------------------ asking the apps
 
 export interface OverlayClient {
@@ -180,7 +209,7 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
     // The host checks actions.invoke for the app inventory and reports its activity.read fallback when neither is allowed.
     // A definite denial is not a missing app or a temporary inventory failure. Don't try any of the optional actions.
     if (e instanceof MiniApiError && e.status === 403 && (e.code === "capability_not_granted" || e.code === "capability_not_declared")) {
-      return { items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied" } };
+      return { items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied", notes: "access-denied" } };
     }
   }
   const attempt = async (source: OverlaySource, fn: () => Promise<OverlayItem[] | null>): Promise<OverlayItem[] | "off" | "missing" | null> => {
@@ -188,7 +217,7 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
     if (!shown[source]) return "off";
     try { return await fn(); } catch { return null; }
   };
-  const [board, focus, capital] = await Promise.all([
+  const [board, focus, capital, notes] = await Promise.all([
     attempt("board", async () => boardOverlays(await client.invoke("teamboard.tasks.list.v1", { limit: 500 }))),
     attempt("focus", async () => {
       // The running session is a bonus: Focus answering the first question and not this one is still Focus.
@@ -199,8 +228,12 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
       return focusOverlays(digests, status);
     }),
     attempt("capital", async () => capitalOverlays(await client.invoke("capital.hour.list.v1", { limit: 300 }))),
+    attempt("notes", async () => {
+      const today = startOfDay(Date.now());
+      return notesOverlays(await client.invoke("notes.todos.dated.v1", { today: dayKey(today), from: dayKey(addDays(today, -NOTES_DAYS)), to: dayKey(addDays(today, NOTES_DAYS)) }));
+    }),
   ]);
-  const parts = { board, focus, capital } as const;
+  const parts = { board, focus, capital, notes } as const;
   const state = Object.fromEntries(OVERLAY_SOURCES.map((s) => [s, typeof parts[s] === "string" ? parts[s] : parts[s] ? "ok" : "unavailable"])) as Record<OverlaySource, SourceState>;
   return { items: OVERLAY_SOURCES.flatMap((s) => (Array.isArray(parts[s]) ? (parts[s] as OverlayItem[]) : [])), state };
 }

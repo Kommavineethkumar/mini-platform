@@ -10,6 +10,7 @@ import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
+import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
 
@@ -90,12 +91,14 @@ export function TableView(p: {
                 if ((e.target as Element).closest("button, select, a") || window.getSelection()?.toString()) return;
                 if (!p.several?.took(t, e)) p.onOpen(t);
               }}>
-                <td class="tv-c-title">
+                {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole lint/a11y/useFocusableInteractive lint/a11y/useSemanticElements: the task names its row; a th would take the column heads' look, and a row header takes no focus. */}
+                <td class="tv-c-title" role="rowheader">
                   {p.several && <PickBox several={p.several} task={t} />}
                   <button type="button" class="tv-open" data-task={t.id} aria-pressed={p.several?.picking ? p.several.has(t.id) : undefined} onClick={(e) => { if (!p.several?.took(t, e)) p.onOpen(t); }}>{t.title}</button>
                   <span class="tv-tags">
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
+                    <StepsBadge task={t} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}

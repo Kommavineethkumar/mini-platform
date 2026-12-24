@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
-import { CardField, charsLeft, pastedCards } from "../src/CardField";
+import { CardField, charsLeft, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "../src/CardField";
 import { LIMITS } from "../src/model";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -167,7 +167,7 @@ it("shows a quiet count in words only within 20 characters of the limit", async 
   expect(lane("Ideas").querySelector(".chars-left")?.textContent).toBe("0 left");
 });
 
-it("offers to add a pasted list of 2 to 10 lines as one card each", async () => {
+it("offers to add a pasted list as one card each", async () => {
   const room = await open();
   const field = addField();
   field.focus();
@@ -182,6 +182,22 @@ it("offers to add a pasted list of 2 to 10 lines as one card each", async () => 
   expect(field.value).toBe("");
   expect(button(lane("Ideas"), "Add 3 cards")).toBeUndefined();
   expect(document.activeElement).toBe(field);
+});
+
+it("adds pasted list lines as words, without their marks", async () => {
+  const room = await open();
+  const field = addField();
+  await paste(field, "- Team lunch\n* Hack day\n\u2022 Offsite\n  - [ ] Book rooms\n- [x] Ask Amy\n-\n[ ]\n");
+  await act(() => { button(lane("Ideas"), "Add 5 cards")?.click(); });
+  expect(added(room).map((c) => c.text)).toEqual(["Team lunch", "Hack day", "Offsite", "Book rooms", "Ask Amy"]);
+});
+
+it("takes off the numbers of a list, not a number that is part of the words", () => {
+  expect(pastedCards("1. Plan\n2) Build\n3.\n10. Ship")).toEqual(["Plan", "Build", "Ship"]);
+  expect(pastedCards("1.\tPlan\n[x] Tell the team\n\u2610 Rest")).toEqual(["Plan", "Tell the team", "Rest"]);
+  const words = ["3 rooms", "3.5 hours", "-5 degrees", "*now*", "2026", "[draft] Agenda", "3. October is a holiday"];
+  expect(pastedCards(words.join("\n"))).toEqual(words);
+  expect(pastedCards("- 3 rooms\n- 2 days")).toEqual(["3 rooms", "2 days"]);
 });
 
 it("splits pasted cards without saving half an emoji at the text limit", async () => {
@@ -234,15 +250,10 @@ it("offers to split a multiline paste that replaces the entire previous draft", 
   expect((room.update.mock.calls as unknown as [string, { text: string }][]).map((c) => c[1].text)).toEqual(["One", "Two"]);
 });
 
-it("pastes as text when the paste is one line or more than ten, and puts the offer away once you type", async () => {
+it("pastes as text when the paste is one line, and puts the offer away once you type", async () => {
   const room = await open();
   const field = addField();
   await paste(field, "Just one idea");
-  expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
-  await type(field, "");
-  const eleven = Array.from({ length: 11 }, (_, i) => `Idea ${i + 1}`).join("\n");
-  await paste(field, eleven);
-  expect(field.value).toBe(eleven);
   expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
   await type(field, "");
   await paste(field, "One\nTwo");
@@ -253,6 +264,45 @@ it("pastes as text when the paste is one line or more than ten, and puts the off
   key(field, "Enter");
   expect(room.update).toHaveBeenCalledTimes(1);
   expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "One\nTwo and more" }));
+});
+
+const ideas = (n: number) => Array.from({ length: n }, (_, i) => `Idea number ${i + 1} of the list`);
+const added = (room: { update: { mock: { calls: unknown } } }) => (room.update.mock.calls as [string, { text: string; at: number }][]).map((c) => c[1]);
+
+it("adds a long pasted list a group at a time, in its own order, and loses none of it", async () => {
+  const room = await open();
+  const field = addField();
+  const list = ideas(2 * PASTE_CARDS.group + 7);
+  await paste(field, list.join("\n"));
+  expect(field.value.length).toBe(LIMITS.text);
+  await act(() => { button(lane("Ideas"), "Add the first 25 of 57 cards")?.click(); });
+  expect(added(room).map((c) => c.text)).toEqual(list.slice(0, 25));
+  expect(field.value.startsWith("Idea number 26 of the list\n")).toBe(true);
+  expect(document.activeElement).toBe(field);
+  await act(() => { button(lane("Ideas"), "Add the next 25 of 32 cards")?.click(); });
+  await act(() => { button(lane("Ideas"), "Add the last 7 cards")?.click(); });
+  expect(added(room).map((c) => c.text)).toEqual(list);
+  // Written one after another, so the lane keeps them in the order of the list.
+  const times = added(room).map((c) => c.at);
+  expect(times.every((at, i) => i === 0 || at > (times[i - 1] ?? 0))).toBe(true);
+  expect(field.value).toBe("");
+  expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
+});
+
+it("adds the cards on Enter too when the list does not fit one card, rather than one card cut short", async () => {
+  const room = await open();
+  const field = addField();
+  await paste(field, ideas(20).join("\n"));
+  expect(button(lane("Ideas"), "Add 20 cards")).toBeTruthy();
+  await key(field, "Enter");
+  expect(added(room).map((c) => c.text)).toEqual(ideas(20));
+});
+
+it("never leaves a single card for a press of its own", () => {
+  expect(pasteGroup(26)).toBe(26);
+  expect(pasteOffer(26, false)).toBe("Add 26 cards");
+  expect(pasteOffer(27, false)).toBe("Add the first 25 of 27 cards");
+  expect(pasteOffer(2, true)).toBe("Add the last 2 cards");
 });
 
 it("grows to about six lines, then scrolls", async () => {

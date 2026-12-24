@@ -40,7 +40,22 @@ export function decisionLabel(d: Decision | undefined, status: ApprovalRequest["
 export function statusPill(r: ApprovalRequest): { kind: PillKind; text: string } {
   if (r.status === "pending") return { kind: "warn", text: "Waiting" };
   if (r.status === "expired") return { kind: "neutral", text: "Expired" };
-  return { kind: r.status === "allowed" ? "ok" : "danger", text: decisionLabel(r.decision, r.status) };
+  // A new agent is connected or not, and an install is allowed: neither is done "once".
+  const yes = r.status === "allowed";
+  const said = r.decision === "allow_once" || r.decision === "deny";
+  if (said && r.kind === "agent_connect") return { kind: yes ? "ok" : "danger", text: yes ? "Connected" : "Not connected" };
+  if (r.decision === "allow_once" && (r.kind === "install" || r.kind === "update")) return { kind: "ok", text: "Allowed" };
+  return { kind: yes ? "ok" : "danger", text: decisionLabel(r.decision, r.status) };
+}
+
+/** Who answered, for the person: "You", an admin's address as it is, and never the host's own word for the person. */
+export function decidedByText(r: Pick<ApprovalRequest, "decidedBy" | "status">): string {
+  const by = r.decidedBy?.trim();
+  if (!by) return r.status === "expired" ? "No one. It expired." : "Unknown";
+  if (by === "user") return "You";
+  if (by === "system" || by === "host") return "Mini";
+  if (by.startsWith("org")) return "Your organisation's admins";
+  return by;
 }
 
 // ---------------------------------------------------------------- decisions
@@ -183,11 +198,11 @@ export function siteOf(r: ApprovalRequest): string | undefined {
 
 // ---------------------------------------------------------------- chain
 
-export interface ChainNode { icon: string; label: string; sub?: string }
+export interface ChainNode { icon: string; label: string; sub?: string; /** The exact id behind a plain name, for the tooltip. */ exact?: string }
 
 /** who -> agent -> resource, so delegation is visible (A3 note 4). */
-export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: string) => string | undefined): ChainNode[] {
-  const nodes: ChainNode[] = [{ icon: "user", label: "You", sub: "This Mac" }];
+export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: string) => string | undefined, titleOf?: (r: ApprovalRequest) => string | undefined): ChainNode[] {
+  const nodes: ChainNode[] = [{ icon: "user", label: "You", sub: actorSub({ kind: "user" } as Actor) }];
   const a: Actor = r.actor;
   if (a.kind !== "user") nodes.push({ icon: actorIcon(a), label: actorLabel(a, apps), sub: actorSub(a, apps) });
   const d = (r.detail ?? {}) as Record<string, any>;
@@ -197,32 +212,47 @@ export function chain(r: ApprovalRequest, apps: AppNames, appNameOf?: (id: strin
     const t = d.item?.title ?? d.item?.site ?? d.title;
     nodes.push({ icon: "key", label: `Vault${t ? ` · ${numbersMasked(String(t))}` : ""}` });
   } else if (r.kind === "agent_connect") {
-    nodes.push({ icon: "agent", label: "Mini host", sub: "gets an agent token" });
+    nodes.push({ icon: "agent", label: "Mini", sub: "Your apps and data" });
   } else if (r.kind === "install" || r.kind === "update") {
-    nodes.push({ icon: "box", label: String(d.app?.name ?? r.appId ?? "App"), sub: d.app?.version ? `version ${d.app.version}` : undefined });
+    nodes.push({ icon: "box", label: String(d.app?.name ?? r.appId ?? "App"), sub: d.app?.version ? `Version ${d.app.version}` : undefined });
   } else if (r.capability) {
-    nodes.push({ icon: "shield", label: r.capability, sub: r.appId ? (apps[r.appId] ?? r.appId) : undefined });
+    const title = titleOf?.(r);
+    nodes.push({ icon: "shield", label: title ?? r.capability, ...(title ? { exact: r.capability } : {}), sub: r.appId ? (apps[r.appId] ?? r.appId) : undefined });
   } else if (r.action) {
-    nodes.push({ icon: "zap", label: r.action, sub: r.appId ? (apps[r.appId] ?? appNameOf?.(r.appId) ?? r.appId) : undefined });
+    const title = titleOf?.(r);
+    nodes.push({ icon: "zap", label: title ?? r.action, ...(title ? { exact: r.action } : {}), sub: r.appId ? (apps[r.appId] ?? appNameOf?.(r.appId) ?? r.appId) : undefined });
   }
   return nodes;
 }
 
 // ---------------------------------------------------------------- readable detail
 
+const plainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
 export interface DetailView {
   text?: string;
   rows: [string, string][];
   checks: { ok: boolean | "warn"; text: string }[];
+  /** Ids and other exact values nobody decides on: kept behind "Technical details". Left out when there are none. */
+  tech?: [string, string][];
 }
 
-const TITLE: Record<string, string> = { taskTitle: "Task", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
+/** An id Mini made ("ag_01a2…", "acct_…/ws_…"): true, but not something a person can read. */
+const MADE_ID = /^(?:[a-z]{2,6}_[0-9a-f]{16,}\/?)+$/i;
+/** The host's approval card inside a request, as the rows a person decides on; its wire form is never shown. */
+function cardRows(card: unknown): [string, string][] {
+  if (!plainObject(card)) return [];
+  const said = (k: string): string => { const c = card[k]; return plainObject(c) && typeof c.text === "string" ? c.text.trim() : ""; };
+  return ([["Where", said("where")], ["Undo", said("undo")], ["Cost", said("cost")]] as [string, string][]).filter(([, v]) => v);
+}
+
+const TITLE: Record<string, string> = { taskTitle: "Task", actionTitle: "Action", appName: "App", input: "Input", args: "Arguments", constraints: "Limits asked for", item: "Item", sideEffect: "Effect", site: "Site", host: "Site", domain: "Site", field: "Field", fields: "Fields", name: "Name", kind: "Kind", reason: "Why", path: "Path", url: "Address", command: "Command", capabilities: "Capabilities", newCapabilities: "New permissions", usedBy: "Used by", loggedTo: "Logged to" };
 const TEXT_KEYS = ["explanation", "description", "message", "text", "why"];
 const SECRET = /pass(word)?|secret|token|api[-_]?key|otp|totp/i;
 const SKIP = new Set(["checks", ...TEXT_KEYS]);
 
 const EFFECT: Record<string, string> = { none: "Reads or computes", local: "Changes data in Mini", external: "Sends data out of Mini", destructive: "Deletes or overwrites" };
-const label = (k: string) => TITLE[k] ?? k.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase());
+const label = (k: string) => TITLE[k] ?? k.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ").replace(/^./, (c) => c.toUpperCase()).replace(/(?<=\S) [A-Z](?=[a-z]|$)/g, (c) => c.toLowerCase());
 
 export function scalar(v: unknown, depth = 0): string {
   if (v === null || v === undefined) return "";
@@ -235,6 +265,14 @@ export function scalar(v: unknown, depth = 0): string {
     return Object.entries(o).filter(([k]) => !SECRET.test(k)).map(([k, x]) => `${k}: ${scalar(x, depth + 1)}`).join(" · ");
   }
   return String(v);
+}
+
+/** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
+/** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
+export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
+  return { plain: rows.filter(([k]) => !TECHNICAL_LABELS.has(k)), technical: rows.filter(([k]) => TECHNICAL_LABELS.has(k)) };
 }
 
 /** Render a request's free-form `detail` as a sentence, key/value rows and checks. Secret-looking fields are never shown. */
@@ -251,7 +289,12 @@ export function detailView(detail: unknown): DetailView {
       else if (c && typeof c === "object") out.checks.push({ ok: c.ok === "warn" || c.status === "warn" ? "warn" : c.ok === false || c.status === "fail" ? false : true, text: String(c.text ?? c.label ?? c.message ?? "") });
     }
   }
+  const tech: [string, string][] = [];
+  const connect = plainObject(d.card) && d.card.kind === "connect";
   for (const [k, v] of Object.entries(d)) {
+    if (k === "card" && plainObject(v)) { out.rows.unshift(...cardRows(v)); out.rows.push([label(k), scalar(v)]); continue; } // its words first; the card itself waits under Technical details
+    if (typeof v === "string" && (MADE_ID.test(v) || (connect && k === "kind"))) { tech.push([label(k), v]); continue; }
+    if (connect && k === "name") continue; // the heading and the chain already name it
     if (SKIP.has(k) || v === null || v === undefined || v === "") continue;
     if (SECRET.test(k)) continue;
     if (k === "input" || k === "args" || k === "item" || k === "constraints") {
@@ -265,6 +308,7 @@ export function detailView(detail: unknown): DetailView {
     }
     out.rows.push([label(k), k === "sideEffect" ? EFFECT[String(v)] ?? scalar(v) : scalar(v)]);
   }
+  if (tech.length) out.tech = tech;
   return out;
 }
 
@@ -297,9 +341,8 @@ const INSTALL_TEXT_MAX = 300;
 const INSTALL_SAID = ["capabilities", "reason", "app", "name", "description"];
 
 /** Plain names for the rows under "Technical details". */
-const INSTALL_ROW: Record<string, string> = { "Package Id": "App id", Sha256: "Checksum" };
+const INSTALL_ROW: Record<string, string> = { "Package id": "App id", Sha256: "Checksum" };
 
-const plainObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const clip = (t: string, max = INSTALL_TEXT_MAX): string => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
 
 /** One entry of `detail.capabilities` as a line, or nothing when it is not an object with a permission id. */

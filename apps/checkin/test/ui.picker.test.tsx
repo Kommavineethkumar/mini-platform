@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), fail: new Set<string>(), empty: new Set<string>() }));
+const mocks = vi.hoisted(() => ({ store: new Map<string, unknown>(), fail: new Set<string>(), empty: new Set<string>(), day: false }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: () => () => {}, ui: { setTitle: vi.fn(), openView: vi.fn() },
   cap: async (_c: string, op: string, a: { key: string; value?: unknown }) => {
     if (op === "get") return { value: mocks.store.get(a.key) };
@@ -12,8 +12,10 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
   call: async (action: string) => {
     if (mocks.fail.has(action)) throw new Error("not installed");
     if (mocks.empty.has(action) && action === "focus.digest.list.v1") return { digests: [] };
-    if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [
-      { id: "t1", title: "Board shipped", columnId: "done", column: "Done" }, { id: "t2", title: "Board next", column: "todo" }, { id: "t3", title: "Board stuck", column: "todo", blocked: true }] };
+    if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "todo" }, { id: "doing" }, { id: "done" }] }, tasks: [
+      { id: "t1", title: "Board shipped", columnId: "done", column: "Done", updatedAt: Date.now() }, { id: "t2", title: "Board next", column: "doing" }, { id: "t3", title: "Board stuck", column: "todo", blocked: true }] };
+    if (action === "schedule.events.list.v1") return { events: mocks.day ? [{ title: "Design review", start: "2020-01-06T09:00", end: "2099-01-06T10:00" }, { title: "Therapy", start: "2020-01-06T09:00", end: "2099-01-06T10:00", busy: true }] : [], now: "", truncated: false };
+    if (mocks.day && action === "notes.todos.ticked.v1") return { todos: [{ noteId: "n1", note: "Note plan", text: "Book the room" }] };
     if (action === "agent.runs.list.v1") return { runs: [{ id: "r1", title: "Agent refactor", status: "done", endedAt: Date.now() }] };
     if (action === "focus.digest.list.v1") return { digests: [{ id: "f1", title: "Focus deep work", startedAt: "", completedAt: "", plannedMin: 25, focusedMin: 24, summary: "" }] };
     if (action === "notes.list.v1") return { notes: [{ id: "n1", title: "Note plan", text: "Note plan" }] };
@@ -22,8 +24,8 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
 import { App } from "../src/App";
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;
 const host = document.createElement("div"); document.body.append(host);
-afterEach(() => { render(null, host); mocks.store.clear(); mocks.fail.clear(); mocks.empty.clear(); });
-const tick = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
+afterEach(() => { render(null, host); mocks.store.clear(); mocks.fail.clear(); mocks.empty.clear(); mocks.day = false; });
+const tick = async () => { for (let i = 0; i < 15; i++) await act(async () => { await Promise.resolve(); }); };
 const must = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`Missing ${what}`); return value; };
 const button = (s: string) => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s), `button ${s}`);
 const box = (name: string) => [...host.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find(i => i.closest("label")?.textContent?.includes(name))!;
@@ -146,4 +148,18 @@ it("picker hides empty groups and can be closed", async () => {
   await pick();
   await tick();
   expect(host.querySelector('[aria-label="Draft sources"]')).not.toBeNull();
+});
+
+it("offers the day's meetings and to-dos without picking them, and keeps whole notes behind a press", async () => {
+  mocks.day = true;
+  await open();
+  for (const name of ["Design review", "Book the room"]) expect(box(name).checked).toBe(false);
+  expect(host.textContent).not.toContain("Therapy");
+  expect(host.querySelectorAll('[aria-label^="Notes, 1 item"] input[type=checkbox]')).toHaveLength(1);
+  await act(async () => { button("Show 1 whole note").click(); });
+  expect(host.querySelectorAll('[aria-label^="Notes, 2 items"] input[type=checkbox]')).toHaveLength(2);
+  await act(async () => { box("Design review").click(); box("Book the room").click(); });
+  await act(async () => { button("Add to draft").click(); });
+  expect(area("Completed").value).toContain("- Book the room");
+  expect(area("Up next").value).toContain("- Design review");
 });

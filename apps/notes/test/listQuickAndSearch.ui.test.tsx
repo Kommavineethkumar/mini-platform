@@ -54,11 +54,11 @@ describe("the / shortcut for search", () => {
 });
 
 describe("quick filters", () => {
-  it("shows Open tasks with its count, hides Pinned with none, and filters the list", async () => {
+  it("shows With to-dos with its count, hides Pinned with none, and filters the list", async () => {
     await act(async () => { render(<App />, host); }); await tick();
     const group = host.querySelector('[aria-label="Quick filters"]')!;
     const chips = [...group.querySelectorAll("button")];
-    expect(chips.map((c) => c.textContent)).toEqual(["Open tasks1"]);
+    expect(chips.map((c) => c.textContent)).toEqual(["With to-dos1"]);
     await act(async () => { chips[0]!.click(); }); await tick();
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
   });
@@ -68,7 +68,7 @@ describe("quick filters", () => {
     try {
       await act(async () => { render(<App />, host); }); await tick();
       const on = host.querySelector('[aria-label="Quick filters"] button[aria-pressed="true"]');
-      expect(on?.textContent).toBe("Open tasks1");
+      expect(on?.textContent).toBe("With to-dos1");
       expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
     } finally { (mini.view as { params: unknown }).params = {}; }
   });

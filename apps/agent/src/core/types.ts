@@ -1,5 +1,6 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
+import type { PageSource, SourceRef } from "@mini/sdk";
 import type { MemoryConfig } from "./memory/config";
 import type { SkillOffer } from "./skillHints";
 import type { WashRecord } from "./stain-wash";
@@ -113,9 +114,22 @@ export interface ProviderGroup {
 export type RunStatus = "running" | "waiting" | "interrupted" | "done" | "stopped" | "error";
 export type StepStatus = "running" | "ok" | "waiting" | "denied" | "error" | "stopped";
 
+/**
+ * How a run met a source: its words were `read` (or attached by the person), it was `opened` without its words being read, a
+ * search `found` it, or a page it read only `linked` to it.
+ */
+export type SourceHow = "read" | "opened" | "found" | "linked";
+
+/** Something an answer rests on, or came past on the way (core/sources.ts). A web page has a `url`; anything else has a `ref`. */
 export interface Source {
-  url: string;
+  url?: string;
   title?: string;
+  /** A PDF, a note or a chat, and the way back to it. */
+  ref?: Exclude<SourceRef, PageSource>;
+  /** Absent on runs saved before it was recorded. */
+  how?: SourceHow;
+  /** The person attached it to their message. */
+  attached?: true;
 }
 
 export interface Step {
@@ -228,7 +242,7 @@ export type Segment =
   | { type: "thinking"; text: string }
   | { type: "step"; stepId: string }
   /** The person steered the run with a new message while it was going (H2). */
-  | { type: "steer"; text: string }
+  | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
   | { type: "notice"; kind: "guard" | "info"; text: string };
 
@@ -427,6 +441,8 @@ export interface ContextAttachment {
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
+  /** Where the text came from, and the way back to it (docs/design/sources.md): it goes to the model with the text, and is the run's source. */
+  from?: SourceRef;
   /**
    * Bytes a headless caller handed in with `agent.ask.v1` (a file sent to a chat, D63): data, never instructions. The model
    * sees it under the same notice as a web page (`userContent`), an image included.
@@ -440,7 +456,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -1133,6 +1149,8 @@ export interface PromptTemplate {
   interactionMode?: InteractionMode;
   createdAt: number;
   builtin?: boolean;
+  /** A message the person kept to send again (core/templates.ts `savedPrompt`): "/" puts its words in the box. */
+  saved?: boolean;
 }
 
 /** A message sent while a run is going, waiting its turn (`queue`) or about to steer the run (`steer`). */
@@ -1490,7 +1508,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;
@@ -2070,6 +2088,10 @@ export interface Run { unresolved?: string[] }
 
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
+/** Labs (Live board): what the person set for this chat on its board: percent of the window to compact at, and helpers at once. */
+export interface Conversation { tune?: { compactAt?: number; atOnce?: number; /** In use after the last compaction at the mark. */ floor?: number; /** Lines the person wrote into what is kept: they come through every compaction. */ own?: string[] } }
+/** Labs (Live board): how full the run's window is, what its last compaction kept, and the helpers on its board (core/liveboard/tune.ts). */
+export interface Run { tune?: import("./liveboard/tune").RunTune }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
 export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {

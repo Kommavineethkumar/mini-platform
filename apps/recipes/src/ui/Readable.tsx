@@ -10,8 +10,9 @@ const FIRST_ROWS = 8;
 
 const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function LongText({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
+/** `shown`: start with all of it on screen. */
+export function LongText({ text, shown = false }: { text: string; shown?: boolean }) {
+  const [open, setOpen] = useState(shown);
   return (
     <span class="rv-text">
       {open ? text : foldText(text)}{" "}

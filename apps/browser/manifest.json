@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.14.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -495,9 +495,9 @@
     {
       "id": "browser.page.compare.v1",
       "title": "Compare a page with its last check",
-      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text under watchId. The first check establishes a baseline; later checks report changed. Use the same watchId for the same page, navigating to it before each check. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
-      "input": { "type": "object", "properties": { "watchId": { "type": "string", "maxLength": 80 }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } }, "required": ["watchId"] },
-      "output": { "type": "object", "properties": { "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
+      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text. The first check establishes a baseline; later checks report changed. Navigate to the page before each check. What was saved goes by the page's address (url), or by watchId when you give one. `said` is the result in a sentence. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
+      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The address this check goes by, as it was asked for, when the site may send it on to another. Default the address of the page." }, "watchId": { "type": "string", "maxLength": 80, "description": "A name of your own to save the page under, in place of its address: letters, digits, underscores and hyphens." }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } } },
+      "output": { "type": "object", "properties": { "said": { "type": "string" }, "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -2074,7 +2074,7 @@
     {
       "id": "browser.tabs.export.v1",
       "title": "Export tabs and bookmarks as Markdown",
-      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much. `text` is the open tabs alone.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2096,6 +2096,14 @@
           },
           "cut": {
             "type": "number"
+          },
+          "count": {
+            "type": "number",
+            "description": "how many open tabs are listed"
+          },
+          "text": {
+            "type": "string",
+            "description": "the open tabs as Markdown links, by group"
           }
         }
       },
@@ -2305,9 +2313,106 @@
       "handler": "ui"
     },
     {
+      "id": "browser.card.suggest.v1",
+      "title": "Suggest a live card",
+      "description": "Suggests a live card for a website open in one of the person's own tabs: the few parts of the page to show when they rest on that tab in the sidebar. Read the page first, then give each part a short label and the exact words the page shows for it now. The card opens filled in for the person, who saves or closes it. Nothing is saved by this action. Works only while Live cards for websites is on in Settings › Labs.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "description": "One of the person's own tabs, from browser.tabs.list.v1. Using it needs their approval, asked once per task."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "A short name for the card, such as My order."
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "What the card shows, in order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "A short name for this part, such as Status."
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 400,
+                  "description": "The exact words the page shows for it now. For a larger part, its first words."
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 400,
+                  "description": "For a larger part, such as a whole panel: its last words. The card then shows everything from text to here."
+                }
+              },
+              "required": [
+                "label",
+                "text"
+              ]
+            }
+          },
+          "look": {
+            "type": "string",
+            "enum": [
+              "page",
+              "facts"
+            ],
+            "description": "page (the default) shows the parts as the site draws them; facts shows only their words and numbers."
+          },
+          "runId": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The id of the task you are running. Approvals to use the person's own tabs last for this task; leave it out and they last until the agent has been idle for 15 minutes."
+          }
+        },
+        "required": [
+          "tabId",
+          "parts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Always false: only the person saves a card."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "found": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
       "id": "browser.history.search.v1",
       "title": "Search history",
-      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
+      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time. `text` lists the pages found by day, each address once, without search results and sign-in pages.",
       "input": {
         "type": "object",
         "properties": {
@@ -2333,6 +2438,14 @@
             "items": {
               "type": "object"
             }
+          },
+          "count": {
+            "type": "number",
+            "description": "how many entries are returned"
+          },
+          "text": {
+            "type": "string",
+            "description": "the pages as Markdown links, by day; empty when there are none to list"
           }
         }
       },
@@ -2376,10 +2489,25 @@
     {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
-      "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "sinceMs": {
+            "type": "number",
+            "description": "Only bookmarks added at or after this time, in milliseconds."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only bookmarks in the folder with this name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "description": "At most this many, the newest ones."
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -2389,6 +2517,13 @@
           },
           "bookmarks": {
             "type": "array"
+          },
+          "count": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string",
+            "description": "the bookmarks as Markdown links, by folder; empty when there are none"
           }
         }
       },
@@ -2633,6 +2768,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Copies this page's link as Markdown" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.readLater.v1",
+      "title": "Read page later",
+      "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Saves this page to Read later" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -3382,7 +3537,8 @@
       "preview": {
         "kind": "list",
         "title": "Open tabs",
-        "subtitle": "7 tabs",
+        "value": 7,
+        "subtitle": "tabs",
         "items": [
           {
             "id": "t1",
@@ -3444,10 +3600,13 @@
           }
         ],
         "footer": {
-          "text": "3 more · 1 snoozed",
+          "text": "Reopen the last closed tab",
           "open": {
             "app": "dev.mini.browser",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "reopen": "last"
+            }
           }
         },
         "glance": {
@@ -3479,6 +3638,8 @@
       "preview": {
         "kind": "list",
         "title": "Recent pages",
+        "value": 15,
+        "subtitle": "pages",
         "items": [
           {
             "title": "Release notes",
@@ -3525,14 +3686,14 @@
           }
         ],
         "footer": {
-          "text": "12 more · 8 bookmarks",
+          "text": "8 bookmarks",
           "open": {
             "app": "dev.mini.browser",
             "view": "main"
           }
         },
         "glance": {
-          "text": "Release notes",
+          "text": "15 recent pages",
           "icon": "history"
         }
       }
@@ -3568,7 +3729,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and save an action you built on a practice copy to Recipes when you press Save as recipe."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
     },
     {
       "id": "host.webview",
@@ -3797,13 +3958,6 @@
       "default": false
     },
     {
-      "key": "labsLens",
-      "type": "boolean",
-      "title": "Labs: Engine as a lens",
-      "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
       "key": "labsExtHole",
       "type": "boolean",
       "title": "Labs: The extension-shaped hole",
@@ -3822,6 +3976,13 @@
       "type": "boolean",
       "title": "Labs: Practice copy",
       "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMarkup",
+      "type": "boolean",
+      "title": "Labs: Mark up a page",
+      "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

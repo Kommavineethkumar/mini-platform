@@ -17,6 +17,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
+import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
@@ -58,6 +59,8 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { noteGlowPane, takeGlowAsk } from "./glowOpen";
+import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -153,7 +156,9 @@ export const isPaletteWindow = windowMode.kind === "palette";
 export const isMenubarWindow = windowMode.kind === "menubar";
 /** The notch island window (`?island=1`, macOS). */
 export const isIslandWindow = windowMode.kind === "island";
-export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow;
+/** A live card in a window of its own (`?livecard=1`, Labs). */
+export const isLiveCardWindow = windowMode.kind === "livecard";
+export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow || isLiveCardWindow;
 /** The view a runtime window was opened with. Kept for callers that still ask "is this a pop-out". */
 export const popMode = windowMode.kind === "runtime" ? (windowMode.seed ?? null) : null;
 /** This window's runtime: the views here share it (workspace, handoff). A torn-off view starts a new one. */
@@ -164,7 +169,13 @@ export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
 /** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
 export const paletteRow = signal<string | null>(null);
-paletteOpen.subscribe((open) => { if (!open) paletteRow.value = null; });
+/** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
+export const palettePress = signal<string | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; } });
+/** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
+export function pressLauncherRow(row: string): void {
+  batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
+}
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
@@ -856,6 +867,8 @@ export interface OpenRequest {
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** An app asked that the pane, if this open adds one, arrives with the light (state/glowOpen.ts). */
+  arrive?: "glow";
   /** Bring back this hidden view of the app rather than the one used last (state/frames.ts `isParked`). Ignored when it is gone. */
   back?: string;
 }
@@ -925,6 +938,8 @@ export function openView(req: OpenRequest): string | null {
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }
   }
+  // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
+  if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
   // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
   if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
@@ -955,6 +970,9 @@ export function openView(req: OpenRequest): string | null {
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
     if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
+    // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
+    if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
     // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
     // gets it on the right of what is open, never in place of the page the person asked about.
     if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&
@@ -1044,7 +1062,10 @@ export function openView(req: OpenRequest): string | null {
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   if (req.appId !== CORE) noteFrameAsk(r.id);
+  if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
+  // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
+  if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
@@ -1576,6 +1597,9 @@ async function sendWhenReady(items: readonly ViewItem[], to: string) {
   if (items.some((i) => findItem(layout.value, i.id))) toast("Some views stayed here: the new window did not take them.", { icon: "warn" });
 }
 
+/** Browsers let a page open a window only right after a press in it. An app's press does not count here, so the note offers one that does. */
+const windowBlocked = (again: () => void) => toast("Your browser blocked the new window.", { icon: "warn", action: "Open it", onAction: again });
+
 /**
  * Tear views off into a new window with a new runtime (desktop: a native window; `mini serve`: a browser popup).
  * A move: the views leave this window once the new one is up, and start again there (what an app saved in the host
@@ -1606,7 +1630,7 @@ export function tearOff(ids: readonly string[]): boolean {
     url = runtimeUrl(location.origin, id); name = `mini-${id}`;
   }
   const w = window.open(url, name, "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return false; }
+  if (!w) { windowBlocked(() => { tearOff(ids); }); return false; }
   if (!rest.length) {
     try { const wk = new URL(url).searchParams.get("window"); if (wk) registerWebPop(wk, first.appId, first.viewId, w as never); } catch { /* ignore */ }
   }
@@ -1635,7 +1659,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
   }
   const u = popUrl(location.origin, v);
   const w = window.open(u, "_blank", "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  if (!w) { windowBlocked(() => popOut(v, o)); return; }
   try { const wk = new URL(u).searchParams.get("window"); if (wk) registerWebPop(wk, v.appId, v.viewId, w as never); } catch { /* ignore */ }
 }
 
@@ -1749,7 +1773,9 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 
 function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
+  noteAppIcons(list);
   apps.value = list;
+  setInstalledPacks(list);
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
 
@@ -1777,7 +1803,6 @@ export async function refreshApps() {
   if (!current()) return;
   batch(() => {
     applyApps(list);
-    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
   });
@@ -2297,7 +2322,7 @@ export function handleEvent(ev: MiniEvent) {
 }
 
 /** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
-async function syncCoreSettings() {
+export async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);
@@ -2359,7 +2384,7 @@ let auxStarted = false;
 export async function initAuxiliary() {
   if (auxStarted) return;
   auxStarted = true;
-  if (isMenubarWindow || isIslandWindow) {
+  if (isMenubarWindow || isIslandWindow || isLiveCardWindow) {
     boot.value = { state: "ready" };
     return;
   }
@@ -2373,6 +2398,7 @@ export async function initAuxiliary() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
     syncAppearance(settings);
+    noteAppIcons(appList);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {

@@ -23,6 +23,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
+import { onGlide } from "../src/glideSignal";
 import { isBox, validShape, type BoxShape, type Shape } from "../src/model";
 import { arrangeRow, closeMenus, menuRows } from "./fixtures/boardMenus";
 
@@ -217,7 +218,8 @@ describe("align and distribute", () => {
     await closeMenus();
     await press([250, 60], { shiftKey: true });
     expect((await arrangeRow("Align top"))?.disabled).toBe(false);
-    expect((await arrangeRow("Distribute horizontally"))?.disabled).toBe(true);
+    expect((await arrangeRow("Tidy up"))?.disabled).toBe(false);
+    expect(await arrangeRow("Distribute horizontally")).toBeNull();
     await closeMenus();
     await press([520, 320], { shiftKey: true });
     expect((await arrangeRow("Distribute horizontally"))?.disabled).toBe(false);
@@ -230,8 +232,9 @@ describe("align and distribute", () => {
     await press([520, 320], { shiftKey: true });
     expect(button("Arrange").getAttribute("aria-haspopup")).toBe("menu");
     expect(await arrangeRow("Align left")).not.toBeNull();
-    // Front, back, six aligns and two distributes.
+    // Front, back, tidy up, six aligns and the way to the two distributes.
     expect(menuRows("Arrange selected shapes")).toHaveLength(10);
+    expect((await arrangeRow("Tidy up"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+G");
     expect((await arrangeRow("Align left"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+A");
     expect((await arrangeRow("Distribute vertically"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+V");
     await closeMenus();
@@ -247,6 +250,43 @@ describe("align and distribute", () => {
     expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 37 }, c: { x: 500, y: 300 } });
     await click("Redo");
     expect(await saved()).toMatchObject({ b: { y: 0 }, c: { y: 0 } });
+  });
+
+  it("glides the shapes an undo or a redo puts back, and not the drag that moved them", async () => {
+    const heard: number[] = [], off = onGlide((ms) => heard.push(ms));
+    await pointer("pointerdown", 50, 50, { ctrlKey: true });
+    await pointer("pointermove", 149, 85, { ctrlKey: true });
+    await pointer("pointerup", 149, 85, { ctrlKey: true });
+    await tick();
+    expect((await saved()).a).toMatchObject({ x: 96, y: 32 });
+    expect(heard).toEqual([]);
+    await click("Undo");
+    expect((await saved()).a).toMatchObject({ x: 0, y: 0 });
+    expect(heard).toHaveLength(1);
+    await click("Redo");
+    expect(heard).toHaveLength(2);
+    off();
+  });
+
+  it("tidies up into even rows with equal gaps in one step, from the menu or with Alt+G, and says when there is nothing to do", async () => {
+    await press([50, 50]);
+    await press([250, 60], { shiftKey: true });
+    await press([520, 320], { shiftKey: true });
+    const before = await saved();
+    await tidyRow("Tidy up");
+    const after = await saved(), [a, b, c] = [after.a, after.b, after.c].map((s) => { if (!s) throw new Error("no shape"); return s; });
+    expect(a).toMatchObject({ x: 0, y: 0 });
+    // Two in the first row, the third under the first, the same space across as down.
+    expect(b?.y).toBe(0);
+    expect(c?.x).toBe(0);
+    expect((b?.x ?? 0) - 100).toBe((c?.y ?? 0) - 100);
+    // No note from Labs, but a word for a screen reader.
+    expect(el.querySelector(".lineup-note")).toBeNull();
+    expect(el.textContent).toContain("3 shapes tidied up in even rows.");
+    await keyboard("keydown", { key: "g", code: "KeyG", altKey: true });
+    expect(el.textContent).toContain("These shapes are already tidy.");
+    await click("Undo");
+    expect(await saved()).toEqual(before);
   });
 
   it("distributes three shapes evenly, and answers the keyboard shortcuts", async () => {

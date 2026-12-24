@@ -5,10 +5,8 @@ import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
 import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
-import { sidebarEntries, entries, rowShow } from "../state/sidebar";
-import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
+import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
-import { EntryRow } from "./sidebar/rows";
 import { runUiInvoke } from "./uiInvoke";
 import { runCommand } from "./commands";
 import { runNativeAppMenuCommand } from "../state/nativeAppMenu";
@@ -20,6 +18,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { layoutMode } from "../state/layoutModeModel";
+import { takeGlowAsk, takeGlowPane } from "../state/glowOpen";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
@@ -169,12 +168,6 @@ describe("multiple Browser panes", () => {
     expect(entries.value[0]!.selected).not.toBe(true);
     focusedId.value = "b";
     expect(entries.value[0]!.selected).toBe(true);
-    // The engine chip is off by default; with it on, the row draws the badge it kept.
-    rowShow.value = { ...DEFAULT_ROW_SHOW, engine: true };
-    try {
-      act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
-      expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
-    } finally { rowShow.value = DEFAULT_ROW_SHOW; }
   });
   it("routes a TopBand action through the host and into focused pane B", async () => {
     focusedId.value = "b";
@@ -257,6 +250,26 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
     await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
+    // A teammate's item in another app: opened as this app, so the host checks its grant, with the key and nothing else.
+    as.mockClear();
+    const team = { account: "acc", org: "org", workspace: "acc/ws" };
+    await send({ type: "shared.open", app: "dev.mini.canvas", key: "launch", context: team, params: { path: "/etc" }, view: "save" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", { appId: "dev.mini.canvas", params: { sharedItem: "launch" }, context: team }));
+    // `arrive: "glow"`: the app's own view is marked at once. Another app's goes through the host, whose request does not
+    // carry it: the shell keeps the ask for the open that comes back, and drops it when the host says no.
+    await send({ slot: "pane", newInstance: true, params: { tabId: "lit" }, arrive: "glow" });
+    const lit = layout.value.items.find((i) => (i.params as { tabId?: string } | undefined)?.tabId === "lit");
+    expect(lit && takeGlowPane(lit.id)).toBe(true);
+    as.mockClear();
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(1));
+    expect(as.mock.calls[0]?.[1]).not.toHaveProperty("arrive");
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(true);
+    as.mockRejectedValueOnce(new Error("no grant"));
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(false);
   } finally {
     vi.unstubAllGlobals();
     render(null, root);

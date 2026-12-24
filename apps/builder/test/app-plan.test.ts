@@ -1,5 +1,6 @@
 // Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, one
 // question when it truly matters, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
+import { MAX_SOURCE_BYTES } from "../src/core/app/history";
 import { catalogText, readCatalog } from "../src/core/app/crossApp";
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
@@ -30,6 +31,7 @@ import {
 import {
   BRIEF_MAX_TOKENS,
   BUILD_PROMPT_TOKEN_BUDGET,
+  EDIT_PROMPT_TOKEN_BUDGET,
   briefMessages,
   briefSystemPrompt,
   CHANGE_PLAN_INTRO,
@@ -126,7 +128,7 @@ describe("the brief is kept with the app", () => {
     expect(edit.calls).toHaveLength(1);
     const [, first, , last] = edit.calls[0].messages;
     expect(first.content).toBe(`A tally counter\n\n${EDIT_BRIEF_INTRO}\n${BRIEF}`);
-    expect(EDIT_BRIEF_INTRO).toContain(`${BUILD_PROMPT_TOKEN_BUDGET}-token budget`);
+    expect(EDIT_BRIEF_INTRO).toContain(`${EDIT_PROMPT_TOKEN_BUDGET}-token budget`);
     expect(last.content.endsWith("Rename the button")).toBe(true);
     // A small change plans nothing, so its turn keeps no plan and the brief is unchanged.
     expect(changed.draft.app?.turns[1].plan).toBeUndefined();
@@ -151,7 +153,7 @@ describe("the brief is kept with the app", () => {
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE, review: true, clarify: true }).req);
     expect(changed.status).toBe("done");
     expect(edit.calls).toHaveLength(1);
-    expect(edit.calls[0].messages).toEqual(editMessages({ header: made.draft.app!.header, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE));
+    expect(edit.calls[0].messages).toEqual(editMessages({ header: { ...made.draft.app!.header, name: made.draft.name }, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE));
   });
 
   it("keeps an edit prompt inside the budget: the brief is cut, then dropped, as the file grows", () => {
@@ -159,12 +161,12 @@ describe("the brief is kept with the app", () => {
     const history = { header, turns: [{ ask: "A tally counter" }] };
     const long = Array.from({ length: 4000 }, (_, i) => `Line ${i} of a brief that goes on far too long.`).join("\n");
     const cut = editMessages(history, "<!doctype html><html></html>", "Rename it", undefined, { brief: long, change: CHANGE_PLAN });
-    expect(tokens(cut)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
+    expect(tokens(cut)).toBeLessThanOrEqual(EDIT_PROMPT_TOKEN_BUDGET);
     expect(cut[1].content).toContain("Line 0 of a brief");
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(96 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(144 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
@@ -300,11 +302,14 @@ describe("checking the app against the plan", () => {
   it("builds a review prompt that holds the budget and says so, or none at all", () => {
     const messages = reviewMessages(doneWhen(BRIEF), "<!doctype html><html></html>")!;
     expect(messages[0].content).toBe(reviewSystemPrompt());
-    expect(reviewSystemPrompt()).toContain(`${BUILD_PROMPT_TOKEN_BUDGET}-token budget`);
+    expect(reviewSystemPrompt()).toContain(`${EDIT_PROMPT_TOKEN_BUDGET}-token budget`);
     expect(messages[1].content).toContain("1. Pressing Add raises the count by one.");
-    expect(tokens(messages)).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
+    expect(tokens(messages)).toBeLessThanOrEqual(EDIT_PROMPT_TOKEN_BUDGET);
     expect(reviewMessages([], "<!doctype html>")).toBeNull();
-    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(96 * 1024))).toBeNull();
+    // The largest app that can be kept still gets its review, and its plan with a change.
+    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(MAX_SOURCE_BYTES))).not.toBeNull();
+    expect(editMessages({ header: { name: "Tally", description: "Count things.", icon: "check", permissions: [] }, turns: [{ ask: "A tally counter" }] }, "x".repeat(MAX_SOURCE_BYTES), "Rename it", undefined, { change: CHANGE_PLAN })[3].content).toContain(CHANGE_PLAN);
+    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(144 * 1024))).toBeNull();
     expect(reviewHolds(REVIEW_OK)).toBe(true);
     expect(reviewHolds(`${REVIEW_OK}\n${EDIT}`)).toBe(false);
     expect(reviewHolds("Looks fine to me")).toBe(false);
@@ -459,10 +464,10 @@ describe("planning a large change", () => {
   it("gives the change planner the stored brief, the change and the budget", () => {
     const [system, user] = changePlanMessages(BRIEF, BIG_CHANGE, ["Never use red"]);
     expect(system.content).toBe(changeSystemPrompt());
-    expect(changeSystemPrompt()).toContain(`${BUILD_PROMPT_TOKEN_BUDGET} tokens`);
+    expect(changeSystemPrompt()).toContain(`${EDIT_PROMPT_TOKEN_BUDGET} tokens`);
     for (const part of [BRIEF, BIG_CHANGE, "Never use red"]) expect(user.content).toContain(part);
     const long = Array.from({ length: 4000 }, (_, i) => `Line ${i} of a brief that goes on far too long.`).join("\n");
-    expect(tokens(changePlanMessages(long, BIG_CHANGE)) + CHANGE_PLAN_MAX_TOKENS).toBeLessThanOrEqual(BUILD_PROMPT_TOKEN_BUDGET);
+    expect(tokens(changePlanMessages(long, BIG_CHANGE)) + CHANGE_PLAN_MAX_TOKENS).toBeLessThanOrEqual(EDIT_PROMPT_TOKEN_BUDGET);
     expect(cleanChangePlan(`<think>x</think>\`\`\`\n${CHANGE_PLAN}\n\`\`\``)).toBe(CHANGE_PLAN);
     expect(cleanChangePlan(EDIT)).toBeNull();
     expect(cleanChangePlan("ok")).toBeNull();

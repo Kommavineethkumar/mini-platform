@@ -329,7 +329,7 @@ describe("Live board: the Agent's view", () => {
     const el = await show(c);
     expect(el.textContent).toContain("Drawing this task on");
     expect(el.textContent).toContain("Started because your setting draws every task.");
-    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\.[a-z0-9-]+$/) } }]);
+    expect(views).toEqual([{ app: "dev.mini.canvas", view: "main", slot: "pane", params: { go: "f1", ws: "test", board: expect.stringMatching(/^canvas\.session\.[a-z0-9-]+$/) }, arrive: "glow" }]);
     // The person closes the pane; the strip renders again as the run moves on and does not bring it back.
     render(null, el);
     await show(c);
@@ -338,6 +338,8 @@ describe("Live board: the Agent's view", () => {
     // "Open board" is the person's own way back.
     await act(async () => { button(el, "Open board").click(); });
     expect(views).toHaveLength(2);
+    // Only the pane that opened by itself asks for the light; one the person pressed for opens as any other.
+    expect(views[1]).not.toHaveProperty("arrive");
     release();
     await c.session.idle();
   });

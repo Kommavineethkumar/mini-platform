@@ -6,7 +6,7 @@
 // box per file to keep it as it is now. Confirming sets the later turns aside as a kept branch and puts the files back
 // through the checked restore of core/rewind-files.ts. "Undo rewind" (here and in the toast) takes the last rewind back
 // until a message is sent. Only files the runs wrote are ever touched; nothing here gives the agent anything new.
-import { Button, Icon, IconButton, Pill } from "@mini/kit";
+import { Button, Icon, IconButton, Pill, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { checkpointPicker, defaultMarkLabel, MARK_LABEL_MAX, type PickerTurn } from "../core/checkpoints";
 import type { ChatMark, Conversation } from "../core/types";
@@ -174,7 +174,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     );
   };
   const markRow = (t: PickerTurn | undefined, m: ChatMark) => (
-    <li key={m.id} class="ag-cp-mark" data-later={pick && t && t.turn > pick.kept ? "" : undefined}>
+    <li key={m.id} data-flip-key={m.id} class="ag-cp-mark" data-later={pick && t && t.turn > pick.kept ? "" : undefined}>
       <Icon name="flag" size={12} />
       <span class="ag-cp-label" title={m.label}>Checkpoint: {m.label}</span>
       {t ? end(t, { kept: t.turn, label: m.label }, `mark:${m.id}`) : picker.firstItemId && (
@@ -186,6 +186,10 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       <IconButton icon="x" size={12} label={`Forget the checkpoint “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
     </li>
   );
+
+  // A checkpoint added or forgotten is seen to arrive or go. The turns hold them, so only they are followed.
+  const turns = useRef<HTMLOListElement>(null);
+  useListMotion(turns, [...picker.before, ...picker.turns.flatMap((t) => t.marks)].map((m) => m.id));
 
   return (
     <section ref={pickerRoot} class="ag-cp" aria-label="Checkpoints and rewind" onKeyDown={onKeyDown}>
@@ -219,7 +223,7 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
       )}
       {note && <div class="ag-cp-note" role="status">{note}</div>}
       {!total ? <div class="muted">No turns yet: send a message first.</div> : (
-        <ol class="ag-cp-turns" aria-label="Turns of this chat">
+        <ol ref={turns} class="ag-cp-turns" aria-label="Turns of this chat">
           {picker.before.map((m) => markRow(undefined, m))}
           {picker.turns.map((t) => (
             <li key={t.itemId} class="ag-cp-turn" data-later={pick && t.turn > pick.kept ? "" : undefined} data-picked={pick?.kept === t.turn ? "" : undefined}>

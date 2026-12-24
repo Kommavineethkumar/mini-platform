@@ -2,7 +2,7 @@
 // A member sees only their own calls; an org owner/admin also sees who spent the budget. The portal decides
 // what each role gets; this view renders exactly that and never shows prompts, replies or keys (none are stored).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Table, textPx } from "@mini/kit";
+import { Button, Pill, Section, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, run, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -38,7 +38,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
           {log.byMember.length === 0 ? (
             <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" />
           ) : (
-            <Table rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
+            <Table label="Budget used by person" rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
               { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
               { key: "s", title: "Spent", width: 110, align: "right", render: (m) => <span class="num">{formatUsd(m.spentMicros)}</span> },
               { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (m) => <span class="num muted">{formatTokens(m.inputTokens)} / {formatTokens(m.outputTokens)}</span> },
@@ -71,14 +71,14 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
 
 function RequestTable({ rows, showUser, onReview }: { rows: GatewayRequest[]; showUser: boolean; onReview?: (requestId: string) => void }) {
   return (
-    <Table rows={rows.map((r) => ({ key: r.id, r }))} columns={[
+    <Table label="AI model requests" rows={rows.map((r) => ({ key: r.id, r }))} columns={[
       { key: "w", title: "When", width: 130, render: ({ r }) => <span class="muted">{fmtTime(r.at)}</span> },
       ...(showUser ? [{ key: "u", title: "Member", width: 140, render: ({ r }: { r: GatewayRequest }) => <span>{r.user?.name ?? r.user?.email ?? "—"}</span> }] : []),
       { key: "s", title: "Decision", width: 150, render: ({ r }) => { const v = r.reason === "usage_hold_released" ? verdictView("released") : requestStateView(r.state); return <Pill kind={v.kind}>{v.label}</Pill>; } },
       { key: "y", title: "Why / next step", render: ({ r }) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           <span>{reasonText(r.reason, r.scope) || (r.state === "allowed" ? "Within budget" : "")}</span>
-          {r.nextStep && <span class="muted" style={{ fontSize: textPx(12.5) }}>{r.nextStep}</span>}
+          {r.nextStep && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{r.nextStep}</span>}
           {onReview && r.reason === "usage_unconfirmed" && r.state === "waiting" &&
             <Button size="sm" kind="ghost" onClick={() => onReview(r.id)}>Review usage hold</Button>}
           {onReview && r.reason === "usage_hold_released" &&

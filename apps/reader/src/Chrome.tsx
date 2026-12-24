@@ -2,8 +2,8 @@
 // Glass = three stacked layers behind the controls, like the original viewer: `.lg-filter` frosts the live page behind the
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Toggle } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { EmptyPanel, Icon, SETTLE_SM, Toggle, listStep, personActed, settle } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -217,6 +217,21 @@ const MODES: { id: ReadingMode; label: string; swatch: string }[] = [
   { id: "auto", label: "Auto", swatch: "auto" }, { id: "light", label: "Light", swatch: "light" }, { id: "dark", label: "Dark", swatch: "dark" }, { id: "sepia", label: "Sepia", swatch: "sepia" },
 ];
 
+/** Arrow keys, Home and End in a group of radio buttons pick the next one along, as the system's own radios do, and go no
+ *  further: the window's own key handler would turn the page behind the popover on them. */
+function onRadioKey(e: KeyboardEvent) {
+  const radio = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[role="radio"]') : null;
+  if (!radio || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const all = [...(radio.closest('[role="radiogroup"]')?.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled)') ?? [])];
+  const key = e.key === "ArrowRight" ? "ArrowDown" : e.key === "ArrowLeft" ? "ArrowUp" : e.key;
+  const to = listStep(key, all.indexOf(radio), all.length, true);
+  if (to === null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  all[to]?.focus();
+  all[to]?.click();
+}
+
 /** The Appearance popover: the colours, then the settings of the view on screen (scroll, side by side and rotation for the
  *  page view; text size and spacing for the reading view), and the rest behind "More options". The fold starts open when
  *  one of its settings is on, and keeps its own open state after that, so turning one off does not shut it under the pointer. */
@@ -225,16 +240,20 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
   onChange: (patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => void; onRotate: (dir: 1 | -1) => void; onClose: () => void;
 }) {
   // Move focus into the dialog (Glass is a function component, so it takes no ref: find the node by its class).
-  useEffect(() => { document.querySelector<HTMLElement>(".appearance [aria-checked='true']")?.focus(); }, []);
+  // Closed with the keyboard still in it, it hands it back to its bar button, as the bar's menus do.
+  useEffect(() => {
+    document.querySelector<HTMLElement>(".appearance [aria-checked='true']")?.focus();
+    return () => { if (document.activeElement?.closest(".appearance")) usable(barButton('button[aria-label="Appearance"]'))?.focus(); };
+  }, []);
   const [moreAtOpen] = useState(() => prefs.hdr || (view === "page" && prefs.tool === "hand"));
   const lineIndex = LINE_STEPS.findIndex((s) => Math.abs(s - prefs.lineHeight) < 0.02);
   return (
-    <Glass class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <Glass class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } else onRadioKey(e); }}>
       <div class="pop-sec col">
         <span class="pop-head" aria-hidden="true">Colours</span>
         <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
           {MODES.map((m) => (
-            <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
+            <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} tabIndex={prefs.mode === m.id ? 0 : -1} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
               <span class="swatch" aria-hidden="true">{m.id === "auto" ? <span class="aa">Aa</span> : "Aa"}</span>{m.label}
             </button>
           ))}
@@ -243,10 +262,10 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
       {view === "page" ? (
         <div class="pop-sec col">
           <div class="pop-row"><span>Scroll</span>
-            <span class="segs" role="radiogroup" aria-label="Scroll">{SCROLLS.map(({ scroll, label }) => <button type="button" role="radio" aria-checked={prefs.scroll === scroll} class={prefs.scroll === scroll ? "on" : ""} key={scroll} onClick={() => onChange({ scroll })}>{label}</button>)}</span></div>
+            <span class="segs" role="radiogroup" aria-label="Scroll">{SCROLLS.map(({ scroll, label }) => <button type="button" role="radio" aria-checked={prefs.scroll === scroll} tabIndex={prefs.scroll === scroll ? 0 : -1} class={prefs.scroll === scroll ? "on" : ""} key={scroll} onClick={() => onChange({ scroll })}>{label}</button>)}</span></div>
           {/* When the window is too narrow the choices are off but the saved one keeps its mark, and the row says why. */}
           <div class="pop-row"><span>Side by side</span>
-            <span class={spreadsAllowed ? "segs" : "segs off"} role="radiogroup" aria-label="Side by side">{SPREADS.map(({ spread, label }) => <button type="button" role="radio" aria-checked={prefs.spread === spread} class={prefs.spread === spread ? "on" : ""} key={spread} disabled={!spreadsAllowed} onClick={() => onChange({ spread })}>{label}</button>)}</span></div>
+            <span class={spreadsAllowed ? "segs" : "segs off"} role="radiogroup" aria-label="Side by side">{SPREADS.map(({ spread, label }) => <button type="button" role="radio" aria-checked={prefs.spread === spread} tabIndex={prefs.spread === spread ? 0 : -1} class={prefs.spread === spread ? "on" : ""} key={spread} disabled={!spreadsAllowed} onClick={() => onChange({ spread })}>{label}</button>)}</span></div>
           {!spreadsAllowed && <p class="hint">Needs a wider window</p>}
           {/* The popover stays open, so a page can be turned more than once. */}
           <div class="pop-row"><span>Rotate</span>
@@ -257,7 +276,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
           <div class="pop-row"><span>Text size</span>
             <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
           <div class="pop-row"><span>Line spacing</span>
-            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
+            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} tabIndex={i === Math.max(0, lineIndex) ? 0 : -1} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
         </div>
       )}
       <details class="more-opts" open={moreAtOpen || undefined}>
@@ -269,11 +288,33 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
             <label class="pop-row"><span class="pop-two">Hand tool<span class="hint">Drag to move the page</span></span><Toggle on={prefs.tool === "hand"} onChange={(on) => onChange({ tool: on ? "hand" : "select" })} label="Hand tool" /></label>
           )}
           <div class="pop-row"><span>Show as</span>
-            <span class="segs" role="radiogroup" aria-label="Show as">{(["auto", "page", "reflow"] as const).map((v) => <button type="button" role="radio" aria-checked={prefs.view === v} class={prefs.view === v ? "on" : ""} key={v} onClick={() => onChange({ view: v })}>{{ auto: "Auto", page: "Pages", reflow: "Reading view" }[v]}</button>)}</span></div>
+            <span class="segs" role="radiogroup" aria-label="Show as">{(["auto", "page", "reflow"] as const).map((v) => <button type="button" role="radio" aria-checked={prefs.view === v} tabIndex={prefs.view === v ? 0 : -1} class={prefs.view === v ? "on" : ""} key={v} onClick={() => onChange({ view: v })}>{{ auto: "Auto", page: "Pages", reflow: "Reading view" }[v]}</button>)}</span></div>
         </div>
       </details>
     </Glass>
   );
+}
+
+/** A list of row buttons as one Tab stop: the row last on, else `current`, else the first; the arrows, Home and End walk it
+ *  (and stop there, or Home would also turn to the first page). `props` go on the list. */
+function useRows(count: number, current: number) {
+  const [at, setAt] = useState<number | null>(null);
+  const stop = at !== null && at < count ? at : current >= 0 && current < count ? current : 0;
+  const rows = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>(":scope > li > button")];
+  return {
+    tabIndex: (i: number): 0 | -1 => (i === stop ? 0 : -1),
+    props: {
+      onFocusIn: (e: { currentTarget: HTMLElement; target: EventTarget | null }) => { const i = rows(e.currentTarget).indexOf(e.target as HTMLElement); if (i >= 0) setAt(i); },
+      onKeyDown: (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const all = rows(e.currentTarget), i = all.indexOf(e.target as HTMLElement), to = i < 0 ? null : listStep(e.key, i, all.length);
+        if (to === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        all[to]?.focus();
+      },
+    },
+  };
 }
 
 /** A result row: the page it is on, as the reader names it, and the text around the match. */
@@ -312,11 +353,20 @@ export interface SidebarProps<H extends ResultHit> {
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
+  // Another tab settles in the panel's place when the person picks it, not when a search they are typing opens Results.
+  const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    if (body.current && personActed()) settle(body.current, SETTLE_SM);
+  }, [tab]);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
     : p.textFailed ? "No usable PDF bookmarks. Reader couldn’t check the text for headings."
     : "This PDF has no outline and no headings could be found.";
+  const outlineRows = useRows(p.outline.length, p.chapter ? p.outline.indexOf(p.chapter) : -1);
+  const hitRows = useRows(p.hits.length, -1);
   const onTabKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
@@ -347,13 +397,13 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
-      <div class="side-body" role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
+      <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
         {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
-            <ul class="outline">
+            <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span><span class="n">{o.page}</span></button>
+                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span><span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>
@@ -361,8 +411,8 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         ) : !p.query ? <EmptyPanel size="compact" icon={null} title={`Search the PDF with Find in PDF (${shownKeys("find")[0]}).`} action={p.onFind && { label: "Find in PDF", onClick: p.onFind }} />
           : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (
-            <ul class="results">
-              {p.hits.map((h, i) => <li key={i}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
+            <ul class="results" {...hitRows.props}>
+              {p.hits.map((h, i) => <li key={i}><button type="button" tabIndex={hitRows.tabIndex(i)} onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
               {p.searching ? <li class="more">{p.searching}</li>
                 : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
                 : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}

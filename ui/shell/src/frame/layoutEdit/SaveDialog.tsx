@@ -95,7 +95,12 @@ export function SaveDialog() {
 export function DiscardDialog() {
   const n = unsaved.value.length;
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.querySelector<HTMLElement>("button.primary")?.focus(); }, []);
+  // "Keep editing" gives the keyboard back to where the question came up.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLElement>("button.primary")?.focus();
+    return () => { if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true }); };
+  }, []);
   return (
     <div class="ed-ui ed-modal" data-mle-ui="">
       <div ref={box} class="ed-dialog" role="alertdialog" aria-modal="true" aria-labelledby="mle-dis-t" aria-describedby="mle-dis-s" onKeyDown={trap as never}>

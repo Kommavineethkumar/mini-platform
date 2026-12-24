@@ -50,15 +50,17 @@ it("puts each line where it was sent, takes a press back, and never touches type
 });
 
 it("works with the task draft: choices are kept, nothing is doubled, and a line said twice is pointed out", async () => {
-  state.tasks = [{ id: "1", title: "Plan the launch", columnId: "todo", column: "todo" }, { id: "2", title: "New task", columnId: "todo", column: "todo" }];
+  state.tasks = [{ id: "1", title: "Plan the launch", columnId: "todo", column: "todo" }, { id: "2", title: "New task", columnId: "todo", column: "todo", due: "2026-12-18" }];
   await mount(App, ON);
   await click("Still going: Plan the launch");
   await click("Done: Write the guide");
   await click("Draft from my tasks");
   expect(box("Up next").value).toBe("- Plan the launch\n- New task");
   expect(box("Completed").value).toBe("- Write the guide");
+  // The tasks did not say it a second time, so the choice moves the one line there is.
   await click("Done: Plan the launch");
-  expect(box("Up next").value).toBe("- Plan the launch\n- New task");
+  expect(box("Up next").value).toBe("- New task");
+  await type("Up next", "- New task\n- Plan the launch");
   expect(root.textContent).toContain("Added to Completed. This line is also in Up next.");
 });
 
@@ -106,8 +108,8 @@ it("turned off mid-use it leaves at once and the draft stays; the keyboard reach
 it("folds a long list", async () => {
   saveLocal([post("last", MONDAY, body("", Array.from({ length: 7 }, (_, i) => `- Item ${i + 1}`).join("\n"), ""))]);
   await mount(App, ON);
-  expect(button("Done: Item 6")).toBeUndefined();
-  await click("Show 2 more");
+  expect(button("Done: Item 4")).toBeUndefined();
+  await click("Show 4 more");
   expect(button("Done: Item 7")).toBeDefined();
   expect(button("Show fewer")?.getAttribute("aria-expanded")).toBe("true");
 });

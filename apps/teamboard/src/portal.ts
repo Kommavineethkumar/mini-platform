@@ -3,6 +3,7 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
+import type { DeletedTask } from "./personal";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
@@ -21,7 +22,7 @@ export interface TaskDeletionReview { taskId: string; title: string; commentCoun
 
 export const APP_ID = "dev.mini.teamboard";
 
-export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
+export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string; /** `orgTasks` only: the newest this many. */ limit?: number }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
 /** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
 export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }
@@ -243,7 +244,7 @@ export function columnsInUse(e: unknown): ColumnsInUse | null {
 export class NoBoardError extends Error {
   code = "invalid_input";
   constructor() {
-    super("Board works in an organisation workspace. Switch to one in the sidebar first.");
+    super("Board works in a team workspace. Switch to one in the sidebar first.");
   }
 }
 
@@ -470,4 +471,7 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
 type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
-export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>>;
+export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
+  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
+  restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+};

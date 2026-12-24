@@ -39,7 +39,7 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start sets everything up in one step: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
   { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];
@@ -142,6 +142,24 @@ export const localEntries = (all: CatalogEntry[]) => all.filter((e) => e.source 
 /** First-party apps preselected for first run; already installed ones are left out. */
 export function defaultSelection(entries: CatalogEntry[]): string[] {
   return sortFirstParty(entries).filter((e) => !e.installed && DEFAULT_APPS.includes(base(e))).map((e) => e.packageId);
+}
+
+/** What each built-in app is for, in a few plain words: the starter list has one line for each, and an app's own description is a paragraph. */
+const APP_LINES: Record<string, string> = {
+  dashboard: "Your day at a glance", browser: "Tabs, reading and downloads", agent: "Does the work, asks first", notes: "Write, link and share",
+  editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
+  teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
+  canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
+  island: "What is running, up top", moldable: "Look inside a system", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
+  habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
+  bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
+  trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
+};
+/** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
+export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
+  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0]!.replace(/\.$/, "");
+  return APP_LINES[base(e)] ?? first;
 }
 
 /** Order the first-party apps the way the sidebar lists them, then the rest by name. */
@@ -314,6 +332,13 @@ export function groupSummary(g: AgentGroup): string {
 }
 
 /** "Found Claude Code and Codex, ready to use." from the names of what the person sees; long lists end in "N more". */
+/** The model step's line when tools are installed but none can be used yet, so it never says "nothing found" above their rows. */
+export function notReadySummary(agents: Pick<DetectedAgent, "id" | "name" | "state">[]): string {
+  const signIn = [...new Set(agents.filter((a) => a.state === "needsSignIn").map((a) => a.name))];
+  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or skip for now.`
+    : "None of these is ready yet. Add a key below, or skip for now.";
+}
+
 export function foundSummary(names: string[]): string {
   const n = [...new Set(names)];
   if (!n.length) return "";

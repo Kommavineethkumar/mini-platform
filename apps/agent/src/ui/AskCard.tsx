@@ -9,6 +9,8 @@ import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionR
 import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { keptWords } from "./keptWords";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -31,7 +33,7 @@ export function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-export const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
+export const Dot = () => <span class="ask-dot" style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 
@@ -222,6 +224,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     deciding.current = true;
     return true;
   };
+  // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith("Deny & steer")) ?? messageBox(),
+    { only: ".ask-text, .req" });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -267,7 +273,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
   const hint = inputHint(swaps ? swapped : step.input);
-  const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
+  // The app by its own name ("Notes"); the id's first word only when the catalog does not hold the action.
+  const app = step.action && step.kind === "tool" ? c.state?.actions?.find((a) => a.id === step.action)?.appName || step.action.split(".")[0] : undefined;
   const placed = review?.path ?? step.diff?.path;
   const place = placed === undefined ? undefined : numbersMasked(placed);
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
@@ -275,9 +282,13 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const expires = expiresIn(step.requestExpiresAt);
   const riskClass = card?.riskClass ?? step.risk;
   const title = card?.title ?? stepTitle.split(" · ")[0];
-  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // The compact card draws no sub line: a What that only repeats the title gives its place to the words of the input, or
+  // is left out when all the input holds is an id (the review shows the item itself).
+  const asked = swaps ? swapped : step.input;
+  const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
+  const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
   return (
-    <div class="req-thread req-card">
+    <div ref={root} class="req-thread req-card">
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
@@ -447,13 +458,19 @@ function questionScope(c: Controller): string {
   return JSON.stringify([c.state?.conv?.id, ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
 }
 
+interface Written { text: string; picks: Picks; texts: Texts }
+const NOTHING_WRITTEN: Written = { text: "", picks: {}, texts: {} };
+/** Answers begun and not sent, by question: the card goes when the person opens another chat to look something up. */
+const unsentAnswers = keptWords<Written>();
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const scope = questionScope(c);
-  return <QuestionCard key={JSON.stringify([scope, step.id, step.request])} step={step} c={c} scope={scope} />;
+  const id = JSON.stringify([scope, step.id, step.request]);
+  return <QuestionCard key={id} id={id} step={step} c={c} scope={scope} />;
 }
 
-function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: string }) {
+function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Controller; scope: string }) {
   const active = useRef(true);
   const owner = useRef(c);
   owner.current = c;
@@ -477,13 +494,23 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   // typed answer to any other (bridgeMsg's `allowText === true`).
   const handoff = !!kind && !choices.length && ask?.allowText !== true;
   const allowText = !handoff && ask?.allowText === true;
-  const [text, setText] = useState("");
-  const [picks, setPicks] = useState<Picks>({});
-  const [texts, setTexts] = useState<Texts>({});
+  const [begun] = useState(() => unsentAnswers.get(c, id) ?? NOTHING_WRITTEN);
+  const [text, setText] = useState(begun.text);
+  const [picks, setPicks] = useState<Picks>(begun.picks);
+  const [texts, setTexts] = useState<Texts>(begun.texts);
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
   const canEdit = () => current() && !submitted.current;
-  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
+  // An answered question has nothing left to press: the keyboard goes on in the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, messageBox);
+  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ ...begun, composing: false });
+  /** What is written so far waits for the card to come back; words that look like a key or password are not held on to. */
+  const keep = () => {
+    const { text, picks, texts } = latest.current;
+    const words = [text, ...Object.values(texts)].join("\n");
+    unsentAnswers.set(c, id, looksLikeSecret(words) || (!words.trim() && !Object.values(picks).some((p) => p.length)) ? undefined : { text, picks, texts });
+  };
   const [composing, setComposing] = useState(false);
   const compose = (on: boolean) => {
     if (!canEdit()) return;
@@ -500,6 +527,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
+    if (r.ok) unsentAnswers.set(c, id, undefined);
     if (!current()) return;
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else if (r.unconfirmed && !ask?.waitFor) {
@@ -525,18 +553,21 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     const next = { ...prev, [q.id]: selected };
     latest.current.picks = next;
     setPicks(next);
+    keep();
     clearError();
   };
   const writeText = (value: string) => {
     if (!canEdit()) return;
     latest.current.text = value.slice(0, ANSWER_TEXT_MAX);
     setText(latest.current.text);
+    keep();
     clearError();
   };
   const writePart = (id: string, value: string) => {
     if (!canEdit()) return;
     latest.current.texts = { ...latest.current.texts, [id]: value };
     setTexts(latest.current.texts);
+    keep();
     clearError();
   };
   const unanswered = (picked: Picks, written: Texts) =>
@@ -564,7 +595,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>

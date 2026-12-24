@@ -117,7 +117,7 @@ impl DataProtection {
             match mini_seal::keyring::plan_creation(&*self.os) {
                 CreationPlan::UseOsKeystore => match self.create(None) {
                     Ok(u) => Phase::Unlocked { u, by: SlotKind::Os },
-                    Err(_) => Phase::NeedsSetup { why: "the keychain refused".into() },
+                    Err(_) => Phase::NeedsSetup { why: format!("the {} refused", mini_seal::error::STORE) },
                 },
                 CreationPlan::NeedPassphrase(why) => match passphrase_file().and_then(|p| self.create(Some(&p)).ok()) {
                     Some(u) => Phase::Unlocked { u, by: SlotKind::Passphrase },

@@ -88,7 +88,10 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
     const next = nearestIndex(b, ((clientX - r.left) / r.width) * w, n);
     if (next !== hover) setHover(next);
   };
-  const clearHover = () => { if (hover !== null) setHover(null); };
+  // The sample the arrow keys last stopped at, in words. Set by a key only: the drawing moves on with every new sample,
+  // and a value that changed with it would be read out every two seconds.
+  const [stop, setStop] = useState<{ pct: number; text: string } | null>(null);
+  const clearHover = () => { if (hover !== null) setHover(null); if (stop) setStop(null); };
   const key = (e: KeyboardEvent) => {
     if (n === 0) return;
     const cur = hover ?? n - 1;
@@ -99,6 +102,9 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
     else if (e.key === "End" || e.key === "Escape") next = null;
     if (next !== undefined) {
       if (next !== hover) setHover(next);
+      const i = next;
+      setStop(i === null ? null : { pct: n > 1 ? Math.round((i / (n - 1)) * 100) : 100,
+        text: `${clock(times[i] ?? 0)}. ${series.map((s) => { const v = s.values[i]; return `${s.name} ${v === null || v === undefined ? "not measured" : format(v)}`; }).join(", ")}` });
       e.preventDefault();
     }
   };
@@ -114,7 +120,9 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
 
   return (
     <div class="lc" ref={wrap} onPointerEnter={cacheRect} onPointerLeave={() => { rectRef.current = null; clearHover(); }}>
-      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="img" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
+      {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the arrows, Home and End step through the samples, so it is a slider, not a still image. */}
+      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={stop?.pct ?? 100} aria-valuetext={stop?.text ?? "Latest sample"}
         onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={clearHover}>
         {grid.map((g, i) => (
           <g key={i}>
@@ -135,7 +143,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
         {showTip && <line class="cross" x1={tipX} x2={tipX} y1={b.top} y2={b.top + innerH(b)} />}
       </svg>
       {showTip && at !== null && (
-        <div class="tip" role="status" style={{ left: `${Math.min(Math.max(tipX, 90), w - 90)}px` }}>
+        <div class="tip" aria-hidden="true" style={{ left: `${Math.min(Math.max(tipX, 90), w - 90)}px` }}>
           <div class="tip-t">{clock(times[at]!)} · {ago(times[at]!, x1)}</div>
           {series.map((s) => (
             <div class="tip-r" key={s.id}>
@@ -154,7 +162,8 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
 export function Legend({ series, format }: { series: Series[]; format: (v: number) => string }) {
   if (series.length < 2) return null;
   return (
-    <ul class="legend" aria-label="Series">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
+    <ul class="legend" role="list" aria-label="Series">
       {series.map((s) => (
         <li key={s.id}><Key slot={s.slot} /><span>{s.name}</span><b class="num">{format(s.current)}</b></li>
       ))}

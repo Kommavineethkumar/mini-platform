@@ -16,6 +16,7 @@ mod auxiliary;
 pub use auxiliary::MenubarAsk;
 mod browser;
 mod inspector;
+mod live_card;
 mod overlays;
 mod pages;
 mod shell;
@@ -85,6 +86,9 @@ pub enum NativeNote {
     /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
     /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
     PageShell { window: String, script: String },
+    /// A Browser page made before the person last moved a run key has loaded another document, whose script starts with the keys
+    /// the page was made with: tell it the ones they have now.
+    PageKeysStale { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -273,6 +277,8 @@ struct Child {
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
+    /// The event the page's own script listens for to learn which run keys the person moved (Browser pages of theirs only).
+    keys_event: Option<String>,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
     /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.
@@ -697,12 +703,18 @@ pub const MENUBAR_WINDOW: &str = "menubar";
 /// The notch island window (macOS, `island.notch`).
 pub const ISLAND_WINDOW: &str = "island";
 
+/// The live card's own window (Labs, `labs.sitecards`): one part of a web page, above other windows, wherever the person puts it.
+pub const LIVE_CARD_WINDOW: &str = "livecard";
+
 /// How an auxiliary window is dressed.
 #[derive(Debug, Clone, Copy)]
 enum AuxStyle {
     /// The palette and the menu bar window: a floating glass panel with this corner radius that takes the keyboard without activating
     /// Mini (macOS; elsewhere a plain floating window).
     QuickEntry(f64),
+    /// A live card: the page fills the window and draws its rounded corners; above other windows, on every Space, and it takes the
+    /// keyboard only from a press in it.
+    LiveCard(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
@@ -747,9 +759,10 @@ impl AuxIdle {
 
 /// Whether a palette or menu bar popover is let go now: never while shown, nor if it was never hidden on a platform
 /// that releases (`idle` unset); otherwise once hidden for [`AUX_KEEP_HIDDEN`], or at once when memory is tight
-/// (`pressure` Warning or worse).
-fn aux_release_due(shown: bool, idle: AuxIdle, now: Instant, pressure: PressureLevel) -> bool {
-    !shown && idle.deadline().is_some() && (pressure >= PressureLevel::Warning || idle.due(now))
+/// (`pressure` Warning or worse). One with something in it that exists nowhere else (`holds`) goes only when memory is critical.
+fn aux_release_due(shown: bool, idle: AuxIdle, holds: bool, now: Instant, pressure: PressureLevel) -> bool {
+    let due = if holds { pressure >= PressureLevel::Critical } else { pressure >= PressureLevel::Warning || idle.due(now) };
+    !shown && idle.deadline().is_some() && due
 }
 
 struct AuxWin {
@@ -760,6 +773,8 @@ struct AuxWin {
     shown: bool,
     /// Palette and menu bar popover only: when this hidden window is let go.
     idle: AuxIdle,
+    /// Its page says a picture or copied text waits in it, unsent.
+    holds: bool,
     /// The window takes the keyboard without activating Mini (the quick-entry palette on macOS).
     non_activating: bool,
 }
@@ -776,10 +791,15 @@ pub struct Native {
     /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
     menubar_h: f64,
     menubar_state: auxiliary::Menubar,
+    /// Whether that window unfolds from its icon (lab `labs.unfold`).
+    unfold: crate::unfold_dock::Pref,
     /// A picture of the screen is being taken for the popover: one at a time, and its page (the words in the box) is kept meanwhile.
     picturing: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
+    /// The live card's own window (`livecard`): exists only while it is on screen.
+    live_card: Option<AuxWin>,
+    live_card_state: live_card::Place,
     /// `island.notch` as the host last reported it.
     island_on: bool,
     /// The island shows its expanded card (the pointer is over it).
@@ -868,6 +888,8 @@ pub struct Native {
     environments: Environments,
     /// The main window's title on local.
     local_title: String,
+    /// What the main window shows now, as its shell last said (Linux: the first half of its title).
+    main_page: String,
     effects: crate::platform::WindowEffects,
 }
 
@@ -913,12 +935,23 @@ struct ShellSpec {
 /// The platform as the shell names it (`window.__MINI__.platform`).
 const PLATFORM: &str = Os::current().id();
 
+/// The main window's native title: what is open in it, then the window's own name.
+fn main_window_title(page: &str, name: &str) -> String {
+    if page.is_empty() || page == name { name.to_string() } else { format!("{page} - {name}") }
+}
+
+/// Whether the window is in full screen. On Linux the window manager's word counts, not the last request: it can end full
+/// screen by itself.
+fn is_full_screen(window: &Window) -> bool {
+    if cfg!(target_os = "linux") { Current::full_screen(window) } else { window.fullscreen().is_some() }
+}
+
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
     // In full screen the frame from before it stays, and so does whether that frame was maximized.
-    let full = window.fullscreen().is_some() || Current::full_screen(window);
+    let full = is_full_screen(window) || Current::full_screen(window);
     if full {
         return WindowState { fullscreen: true, ..last };
     }
@@ -926,8 +959,13 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
         return WindowState { maximized, fullscreen: false, ..last };
     }
     let sf = window.scale_factor();
-    let size = window.inner_size().to_logical::<f64>(sf);
-    let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
+    let size = Current::content_size(window);
+    let pos = if Current::places_windows() {
+        window.outer_position().ok().map(|p| p.to_logical::<f64>(sf))
+    } else {
+        // Wayland names no place (it reads 0, 0): keep the one a start under X11 left.
+        last.x.zip(last.y).map(|(x, y)| LogicalPosition::new(x, y))
+    };
     WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
@@ -963,9 +1001,14 @@ pub fn downloads_dir() -> Option<PathBuf> {
     crate::win::downloads_dir()
 }
 
-/// `$HOME/Downloads`, created on demand.
+/// `$HOME/Downloads`, created on demand. Linux: the desktop's own folder (`xdg-user-dirs`), whatever its name is.
 #[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = mini_host::linux_desktop::downloads_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
@@ -1084,10 +1127,13 @@ impl Native {
             menubar: None,
             menubar_h: MENUBAR_H,
             menubar_state: auxiliary::Menubar::default(),
+            unfold: crate::unfold_dock::Pref::load(profile),
             picturing: false,
             island: None,
             island_on: false,
             island_expanded: false,
+            live_card: None,
+            live_card_state: live_card::Place::default(),
             desktop_services,
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
@@ -1142,6 +1188,7 @@ impl Native {
             bridges,
             environments,
             local_title,
+            main_page: String::new(),
             effects,
         })
     }
@@ -1275,7 +1322,7 @@ impl Native {
     pub fn restore_main_size(&self) {
         let w = &self.windows[MAIN_WINDOW];
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() {
+        if window.is_maximized() || is_full_screen(window) {
             return;
         }
         let monitors = monitors_of(window);
@@ -1317,14 +1364,14 @@ impl Native {
     pub fn stage(&mut self, id: &str, op: StageOp) {
         let Some(w) = self.windows.get_mut(id) else { return };
         let window = &w.window;
-        if window.fullscreen().is_some() {
+        if is_full_screen(window) {
             return;
         }
         if window.is_maximized() {
             window.set_maximized(false);
         }
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
         let full_min = w.full_min();
         let width = match op {
@@ -1337,9 +1384,9 @@ impl Native {
                 strip_width(width, full_min.0)
             }
             StageOp::Full => {
-                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
-                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
-                width
+                // The full stage's minimum comes back only once the window is wide again (below). GTK grows a narrower window
+                // to a new minimum by itself, and that size arrived after the one asked for: the window came back 960 wide.
+                full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2))
             }
         };
         if (width - size.width).abs() >= 0.5 {
@@ -1349,6 +1396,9 @@ impl Native {
                 window.set_outer_position(LogicalPosition::new(p.x, p.y));
             }
         }
+        if matches!(op, StageOp::Full) {
+            window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
+        }
         tracing::debug!(window = %id, ?op, width, "stage resize");
     }
 
@@ -1357,12 +1407,12 @@ impl Native {
     pub fn grow(&mut self, id: &str, edge: GrowEdge, by: f64) {
         let Some(w) = self.windows.get(id) else { return };
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() || window.is_minimized() || w.full_width.is_some() {
+        if window.is_maximized() || is_full_screen(window) || window.is_minimized() || w.full_width.is_some() {
             return;
         }
         let GrowEdge::Right = edge;
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let Some(pos) = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)) else { return };
         let width = grown_width(pos.x, size.width, by, monitor_of(window));
         if width - size.width >= 0.5 {
@@ -1395,7 +1445,7 @@ impl Native {
     pub fn window_rects(&self) -> Vec<(String, magnet::Rect)> {
         self.windows
             .iter()
-            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && w.window.fullscreen().is_none())
+            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && !is_full_screen(&w.window))
             .filter_map(|(id, w)| {
                 let sf = w.window.scale_factor();
                 let pos = w.window.outer_position().ok()?.to_logical::<f64>(sf);
@@ -1511,6 +1561,7 @@ impl Native {
         // shell's slim bar; on Windows and Linux the native one.
         wb = crate::titlebar::TitleBar::current().apply(wb);
         let window = Rc::new(self.effects.build_pop(wb, target).map_err(|e| format!("Mini could not open a new window: {e}"))?);
+        Current::dress(&window);
 
         let id = format!("win_{}", self.next_window);
         self.next_window += 1;
@@ -1626,13 +1677,27 @@ impl Native {
         Some(closed)
     }
 
-    /// A pop-out's native title follows its view's title.
-    pub fn set_pop_title(&mut self, id: &str, title: &str) {
+    /// A pop-out's native title follows its view's title. On Linux the main window's does too ("Notes - Mini"): the title
+    /// bar, the taskbar and the window switcher there show nothing else. (macOS hides it, Windows draws no title bar.)
+    pub fn set_window_title(&mut self, id: &str, title: &str) {
+        if id == MAIN_WINDOW {
+            if Os::current().is_linux() {
+                self.main_page = title.trim().to_string();
+                self.show_main_title();
+            }
+            return;
+        }
         if let Some(WinCtx { window, kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) {
             if !title.trim().is_empty() && p.title != title {
                 p.title = title.to_string();
                 Current::set_pop_title(window, title);
             }
+        }
+    }
+
+    fn show_main_title(&self) {
+        if let Some(w) = self.win(MAIN_WINDOW) {
+            w.window.set_title(&main_window_title(&self.main_page, &w.binding.main_title(&self.local_title)));
         }
     }
 
@@ -1720,7 +1785,7 @@ impl Native {
             .iter()
             .map(|(id, w)| {
                 let sf = w.window.scale_factor();
-                let size = w.window.inner_size().to_logical::<f64>(sf);
+                let size = Current::content_size(&w.window);
                 let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
                 let pages = self.children.values().filter(|c| &c.window == id).count();
                 let (kind, app, view, title, runtime, views) = match &w.kind {
@@ -2127,6 +2192,8 @@ impl Native {
         window_chrome(window, &main, pop);
         set_view_devtools(&main, self.developer_mode);
         if !pop {
+            // What the old shell showed is gone; the new one says what it shows.
+            self.main_page.clear();
             window.set_title(&binding.main_title(&self.local_title));
         }
         let Some(w) = self.windows.get_mut(win) else { return };
@@ -2198,7 +2265,7 @@ impl Native {
             return None;
         }
         let w = self.windows.get_mut(&win_id)?;
-        if w.window.fullscreen().is_some() {
+        if is_full_screen(&w.window) {
             return None;
         }
         if w.window.is_maximized() {
@@ -2208,7 +2275,7 @@ impl Native {
         let full_min = w.full_min();
         w.window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         let sf = w.window.scale_factor();
-        let size = w.window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(&w.window);
         let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
         let cx = pos.x + size.width / 2.0;
         let cy = pos.y + size.height / 2.0;
@@ -2275,6 +2342,9 @@ impl Native {
         if let Some(i) = &self.island {
             i.window.set_visible(false);
         }
+        if let Some(c) = &self.live_card {
+            c.window.set_visible(false);
+        }
     }
 
     pub fn shutdown(&mut self) {
@@ -2291,6 +2361,7 @@ impl Native {
             self.by_tao.remove(&i.window.id());
             i.window.set_visible(false);
         }
+        self.close_live_card();
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);
@@ -2760,7 +2831,7 @@ mod tests {
         assert_eq!(native.matches(concat!("ground: ", "self.ground,")).count(), 2, "the pop-out and the environment rebuild");
         // The shell's Ground message reaches the live web view and is kept for those later shells.
         let app = include_str!("app.rs");
-        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {").expect("the Ground arm")..];
+        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground(ground)) => {").expect("the Ground arm")..];
         assert!(arm[..arm.find("ShellIpc::Window(WindowOp::Backdrop").expect("the next arm")].contains("native.set_ground(&win, ground)"));
         let appearance = include_str!("native/appearance.rs");
         assert!(appearance.contains("self.ground = Some(ground);") && appearance.contains(".set_background_color((r, g, b, 255))"));
@@ -2780,10 +2851,10 @@ mod tests {
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
         // Released the moment it is hidden: 0 ms of the 60 s grace kept.
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Warning));
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Critical));
         // Never hidden (or not on a platform that releases): nothing to let go, whatever the pressure.
-        assert!(!aux_release_due(false, AuxIdle::default(), t0, PressureLevel::Critical));
+        assert!(!aux_release_due(false, AuxIdle::default(), false, t0, PressureLevel::Critical));
     }
 
     #[test]
@@ -2791,9 +2862,9 @@ mod tests {
         let t0 = Instant::now();
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
-        assert!(!aux_release_due(false, idle, t0, PressureLevel::Normal));
-        assert!(!aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
-        assert!(aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
+        assert!(aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
     }
 
     #[test]
@@ -2808,12 +2879,24 @@ mod tests {
         // Its deadline is the hide itself, so the loop's `next_deadline() <= now` check ticks and lets it go: 0 ms, not 60 s.
         assert_eq!(idle.deadline(), Some(t1));
         assert!(idle.due(t1));
-        assert!(aux_release_due(false, idle, t1, level));
+        assert!(aux_release_due(false, idle, false, t1, level));
         // Back at Normal, a hide keeps the full grace period again.
         idle.shown();
         idle.hidden(t1, PressureLevel::Normal);
         assert_eq!(idle.deadline(), Some(t1 + AUX_KEEP_HIDDEN));
-        assert!(!aux_release_due(false, idle, t1, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t1, PressureLevel::Normal));
+    }
+
+    #[test]
+    fn a_popover_with_something_unsent_in_it_is_let_go_only_when_memory_is_critical() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        let hours = t0 + Duration::from_secs(4 * 3600);
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Normal), "a picture waits as long as the words do");
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, true, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, hours, PressureLevel::Normal), "sent, removed or locked away: as any other");
     }
 
     #[test]
@@ -2823,10 +2906,10 @@ mod tests {
         // Even with a stale deadline left over, a shown window stays, at any pressure and any time.
         idle.hidden(t0, PressureLevel::Normal);
         for level in [PressureLevel::Normal, PressureLevel::Warning, PressureLevel::Critical] {
-            assert!(!aux_release_due(true, idle, t0 + Duration::from_secs(3600), level));
+            assert!(!aux_release_due(true, idle, false, t0 + Duration::from_secs(3600), level));
         }
         idle.shown();
-        assert!(!aux_release_due(true, idle, t0, PressureLevel::Critical));
+        assert!(!aux_release_due(true, idle, false, t0, PressureLevel::Critical));
     }
 
     #[test]
@@ -3242,4 +3325,12 @@ mod tests {
             assert!(!inspector_navigation_allowed(url, 43211), "{url}");
         }
     }
+}
+
+#[test]
+fn the_main_windows_title_says_what_is_open() {
+    assert_eq!(main_window_title("Notes", "Mini"), "Notes - Mini");
+    assert_eq!(main_window_title("", "Mini"), "Mini");
+    assert_eq!(main_window_title("Mini", "Mini"), "Mini", "never the name twice");
+    assert_eq!(main_window_title("Notes", "Studio: Mini"), "Notes - Studio: Mini");
 }

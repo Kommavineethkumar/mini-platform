@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, splitDetailRows, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting, decidedByText } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -69,7 +69,7 @@ describe("chain and titles", () => {
   });
   it("describes capability and connect requests", () => {
     expect(chain(req({ kind: "capability", capability: "host.fs", appId: "x.y" }), {}).pop()!.label).toBe("host.fs");
-    expect(chain(req({ kind: "agent_connect", actor: { kind: "external", agentId: "a", name: "Claude Code" } }), {}).map((n) => n.label)).toEqual(["You", "Claude Code", "Mini host"]);
+    expect(chain(req({ kind: "agent_connect", actor: { kind: "external", agentId: "a", name: "Claude Code" } }), {}).map((n) => n.label)).toEqual(["You", "Claude Code", "Mini"]);
   });
   it("titles rows by actor and task, ignoring raw run ids", () => {
     expect(rowTitle(req({ detail: { taskTitle: "Post the summary" } }), {})).toBe("Agent · Post the summary");
@@ -83,7 +83,31 @@ describe("chain and titles", () => {
   });
 });
 
+describe("words for the person", () => {
+  it("says an agent was connected and an install allowed, not \"once\"", () => {
+    expect(statusPill(req({ kind: "agent_connect", status: "allowed", decision: "allow_once" }))).toEqual({ kind: "ok", text: "Connected" });
+    expect(statusPill(req({ kind: "agent_connect", status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Not connected" });
+    expect(statusPill(req({ kind: "install", status: "allowed", decision: "allow_once" }))).toEqual({ kind: "ok", text: "Allowed" });
+    expect(statusPill(req({ status: "allowed", decision: "allow_once" })).text).toBe("Allowed once");
+  });
+  it("says who decided in words", () => {
+    expect(decidedByText({ decidedBy: "user", status: "allowed" })).toBe("You");
+    expect(decidedByText({ decidedBy: "org:acme", status: "denied" })).toBe("Your organisation's admins");
+    expect(decidedByText({ decidedBy: undefined, status: "expired" })).toBe("No one. It expired.");
+    expect(decidedByText({ decidedBy: "sara@acme.test", status: "allowed" })).toBe("sara@acme.test");
+  });
+});
+
 describe("detailView", () => {
+  it("shows the host's card as rows and keeps ids behind Technical details", () => {
+    const v = detailView({
+      agentId: "ag_01a2a5f2e0e976fc87b3225e5f7f8f47", kind: "claude-code", name: "Claude Code", tokenIssued: false,
+      card: { v: 1, kind: "connect", offers: [{ decision: "deny", id: "deny", label: "Don't connect" }], what: { source: "mini", text: "Connect Claude Code as a guest" }, where: { source: "mini", text: "Mini" }, cost: { source: "mini", text: "Free" }, undo: { source: "mini", state: "undoable", text: "Revoke any time" } },
+    });
+    expect(splitDetailRows(v.rows).plain).toEqual([["Where", "Mini"], ["Undo", "Revoke any time"], ["Cost", "Free"]]);
+    expect(splitDetailRows(v.rows).technical.map(([k]) => k)).toEqual(["Card"]);
+    expect(v.tech).toEqual([["Agent id", "ag_01a2a5f2e0e976fc87b3225e5f7f8f47"], ["Kind", "claude-code"]]);
+  });
   it("renders a sentence, rows and checks, and flattens nested input", () => {
     const v = detailView({
       explanation: "Mini fills the sign-in form.", item: { title: "github.com", username: "vinny" }, input: { text: "hi", count: 2 },
@@ -140,7 +164,7 @@ describe("the count beside the Requests heading", () => {
   });
   it("is what the page draws, with no zero padding of its own", () => {
     const page = readFileSync(new URL("../requests/index.tsx", import.meta.url), "utf8");
-    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}</Badge>");
+    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}<span");
     expect(page).not.toContain("padStart");
   });
 });
@@ -219,4 +243,12 @@ describe("answering from the Dashboard (NTF-05)", () => {
     expect(src).toMatch(/answerInPlace\(a\.id, msg\.view/);
     expect(src).toMatch(/if \(inPlace\) reviewRequestId\.value = inPlace;/);
   });
+});
+
+it("keeps Mini's own ids and its card behind Technical details, and drops nothing", () => {
+  const { rows } = detailView({ actionTitle: "Open a page", appName: "Browser", card: { v: 1 }, invocation: "inv_1", input: { url: "http://harbour.test/", runId: "run_1", kinFrom: "conv_1" } });
+  const { plain, technical } = splitDetailRows(rows);
+  expect(plain.map(([k]) => k)).toEqual(["Action", "App", "Input · Address"]);
+  expect(technical.map(([k]) => k)).toEqual(["Card", "Invocation", "Input · Run id", "Input · Kin from"]);
+  expect(plain.length + technical.length).toBe(rows.length);
 });

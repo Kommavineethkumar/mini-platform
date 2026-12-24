@@ -2,11 +2,12 @@
 // it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox, platformKind } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import { canContinue, keyKeeper, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import { ownerCheckName } from "../settings/privacyModel";
 import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
@@ -66,8 +67,8 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
     if (st) onDone(st);
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+    <div data-own-reveal="" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use ${keyKeeper().a} on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
@@ -123,8 +124,8 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
         {mode === "pass" && st.canUsePassphrase
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking…" : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking…" : "Unlock with recovery key"}</Button>}
-        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
-        {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
+        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with {ownerCheckName(st)}</Button>}
+        {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>{platformKind() === "windows" ? "Try Windows again" : "Try the keychain again"}</Button>}
         {allowErase && <Button kind="ghost" expanded={erase} onClick={() => setErase(!erase)}>Erase sealed data…</Button>}
       </div>
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}
@@ -162,7 +163,7 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}
-      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If this computer's keychain ever stops working, this key is the way back in.</div>
+      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If {keyKeeper().here} ever stops working, this key is the way back in.</div>
       <Checkbox checked={confirmed} onChange={setConfirmed} label={<b>I saved my recovery key</b>} />
       <ErrorNote error={act.error} />
       {st?.protection && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protection on this computer: {st.protection}.</div>}

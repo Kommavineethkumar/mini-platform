@@ -12,6 +12,7 @@ vi.mock("../../api/client", async (original) => {
   return { ...m, api: {
     ...m.api,
     rules: vi.fn(async () => []),
+    portal: vi.fn(async () => ({})), // "Members share their own apps" asks each account's Portal; this one does not have it
     requests: vi.fn(async () => []),
     sessions: vi.fn(async () => []),
     shellApps: vi.fn(),

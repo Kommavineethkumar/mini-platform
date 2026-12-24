@@ -14,7 +14,7 @@
 .pt-box { outline: 1.5px solid color-mix(in srgb, var(--guide) 70%, transparent); outline-offset: -.75px; border-radius: var(--r-2xs);
   background: color-mix(in srgb, var(--guide) 6%, transparent); transition: left var(--dur-fast) var(--ease), top var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
 .pt-box.sel { outline-color: var(--guide); background: color-mix(in srgb, var(--guide) 9%, transparent); }
-.pt-tag { display: flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--raised); color: var(--guide);
+.pt-tag { display: flex; align-items: center; gap: var(--sp-1); min-height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--raised); color: var(--guide);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--guide) 45%, transparent), 0 1px 3px rgba(0,0,0,.14); /* style-ok: the layout editor's .ed-tag ring and lift, copied so the two read the same */
   font: 600 calc(11px * var(--text-scale, 1))/calc(20px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
 .pt-n { font-weight: var(--fw-regular, 400); color: var(--muted); }

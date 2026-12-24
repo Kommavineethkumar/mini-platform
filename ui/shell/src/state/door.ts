@@ -189,7 +189,7 @@ export function doorModel(input: { portalUrl: string; preview?: InvitePreview; p
   ];
 
   const never: DoorItem[] = [
-    { id: "personal", title: "Your Personal workspace and others on this Mac", detail: `They are not part of ${orgName}: only events in its own workspaces go to its audit log, and leaving keeps them.`, source: "mini" },
+    { id: "personal", title: "Your Personal workspace and others on this computer", detail: `They are not part of ${orgName}: only events in its own workspaces go to its audit log, and leaving keeps them.`, source: "mini" },
   ];
   // Guests cannot submit shared compute jobs, so the promise about them does not apply.
   if (!guest) never.push({ id: "compute", title: "Your team's shared compute inputs and results", detail: "Nobody sees another team's inputs or results.", source: "roles" });

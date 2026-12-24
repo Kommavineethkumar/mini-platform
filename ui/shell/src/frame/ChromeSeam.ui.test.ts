@@ -325,8 +325,8 @@ describe("Chrome on demand: by itself", () => {
     };
     try {
       const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "chromeOnDemand.css"), "utf8");
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband > :not(.win-caption) { opacity: 0;');
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband :not(.win-caption, .win-caption *) { pointer-events: none;');
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband > * { opacity: 0;');
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband * { pointer-events: none;');
       draw(h(RecordingShell, {}));
       act(() => { expect(startRecording()).toBe(true); });
       expect(pill()?.textContent).toContain("Recording a recipe · nothing yet");
@@ -443,9 +443,9 @@ describe("Chrome on demand: the paint (chromeOnDemand.css)", () => {
     for (const r of seamRules) expect(r).not.toMatch(/display:\s*none|visibility:\s*hidden|content-visibility/);
   });
   it("keeps the window's caption buttons painted and pressable, at full size, in the corner tab", () => {
-    expect(css).toMatch(/> \.topband > :not\(\.win-caption\) \{ opacity: 0;/);
-    expect(css).toMatch(/> \.topband :not\(\.win-caption, \.win-caption \*\) \{ pointer-events: none; \}/);
-    expect(css).toMatch(/\.win-caption \.win-cap \{ min-height: var\(--cod-tab-h\)/);
+    // They are drawn outside the band (WindowCaption.tsx), so what the seam hides never reaches them.
+    const win = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "windowCaption.css"), "utf8");
+    expect(win).toMatch(/:root:has\(\.shell\[data-chrome="seam"\]\) \.win-caption \{ height: 32px; background: var\(--side\);/);
   });
   it("does not slide or fade with reduced motion", () => {
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.cod-grip \{ animation: none; \}/);

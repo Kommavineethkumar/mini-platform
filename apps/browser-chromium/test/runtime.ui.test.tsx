@@ -265,7 +265,9 @@ it("shows only what applies in each state, with one primary button at most", asy
   expect(buttonStarting("Download Chromium")).toBeUndefined();
   expect(root.querySelector(".runtime-status")?.textContent).toBe("No build for this computer.");
   expect(root.querySelector('[role="alert"]')).toBeNull();
-  expect(primaries()).toBe(0);
+  expect(primaries()).toBe(1);
+  // A computer that cannot run it still gets a way on.
+  expect(buttons().some((b) => ["Open browser", "Use Built-in"].includes(b.textContent?.trim() ?? ""))).toBe(true);
   act(() => render(null, root));
   engine = { ...engine, available: true, downloaded: true };
   await mount();

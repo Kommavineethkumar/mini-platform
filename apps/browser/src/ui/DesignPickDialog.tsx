@@ -2,7 +2,7 @@
 // sees exactly what the Agent will be handed, and sends it as a draft.
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, TextArea } from "@mini/kit";
+import { Button, Dialog, IconButton, TextArea, useListMotion } from "@mini/kit";
 import { DESIGN_LIMITS, designAsk, type DesignPart } from "../core/designPick";
 import { designDraft, designPicking, discardDesignDraft, noteDesignPart, pointOutElement, removeDesignPart, sendDesignDraft, startDesignPick, type PointOutcome } from "../designPick";
 import { quietToast } from "../live";
@@ -25,7 +25,7 @@ function PartRow(props: { part: DesignPart; busy: boolean; dropped: boolean; onN
   const { part } = props;
   const picture = part.picture;
   return (
-    <li class="dp-part" data-part={part.n} onCompositionStart={() => props.onComposition(true)} onCompositionEnd={() => props.onComposition(false)} style={{ listStyle: "none", display: "grid", gap: "var(--sp-2)" }}>
+    <li class="dp-part" data-flip-key={part.id} data-part={part.n} onCompositionStart={() => props.onComposition(true)} onCompositionEnd={() => props.onComposition(false)} style={{ listStyle: "none", display: "grid", gap: "var(--sp-2)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{part.n}. {part.context.label}</strong>
         <IconButton icon="x" label={`Remove part ${part.n}`} onClick={props.onRemove} disabled={props.busy} />
@@ -65,6 +65,8 @@ function DraftDialog(props: { tabId: string }) {
   const composing = parts.some((p) => p.id === composingPart.value);
   const composingNow = () => parts.some((p) => p.id === composingPart.peek());
 
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, parts.map((p) => p.id));
   const previousCount = useRef(count);
   // Open on the newest part, but only fall back to it after removal if focus was lost.
   useEffect(() => {
@@ -135,14 +137,14 @@ function DraftDialog(props: { tabId: string }) {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: catches ⌘/Ctrl+Enter from the notes inside; the Open Agent draft button does the same */}
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <DesignPickSummary count={count} noted={parts.filter((p) => p.note.trim() !== "").length} limit={DESIGN_LIMITS.parts} />
-        <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
+        <ul ref={list} style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
             <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { discardReviewed.value = null; noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)}
               onComposition={(active) => { if (active || composingPart.peek() === p.id) composingPart.value = active ? p.id : null; }} />
           ))}
         </ul>
         {confirming && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep editing.</p>}
-        <details>
+        <details class="dp-more">
           <summary>What the Agent will get</summary>
           <section aria-label="Draft message" style={{ marginTop: "var(--sp-2)" }}>
             <strong>Draft message</strong>

@@ -2,7 +2,7 @@
 // that are not open have published: tabs (folders, lineage, "Earlier today"), Tasks, Sessions, Chats and runs and each app's
 // items. Sections show only when they have entries.
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, useBump } from "@mini/kit";
+import { Icon, useBump, useHoverCard } from "@mini/kit";
 import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
@@ -12,11 +12,15 @@ import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
 import { openRows } from "../../state/openApps";
 import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
-import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDragAll, sbDrop, startDrag } from "./dnd";
+import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDrag, sbDragAll, sbDrop, startDrag } from "./dnd";
 import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
+import { glanceAudience } from "../../state/glanceSafeStore";
+import { SiteCardBody, hasLiveCard } from "./siteCard";
+import { tabCardOf } from "./tabCard";
 import { askingOf } from "../../state/askPulse";
+import { engineLine } from "../../state/rowFacts";
 import { pinAccent } from "../../state/pinAccent";
 import { openPlace, PlacesSection } from "./Places";
 import { TilePage, tileSpotOf } from "./PinSpot";
@@ -190,13 +194,17 @@ export function PinButton({ e, tab, onMenu }: { e: ReturnType<typeof usePins>[nu
   // of the row's state as the row would say it.
   const meta = [away ? `away from ${away.place}` : "", spot ? spot.said : ""].filter(Boolean).join(", ");
   const name = tileLabel(e, { ...rowShow.value, badge: true, agent: true }, { asking: ask, meta: meta || undefined });
-  const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
+  const tip = [e.title, away ? `Away from ${away.place}` : "", engineLine(e)].filter(Boolean).join("\n");
   const wrapped = !!(away || spot);
+  // Live cards for websites (siteCard.tsx): the tile opens a card with what its page says, and the card stands in for the tooltip.
+  const card = hasLiveCard(e) ? tabCardOf(e, { audience: glanceAudience.value, dragging: sbDrag.value !== null, picking: false }) : null;
+  const hc = useHoverCard({ id: `pin:${key}`, disabled: !card });
+  const said = spot ? `${tip}\n${spot.line}` : tip;
   // The site's colour on the tile you are on: a soft tint and a thin ring, only while it is selected and only when the site has one.
   const acc = e.selected && !e.private && !e.redacted ? pinAccent(e.accent) : null;
   const ringColours = acc ? { "--pin-a-l": acc.light, "--pin-a-d": acc.dark } : undefined; // style-ok: two measured colours from state/pinAccent.ts, not literals
   const tile = (
-    <button ref={btn} type="button" class={`sb-pin${e.selected ? " sel" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}`} data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
+    <button ref={btn} type="button" class={`sb-pin${e.selected ? " sel" : ""}${sbDragAll.value.some((x) => keyOf(x) === key) ? " lifting" : ""}`} data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} data-accent={acc ? "" : undefined} style={ringColours} aria-label={name} title={card ? undefined : said} aria-describedby={hc.describedBy} {...(card ? hc.props : {})} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
       tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}
       draggable={!e.redacted} onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
       onDragOver={(ev) => overPin(e, ev, ev.currentTarget)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnPin(e, ev, ev.currentTarget)}
@@ -211,6 +219,7 @@ export function PinButton({ e, tab, onMenu }: { e: ReturnType<typeof usePins>[nu
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num" aria-hidden="true">{badge}</span>}
       {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
+      {card && <SiteCardBody hc={hc} card={{ ...card, thumbnail: null }} e={e} more={said.split("\n").slice(1).filter((l) => l !== card.engine)} />}
     </button>
   );
   if (!wrapped) return tile;

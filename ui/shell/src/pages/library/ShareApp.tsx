@@ -1,0 +1,208 @@
+// Share an app a person made (docs/design/builder-share.md). One window, whatever the app's state: who gets it, what they get, and
+// what is shared now. The app and its records are different things, and the window says which one goes. Builder asks for it with the
+// package; the shell shows it, so an app cannot share itself: nothing leaves before the person's press here.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ContextsTree } from "@mini/types";
+import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select } from "@mini/kit";
+import { explain } from "../../api/client";
+import { tellBuilderSent } from "../../state/builderHook";
+import { appById, openView } from "../../state/store";
+import { Loading } from "../common/ui";
+import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
+import "./share.css";
+
+/** With more people than this, the list has a search. */
+const SEARCH_FROM = 8;
+
+type Shown = { kind: "form" } | { kind: "file" } | { kind: "stop" } | { kind: "done"; title: string; line: string };
+
+/** Gives the person the package as a file. */
+function save(name: string, base64: string) {
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: "application/octet-stream" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ShareApp(props: { pkg: SharedPackage; tree: ContextsTree | null | undefined; onClose: () => void; toast: (text: string) => void }) {
+  const { pkg, onClose } = props;
+  const places = useMemo(() => sharePlaces(props.tree), [props.tree]);
+  const [at, setAt] = useState("");
+  const place = places.find((p) => p.key === at) ?? places[0];
+  const [shown, setShown] = useState<Shown>({ kind: place ? "form" : "file" });
+  if (shown.kind === "done") {
+    return <Dialog title={shown.title} width={460} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}><p class="sha-line" role="status">{shown.line}</p></Dialog>;
+  }
+  if (shown.kind === "file" || !place) return <AsFile pkg={pkg} place={place} onBack={place ? () => setShown({ kind: "form" }) : undefined} onClose={onClose} />;
+  return <InPlace key={place.key} {...props} place={place} places={places} onPlace={setAt} stopping={shown.kind === "stop"} show={setShown} />;
+}
+
+function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, toast }: {
+  pkg: SharedPackage; tree: ContextsTree | null | undefined; place: SharePlace; places: SharePlace[]; onPlace: (key: string) => void;
+  stopping: boolean; show: (s: Shown) => void; onClose: () => void; toast: (text: string) => void;
+}) {
+  const [read, setRead] = useState<{ state: ShareState; people: Member[]; choose: boolean; alone: boolean } | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [some, setSome] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [records, setRecords] = useState(false);
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+
+  const load = async () => {
+    setError(undefined);
+    try {
+      const [state, { people, alone }, choose] = await Promise.all([readShare(pkg.appId, place), peopleIn(place), canChoosePeople(place)]);
+      if (!live.current) return;
+      setRead({ state, people, choose, alone });
+      if (state.live) tellBuilderSent(pkg.appId, state.live.version, "shared");
+      // The form starts from what is so now: the people it is shared with, or was last asked for.
+      const now = (state.waiting ?? state.live ?? state.sentBack)?.people;
+      if (now) { setSome(true); setPicked(new Set(now.map((p) => p.id))); }
+    } catch (e) { if (live.current) setError(explain(e)); }
+  };
+  useEffect(() => { void load(); }, []);
+
+  const run = async (act: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true); setError(undefined);
+    try { await act(); } catch (e) { if (live.current) setError(explain(e)); } finally { if (live.current) setBusy(false); }
+  };
+
+  // The person's own copy, where its records are. Only the workspace that is open can be asked to share them.
+  const own = appById.value.get(pkg.appId);
+  const canRecords = Boolean(own?.enabled) && keepsRecords(own?.manifest) && tree?.active?.workspace === place.workspace;
+  const title = `Share ${pkg.name}`;
+
+  if (!read) {
+    return (
+      <Dialog title={title} width={500} onClose={onClose} footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        {error && <Button kind="primary" onClick={() => void load()}>Try again</Button>}
+      </>}>
+        {error ? <ErrorNote error={error} /> : <Loading rows={3} />}
+      </Dialog>
+    );
+  }
+  const { state, people, choose, alone } = read;
+  const { live: out, waiting, sentBack } = state;
+  const chosen = people.filter((p) => picked.has(p.id));
+
+  if (stopping) {
+    return (
+      <Dialog title={`Stop sharing ${pkg.name}?`} width={460} onClose={onClose} footer={<>
+        <Button onClick={() => show({ kind: "form" })} disabled={busy}>Back</Button>
+        <Button kind="danger" disabled={busy} onClick={() => void run(async () => {
+          const others = await stopSharing(pkg.appId, place, state);
+          show({ kind: "done", title: "Sharing stopped", line: others.length ? `You no longer share ${pkg.name}. ${others.join(" and ")} still shares it in ${place.name}.` : `Nobody new can add ${pkg.name} in ${place.name}, and no new versions go out.` });
+        })}>{busy ? "Stopping…" : "Stop sharing"}</Button>
+      </>}>
+        <ul class="sha-list">
+          <li>Nobody new can add it, and new versions are not sent.</li>
+          <li>People who added it keep their copy, with their own records.</li>
+          {canRecords && <li>Records you share in the app stay shared until you stop that in the app itself.</li>}
+        </ul>
+        <ErrorNote error={error} />
+      </Dialog>
+    );
+  }
+
+  const same = out?.version === pkg.version;
+  const wanted = some ? chosen.map((p) => p.id).sort() : null;
+  const told = out?.people?.map((p) => p.id).sort() ?? null;
+  const audienceSame = Boolean(out) && JSON.stringify(wanted) === JSON.stringify(told);
+  // Nothing to press when the people and the version are what is out already.
+  const nothingNew = Boolean(out) && same && audienceSame;
+  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
+
+  const share = () => run(async () => {
+    const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
+    const came = await shareApp({ ...pkg, sha256 }, place, wanted, state);
+    if (came === "shared") tellBuilderSent(pkg.appId, pkg.version, "shared");
+    const who = wanted ? chosen : null;
+    const line = came === "asked"
+      ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
+      : out && audienceSame ? "People who added it are offered this version as an update."
+      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it with one press.`;
+    if (records && canRecords) {
+      toast(came === "asked" ? "Asked an admin" : `Shared with ${audience(who, place)}`);
+      onClose();
+      openView({ appId: pkg.appId, params: { shareRecords: Date.now() } });
+      return;
+    }
+    show({ kind: "done", title: came === "asked" ? "Waiting for an admin" : out && audienceSame ? "New version sent" : `Shared with ${audience(who, place)}`, line });
+  });
+
+  const q = query.trim().toLowerCase();
+  const listed = q ? people.filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(q)) : people;
+  const toggle = (id: string, on: boolean) => setPicked((all) => { const next = new Set(all); if (on) next.add(id); else next.delete(id); return next; });
+
+  return (
+    <Dialog title={title} width={500} onClose={onClose} footer={<>
+      <span class="sha-outside"><Button kind="ghost" onClick={() => show({ kind: "file" })} disabled={busy}>Someone outside?</Button></span>
+      {out ? <Button onClick={() => show({ kind: "stop" })} disabled={busy}>Stop sharing</Button> : <Button onClick={onClose} disabled={busy}>Cancel</Button>}
+      {people.length > 0 && (nothingNew && !records ? <Button kind="primary" onClick={onClose}>Done</Button>
+        : nothingNew ? <Button kind="primary" onClick={() => { onClose(); openView({ appId: pkg.appId, params: { shareRecords: Date.now() } }); }}>Share its records</Button>
+        : <Button kind="primary" onClick={() => void share()} disabled={busy || (some && !chosen.length)}>{primary}</Button>)}
+    </>}>
+      {out && <div class="sha-now" role="status">
+        <div><b>Shared with {audience(out.people, place)}</b><span class="muted">{same ? "They can get this version." : "They have an earlier version. This one is not sent yet."}</span></div>
+      </div>}
+      {waiting && <Banner tone="warn" icon="clock" role="status" title="Waiting for an admin"
+        action={<Button size="sm" disabled={busy} onClick={() => void run(async () => { await takeBack(place, waiting.id); await load(); })}>Take it back</Button>}>
+        You asked to share it with {audience(waiting.people, place)}.
+      </Banner>}
+      {sentBack && !waiting && <Banner tone="warn" role="status" title="An admin said no">{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
+      {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
+        options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
+      {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or give the app to someone as a file." /> : <>
+        <fieldset class="sha-part"><legend>Who gets it</legend>
+          <Radio name="sha-who" checked={!some} onChange={() => setSome(false)} label={`Everyone in ${place.name}`} sub={`${people.length} ${people.length === 1 ? "person" : "people"} besides you, and anyone who joins later.`} />
+          {(choose || some) && <Radio name="sha-who" checked={some} onChange={() => setSome(true)} label="Only people I choose" />}
+          {some && <div class="sha-people">
+            {people.length > SEARCH_FROM && <Field icon="search" value={query} onInput={setQuery} placeholder="Search people" ariaLabel="Search people" />}
+            {/* biome-ignore lint/a11y/useSemanticElements: the fieldset around it is the question; this names the list inside it */}
+            <div class="sha-rows" role="group" aria-label="People">
+              {listed.map((p) => <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(on) => toggle(p.id, on)} label={<span class="sha-who"><Avatar name={p.name} size={16} />{p.name}</span>} />)}
+              {!listed.length && <span class="muted">Nobody here matches that.</span>}
+            </div>
+          </div>}
+        </fieldset>
+        <fieldset class="sha-part"><legend>What they get</legend>
+          {canRecords ? <>
+            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only" sub="This does not share your records. Everyone starts with their own." />
+            <Radio name="sha-what" checked={records} onChange={() => setRecords(true)} label="The app and its records"
+              sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
+          </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}
+        </fieldset>
+        {!alone && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
+      </>}
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}
+
+/** For someone who is not in any of the person's workspaces: the app as a file, and how they add it. */
+function AsFile({ pkg, place, onBack, onClose }: { pkg: SharedPackage; place?: SharePlace; onBack?: () => void; onClose: () => void }) {
+  const [saved, setSaved] = useState(false);
+  const name = fileName(pkg.name);
+  return (
+    <Dialog title={`Give ${pkg.name} to someone outside`} width={500} onClose={onClose} footer={<>
+      {onBack ? <Button onClick={onBack}>Back</Button> : <Button onClick={onClose}>{saved ? "Close" : "Cancel"}</Button>}
+      <Button kind={saved ? undefined : "primary"} icon="download" onClick={() => { save(name, pkg.base64); setSaved(true); tellBuilderSent(pkg.appId, pkg.version, "file"); }}>{saved ? "Save again" : "Save the file"}</Button>
+      {saved && onBack && <Button kind="primary" onClick={onClose}>Done</Button>}
+    </>}>
+      {!place && <p class="sha-line muted">You are not in a team workspace, so there is nobody here to share with yet. Anyone with Mini can add the app from a file.</p>}
+      <ol class="sha-list">
+        <li>Save <b>{name}</b> and send it to them any way you like.</li>
+        <li>In their Mini they open Library, then <b>More</b> and <b>Install from file</b>, and choose it.</li>
+      </ol>
+      <p class="sha-line">The file is the app only, never your records{place ? ` or anything else from ${place.workspaceName}` : ""}. It does hold any text written into the app itself, so look the app over first.</p>
+      <p class="sha-line muted">A newer version has to be sent again, and a file cannot be taken back.</p>
+      {saved && <p class="sha-line" role="status">Saved to your downloads.</p>}
+    </Dialog>
+  );
+}

@@ -26,7 +26,6 @@ describe("Reader chrome in and out of Mini's shell", () => {
   it("standalone keeps the Reader banner on the open screen", async () => {
     hostInShell(false);
     await mount();
-    expect(host.querySelector(".hero")).toBeTruthy();
     expect(host.querySelector("h1")?.textContent).toBe("Reader");
   });
 
@@ -58,10 +57,10 @@ describe("Reader chrome in and out of Mini's shell", () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("current.pdf");
   });
 
-  it("hosted drops the duplicate icon and name but keeps the open controls and a heading", async () => {
+  it("hosted drops the duplicate name but keeps the open controls and a heading", async () => {
     hostInShell(true);
     await mount();
-    expect(host.querySelector(".hero")).toBeNull();
+    expect(host.querySelectorAll("h1")).toHaveLength(1);
     const h1 = host.querySelector("h1")!;
     expect(h1.textContent).toBe("Open a PDF");
     expect(h1.classList.contains("sr")).toBe(true);
@@ -71,13 +70,13 @@ describe("Reader chrome in and out of Mini's shell", () => {
 
   it("starts calm: one sentence, one primary, and the path and shortcuts folded under More options", async () => {
     await act(async () => { render(<Empty recent={[]} notice="" onPick={vi.fn()} onOpen={vi.fn()} onShortcuts={vi.fn()} />, host); });
-    expect(host.querySelector(".lead")?.textContent).toBe("Read, search and cite your PDFs.");
+    expect(host.querySelector(".mini-empty .es")?.textContent).toBe("Read, search and cite your PDFs.");
     const fold = host.querySelector<HTMLDetailsElement>("details.more-opts");
     expect(fold?.open).toBe(false);
     expect(fold?.querySelector("summary")?.textContent).toBe("More options");
     expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("Workspace path, like notes/a.pdf");
     expect(fold?.querySelector(".shortcuts-open")).toBeTruthy();
-    expect(host.querySelector(".open-row")?.querySelectorAll("button, input")).toHaveLength(1);
+    expect(host.querySelector(".mini-empty .ea")?.querySelectorAll("button, input")).toHaveLength(1);
   });
 
   it("opens More options itself for a path or a notice", async () => {

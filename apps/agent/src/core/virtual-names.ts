@@ -32,7 +32,8 @@ export const REPORT_ISSUE = "report_issue";
 /** Labs (Live board): the run draws its thinking on a Canvas board and answers people's edits there (core/liveboard/). */
 export const BOARD_DRAW_TOOL = "board_draw";
 export const BOARD_RESPOND_TOOL = "board_respond";
-export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL]);
+export const BOARD_EXPLAIN_TOOL = "board_explain";
+export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
@@ -48,3 +49,27 @@ export const HANDOFF_TOOL = "handoff_to_bot";
 export const MAIL_SEND_TOOL = "mail_send";
 /** A lead bot hands part of its task to another of its owner's bots, as a subtask (core/work.ts). */
 export const TASK_ASSIGN_TOOL = "task_assign";
+
+/** What a person reads for one of the loop's own tools, wherever a step has only its name to go by. */
+const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
+  [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan",
+  [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
+  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
+  [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
+  [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
+  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [FINISH_QUIET_CHECK]: "Finish the check",
+  [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",
+  [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
+  [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",
+  bash_background: "Run a command in the background", task_output: "Read a background command", task_wait: "Wait for a background command", task_kill: "Stop a background command",
+  agent_status: "Check on a sub-agent", agent_cancel: "Stop a sub-agent", agent_send: "Message a sub-agent", agent_wait: "Wait for a sub-agent",
+};
+
+/** The words for a tool named `name`: its own title when it is one of the loop's, else the name with its marks as spaces ("made_up_tool" reads "Made up tool"). */
+export function toolNameWords(name: string): string {
+  const own = Object.hasOwn(OWN_TOOL_TITLES, name) ? OWN_TOOL_TITLES[name] : undefined;
+  if (own) return own;
+  if (!/^[a-z0-9]+(?:[_.-]+[a-z0-9]+)+$/i.test(name)) return name;
+  const words = name.replace(/[_.-]+v\d+$/i, "").replace(/[_.-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}

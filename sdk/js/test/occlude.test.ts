@@ -114,3 +114,17 @@ describe("mini.ui.onLiveOverlays (the shell takes live overlays back)", () => {
     expect(seen).toEqual([false]);
   });
 });
+
+describe("mini.ui.keepClear", () => {
+  it("sends at most four usable boxes, and an empty list to let go", () => {
+    const posted: Record<string, unknown>[] = [];
+    const env: BridgeEnv = { parent: { postMessage: (m) => { posted.push(m as Record<string, unknown>); } }, isTop: false, listen: () => () => {} };
+    const ui = makeUi(new Bridge(env));
+    const box = { x: 1, y: 2, w: 30, h: 40 };
+    ui.keepClear([{ ...box, r: 8 } as typeof box, { ...box, w: 0 }]);
+    ui.keepClear([box, box, box, box, box]);
+    ui.keepClear(null);
+    expect(posted.map((m) => m.rects)).toEqual([[box], [box, box, box, box], []]);
+    expect(posted.every((m) => m.type === "keepClear")).toBe(true);
+  });
+});

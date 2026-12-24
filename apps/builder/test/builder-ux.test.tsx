@@ -88,23 +88,16 @@ describe("Start › Your apps", () => {
     expect(editedAgo(now - 30 * 3600_000, now)).toBe("Edited yesterday");
   });
 
-  it("renames from the row menu and deletes only after a confirm that names the app", async () => {
-    const onRenameApp = vi.fn();
+  it("opens Name and icon from the row menu and deletes only after a confirm that names the app", async () => {
+    const onNameApp = vi.fn();
     const onDeleteApp = vi.fn();
     await act(async () => {
-      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onRenameApp, onDeleteApp,
+      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onNameApp, onDeleteApp,
         apps: [{ id: "a", name: "Chores", blueprint: "focus", updatedAt: Date.now() }] }), root);
     });
     await press("More for Chores");
-    await press("Rename");
-    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    expect(document.activeElement).toBe(field);
-    await act(async () => {
-      if (!field) return;
-      field.value = "House jobs";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(onRenameApp).toHaveBeenCalledWith("a", "House jobs");
+    await press("Name and icon…");
+    expect(onNameApp).toHaveBeenCalledWith("a");
 
     await press("More for Chores");
     await press("Delete…");
@@ -150,13 +143,15 @@ describe("Start › Your apps", () => {
     await act(async () => { render(h(App, { initial: kept, host: host({ store, settings: () => ({ labsNoCode: true }) }) }), root); });
     await until(() => root.querySelector(".bd-app-now") !== null, "the open app's card");
     await press("More for Tally");
-    await press("Rename");
-    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    await press("Name and icon…");
+    await until(() => document.querySelector('[role="dialog"] input') !== null, "Name and icon");
     await act(async () => {
+      const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
       if (!field) return;
       field.value = "Head count";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await press("Save");
     await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the new name");
     await press("More for Head count");
     await press("Delete…");

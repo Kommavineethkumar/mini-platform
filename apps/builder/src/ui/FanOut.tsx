@@ -6,6 +6,7 @@
 // itself (core/fanOut.ts), without a model.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import { Icon } from "@mini/kit";
 import { MAX_LINES, fanOut, foldOf, keptDrafts, keptNote, linesOf, noteFor, textOf, tileOf, type Answer, type Line, type Source, type Tile } from "../core/fanOut";
 import type { Draft } from "../core/types";
@@ -132,6 +133,12 @@ export function FanOut({ draft, onApply, onKeep, onUsed, onClose, preview, start
     e.preventDefault();
     heads[(i + step + heads.length) % heads.length]?.focus();
   };
+
+  // A tile whose words were changed keeps the keyboard, and so does the note when it is tucked away or brought back.
+  useKeepFocus(root, ({ row, at }) => {
+    const tile = row ?? grid.current?.querySelectorAll<HTMLElement>(".fo-tile")[at];
+    return tile?.querySelector<HTMLElement>('[aria-label^="Change the words"]') ?? note.current?.querySelector<HTMLElement>('.fo-tab, [aria-label="Tuck the note away"]');
+  }, { rows: ".fo-tile", only: ".fo-edit, .fo-note" });
 
   // The note can be dragged by its title, and stays inside the Fan out area.
   const drag = (e: PointerEvent) => {

@@ -1,6 +1,7 @@
 // Pure logic of the Team board: types, ids, filters, ordering, due dates and the worker's views of a task.
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
 import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 
 export interface Column { id: string; name: string }
 
@@ -191,9 +192,9 @@ export function bare(id: string | undefined | null): string {
   return i >= 0 ? id.slice(i + 1) : id;
 }
 
-/** A board only exists in an organisation workspace: a portal account and a non-local workspace. */
+/** A shared board exists only in a team workspace. */
 export function inOrganisation(ctx: Ctx | undefined | null): boolean {
-  return !!ctx && !!ctx.account && !!ctx.workspace && !ctx.workspace.startsWith("local:");
+  return isTeamWorkspace(ctx);
 }
 
 /** Portal path of the board the context points at: the project's, else the workspace's. */
@@ -447,6 +448,10 @@ export interface SlimTask {
   comments: number;
   createdBy: string;
   updatedAt: number;
+  /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
+  blocked?: boolean;
+  /** The titles of the open tasks it waits for. Left out when none is known. */
+  blockedBy?: string[];
 }
 
 /** A task as the list action returns it: a person's name, a bot's address, `agent:<name>` for a free-text agent. */

@@ -61,6 +61,13 @@ export function useGridMode() {
     refuse: (path: string, reason: string) => setRefused((m) => (m.get(path) === reason ? m : new Map(m).set(path, reason))),
     /** The tab closed: the next time the file opens it starts as a table again. */
     forget: (path: string) => { link.looks.delete(path); unrefuse(path); setAsText((s) => { if (!s.has(path)) return s; const next = new Set(s); next.delete(path); return next; }); },
+    /** The file has another name: how it was shown goes with it. */
+    renamed: (from: string, to: string) => {
+      const look = link.looks.get(from);
+      if (look !== undefined) { link.looks.delete(from); link.looks.set(to, look); }
+      setAsText((s) => (s.has(from) ? new Set([...s].map((p) => (p === from ? to : p))) : s));
+      unrefuse(from);
+    },
     clear: () => { link.looks.clear(); setAsText(new Set()); setRefused(new Map()); },
   };
 }

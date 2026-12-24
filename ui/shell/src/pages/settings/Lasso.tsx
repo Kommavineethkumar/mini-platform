@@ -1,10 +1,11 @@
 // Lasso: turn it on, choose where answers show, and manage the shortcuts that appear on a selection. Saved through state/lasso.ts.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../../api/client";
-import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, Pill, Segmented, Select, TextArea, Toggle, type IconName } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, Pill, Segmented, Select, TextArea, Toggle, useRovingGrid, type IconName } from "@mini/kit";
 import { apps } from "../../state/store";
 import { lassoPrefs, saveLassoPrefs } from "../../state/lasso";
 import { BUILTIN_ACTIONS, LASSO_ICONS, moveAction, newAction, restoreBuiltins, validateAction, type LassoAction, type LassoPrefs, type LassoRun } from "../../state/lassoActions";
+import { useRowMotion } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { appName } from "../../state/sidebar";
 import type { PageProps } from "../common/shell";
@@ -17,6 +18,9 @@ export function LassoSettings(_props: PageProps) {
   const [del, setDel] = useState<LassoAction | undefined>();
   const save = (next: LassoPrefs) => void saveLassoPrefs(next);
   const put = (a: LassoAction) => save({ ...p, actions: p.actions.some((x) => x.id === a.id) ? p.actions.map((x) => (x.id === a.id ? a : x)) : [...p.actions, a] });
+  // A shortcut moved up or down travels past its neighbour; one added or removed makes or closes its room.
+  const list = useRef<HTMLDivElement>(null);
+  useRowMotion(list, [...p.actions.map((a) => a.id), "~add"]);
   const missing = BUILTIN_ACTIONS.some((b) => !p.actions.some((a) => a.id === b.id));
 
   return (
@@ -26,17 +30,17 @@ export function LassoSettings(_props: PageProps) {
         <Setting id="lasso-enabled" title="Show shortcuts when I select something" sub="A small bar of shortcuts next to what you select."
           control={<Toggle on={p.enabled} label="Show shortcuts when I select something" onChange={(v) => save({ ...p, enabled: v })} />} />
         <Setting id="lasso-answer" title="Answers appear" sub="Where a shortcut that asks the Agent shows its answer."
-          control={<Select ariaLabel="Answers appear" value={p.answer} width={210} onChange={(v) => save({ ...p, answer: v })}
+          control={<Select ariaLabel="Answers appear" value={p.answer} width={220} onChange={(v) => save({ ...p, answer: v })}
             options={[{ value: "panel", label: "Next to the selection" }, { value: "agent", label: "In the Agent" }]} />} />
       </SettingGroup>
 
-      <SettingGroup id="lasso-shortcuts" title="Shortcuts" sub="They show in this order. A built-in can be edited, switched off or removed.">
+      <SettingGroup boxRef={list} id="lasso-shortcuts" title="Shortcuts" sub="They show in this order. A built-in can be edited, switched off or removed.">
         {p.actions.length === 0 ? (
           <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="wand" title="No shortcuts" sub="Add one, or bring the built-in ones back." /></div>
         ) : p.actions.map((a, i) => {
           const scope = scopeSummary(a, appName);
           return (
-            <div class="set-row" data-setting={`lasso-${a.id}`} key={a.id}>
+            <div class="set-row set-glyph-row" data-setting={`lasso-${a.id}`} key={a.id} data-flip-key={a.id}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name={a.icon as IconName} size={16} /></span>
               <div class="tx">
                 <div class="ti">{a.label}{a.builtin && <Pill>Built-in</Pill>}</div>
@@ -53,7 +57,7 @@ export function LassoSettings(_props: PageProps) {
             </div>
           );
         })}
-        <div class="set-row" style={{ gap: "var(--sp-2)" }}>
+        <div class="set-row" data-flip-key="~add" style={{ gap: "var(--sp-2)" }}>
           <Button icon="plus" onClick={() => setEdit({ draft: newAction(p.actions), isNew: true })}>Add shortcut</Button>
           <Button disabled={!missing} onClick={() => save(restoreBuiltins(p))}>Restore built-in shortcuts</Button>
         </div>
@@ -72,6 +76,21 @@ export function LassoSettings(_props: PageProps) {
 
 const sub = { fontSize: "var(--fs-sm)", color: "var(--muted)" } as const;
 const block = { display: "flex", flexDirection: "column", gap: 6, margin: "14px 0 0" } as const;
+
+/** The icons are one Tab stop, the one in use until focus moves, and the arrows step over them as they are laid out. */
+function IconGrid({ icon, onPick }: { icon: string; onPick: (icon: IconName) => void }) {
+  const grid = useRovingGrid(LASSO_ICONS.length, { cell: "button", target: "button" });
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    const stop = entered.current ? grid.active : Math.max(0, LASSO_ICONS.indexOf(icon as IconName));
+    grid.props.ref.current?.querySelectorAll("button").forEach((b, i) => { b.tabIndex = i === stop ? 0 : -1; });
+  });
+  return (
+    <div {...grid.props} onFocusIn={(e) => { entered.current = true; grid.props.onFocusIn(e); }} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+      {LASSO_ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} pressed={icon === n} active={icon === n} onClick={() => onPick(n)} />)}
+    </div>
+  );
+}
 
 type ScopeMode = "all" | "apps" | "urls" | "both";
 const scopeMode = (a: LassoAction): ScopeMode => (a.scope?.apps?.length ? (a.scope.urls?.length ? "both" : "apps") : a.scope?.urls?.length ? "urls" : "all");
@@ -107,14 +126,12 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
 
       <fieldset style={{ ...block, border: 0, padding: 0, minWidth: 0 }}>
         <legend style={{ fontWeight: "var(--fw-medium)", padding: 0 }}>Icon</legend>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
-          {LASSO_ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} pressed={d.icon === n} active={d.icon === n} onClick={() => setD({ ...d, icon: n })} />)}
-        </div>
+        <IconGrid icon={d.icon} onPick={(icon) => setD({ ...d, icon })} />
       </fieldset>
 
       <div style={block}>
         <div style={{ fontWeight: "var(--fw-medium)" }}>Works on</div>
-        <Segmented label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
+        <Segmented kind="choice" label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
       </div>
 
       <div style={block}>

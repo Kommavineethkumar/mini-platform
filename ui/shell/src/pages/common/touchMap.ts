@@ -3,6 +3,8 @@
 import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
+import { mini } from "../../state/mini";
+import { CONSENT_ID } from "@mini/types/topbarActivities";
 
 // The tile table is shared with the Portal's listing review (sdk/types/touchAreas.ts), so both draw the same map.
 import { TOUCH_AREAS, type TouchTileDef } from "@mini/types/touchAreas";
@@ -56,8 +58,21 @@ export interface TouchTile extends TouchTileDef {
 
 export interface TouchArea { id: string; name: string; tiles: TouchTile[] }
 
+/**
+ * The catalogue's sentences say "this Mac" (fixed text, shared with the packager and the Portal). On a computer the shell knows
+ * is not a Mac, the map says "this computer" instead; with no platform known the text stays as it is.
+ */
+export function deviceWords(info: CapInfo, platform: string | undefined): CapInfo {
+  if (!platform || platform === "macos") return info;
+  const say = (s: string) => s.replace(/\b(this|your) Mac\b/g, "$1 computer");
+  return { ...info, sentence: say(info.sentence) };
+}
+
+/** The consent line of an app that shows top bar alerts is not in the catalogue, so its raw id was drawn as a name. */
+const named = (info: CapInfo): CapInfo => (info.id === CONSENT_ID ? { ...info, title: "Top bar alerts", sentence: "Show alerts in the top bar when something happens", sensitive: false } : info);
+
 const infoFor = (l: TouchLine | undefined, id: string): CapInfo =>
-  capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {});
+  deviceWords(named(capabilityInfo(id, l ? ({ ...((l.constraints as object) ?? {}), reason: l.reason } as Partial<CapabilityRequest>) : {})), mini()?.platform);
 
 /** Every fixed tile, each lit, off or dim for these lines; asked-for capabilities with no tile go under "Other". */
 export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {

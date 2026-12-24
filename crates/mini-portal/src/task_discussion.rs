@@ -81,7 +81,7 @@ pub fn react(
     )?;
     tx.discussion_meta(comment)
 }
-pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Value> {
+pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
@@ -134,6 +134,11 @@ pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Value> {
             }
             visible.push(item);
         }
+    }
+    if apps {
+        visible.extend(crate::service::app_sharing::notices(tx, user, &org.id)?);
+        visible.sort_by_key(|v| std::cmp::Reverse(v["createdAt"].as_i64().unwrap_or(0)));
+        visible.truncate(100);
     }
     Ok(json!({"notifications":visible}))
 }

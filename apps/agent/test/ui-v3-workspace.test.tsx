@@ -177,7 +177,7 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The sub-agent failed.");
     expect(kids[2]!.getAttribute("aria-label")).toBe("Sub-agent: Look up C");
     expect(kids[2]!.querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
-    await click(byLabel("Open trace of sub-agent k1", root));
+    await click(byLabel("See steps of sub-agent k1", root));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "sub1" } });
   });
 
@@ -655,7 +655,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await seed(c, chat(), [run("r1")]);
     await show(c);
     await act(() => { c.toggleInspector(true, "context"); });
-    expect(root.querySelector("aside.ag-inspector")!.textContent).toContain("No AGENTS.md or .mini/AGENT.md is loaded for this chat.");
+    expect(root.querySelector("aside.ag-inspector")!.textContent).toContain("This chat has no project instructions.");
   });
 });
 

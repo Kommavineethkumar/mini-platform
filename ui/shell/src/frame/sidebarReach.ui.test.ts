@@ -104,6 +104,18 @@ describe("the pinned row", () => {
   });
 });
 
+describe("the apps row of the other layouts", () => {
+  it("draws All apps as its icon alone and says how many more there are", () => {
+    apps.value = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota"].map((n) => app(`dev.test.${n.toLowerCase()}`, n));
+    sidebarLayout.value = "day";
+    act(() => render(h(Frame, {}), root));
+    const all = must(root.querySelector<HTMLButtonElement>('.sidebar .sb-apps [aria-label^="All apps"]'), "the All apps button");
+    expect(all.getAttribute("aria-label")).toMatch(/^All apps, \d+ not pinned$/);
+    expect(all.querySelector("svg")).not.toBeNull();
+    expect(all.textContent).toBe("");
+  });
+});
+
 describe("the footer", () => {
   it("keeps Settings, and leaves the Agent to the top bar and the Library to the launcher", () => {
     act(() => render(h(Frame, {}), root));

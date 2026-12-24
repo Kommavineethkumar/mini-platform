@@ -265,7 +265,7 @@ impl Capability for ProcessCap {
 
             let mut cmd = tokio::process::Command::new(command);
             cmd.args(&argv)
-                .current_dir(&cwd)
+                .current_dir(crate::util::start_folder(cwd.clone()))
                 .env_clear()
                 .stdin(if stdin_data.is_some() {
                     Stdio::piped()

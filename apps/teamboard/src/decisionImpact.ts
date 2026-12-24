@@ -1,4 +1,5 @@
 // The exact, already authorized decision read is the only source of impact evidence.
+import { isTeamWorkspace } from "@mini/types/workspace";
 import type { Task } from "./core";
 import type { DecisionRecord, DecisionVersion, ReviewedWork } from "./decisions";
 
@@ -11,7 +12,7 @@ export type DecisionImpactScope = { account: string; workspace: string; project:
 export function decisionImpactScope(c: Context, t: Task, actor: string): DecisionImpactScope | undefined {
   // Portal task rows carry their organization even though older/personal Board task types do not require it.
   const org = (t as Task & { orgId?: string }).orgId;
-  if (!id(c?.account) || c.account === "acct_personal" || !id(org) || !id(actor) || !id(t.id) ||
+  if (!isTeamWorkspace(c) || !id(c.account) || !id(org) || !id(actor) || !id(t.id) ||
       !id(t.workspaceId) || !id(t.projectId) || c.workspace !== `${c.account}/${t.workspaceId}` ||
       (c.org !== org && c.org !== `${c.account}/${org}`) ||
       (c.project !== t.projectId && c.project !== `${c.account}/${t.projectId}`)) return;

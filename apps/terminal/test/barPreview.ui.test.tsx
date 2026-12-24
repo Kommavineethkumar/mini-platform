@@ -3,6 +3,7 @@
 // Terminal draws the result in its pane, tells the shell what it drew, takes it away when asked, and types, spawns and
 // clears nothing.
 import { afterEach, expect, it, vi } from "vitest";
+import { enterWord } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -83,7 +84,7 @@ it("draws what would be typed into a session, says so to the shell, and types no
   expect(out?.label).toBe("“npm test” would run in “First terminal”");
   expect(strip()?.textContent).toContain("Would run in “First terminal”. Nothing has run yet.");
   expect(strip()?.querySelector("code")?.textContent).toBe("npm test");
-  expect(strip()?.querySelector(".bar-dry-enter")?.textContent).toBe("Return");
+  expect(strip()?.querySelector(".bar-dry-enter")?.textContent).toBe(enterWord());
   expect(strip()?.querySelector("button")).toBeNull();
   act(() => out?.end());
   expect(strip()).toBeNull();

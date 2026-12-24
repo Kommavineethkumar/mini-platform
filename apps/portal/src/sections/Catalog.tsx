@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago, textPx } from "@mini/kit";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, ErrorState, Note, Page, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
@@ -18,7 +18,12 @@ import type { Listing, Template, TemplateItem } from "../types";
 import { TableRows } from "../moves";
 
 type Tab = "listings" | "review" | "templates" | "rollouts";
-const STATUSES = ["", "approved", "pending", "rejected", "blocked", "withdrawn"] as const;
+/** The status chips over "All apps", in the words the status pills use. */
+export const LISTING_STATUSES = [
+  { value: "", label: "All" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Sent back" },
+  { value: "blocked", label: "Blocked" }, { value: "withdrawn", label: "Withdrawn" },
+] as const;
+type StatusFilter = (typeof LISTING_STATUSES)[number]["value"];
 
 export function Catalog() {
   const s = useSession();
@@ -27,7 +32,9 @@ export function Catalog() {
   const [publishing, setPublishing] = useState(false);
   const [open, setOpen] = useState<Listing | null>(null);
   const pending = useResource(() => api.pendingListings(org), [org]);
-  const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
+  // Counts what was decided or published from this page, so "All apps" reads the listings again too.
+  const [changes, setChanges] = useState(0);
+  const refresh = async () => { setChanges((n) => n + 1); await pending.reload(); await s.refreshBadges(); };
   const waiting = pending.data?.length ?? 0;
   const views: { value: Tab; label: string }[] = [
     ...(s.isAdmin ? [{ value: "listings" as Tab, label: "All apps" }] : []),
@@ -38,7 +45,7 @@ export function Catalog() {
   const active: Tab = views.some((v) => v.value === tab) ? tab : "review";
   // The less used views are also one click away in "More actions"; the "Show" picker still lists every view.
   const more = [
-    ...views.filter((v) => v.value === "templates" || v.value === "rollouts").map((v) => ({ label: v.label, onClick: () => setTab(v.value) })),
+    ...views.filter((v) => v.value === "templates" || v.value === "rollouts").map((v) => ({ label: v.label, icon: v.value === "templates" ? "layers" : "send", onClick: () => setTab(v.value) })),
     ...(s.isOperator ? [{ label: "Import signed bundle", icon: "download", onClick: () => s.go("server", { open: "advanced" }) }] : []),
   ];
 
@@ -48,7 +55,7 @@ export function Catalog() {
         right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
       {/* Apps' page tabs sit above this section (nav.ts), so its own views are one picker, one level down. */}
       {views.length > 1 && <div class="adm-show"><Select label="Show" value={active} onChange={setTab} options={views} /></div>}
-      {active === "listings" && <Listings onOpen={setOpen} />}
+      {active === "listings" && <Listings changes={changes} onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>
           {(rows) => <ListingTable rows={rows} onOpen={setOpen} />}
@@ -65,37 +72,70 @@ export function Catalog() {
 function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
+  // Under 600 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
+  // and the rest is one press away in its sheet.
+  const [box, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < 600;
+  const app = (l: Listing) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+    <Tile icon="box" size={26} svg={l.icon ?? undefined} />
+    <span style={{ minWidth: 0 }}>
+      <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b>
+      {narrow && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
+    </span>
+  </span>;
+  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => <StatusPill status={l.status} /> };
+  const members = { key: "av", title: "Members", width: narrow ? 104 : 110, render: (l: Listing) => <StatusPill status={l.availability} /> };
   return (
-    <Table rows={rows} onRowClick={onOpen} columns={[
-      { key: "app", title: "App", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} svg={l.icon ?? undefined} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
+    <div ref={box} style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, members] : [
+      { key: "app", title: "App", render: app },
       { key: "v", title: "Version", width: 80, render: (l) => <span class="num">{l.version}</span> },
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
       { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
-      { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
-      { key: "av", title: "Members", width: 110, render: (l) => <StatusPill status={l.availability} /> },
+      status,
+      members,
       { key: "by", title: "Requested by", width: 150, render: (l) => l.requestedByName ?? s.nameOf(l.requestedBy) },
       { key: "at", title: "Asked", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-    ]} />
+    ]} /></div>
   );
 }
 
-function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
+function Listings({ changes, onOpen }: { changes: number; onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
+  const [status, setStatus] = useState<StatusFilter>("");
   const [q, setQ] = useState("");
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
+  // One read answers every chip, so switching between them waits for nothing.
+  const read = useResource(async () => ({ org, rows: await api.orgListings(org) }), [org, changes]);
+  const res = { ...read, data: read.data?.org === org ? read.data.rows : undefined, set: (rows: Listing[]) => read.set({ org, rows }) };
+  const nameOf = s.nameOf;
+  const found = useMemo(() => matchListings(res.data ?? [], q, nameOf), [res.data, q, nameOf]);
+  const count = (value: StatusFilter) => value ? found.filter((l) => l.status === value).length : found.length;
+  const chips = LISTING_STATUSES.map((c) => ({ ...c, n: count(c.value) })).filter((c) => !c.value || c.n > 0 || c.value === status);
+  const rows = status ? found.filter((l) => l.status === status) : found;
+  const all = res.data?.length ?? 0;
   return (
     <>
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
-      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
-        <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
-        <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" />
-      </div>
-      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} query={q} onOpen={onOpen} bundle={bundle.data} />
+      <search class="portal-toolbar">
+        <SearchBox value={q} onInput={setQ} placeholder="Find an app or requester" page />
+        {/* One status is no choice: every row already says it. */}
+        {(chips.length > 2 || status !== "") && <ChipGroup label="Status">
+          {chips.map((c) => <Chip key={c.value} pressed={status === c.value} count={c.n} onClick={() => setStatus(c.value)}>{c.label}</Chip>)}
+        </ChipGroup>}
+      </search>
+      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title="No listings yet" sub="Publish an app, or approve what members request, and it shows up here." />}>
+        {() => rows.length === 0
+          ? <EmptyState icon="search" title="No listings match" sub={q.trim() ? "Try an app name, a version or who asked for it." : "No listing has this status any more."}
+              action={<Button onClick={() => { setQ(""); setStatus(""); }}>Show all apps</Button>} />
+          : <>
+            {q.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.length}</span> of {plural(all, "listing")}</p>}
+            <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />
+          </>}
+      </Async>
     </>
   );
 }
@@ -105,23 +145,6 @@ export function matchListings(rows: readonly Listing[], query: string, nameOf: (
   const q = query.trim().toLowerCase();
   if (!q) return [...rows];
   return rows.filter((l) => [l.name, l.packageId, l.version, l.requestedByName ?? nameOf(l.requestedBy)].some((v) => (v ?? "").toLowerCase().includes(q)));
-}
-
-function ListingResults({ org, status, query, onOpen, bundle }: { org: string; status: string; query: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
-  const s = useSession();
-  const res = useResource(() => api.orgListings(org, status), [org, status]);
-  return (
-    <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-      {(rows) => {
-        const found = matchListings(rows, query, s.nameOf);
-        if (!found.length) return <EmptyState icon="search" title="No listings match" sub="Try an app name, a version or who asked for it." />;
-        return <>
-          {query.trim() !== "" && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{found.length}</span> of {plural(rows.length, "listing")}</p>}
-          <ListingTable rows={found} onOpen={onOpen} bundle={bundle} />
-        </>;
-      }}
-    </Async>
-  );
 }
 
 // ---------------------------------------------------------------- review sheet (PA6 right side)
@@ -286,14 +309,14 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       </Fold>
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
       {pending && <div onCompositionStart={() => composeNote(true)} onCompositionEnd={e => {
         if (e.target instanceof HTMLTextAreaElement) changeNote(e.target.value);
         composeNote(false);
       }}>
         <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />
       </div>}
-      {!pending && <div class="muted" style={{ fontSize: textPx(12.5) }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
+      {!pending && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Sent back" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );
 }
@@ -413,7 +436,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       {canRequire && <Select label="Make it" value={availability} disabled={locked} onChange={(availability) => changeAudience({ availability })} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
       {unconfirmed && <div role="status">Portal did not confirm this publication. {kind === "user" ? "Look for this version in Mini Library before uploading again." : "Open Requests to check before uploading again."} Nothing was resent.</div>}
-      {err && <div role="alert" style={{ fontSize: textPx(12.5), color: "var(--danger-ink)" }}>{err}</div>}
+      {err && <div role="alert" style={{ fontSize: "var(--pt-fs-sm)", color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );
 }
@@ -442,7 +465,7 @@ function Templates() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Template for" width={260} value={target} options={targets} onChange={next => { selectedTarget.current = next; setOpened(undefined); setTarget(next); }} />
-        <div class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
@@ -710,8 +733,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           }}>Keep my draft against this revision</Button>
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
-      {items.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
-        <TableRows keys={items.map((i) => i.packageId)}><Table rows={items} columns={[
+      {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
+        <TableRows keys={items.map((i) => i.packageId)}><Table label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
             <span>
@@ -720,7 +743,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             </span>
           </span> },
           { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "rm", title: <span class="sr-only">Remove</span>, width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} /></TableRows>
       )}
       {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&

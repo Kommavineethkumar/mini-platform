@@ -79,6 +79,61 @@ describe("Markdown", () => {
   });
 });
 
+describe("Markdown lists", () => {
+  const show = (text: string) => { const el = document.createElement("div"); document.body.append(el); act(() => render(<Markdown text={text} />, el)); return el; };
+
+  it("shows code and text under a numbered item inside that item, and keeps one list", () => {
+    const el = show("1. Install:\n\n   ```bash\n   npm i\n     deep\n   ```\n\n2. Start:\n   ```\n   run\n   ```\n   It is ready.\n3. Done");
+    expect(el.querySelectorAll("ol")).toHaveLength(1);
+    const items = [...el.querySelectorAll("ol > li")];
+    expect(items).toHaveLength(3);
+    expect(items.map((li) => li.querySelector("pre")?.textContent)).toEqual(["npm i\n  deep", "run", undefined]);
+    expect(items[1]?.querySelector("p")?.textContent).toBe("It is ready.");
+    expect(el.textContent).not.toContain("```");
+  });
+  it("starts a new list when numbers follow bullets, and carries on the numbers after bullets", () => {
+    const el = show("- a\n- b\n\n1. one\n- x\n2. two");
+    expect([...el.querySelectorAll("ul, ol")].map((l) => `${l.localName}${l.getAttribute("start") ?? ""}:${l.children.length}`)).toEqual(["ul:2", "ol:1", "ul:1", "ol2:1"]);
+  });
+  it("nests by indent and joins a wrapped line to its item", () => {
+    const el = show("- a\n  more\n  - b\n    - c\n- [x] d\n  - e");
+    expect(el.querySelectorAll("ul ul ul")).toHaveLength(1);
+    expect(el.querySelector("li")?.firstChild?.textContent).toBe("a more");
+    expect(el.querySelector(".md-task .md-task-body ul li")?.textContent).toBe("e");
+  });
+  it("reads a tilde fence, and a longer fence that holds a shorter one", () => {
+    expect(show("~~~py\nx\n~~~").querySelector("pre")?.textContent).toBe("x");
+    expect(show("````md\n```\ny\n```\n````\n\nafter").querySelector("pre")?.textContent).toBe("```\ny\n```");
+  });
+});
+
+describe("Markdown words", () => {
+  const show = (text: string) => { const el = document.createElement("div"); document.body.append(el); act(() => render(<Markdown text={text} />, el)); return el.querySelector("p") as HTMLElement; };
+
+  it("leaves sums and escaped marks alone", () => {
+    for (const [text, seen] of [["2 * 3 * 4", "2 * 3 * 4"], ["2*3*4", "2*3*4"], ["5 \\* 3 and a\\_b", "5 * 3 and a_b"], ["snake_case_name", "snake_case_name"]]) {
+      const p = show(text!);
+      expect(p.querySelector("em")).toBeNull();
+      expect(p.textContent).toBe(seen);
+    }
+  });
+  it("reads bold with italic or code inside it, and both at once", () => {
+    expect(show("**Use `a` for *local* times.**").innerHTML).toBe('<strong>Use <code class="md-code">a</code> for <em>local</em> times.</strong>');
+    expect(show("***both***").innerHTML).toBe("<strong><em>both</em></strong>");
+    expect(show("__bold__ and _it_").innerHTML).toBe("<strong>bold</strong> and <em>it</em>");
+  });
+  it("keeps brackets in an address, reads a title, and names a picture without loading it", () => {
+    const at = (text: string) => { const p = show(text); return [p.textContent, p.querySelector("a")?.getAttribute("href"), p.querySelectorAll("img").length]; };
+    expect(at("[Tide](https://e.org/Tide_(water)).")).toEqual(["Tide.", "https://e.org/Tide_(water)", 0]);
+    expect(at('[t](https://e.org "A title")')).toEqual(["t", "https://e.org", 0]);
+    expect(at("![Map](https://e.org/m.png)")).toEqual(["Map", "https://e.org/m.png", 0]);
+    expect(at("(see https://e.org/Tide_(water))")[1]).toBe("https://e.org/Tide_(water)");
+    expect(at("[https://e.org/a](https://e.org/a)")).toEqual(["e.org/a", "https://e.org/a", 0]);
+    expect(show("[`x`](https://e.org)").querySelector("a > code")?.textContent).toBe("x");
+  });
+  it("breaks a line at <br>", () => { expect(show("a<br>b").innerHTML).toBe("a<br>b"); });
+});
+
 describe("Markdown table cells", () => {
   const html = (text: string) => {
     const el = document.createElement("div");

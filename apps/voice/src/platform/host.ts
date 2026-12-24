@@ -10,7 +10,9 @@ import { createPlayer, createRoutedTts } from "./servertts";
 import { createTts } from "./tts";
 import { toWav } from "./wav";
 import { readPacks, type SpeechPacks } from "../core/installs";
-import { forgetRecent, rememberTranscript } from "../core/recent";
+import { forgetOne, forgetRecent, putBackOne, rememberTranscript, type RecentTranscript } from "../core/recent";
+import { FIXES_KEY, readFixes } from "../core/wordFixes";
+import { isPersonalWorkspaceId } from "@mini/types/workspace";
 import { recognitionCtor, startWebSpeech } from "./webspeech";
 
 export interface Host {
@@ -28,6 +30,10 @@ export interface Host {
   browserVoice: boolean;
   /** Delete the kept transcripts (`voice.recent`) after any write still on its way. Best effort; never rejects. */
   forgetRecent(): Promise<void>;
+  /** Take one kept transcript out, and never keep it later (its write may still be on its way). Rejects when that failed. */
+  forgetOne(at: number): Promise<RecentTranscript | null>;
+  /** Undo `forgetOne`; `entry` is what it gave back. Nothing is written while keeping is off. */
+  putBackOne(at: number, entry: RecentTranscript | null): Promise<void>;
 }
 
 export interface SpeechCatalog {
@@ -76,7 +82,13 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
   // Kept transcripts are written one at a time, in order, and a delete waits for a write still on its way, so turning the setting
   // off cannot be undone by a write that started just before. The setting is read again when a write's turn comes.
   let recentChain: Promise<void> = Promise.resolve();
-  const inTurn = (fn: () => Promise<void>) => (recentChain = recentChain.then(fn, fn));
+  const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const turn = recentChain.then(fn);
+    recentChain = turn.then(() => undefined, () => undefined);
+    return turn;
+  };
+  /** When the requests were said that the person took out of Recent. */
+  const forgotten = new Set<number>();
 
   const platform: Platform = {
     settings: getSettings,
@@ -126,6 +138,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     // After the list is on screen: a bot with its own picture is drawn with it. Never rejects, a failure leaves that bot's face as it was.
     botPictures: (bots, have) => readBotPictures(bots, (id) => mini.invoke(BOT_PICTURE_ACTION, { botId: id }).then((r) => (r.status === "ok" ? r.output : undefined)), { have }),
     async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
+    // Only in a personal workspace, where they are kept (ui/useWordFixes.ts).
+    async wordFixes() { return isPersonalWorkspaceId(mini.context?.workspace) ? readFixes(await mini.kv.get(FIXES_KEY)) : []; },
     async ask(prompt, conversationId, mustExist) {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
       return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {
@@ -150,7 +164,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
-    remember(entry) { void inTurn(() => (getSettings().keepRecent ? rememberTranscript(mini.kv, entry) : Promise.resolve())); },
+    remember(entry) { void inTurn(() => (getSettings().keepRecent && !forgotten.has(entry.at) ? rememberTranscript(mini.kv, entry) : Promise.resolve())); },
     async warm() {
       // Only speech on this computer has anything to read, and an older host does not know how: both are nothing to say.
       const now = Date.now();
@@ -179,5 +193,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
   };
   const packs = async () => readPacks(await mini.cap("speech", "catalog", {}));
   const pack = async (op: "install" | "cancel" | "remove", id: string) => readPacks(await mini.cap("speech", op, { id }));
-  return { platform, agentInstalled: () => agent, refreshAgent, speech, packs, pack, browserVoice: !!browserTts, forgetRecent: () => inTurn(() => forgetRecent(mini.kv)) };
+  return { platform, agentInstalled: () => agent, refreshAgent, speech, packs, pack, browserVoice: !!browserTts, forgetRecent: () => inTurn(() => forgetRecent(mini.kv)),
+    forgetOne: (at) => inTurn(async () => { const gone = await forgetOne(mini.kv, at); forgotten.add(at); return gone; }),
+    putBackOne: (at, entry) => inTurn(async () => { if (entry && getSettings().keepRecent) await putBackOne(mini.kv, entry); forgotten.delete(at); }),
+  };
 }

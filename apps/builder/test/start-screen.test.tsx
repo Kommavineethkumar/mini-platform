@@ -4,9 +4,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostModel, ModelStatus } from "../src/core/app/model";
+import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { draftOf } from "../src/core/blueprints";
 import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
 import { Store } from "../src/core/persist";
+import { rowOf } from "../src/core/sideRows";
 import { App, type Host } from "../src/ui/App";
 import { StartScreen, type StartScreenProps, hasRecentWork } from "../src/ui/StartScreen";
 
@@ -53,6 +55,13 @@ describe("StartScreen", () => {
     // Each card says what you would get, not only a name.
     expect(cards.map((c) => c.querySelector(".bd-start-card-gives")?.textContent)).toEqual(WORK_STARTERS.map((x) => x.gives));
     expect(cards).toHaveLength(6);
+    // A card is its app drawn small. The drawing is only a look: the button is named by the starter and described by what it gives.
+    for (const [i, c] of cards.entries()) {
+      expect(c.querySelector('[aria-hidden="true"] svg text')?.textContent).toBe(WORK_STARTERS[i].label);
+      expect(document.getElementById(c.getAttribute("aria-labelledby") ?? "")?.textContent).toBe(WORK_STARTERS[i].label);
+      expect(document.getElementById(c.getAttribute("aria-describedby") ?? "")?.textContent).toBe(WORK_STARTERS[i].gives);
+    }
+    expect(new Set(cards.map((c) => c.querySelector("svg")?.innerHTML)).size).toBe(6);
     expect(button("Clear")).toBeUndefined();
     expect(root.textContent).not.toContain("Continue");
     expect(root.querySelector(".banner, [role=status]")).toBeNull();
@@ -138,6 +147,17 @@ describe("StartScreen", () => {
     expect(onOpenApp).not.toHaveBeenCalled();
     await act(async () => { cards[1].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
     expect(onOpenApp).toHaveBeenCalledWith("a");
+  });
+
+  it("in a project (labs), its apps come first under its name, and leaving it puts the list back", async () => {
+    const kept = (id: string, name: string, updatedAt: number) => ({ id, name, blueprint: "focus", updatedAt });
+    const parts = () => [...root.querySelectorAll(".bd-apps-part, .bd-app-name")].map((e) => e.textContent);
+    await act(async () => { start({ apps: [kept("a", "Chores", 3), kept("b", "Tally", 2)] }); });
+    expect(parts()).toEqual(["Chores", "Tally"]);
+    await act(async () => { setProjectHere(parseProjectHere({ name: "Lisbon", color: "#0a84ff", ids: [rowOf("b")] })); });
+    expect(parts()).toEqual(["In Lisbon", "Tally", "Other apps", "Chores"]);
+    await act(async () => { setProjectHere(null); });
+    expect(parts()).toEqual(["Chores", "Tally"]);
   });
 
   it("the first time, one quiet line stands where the apps will be, with no heading over it", async () => {

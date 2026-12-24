@@ -1,7 +1,8 @@
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, shortcutTitle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { MAX_NAME } from "../core/draftCreate";
+import { useState } from "preact/hooks";
+import type { AppFace } from "../core/appIcon";
+import { FaceTile } from "./AppFace";
 import type { Pane } from "./App";
 
 /** What decides which More rows apply to the draft that is open. */
@@ -45,7 +46,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
-      scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+      scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
@@ -60,7 +61,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
     { label: "Check before sharing", to: "readiness", icon: "check" },
     { label: "What it can access", to: "problems", icon: "shield" },
     { label: "Export a copy", to: "ship", icon: "download" },
-    scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+    scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
     scope.send === true && !scope.visual && { label: "Send to…", to: "send", icon: "send" },
     { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
     { label: "Code", to: "code", icon: "code", dev: true },
@@ -72,9 +73,16 @@ const MENU_WIDTH = 240;
 
 export interface HeaderProps {
   name: string;
-  onRename: (name: string) => void;
+  /** The app's icon, beside its name. Absent before there is an app. */
+  face?: AppFace;
+  /** Opens Name and icon (NameIcon.tsx). */
+  onName: () => void;
+  /** App first: where the stage puts how the app is shown (Try it, Edit, Map), in the middle of the header. */
+  middle?: (el: HTMLElement | null) => void;
   /** Which version is on screen, in words ("Version 3"). Absent before there is one. */
   version?: string;
+  /** Said beside it when people have another one: "version 3 is published". */
+  live?: string;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -83,13 +91,15 @@ export interface HeaderProps {
   onOpen: (to: MoreTarget) => void;
   /** The Publish button and its menu (PublishMenu.tsx). */
   publish: ComponentChildren;
+  /** The Share button (ShareButton.tsx). Absent where Mini cannot share: Builder open on its own. */
+  share?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
 }
 
 /**
  * The working screen's header: Apps (back to Start, where the other apps and a new one are), the app name with its version,
- * Undo, Redo, More and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
+ * Undo, Redo, More, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
  * forward, and the kit's curved arrows are the Reload glyph. Undo, Redo and Publish wait for an app to use them on.
  */
 export function Header(p: HeaderProps) {
@@ -108,10 +118,10 @@ export function Header(p: HeaderProps) {
     <header class="bd-work-head">
       <Button kind="ghost" size="sm" class="bd-work-apps" label="Apps" title="Your apps, and a new one" onClick={pick("start")}><Icon name="left" size={14} /><span class="bd-work-apps-word">Apps</span></Button>
       <span class="bd-work-id">
-        <AppName name={p.name} onRename={p.onRename} />
-        {p.version && <span class="bd-work-version muted num">{p.version}</span>}
+        <AppName name={p.name} {...(p.face ? { face: p.face } : {})} onName={p.onName} />
+        {p.version && <span class="bd-work-version muted num" {...(p.live ? { title: `People go on using theirs until you publish. ${p.live.charAt(0).toUpperCase()}${p.live.slice(1)}.` } : {})}>{p.version}{p.live && <span class="bd-work-live">{`, ${p.live}`}</span>}</span>}
       </span>
-      <span class="grow" />
+      {p.middle ? <><span class="grow" /><span class="bd-work-mode" ref={p.middle} /><span class="grow" /></> : <span class="grow" />}
       {!p.scope.empty && (
         <>
           <Button kind="ghost" size="sm" label="Undo" title={shortcutTitle("Undo the last change", "Mod+Z")} disabled={!p.canUndo} onClick={p.onUndo}>Undo</Button>
@@ -124,6 +134,7 @@ export function Header(p: HeaderProps) {
           setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
+      {!p.scope.empty && p.share}
       {!p.scope.empty && p.publish}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={sending ? "Send to" : "More"} onClose={close}>
@@ -152,46 +163,14 @@ export function Header(p: HeaderProps) {
   );
 }
 
-/** The app name as a button; pressing it turns it into a field. Enter or leaving the field keeps the name, Escape drops it. */
-function AppName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  // Enter (or Escape) closes the field, and a browser may then send blur as well: only the first close counts.
-  const editState = useRef<"closed" | "editing" | "restore">("closed");
-  useEffect(() => {
-    if (!editing) return;
-    editState.current = "editing";
-    field.current?.focus();
-    field.current?.select();
-  }, [editing]);
-  const close = (keep: boolean, fromKey = false) => {
-    if (editState.current !== "editing") return;
-    editState.current = fromKey ? "restore" : "closed";
-    const next = field.current?.value.trim() ?? "";
-    setEditing(false);
-    if (keep && next && next !== name) onRename(next);
-  };
-  if (editing) {
-    return (
-      <input ref={field} class="inp bd-work-name bd-work-name-in" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); close(true, true); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false, true); }
-        }}
-        onBlur={() => close(true)} />
-    );
-  }
+/** The app's icon and name as one button, which opens Name and icon. */
+function AppName({ name, face, onName }: { name: string; face?: AppFace; onName: () => void }) {
   // The name is the screen's heading and its own label, so a screen reader says which app is open.
   return (
     <h1 class="bd-work-h">
-      <button type="button" ref={(button) => {
-        // Only the keyboard close owns focus. A click or Tab away keeps its own destination.
-        if (button && editState.current === "restore") {
-          editState.current = "closed";
-          button.focus({ preventScroll: true });
-        }
-      }} class="bd-work-name ell" title={`Rename ${name}`} onClick={() => setEditing(true)}>
-        {name}
+      <button type="button" class="bd-work-name" title="Change the name and icon" aria-haspopup="dialog" onClick={onName}>
+        {face && <FaceTile face={face} size={22} />}
+        <span class="ell">{name}</span>
       </button>
     </h1>
   );

@@ -42,12 +42,12 @@ export function copyName(name: string): string {
 }
 
 /** Starts a download of `bytes` as `name`. False when the browser refuses. */
-export function saveCopy(bytes: Uint8Array, name: string): boolean {
+export function saveCopy(bytes: Uint8Array, name: string, type = "application/pdf"): boolean {
   let url = "";
   let a: HTMLAnchorElement | null = null;
   try {
     // The Reader's bytes always sit on a plain ArrayBuffer (a file read, a decoded host read, or one assembled array).
-    url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }));
+    url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
     a = document.createElement("a");
     a.href = url;
     a.download = name;

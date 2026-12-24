@@ -84,7 +84,8 @@ const m = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
-import { mount } from "../src/ui/App";
+import { GUARD_MS } from "@mini/kit";
+import { asksToPair, mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
 import type { LinkSource } from "../src/client";
 
@@ -105,6 +106,8 @@ const byLabel = <T extends Element = HTMLElement>(label: string) => {
   return el as unknown as T;
 };
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+/** Past the click-through guard: Allow once waits this long once its request comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 40)); });
 const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
 const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
@@ -211,13 +214,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(follow().getAttribute("aria-pressed")).toBe("true");
     const box = host.querySelector<HTMLTextAreaElement>(".deck-sec textarea")!;
     await type(box as unknown as HTMLInputElement, "Summarize my notes");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     // Following: the desktop brings Agent forward, and the prompt says the desktop should follow its chat.
     expect(acts("focus_app").at(-1)).toMatchObject({ appId: "dev.mini.agent", openIfClosed: true });
     expect(acts("invoke_action").at(-1)).toMatchObject({ action: "agent.ask.v1", input: { prompt: "Summarize my notes" }, follow: true });
     // The next prompt goes on in the chat the first one started, and the desktop is asked to show that chat.
     await type(box as unknown as HTMLInputElement, "And the oldest one?");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     expect(acts("focus_app").at(-1)).toMatchObject({ params: { conversationId: "c_new" } });
     expect(acts("invoke_action").at(-1)).toMatchObject({ input: { prompt: "And the oldest one?", conversationId: "c_new" }, follow: true });
     // Not following: no focus change on the desktop, and the host is told not to switch chats.
@@ -225,7 +228,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(follow().getAttribute("aria-pressed")).toBe("false");
     const focusBefore = acts("focus_app").length;
     await type(box as unknown as HTMLInputElement, "One more");
-    await click(btn("Send to desktop"));
+    await click(btn("Send"));
     expect(acts("focus_app").length).toBe(focusBefore);
     expect(acts("invoke_action").at(-1)).toMatchObject({ follow: false });
   });
@@ -290,6 +293,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const card = host.querySelector(".deck .req")!;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
     expect(card.querySelector(".req-cells")?.textContent).toContain("Can't be undone");
+    await guard();
     await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
@@ -479,6 +483,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
     expect(host.querySelector(".deck")).toBeNull();
+    await guard();
     await click(byLabel("Allow once: Send 2 emails"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
     // Opening the deck is a row in the strip's More.
@@ -486,9 +491,77 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("More").getAttribute("role")).toBe("toolbar");
     await click(btn("Open control deck"));
     expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
+    // The bar is too low for the code a phone reads: pairing opens the full Remote, which shows it.
+    const tall = window.innerHeight;
+    window.innerHeight = 160;
+    await click(byLabel("Pair a phone"));
+    window.innerHeight = tall;
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    const asked = m.mini.ui.openView.mock.calls.at(-1)?.[0];
+    expect(asked).toMatchObject({ view: "main", slot: "full-page" });
+    expect(asksToPair(asked.params)).toBe(true);
+    expect(asksToPair(asked.params, Date.now() + 60_000)).toBe(false);
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
+  });
+
+  describe("the request the strip's buttons answer", () => {
+    const ask = (id: string, createdAt: number, over: object = {}) => ({ id, kind: "action", summary: `Ask ${id}`, risk: "medium" as const, actor: { kind: "agent" }, createdAt, expiresAt: Date.now() + 600_000, ...over });
+    // The host sends the newest first.
+    const now = async (...requests: ReturnType<typeof ask>[]) => {
+      m.state.snap = snapshot({ requests: [...requests].sort((a, b) => b.createdAt - a.createdAt) });
+      await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: m.state.snap }); });
+      await flush();
+    };
+    const allow = () => host.querySelector<HTMLButtonElement>('[aria-label^="Allow once"]');
+    const open = async (...requests: ReturnType<typeof ask>[]) => {
+      m.mini.view.slot = "dock";
+      m.state.snap = snapshot({ requests: [...requests].sort((a, b) => b.createdAt - a.createdAt) });
+      await mountDesktop();
+    };
+    const decided = () => acts("decide_request").map((a) => (a as { requestId: string }).requestId);
+
+    it("stays the same when a newer one arrives", async () => {
+      await open(ask("a", 1_000));
+      await guard();
+      await now(ask("a", 1_000), ask("new", 2_000));
+      expect(allow()?.getAttribute("aria-label")).toBe("Allow once: Ask a");
+      expect(allow()?.title).toBe("Allow once: Ask a");
+      expect(allow()?.disabled).toBe(false);
+      await click(allow()!);
+      expect(decided()).toEqual(["a"]);
+    });
+
+    it("is another only once that one is over, and its Allow once then waits half a second", async () => {
+      await open(ask("a", 1_000), ask("b", 2_000));
+      await guard();
+      await click(allow()!);
+      expect(allow()?.getAttribute("aria-label")).toBe("Allow once: Ask b");
+      expect(allow()?.disabled).toBe(true);
+      expect(host.querySelector<HTMLButtonElement>('[aria-label^="Don\'t allow"]')?.disabled).toBe(false);
+      await click(allow()!);
+      expect(decided()).toEqual(["a"]);
+      await now(ask("c", 3_000));
+      expect(allow()?.disabled).toBe(true);
+      await guard();
+      await click(allow()!);
+      expect(decided()).toEqual(["a", "c"]);
+    });
+
+    it("keeps its place in the open Needs you row, and a row that moved waits half a second", async () => {
+      await open(ask("a", 1_000), ask("b", 2_000));
+      await click(btn("Needs you"));
+      const rows = () => [...host.querySelectorAll(".req-row")].map((r) => r.getAttribute("aria-label"));
+      const allows = () => [...host.querySelectorAll<HTMLButtonElement>('.req-row [aria-label^="Allow once"]')].map((b) => b.disabled);
+      await guard();
+      await now(ask("a", 1_000), ask("b", 2_000), ask("new", 3_000));
+      expect(rows()).toEqual(["Ask a", "Ask b", "Ask new"]);
+      expect(allows()).toEqual([false, false, true]);
+      await guard();
+      await now(ask("b", 2_000), ask("new", 3_000));
+      expect(allows()).toEqual([true, true]);
+    });
   });
 
   it("marks a stained request in the strip's Needs you row, named by the Stain hint (Labs Stain)", async () => {
@@ -734,6 +807,7 @@ describe("phone remote over a relay pairing link", () => {
       expect(decided(env)).toEqual(["deny"]);
 
       authenticate.mockResolvedValueOnce(false);
+      await guard();
       await click(btn("Allow once"));
       expect(authenticate).toHaveBeenCalledTimes(1);
       expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");
@@ -807,7 +881,7 @@ describe("phone remote over a relay pairing link", () => {
     });
   });
 
-  it("shows Capture only once the Mac publishes its Rooms (labs.sayland), and a capture goes over the link as a core focus", async () => {
+  it("shows Capture only once your computer publishes its Rooms (labs.sayland), and a capture goes over the link as a core focus", async () => {
     localStorage.clear();
     const env = linkEnv("");
     env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
@@ -828,10 +902,10 @@ describe("phone remote over a relay pairing link", () => {
     const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
     if (!ta) throw new Error("no capture field");
     await act(async () => { ta.value = "Weekly plan: book the venue"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(btn("Send to the Mac"));
+    await click(btn("Send to your computer"));
     const cmd = env.requests.find((r) => r.url.endsWith("/command") && r.body.op === "focus_app");
     expect(cmd?.body).toMatchObject({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", line: "Book the venue", room: "rm_plan0001", to: "notes" } });
-    expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to your computer.");
     // The lab turned off on the Mac: the tab goes even with a capture still on its way, and the capture is kept
     // on the phone, so it is there again (and resent) once the Mac publishes its Rooms again.
     await act(async () => { es.emit("snapshot", snapshot()); });
@@ -845,7 +919,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(host.querySelector(".sl-item")?.textContent).toContain("Book the venue");
   });
 
-  it("shows Hand only while the Mac publishes it (labs.remotehand): the pad's moves and clicks go over the link as a core focus", async () => {
+  it("shows Hand only while your computer publishes it (labs.remotehand): the pad's moves and clicks go over the link as a core focus", async () => {
     localStorage.clear();
     const env = linkEnv("");
     env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
@@ -873,10 +947,10 @@ describe("phone remote over a relay pairing link", () => {
     const clickCmd = hands().find((b) => b.params.kind === "click");
     expect(clickCmd?.params).toMatchObject({ hand: 1, kind: "click", x: 0.5, y: 0.5 });
     // The Mac refused it: the phone says so in the Mac's words.
-    const last = { pad: clickCmd.params.pad, seq: clickCmd.params.seq, state: "refused", say: "“Allow once” needs your hand on the Mac." };
+    const last = { pad: clickCmd.params.pad, seq: clickCmd.params.seq, state: "refused", say: "“Allow once” needs your hand on your computer." };
     await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last } as never) as never] })); });
     await flush();
-    expect(host.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on the Mac.");
+    expect(host.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on your computer.");
     // Unpair: the cursor is taken away first, then this phone forgets its pairing.
     await click(btn("Unpair this phone"));
     expect(hands().at(-1)?.params.kind).toBe("leave");

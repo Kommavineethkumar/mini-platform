@@ -182,7 +182,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps)
       const up = height > below && above > below;
       const max = Math.max(80, up ? above : below);
       setPlace({
-        left: Math.max(EDGE, Math.min(at.left, window.innerWidth - WIDTH[open.kind] - EDGE)),
+        left: Math.max(EDGE, Math.min(at.left, window.innerWidth - (menu.current?.offsetWidth || WIDTH[open.kind]) - EDGE)),
         top: up ? at.top - 4 - Math.min(height, max) : at.bottom + 4, up, max,
       });
     };
@@ -197,7 +197,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked }: QuickInsertProps)
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {shown && open && (
         <Portal>
-          <div ref={menu} class={`mini-menu insert-menu${place?.up ? " up" : ""}`} data-keys="" style={{ left: place?.left ?? 0, top: place?.top ?? 0, width: WIDTH[open.kind], maxHeight: place?.max, visibility: place ? undefined : "hidden" }}>
+          <div ref={menu} class={`mini-menu insert-menu${place?.up ? " up" : ""}`} data-keys="" style={{ left: place?.left ?? 0, top: place?.top ?? 0, width: `calc(${WIDTH[open.kind]}px * var(--text-scale))`, maxHeight: place?.max, visibility: place ? undefined : "hidden" }}>
             <div class="mini-menu-rows" id={LIST} role="listbox" aria-label={open.kind === "note" ? "Notes to link to" : "Add to the note"}>
               {rows.map((row, i) => (
                 // biome-ignore lint/a11y/useFocusableInteractive: the keyboard stays in the text box, which names the row it is on (aria-activedescendant)

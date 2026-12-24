@@ -10,9 +10,11 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { MemberSharing } from "./MemberSharing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
+import "./settingsPages.css";
 import type { InvitePreview } from "../../state/door";
 import { labDoor } from "../../state/labSignals";
 import { TeamMark } from "../../frame/sidebar/TeamMark";
@@ -48,7 +50,7 @@ export function Accounts(props: PageProps) {
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
           onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this computer."); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this computer after you confirm. Your personal data and local workspaces stay.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this computer after you confirm. Your personal data and personal workspaces stay.</div>
         </ConfirmDialog>
       )}
     </>
@@ -64,7 +66,7 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
           : "Run this in a terminal. It starts a portal with the Acme demo org and prints each demo account's password once. Then sign in as its admin."}
         help="The demo is made up: nothing in it is real, and it keeps its data in its own folder. Mini does not start it or read its passwords. Your personal workspace stays separate."
         control={connected ? <Pill kind="ok" dot>Connected</Pill> : <Button onClick={onConnect}>Sign in to the demo</Button>} />
-      {!connected && <div data-testid="demo-org-command" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{DEMO_COMMAND}</Code></div>}
+      {!connected && <div data-testid="demo-org-command" class="set-code" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{DEMO_COMMAND}</Code></div>}
     </SettingGroup>
   );
 }
@@ -82,12 +84,12 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
         control={<Button onClick={() => setChanging(true)}>Change…</Button>} />
       {changing && <ChangePasswordDialog accountId={acct.id} onClose={() => setChanging(false)} onDone={(text) => { setChanging(false); onToast(text); }} />}
       {acct.orgs.map((o) => (
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginBottom: "var(--sp-15)" }}>
-            {o.logoSvg || o.color ? <TeamMark org={o} size={22} /> : <Avatar name={o.name} size={22} />}<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
+        <div class="acct-org">
+          <div class="acct-org-head">
+            {o.logoSvg || o.color ? <TeamMark org={o} size={22} /> : <Avatar name={o.name} size={22} />}<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleWord(o.role)} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
           {o.workspaces.map((w) => (
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-15) 0 var(--sp-15) 30px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}>
+            <div class="acct-ws">
               <Icon name="layers" size={13} />
               <span style={{ flex: 1 }}>{w.name}{w.projects.length > 0 && <span class="muted"> · {w.projects.map((p) => p.name).join(", ")}</span>}</span>
               {tree.active.workspace === w.id ? <Pill kind="ok">Open</Pill> : <Button size="sm" onClick={() => onOpen({ account: acct.id, org: o.id, workspace: w.id })}>Switch</Button>}
@@ -95,10 +97,13 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
           ))}
         </div>
       ))}
+      {shown.kind === "ok" && acct.orgs.map((o, i) => (
+        <MemberSharing key={o.id} account={acct.id} org={o} id={first && i === 0 ? "org-sharing" : `org-sharing-${o.id.replace(/\W+/g, "-")}`} named={acct.orgs.length > 1} toast={onToast} />
+      ))}
       {acct.orgs.length > 0 && [
         { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
         { id: "org-apps", icon: "grid", title: "Required apps", sub: "Required apps vary by workspace." },
-        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in organisation workspaces are shared with its audit log." },
+        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in team workspaces are shared with its audit log." },
       ].map((r) => (
         <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />
       ))}
@@ -337,7 +342,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
         hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}
       <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
-      {c.error && c.detail && <details class="muted" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono">{c.detail}</span></details>}
+      {c.error && c.detail && <details class="muted set-disc" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono" style={{ overflowWrap: "anywhere" }}>{c.detail}</span></details>}
     </div>
   );
 }

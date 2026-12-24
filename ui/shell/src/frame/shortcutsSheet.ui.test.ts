@@ -29,7 +29,7 @@ const find = async (q: string) => {
   if (!input) throw new Error("no Find field");
   await act(() => { input.value = q; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
-const grid = () => [...document.querySelectorAll(".sc-grid > *")].map((e) => e.textContent ?? "");
+const grid = () => [...document.querySelectorAll(".sc-grid > :not(dl), .sc-grid > dl > *")].map((e) => e.textContent ?? "");
 const keyOf = (name: string) => { const cells = grid(); const i = cells.indexOf(name); return i < 0 ? undefined : cells[i + 1]; };
 
 beforeEach(() => {

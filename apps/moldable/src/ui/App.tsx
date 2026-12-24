@@ -1,11 +1,11 @@
 // The shell: surface navigation, the shared inspector dock, global shortcuts and announcements.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, Tabs, useSettle } from "@mini/kit";
 import { preview } from "../core/views";
-import type { PageRequest } from "../openPages";
+import { askFor, type OpenRequest } from "../openPages";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
-import { requestNav } from "./nav";
+import { focusLost, macCtrl } from "./hooks";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
 import { SURFACES, type SurfaceId } from "./surfaces";
@@ -111,13 +111,14 @@ function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: nu
   );
 }
 
-/** `open`: a page to show or make, from the view params (Notes' shelf, a sidebar row, a hand-off); `seq` changes with each hand-off. */
-export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: PageRequest & { seq: number } }) {
+/** `open`: a page to show or make, a file or the script, from the view params (Notes' shelf, a sidebar row, a hand-off); `seq` changes with each hand-off. */
+export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: OpenRequest & { seq: number } }) {
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
   // Another section picked: the page settles into place (the surface stays mounted, so the Playground keeps its state).
   const page = useRef<HTMLElement>(null);
+  const opened = useRef(surface);
   useSettle(page, surface);
   const [dock, setDock] = useState<DockState>({ panes: [], open: false, grab: null });
   const [size, setSize] = useState({ right: 56, bottom: 45 });
@@ -141,14 +142,15 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   }, []);
 
   useEffect(() => {
-    if (!open?.page) return;
-    requestNav({ surface: "notebook", pageId: open.page, fresh: open.fresh });
-    setSurface("notebook");
+    if (open) setSurface(askFor(open));
   }, [open?.seq]);
-  useEffect(() => services.openPages?.onOpen(() => setSurface("notebook")), [services]);
+  useEffect(() => services.openPages?.onOpen(setSurface), [services]);
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();
+  // Another section opened from inside the last one (Open in Play, a page found by the search): what had the keyboard went
+  // with that section, so the keyboard goes to the new one.
+  useLayoutEffect(() => { if (opened.current !== surface) { opened.current = surface; if (focusLost()) focusSurface(); } }, [surface]);
   const go = (id: SurfaceId) => { setSurface(id); setMessage(SURFACES.find((s) => s.id === id)!.label); };
 
   const props: SurfaceProps = {
@@ -174,7 +176,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const onKeyDown = (e: KeyboardEvent) => {
     const digit = /^Digit([1-5])$/.exec(e.code)?.[1];
     if (e.altKey && digit) { go(SURFACES[Number(digit) - 1]!.id); focusSurface(); }
-    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") setSpotter(true);
+    else if ((e.metaKey || e.ctrlKey) && !macCtrl(e) && e.key.toLowerCase() === "k") setSpotter(true);
     else if (e.key === "F6") cycleRegion(e.shiftKey ? -1 : 1);
     else return;
     e.preventDefault();
@@ -183,6 +185,17 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const Other = useLazy(surface === "play" ? null : SURFACE_LOADERS[surface]);
   const InspectorComp = useLazy(shown ? loadInspector : null);
   const SpotterComp = useLazy(spotter ? loadSpotter : null);
+  // On a narrow pane the inspector covers the section it was opened from: the keyboard moves into it, and back out when it
+  // is hidden, once the section can be seen again.
+  const covered = shown && layout === "full" && !!InspectorComp;
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    const hid = wasShown.current && !shown;
+    wasShown.current = shown;
+    if (!focusLost()) return;
+    if (covered) root.current?.querySelector<HTMLElement>('[data-region="dock"] [data-pane]:last-of-type')?.focus();
+    else if (hid) focusSurface();
+  }, [covered, shown]);
   const label = SURFACES.find((s) => s.id === surface)!.label;
   const pct = layout === "right" ? size.right : size.bottom;
   return (
@@ -198,9 +211,9 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
         <main ref={page} class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>
-            <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
+            <Playground {...props} active={surface === "play"} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>
-          {Other && <div class="mo-fill"><Other {...props} /></div>}
+          {Other && <div class="mo-fill"><Other {...props} onOpenSurface={go} /></div>}
         </main>
         {shown && layout !== "full" && (
           <Splitter layout={layout} pct={pct} body={body} onChange={(p) => setSize((s) => ({ ...s, [layout]: p }))} />

@@ -88,7 +88,7 @@ describe("System Monitor as a pond (Labs)", () => {
     expect(q(".pond-say")?.textContent).toContain("Terminals are using 50 MB of memory");
     expect(q(".pond-say")?.textContent).toContain("A build, a test run or a server");
     await act(() => { creature("terminal").dispatchEvent(new Event("mouseleave")); });
-    await act(() => { creature("host").dispatchEvent(new FocusEvent("focus")); });
+    await act(() => { creature("host").focus(); });
     expect(q(".pond-say")?.textContent).toContain("Mini is using 60 MB of memory");
   });
 

@@ -1,13 +1,31 @@
 /* Intent chooser (IntentChooser.tsx) and top-bar status items (TopBand.tsx). Kit tokens only. */
-.ic { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-1) 0 0; } /* the dialog's own padding is enough: the rows line up with its title */
+.ic { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-1) 0 0; } /* the dialog's own padding is enough: the rows line up with its title */
+/* The whole web address, so what an app put into it can be read before it opens. */
+.ic-url { margin: 0; max-height: calc(20 * var(--dvh)); overflow: auto; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; user-select: text; }
+.ic-url.short { display: -webkit-box; max-height: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* What is being sent, never more than a few lines of it. */
+.ic-sent { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); }
+.ic-sent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ic-sent-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.ic-sent-lines { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink2); overflow-wrap: anywhere; white-space: pre-line; user-select: text; }
+.ic-sent-also { font-size: var(--fs-sm); color: var(--muted); }
+/* The field that finds an app. Out of sight with few apps, until something is typed; the marked row then shows where the keyboard is. */
+.ic-find { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--hit)); padding: 0 var(--sp-25); border-radius: var(--r-md); background: var(--fill); }
+.ic-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); outline: none; }
+.ic-find:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ic-find.quiet { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.ic-none { padding: var(--sp-2) var(--sp-25); color: var(--muted); }
+.ic-none:empty { padding: 0; margin-top: calc(-1 * var(--sp-25)); }
 .ic-list { display: flex; flex-direction: column; gap: var(--sp-05); max-height: calc(46 * var(--dvh)); overflow: auto; }
 .ic-row {
   display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: max(44px, var(--hit)); padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-md);
   background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: default;
 }
+.ic-row:hover { background: var(--hover); }
 .ic-row.sel { background: var(--sel); }
 @media (forced-colors: active) { .ic-row.sel { outline: 2px solid Highlight; outline-offset: -2px; } }
 .ic-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ic-find.quiet:focus-within + .ic-list .ic-row.sel { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ic-icon { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--fill); color: var(--ink2); }
 .ic-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ic-title { font-size: calc(13.5px * var(--text-scale)); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

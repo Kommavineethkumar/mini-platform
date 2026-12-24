@@ -474,7 +474,7 @@ async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_i
     let app = t.app().await;
     assert_eq!(app["version"], "1.0.0");
     assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"), "the grants come back with it");
-    assert_eq!(app["updateHistory"][0]["result"], "rolled-back");
+    assert_eq!((&app["updateHistory"][0]["result"], &app["updateHistory"][0]["by"]), (&json!("rolled-back"), &json!("mini")));
     assert!(app["updateError"]["message"].as_str().unwrap().contains("1.0.0 is back"), "{app}");
     assert!(!pkgs.join(installed["sha256"].as_str().unwrap()).exists());
 
@@ -498,6 +498,135 @@ async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_i
     let (_, tok) = t.sh("POST", &format!("/api/v1/apps/{ID}/token"), Some(json!({}))).await;
     let (st, _) = call("POST", format!("{}/api/v1/apps/{ID}/started", t.host.url()), tok["token"].as_str().unwrap(), Some(json!({"ok": false}))).await;
     assert_eq!(st, 403, "an app cannot roll itself or another app back");
+}
+
+// ---------------------------------------------------------------- the person rolls a new version back
+
+impl T {
+    /// The body of `POST /apps/{id}/rollback`: the exact installation the person is looking at.
+    async fn rollback_body(&self) -> Value {
+        let a = self.app().await;
+        json!({ "scope": a["scope"], "sha256": a["sha256"], "installedAt": a["installedAt"] })
+    }
+    async fn roll_back(&self, body: Value) -> (u16, Value) {
+        self.sh("POST", &format!("/api/v1/apps/{ID}/rollback"), Some(body)).await
+    }
+    /// A token of another kind, stored the way the host stores them (hashed).
+    fn token_of(&self, kind: mini_store::TokenKind, meta: Value) -> String {
+        let hash = |t: &str| hex::encode(Sha256::digest(t.as_bytes()));
+        let store = mini_store::Store::open(&self.dir.path().join("profile").join("mini.db")).unwrap();
+        let token = format!("fixture-{}-{}", kind.as_str(), meta["relayScope"].as_str().unwrap_or("run"));
+        let mut row = store.token_lookup(&hash(&self.shell)).unwrap().unwrap();
+        row.hash = hash(&token);
+        row.app_id = (kind != mini_store::TokenKind::Shell).then(|| ID.to_string());
+        row.kind = kind;
+        row.meta = meta;
+        row.expires_at = Some(now() + 60_000);
+        store.token_insert(&row).unwrap();
+        token
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_person_rolls_a_new_version_back_and_it_is_recorded_as_their_choice() {
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    t.sh("PUT", &format!("/api/v1/apps/{ID}/update-policy"), Some(json!({"value": "auto-safe"}))).await;
+    t.publish(package("1.0.1", json!([{"id": "storage.kv"}]), "export default {};", &[]));
+    assert_eq!(t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await.0, 200);
+    assert_eq!((t.version().await.as_str(), T::grant(&t.app().await, "net.fetch")), ("1.0.1", None));
+
+    let (st, r) = t.roll_back(t.rollback_body().await).await;
+    assert_eq!((st, &r), (200, &json!({ "rolledBack": true, "from": "1.0.1", "version": "1.0.0" })));
+    let app = t.app().await;
+    assert_eq!(app["version"], "1.0.0");
+    assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"), "the access it had comes back with it");
+    assert!(!t.package_dir("1.0.1").exists(), "the files of the version rolled back are removed");
+    assert_eq!(t.updates().await["probation"], json!([]));
+
+    // The history and the activity log say who did it, and nothing calls it a failure.
+    let line = &app["updateHistory"][0];
+    assert_eq!((&line["result"], &line["by"], &line["from"], &line["to"]), (&json!("rolled-back"), &json!("person"), &json!("1.0.1"), &json!("1.0.0")), "{line}");
+    assert!(line.get("error").is_none(), "{line}");
+    assert_eq!(app["updateError"], Value::Null, "{app}");
+    let (_, log) = t.sh("GET", "/api/v1/activity?limit=200", None).await;
+    let rows: Vec<&Value> = log.as_array().unwrap().iter().filter(|e| e["kind"].as_str().is_some_and(|k| k.starts_with("app.update."))).collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((&rows[0]["kind"], &rows[0]["actor"]["kind"], &rows[0]["result"]), (&json!("app.update.rolledback"), &json!("user"), &json!("ok")), "{}", rows[0]);
+    assert_eq!(rows[0]["summary"], "You rolled back Board 1.0.1, so 1.0.0 is back.");
+
+    // The version they went back from is still on offer, with no error, but never comes back by itself. A later one does.
+    let offer = t.updates().await["updates"][0].clone();
+    assert_eq!((&offer["version"], &offer["error"], &offer["declined"]), (&json!("1.0.1"), &Value::Null, &json!(true)), "{offer}");
+    let t0 = now();
+    assert!(t.host.run_auto_updates(t0).await.is_empty());
+    assert!(t.host.run_auto_updates(t0 + 100 * HOUR).await.is_empty(), "auto-safe does not undo the person's rollback");
+    t.publish(package("1.0.2", fetch_caps(), "export default {};", &[]));
+    t.host.run_auto_updates(t0 + 101 * HOUR).await;
+    assert_eq!(t.host.run_auto_updates(t0 + 114 * HOUR).await, vec![ID.to_string()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_the_person_can_ask_for_a_rollback() {
+    use mini_store::TokenKind;
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    let body = t.rollback_body().await;
+
+    let (_, app) = t.sh("POST", &format!("/api/v1/apps/{ID}/token"), Some(json!({}))).await;
+    let (_, ext) = t.sh("POST", "/api/v1/agents", Some(json!({ "name": "Agent", "kind": "mcp" }))).await;
+    let run = t.token_of(TokenKind::AgentRun, json!({ "runId": "run_1" }));
+    let look_only = t.token_of(TokenKind::Shell, json!({ "relay": true, "relayScope": "read-only", "relaySession": "fixture", "relayEpoch": 0 }));
+    for (who, token) in [
+        ("the app itself", app["token"].as_str().unwrap()),
+        ("an agent run", run.as_str()),
+        ("an external agent", ext["token"].as_str().unwrap()),
+        ("the command line", t.host.cli_token.as_str()),
+        ("a view-only remote session", look_only.as_str()),
+    ] {
+        let (st, r) = call("POST", format!("{}/api/v1/apps/{ID}/rollback", t.host.url()), token, Some(body.clone())).await;
+        assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{who}: {r}");
+        assert_eq!(t.version().await, "1.0.1", "{who} changed nothing");
+    }
+    let (st, _) = call("POST", format!("{}/api/v1/apps/{ID}/rollback", t.host.url()), "nobody", Some(body.clone())).await;
+    assert_eq!(st, 401);
+    assert_eq!(t.app().await["updateHistory"][0]["result"], "updated", "no refusal leaves a line in the history");
+
+    let (st, r) = t.roll_back(body).await;
+    assert_eq!((st, r["version"].as_str()), (200, Some("1.0.0")), "the same request from the person works: {r}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rollback_with_nothing_to_go_back_to_changes_nothing_and_says_why() {
+    let t = T::start().await;
+    let refused = |(st, r): (u16, Value), want: (u16, &str)| assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (want.0, Some(want.1)), "{r}");
+
+    // Not installed, in any scope or in the one named.
+    let gone = json!({ "scope": { "kind": "user" }, "sha256": "0".repeat(64), "installedAt": 1 });
+    refused(t.roll_back(gone.clone()).await, (404, "not_installed"));
+    t.install("1.0.0").await;
+    // Installed, never updated.
+    let first = t.rollback_body().await;
+    refused(t.roll_back(first.clone()).await, (409, "no_probation"));
+    // The page was read before the update went in.
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    refused(t.roll_back(first).await, (409, "changed"));
+    // A request that does not name the installation.
+    let (st, r) = t.roll_back(json!({})).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{r}");
+    assert_eq!(t.version().await, "1.0.1");
+
+    // The day is over: the version before is gone from disk, and the request says so.
+    let body = t.rollback_body().await;
+    t.host.run_auto_updates(now() + 25 * HOUR).await;
+    let (st, r) = t.roll_back(body).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("no_probation")), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("24 hours"), "{r}");
+    let app = t.app().await;
+    assert_eq!((&app["version"], &app["updateHistory"][0]["result"]), (&json!("1.0.1"), &json!("updated")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -544,7 +673,7 @@ async fn portal_rollback_restores_matching_probation_only() {
     let app = t.app().await;
     assert_eq!(app["version"], "1.0.0");
     assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"));
-    assert_eq!(app["updateHistory"][0]["result"], "rolled-back");
+    assert_eq!((&app["updateHistory"][0]["result"], &app["updateHistory"][0]["by"]), (&json!("rolled-back"), &json!("portal")));
     assert!(app["updateError"]["message"].as_str().unwrap().contains("Portal rolled back"));
     t.updates().await;
     assert_eq!(t.version().await, "1.0.0");

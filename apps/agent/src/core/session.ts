@@ -1,6 +1,6 @@
 // A chat's session: its follow-up queue, steering, pause and resume. Kept apart from the turn engine (`loop.ts`) so
 // opening the app to read a chat does not load the engine: the engine is imported the first time a turn runs.
-import { Control, remoteSteerKey, type RemoteSteer, type RunSlots, type Steer } from "./control";
+import { Control, remoteSteerKey, steerOf, type RemoteSteer, type RunSlots, type Steer } from "./control";
 import type { ContextReview } from "./context-review";
 import type { LiveBoardOptions } from "./liveboard/types";
 import type { Setup } from "./setups";
@@ -275,7 +275,7 @@ export class AgentSession {
     const key = remoteSteerKey(steer);
     if (this.remoteSteersSeen.keys.has(key)) return false;
     this.remoteSteersSeen.keys.add(key);
-    const bound = { text: steer.text };
+    const bound = steerOf(steer);
     this.runBoundRemoteSteers.add(bound);
     ctl.steer(bound);
     return true;

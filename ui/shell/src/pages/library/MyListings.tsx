@@ -1,9 +1,9 @@
 // My listings (BLD-14, minimal): what the caller has sent to a portal, as status chips with counts over one row per submission.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Banner, Button, Chip, ChipGroup, Dialog, EmptyPanel, ListRow, Select } from "@mini/kit";
 import { api } from "../../api/client";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettleSm } from "../common/hooks";
 import { scopeLabel } from "../common/scopes";
 import { ErrorState, Loading } from "../common/ui";
 import { LISTING_CHIPS, listingCounts, listingStatusLabel, myListingRows, type ListingRow, type ListingStatus, type PublishOutcome } from "./publish";
@@ -53,6 +53,9 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
   const incomplete = !!res.data && (!!res.error || res.data.partial);
   const counts = listingCounts(rows);
   const shown = filter ? rows.filter((r) => r.status === filter) : rows;
+  // Another status picked: the rows under the chips settle into place.
+  const list = useRef<HTMLDivElement>(null);
+  useSettleSm(list, filter);
   return <>
         {incomplete && <Banner tone="warn" title="Some listings couldn’t be checked">
           {res.error ? "Showing what was returned before the last check failed." : "Showing only the organisations that answered."}
@@ -66,7 +69,7 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
             <ChipGroup label="Status">
               {LISTING_CHIPS.map((c) => <Chip key={c.value} pressed={filter === c.value} onClick={() => setFilter(filter === c.value ? undefined : c.value)}>{c.label} {counts[c.value]}</Chip>)}
             </ChipGroup>
-            {shown.length ? <div class="pub-list">{shown.map((r) => (
+            {shown.length ? <div class="pub-list" ref={list}>{shown.map((r) => (
               <ListRow key={r.id} title={`${r.name} ${r.version}`} sub={r.note ? `${scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)} · ${r.note}` : scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)}
                 trail={<span class="pub-trail">
                   <Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>

@@ -235,7 +235,7 @@ describe("milestones", () => {
   it("shows a quiet milestone badge on cards that have one", async () => {
     await mount();
     const badge = must(must(host.querySelector('[data-task="a1"]'), "host.querySelector('[data-task=\"a1\"]')").querySelector(".t-ms"), "must(host.querySelector('[data-task=\"a1\"");
-    expect(badge.textContent).toBe("Release 1.4");
+    expect(badge.textContent).toBe("Milestone Release 1.4");
     expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").querySelector(".t-ms")).toBeNull();
   });
 
@@ -598,7 +598,7 @@ describe("milestones", () => {
     await choose(sel, "ms1");
     await click(button("Save", must(sheet(), "sheet()")));
     expect(must(sent("PATCH", /^tasks\/a4$/)[0], "sent(\"PATCH\", /^tasks\\/a4$/)[0]").body).toMatchObject({ milestoneId: "ms1" });
-    expect(host.querySelector('[data-task="a4"] .t-ms')?.textContent).toBe("Release 1.4");
+    expect(host.querySelector('[data-task="a4"] .t-ms')?.textContent).toBe("Milestone Release 1.4");
 
     await openTask("a1");
     await choose(document.getElementById("ts-ms") as HTMLSelectElement, "");

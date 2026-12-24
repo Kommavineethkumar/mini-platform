@@ -5,6 +5,7 @@ import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, RewindScrubber, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
 import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } from "../core";
+import { useMakesRoom } from "./motion";
 import type { NotesRefs, SaveState, Sel } from "./types";
 
 export function useNoteHistory(
@@ -104,8 +105,12 @@ export function useNoteHistory(
 export type NoteHistory = ReturnType<typeof useNoteHistory>;
 
 export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
-  if (!historyOpen) return null;
+  // The panel makes its own room above the text, and another size of it when the versions are read.
+  const room = useRef<HTMLDivElement>(null);
+  const holds = !historyOpen ? "" : historyError ? "error" : waitingForSave ? "unsaved" : revisions === null ? "loading" : revisions.length === 0 ? "none" : "versions";
+  useMakesRoom(room, holds, (box) => [...box.children] as HTMLElement[]);
   return (
+    <div ref={room} class="history-room">{historyOpen &&
     <section class="history" id="note-history" tabIndex={-1} aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
       {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
         actions={<Button size="sm" kind="primary" icon="refresh" onClick={event => {
@@ -120,9 +125,9 @@ export function HistoryPanel({ history: { historyOpen, historyView, historyReque
         }}>Retry history</Button>} />
         : waitingForSave ? <EmptyPanel size="compact" kind="error" title="Save your edits to see earlier versions"
           body="Your unsaved edits are still open. Resolve the save error to load history." />
-        : revisions === null ? <div class="history-load"><Spinner color="currentColor" /> Loading earlier versions…</div>
+        : revisions === null ? <div class="history-load" role="status"><Spinner color="currentColor" /> Loading earlier versions…</div>
         : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
         : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
-    </section>
+    </section>}</div>
   );
 }

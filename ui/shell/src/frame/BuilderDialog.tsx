@@ -1,9 +1,10 @@
 // Launch visual Builder or review a package it prepared.
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
-import { builderInstallRequest } from "../state/builderHook";
+import { ShareApp } from "../pages/library/ShareApp";
+import { builderInstallRequest, builderShareRequest } from "../state/builderHook";
 import { agentInstalled, builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openAgentToBuild, openBuilder } from "../state/builderHook";
-import { openView } from "../state/store";
+import { contexts, openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
 /** An app to build, when the Builder could not be opened: the sentence to start from, to copy or to try again with. */
@@ -27,12 +28,14 @@ export function BuilderDialog() {
     return (
       <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
         footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
-        <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
+        <p data-testid="builder-launch" style={{ margin: 0 }}>Launch the Builder in a new pane.</p>
       </Dialog>
     );
   }
   const install = builderInstallRequest.value;
-  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  if (install) return <InstallFlow key={install.base64.length+install.name} target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true,...(install.naming?{naming:true}:{})}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  const share = builderShareRequest.value;
+  if (share) return <ShareApp key={`${share.appId}@${share.version}`} pkg={share} tree={contexts.value} toast={(t) => shellToast(t)} onClose={()=>{builderShareRequest.value=null;}} />;
   const r = builderRequest.value;
   if (!r) return null;
   if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;

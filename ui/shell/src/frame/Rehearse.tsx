@@ -369,7 +369,7 @@ function RehearseList() {
             <div class="rh-card-t">{info.title}{info.shortcut && <kbd class="rh-kbd">{formatShortcut(info.shortcut)}</kbd>}</div>
             <p class="rh-card-b" id="rh-card-body">{isDone ? info.tip : info.body}</p>
             <div class="rh-card-foot">
-              <span class="rh-seen">{rehearsal?.r.note ?? (isDone ? "Done. Showing it again on your screen" : "Showing it on your screen. Nothing has changed")}</span>
+              <span class="rh-seen">{rehearsal?.r.note ?? (isDone ? "Done. Showing it again." : "Showing it on your screen.")}</span>
               <button type="button" class="rh-go" onClick={() => doStep(info.id)}>{info.action}</button>
             </div>
           </div>

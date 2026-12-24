@@ -1,0 +1,7 @@
+// The sidebar's workspace menu renames or removes the open personal workspace with the dialogs Settings › Workspaces has.
+// Which one is up lives here, so the menu does not pull the settings page in (frame/FrameOverlays.tsx loads it when asked).
+import { signal } from "@preact/signals";
+
+export interface WorkspaceEdit { id: string; kind: "rename" | "remove" }
+
+export const workspaceEdit = signal<WorkspaceEdit | null>(null);

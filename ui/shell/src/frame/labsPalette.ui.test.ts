@@ -13,7 +13,7 @@ const ids = (q: string) => labPaletteItems(q).map((i) => i.id);
 describe("labs in the command bar", () => {
   it("finds a lab by its name or an older word for it, says what it does, and opens its switch", () => {
     expect(labPaletteItems("cairn")[0]).toMatchObject({
-      title: "Labs · Cairn", sub: "When you leave a pane, Mini notes where you were, so you can pick it up again.", data: { route: "settings/labs", row: "lab-cairn" },
+      title: "Labs · A note when you leave a pane", sub: "When you leave a pane, Mini notes where you were, so you can pick it up again.", data: { route: "settings/labs", row: "lab-cairn" },
     });
     expect(ids("stones")).toContain("lab:cairn");
   });

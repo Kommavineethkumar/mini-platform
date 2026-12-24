@@ -2,7 +2,8 @@
 // "warmer" to try another way, then Apply to Mini. No ids or JSON are shown; the colours are data, so the preview paints inline.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, Field, Segmented } from "@mini/kit";
-import { defaultFetchPage, makeTheme, toPackFile, type MadeTheme } from "../core/themeMake";
+import { WINDOW, windowUrl } from "../core/draw/themeArt";
+import { defaultFetchPage, makeTheme, paintedOf, toPackFile, type MadeTheme } from "../core/themeMake";
 import type { HostModel } from "../core/app/model";
 import "./ThemeMaker.css";
 
@@ -73,7 +74,7 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   const t = made ? made[mode] : null;
   return (
     <div class="stack" data-testid="start-theme">
-      <Field label={made ? "Try another way" : "Your theme"} value={ask} autoFocus
+      <Field label={made ? "Change this theme" : "Your theme"} value={ask} autoFocus
         placeholder={made ? "Say what to change, like warmer" : "Describe a theme, or paste a link to a site you like"}
         onInput={(v) => { setAsk(v); setError(undefined); }} onEnter={() => void make()} />
       {!made && !ask && !busy && (
@@ -94,29 +95,14 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
             <b>{made.name}</b><span class="grow" />
             <Segmented label="Preview" value={mode} onChange={setMode} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </div>
-          {/* style-ok: the preview is painted with the made theme's own colours, which are data */}
-          <div class="tm-preview" aria-hidden="true" style={{ background: t.ground, color: t.ink }}>
-            <div class="tm-rail" style={{ background: t.wash, borderRadius: `${made.radius}px` }}>
-              <span class="tm-bar" style={{ background: t.accent }} />
-              <span class="tm-bar" style={{ background: t.muted }} />
-              <span class="tm-bar" style={{ background: t.faint }} />
-            </div>
-            <div class="tm-main">
-              <div class="tm-card" style={{ background: t.raised, boxShadow: `inset 0 0 0 1px ${t.hair}`, borderRadius: `${made.radius}px` }}>
-                <b>Good morning</b>
-                <span style={{ color: t.muted }}>Here is what is next.</span>
-                <span class="tm-field tm-card" style={{ background: t.field, borderRadius: `${made.radius}px`, color: t.faint }}>Search</span>
-                <span class="tm-btn" style={{ background: t.accent, color: t["on-accent"], borderRadius: `${made.radius}px` }}>Continue</span>
-              </div>
-            </div>
-          </div>
+          <img class="tm-preview" src={windowUrl(paintedOf(t), made.radius)} alt={`A small Mini window in ${made.name}, ${mode}`} width={WINDOW[0]} height={WINDOW[1]} draggable={false} />
           <div class="row-gap">
             <button type="button" class="btn" disabled={busy} onClick={() => { setRefining(true); setAsk(""); }}>Try another way</button>
             <button type="button" class="btn primary" disabled={busy || sent === "sending" || sent === "applied"} onClick={apply}>
               {sent === "sending" ? "Applying…" : "Apply to Mini"}
             </button>
             <span class="grow" />
-            <button type="button" class="btn link small" onClick={saveFile}>Save as file</button>
+            <button type="button" class="btn ghost" onClick={saveFile}>Save as file</button>
           </div>
           {sent === "applied" && <p class="muted small" role="status">Applied. You'll find it in Settings › Appearance with your other themes.</p>}
           {sent === "error" && note && <Banner class="note" tone="warn" role="alert">{note}</Banner>}

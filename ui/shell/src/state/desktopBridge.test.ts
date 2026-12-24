@@ -170,6 +170,9 @@ describe("desktopBridge lock redaction & receivers", () => {
   it("receives system apps, palette dispatch, and app menu commands", () => {
     expect(receiveSystemApps([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }, { bad: 1 }])).toBe(true);
     expect(systemApps.value).toEqual([{ name: "Safari", path: "/Applications/Safari.app", bundleId: "com.apple.Safari" }]);
+    // Linux says what an app is, and gives more words to find it by.
+    expect(receiveSystemApps([{ name: "Calc", path: "/usr/share/applications/calc.desktop", about: "Spreadsheet", keywords: ["Accounting", 3] }])).toBe(true);
+    expect(systemApps.value).toEqual([{ name: "Calc", path: "/usr/share/applications/calc.desktop", about: "Spreadsheet", keywords: ["Accounting"] }]);
 
     const onDispatch = vi.fn();
     setPaletteDispatchHandler(onDispatch);

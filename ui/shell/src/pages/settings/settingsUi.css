@@ -4,12 +4,14 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
+/* An error said inside a card stands clear of the row above it and of the card's edge below it. */
+.set-group > .mini-error-note { margin: var(--sp-1) 0 var(--sp-35); }
 /* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
    always was, not the browser's heading margins or the kit's display face for headings. */
 .set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
-.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row:first-child, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
 .set-row .tx { flex: 1 1 200px; min-width: 0; }
@@ -43,10 +45,13 @@
 .set-group-head + .lab-group { border-top: 0; }
 .set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }
 .lab-group[open] > summary { position: sticky; top: 0; z-index: 2; /* style-ok: over its own rows as they scroll under it, below a row's open tip */ }
-/* The name takes the card's own colour, whatever the look made it, so the rows under it do not show through. Liquid glass
-   cards are see-through, and a colour laid on twice would show as a band: there only the open name is filled, solid. */
-:root:not([data-material="liquid"]) :is(.set-disc:has(> .lab-group), .lab-group, .lab-group[open] > summary) { background: inherit; }
+/* The open name is filled with the card's own colour, whatever the look made it, over the solid ground, so the rows under it do
+   not show through a see-through card. It names the colour: `inherit` finds nothing here, since a browser puts a summary in a
+   slot of its own and the slot, not the group, is what it inherits a background from. Liquid glass takes the pop-ups' solid. */
+.lab-group[open] > summary { background: var(--ground-solid); }
+.lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
+:root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
@@ -77,6 +82,10 @@
 .set-choice-tx { flex: 1; min-width: 0; }
 .set-choice-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-choice-s { display: block; font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* It answers the pointer as any row does: a wash over the card, and a dot that darkens. The chosen one has nothing left to pick. */
+.set-choice:not([data-selected], :disabled):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+.set-choice:not([data-selected], :disabled):active { background-image: linear-gradient(var(--press), var(--press)); }
+.set-choice:not([data-selected], :disabled):hover .set-choice-dot { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); }
 /* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. The mark, the title and the
    dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
 .set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }
@@ -104,6 +113,7 @@
 .set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
 /* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
    --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-search { position: relative; }
 .set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
 /* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
 .set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -127,6 +137,8 @@
 /* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
    with the card's hairline above it. */
 .set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }
+/* Fields under a "More details" in a dialog, spaced as the dialog spaces its own. */
+.set-disc-form { display: flex; flex-direction: column; gap: var(--sp-35); padding-top: var(--sp-1); }
 .set-group > .set-disc { border-top: 1px solid var(--hair); }
 .set-group > .set-disc:first-child { border-top: 0; }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
@@ -166,3 +178,45 @@
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .set-disc > summary::before, :root[data-motion="reduced"] .set-layout details > summary::before { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .set-disc > summary::before, :root:not([data-motion="full"]) .set-layout details > summary::before { transition: none; } }
+
+/* The line under the tabs says what this tab holds: it sits close to them and to the first card, as a line under a plain
+   page title does, not adrift between the two. */
+.set-head[data-tabs] + .set-section > .set-lead { margin: calc(-1 * var(--sp-15)) 0 calc(-1 * var(--sp-1)); }
+/* A list of checkboxes under its own title: the whole width, in as many columns as fit. */
+.set-wide { border-top: 1px solid var(--hair); }
+.set-wide .set-row > .tx { flex-basis: 100%; }
+.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
+/* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
+   same chevron, in the same place. */
+.set-layout .mini-listbox { position: relative; }
+.set-layout .mini-listbox-caret { width: var(--sp-25); height: 6px; margin-right: calc(-1 * var(--sp-05)); background: linear-gradient(45deg, transparent 38%, currentColor 38% 62%, transparent 62%) 0 50% / 6px 6px no-repeat, linear-gradient(135deg, transparent 38%, currentColor 38% 62%, transparent 62%) 4px 50% / 6px 6px no-repeat; } /* style-ok: the kit select's chevron (controls.css), drawn in px there too */
+.set-layout .mini-listbox-caret > svg { display: none; }
+.set-layout .mini-listbox:hover:not(:disabled) .mini-listbox-caret { color: var(--ink); }
+/* The side list's "Apps" heading starts where its icons do, and an app's page wears the app's icon: the kit list draws a line
+   glyph and a trailing slot, so the slot's own box goes and what is in it leads the row in the glyph's place. */
+.set-layout > nav .mini-subnav-items > .sec { margin-left: var(--sp-05); }
+.set-layout > nav .row[data-value^="page:"] > .mini-subnav-ic { display: none; }
+.set-layout > nav .row[data-value^="page:"] > .num { display: contents; }
+.set-app-ic { order: -1; display: flex; flex: none; margin: 0 -1px; } /* style-ok: a 16px picture where the glyph is 14px, centred on it */
+/* A search result names its place in full (two lines rather than a cut), and the letters typed stand out in it. */
+.set-hit .tl .a { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* The "/" that jumps to Search settings, at the end of the empty field; a finger has no such key. */
+.set-search-k { position: absolute; right: var(--sp-15); display: inline-flex; pointer-events: none; color: var(--faint); }
+:root[data-pointer="coarse"] .set-search-k { display: none; }
+/* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
+.set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.set-layout > nav .set-recent { left: var(--sp-35); right: var(--sp-35); } /* as wide as the field above it */
+.set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.set-recent-l { display: flex; flex-direction: column; gap: 1px; }
+@media (forced-colors: active) { .set-recent { border: 1px solid CanvasText; } }
+/* Nothing matched: one line over the closest settings says so. */
+.set-near { flex: none; margin-top: var(--sp-2); padding: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.set-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
+/* A row that opens with a picture (an app's icon, a shortcut's glyph): in a narrow Settings the picture stays beside the words
+   and the controls go under the words, not the picture alone on a line of its own. --lead is the picture's drawn width. */
+.set-app-row { --lead: 28px; gap: var(--sp-2) var(--sp-3); }
+.set-glyph-row { --lead: 16px; }
+@container (max-width: 440px) {
+  .set-layout .set-row.set-app-row > .tx, .set-layout .set-row.set-glyph-row > .tx { flex-basis: calc(100% - var(--lead) - var(--sp-3)); }
+  .set-app-row > .tx + *, .set-glyph-row > .tx + * { margin-left: calc(var(--lead) + var(--sp-2)); }
+}

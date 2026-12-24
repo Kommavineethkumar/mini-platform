@@ -13,9 +13,11 @@ import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
+import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
-import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
 import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -111,6 +113,8 @@ export interface Scene {
    * drawn flat. Left out past `DEPTH_MAX_SHAPES` shapes in view or below `DEPTH_MIN_ZOOM`, where it would only cost.
    */
   depth?: boolean;
+  /** Shapes on their way from one frame to another: painted over the rest until they are there, as in a hand. Live board only. */
+  over?: ReadonlySet<ShapeId>;
   /** Shapes in hand, by how far they are lifted (0 resting, 1 in hand; motion.ts `liftEase`): a deeper shadow under each. Live board only. */
   lift?: ReadonlyMap<ShapeId, number>;
   /** How far a sticky in hand leans with the drag, in radians (motion.ts `sway`), times how far it is lifted. Live board only. */
@@ -540,10 +544,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
     // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
     // board: a soft shadow in the theme's hairline colour (the screen's own pixels, so it is as soft at any zoom).
-    // Only where it is big enough to see, as drawing a shadow costs more than a fill.
+    // Only where it is big enough to see, as drawing a shadow costs more than a fill. Cast by ground, as on the board:
+    // cast by the see-through fill, the note was painted twice and stood out twice as strong as on the board.
     g.save();
     g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
-    g.fillStyle = fill; g.fill();
+    g.fillStyle = pal.ground; g.fill();
     g.restore();
   }
   else if (px && s.fill !== "none" && s.fill !== "neutral") {
@@ -561,7 +566,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
-  if (s.kind === "frame" && zoom >= 0.15) {
+  // While a frame is being named, the field stands where its name is drawn.
+  if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
@@ -663,34 +669,38 @@ function drawVotes(g: CanvasRenderingContext2D, layout: Layout, marks: readonly 
   g.restore();
 }
 
-/** Even gaps (Labs): how long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
+/** How long the ticks at each end of a marked space are, and the size of its label, in screen pixels. */
 const GAP_TICK = 4;
 const GAP_LABEL = 10;
 
 /**
- * Even gaps (Labs): one of the equal spaces a move snapped to, marked end to end in the accent colour with a short
- * tick at each end, and its size in a small pill at its middle, so two spaces read as the same at a glance.
+ * A measured space (gaps.ts, measure.ts), marked end to end with a short tick at each end, and its size in a small pill at
+ * its middle, or beside it when the space is too short to hold one. Equal spaces are in the accent colour, so they read as
+ * the same at a glance; the plain distance to a neighbour is a quiet line with its size in ink.
  */
 function drawGap(g: CanvasRenderingContext2D, l: Guide, pal: Palette, zoom: number, dpr: number) {
   const k = 1 / zoom, dx = l.x2 - l.x1, dy = l.y2 - l.y1, len = Math.hypot(dx, dy);
   if (len * zoom < 2) return;
   const nx = (-dy / len) * GAP_TICK * k, ny = (dx / len) * GAP_TICK * k;
-  const tone = l.even && pal.fills.ok?.stroke ? pal.fills.ok.stroke : pal.accent;
+  const tone = l.even && pal.fills.ok?.stroke ? pal.fills.ok.stroke : l.near ? pal.muted : pal.accent;
   g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = tone;
   g.beginPath();
   g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2);
   g.moveTo(l.x1 - nx, l.y1 - ny); g.lineTo(l.x1 + nx, l.y1 + ny);
   g.moveTo(l.x2 - nx, l.y2 - ny); g.lineTo(l.x2 + nx, l.y2 + ny);
   g.stroke();
-  if (len * zoom < 24) return; // too short to label without hiding what it measures
   const text = String(l.gap);
   g.font = `${GAP_LABEL * k}px ${pal.font}`;
-  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k, cx = (l.x1 + l.x2) / 2, cy = (l.y1 + l.y2) / 2;
-  g.fillStyle = tone;
+  const w = cachedTextWidth(g, text) + 8 * k, h = (GAP_LABEL + 6) * k;
+  // Too short to label without hiding what it measures: the pill stands beside it, below a space across or right of one down.
+  const across = Math.abs(dx) >= Math.abs(dy), aside = len < (across ? w : h) + 8 * k ? (across ? h : w) / 2 + (GAP_TICK + 3) * k : 0;
+  const cx = (l.x1 + l.x2) / 2 + (across ? 0 : aside), cy = (l.y1 + l.y2) / 2 + (across ? aside : 0);
+  g.fillStyle = l.near && !l.even ? pal.ground : tone;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); else g.rect(cx - w / 2, cy - h / 2, w, h);
   g.fill();
-  g.fillStyle = pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
+  if (l.near && !l.even) g.stroke();
+  g.fillStyle = l.near && !l.even ? pal.ink : pal.ground; g.textAlign = "center"; g.textBaseline = "middle";
   g.fillText(text, cx, cy);
   g.textAlign = "start";
 }
@@ -823,12 +833,14 @@ function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: stri
 
 /**
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
- * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
+ * squares), those there is room for. One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
 function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1, turned = false) {
   const width = turned ? hairline(1, zoom, dpr) : crispWidth(hairline(1, zoom, dpr));
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
+    // The one in hand stays, however small the shape is made.
+    if (h !== active && !handleShown(r, h, zoom)) continue;
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
     if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     const at = { x: x - half, y: y - half, w: half * 2, h: half * 2 }, b = turned ? at : crispRect(at, width);
@@ -853,6 +865,29 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
   g.fillStyle = pal.ground;
   g.textBaseline = "middle";
   g.fillText(text, x + 5 / zoom, y - h / 2 - 4 / zoom);
+  g.restore();
+}
+
+/** The mark on a folded mind map node: its height, its words' size and how far off the node it sits, in canvas units. */
+const FOLD = { h: 22, size: 13, off: 10 } as const;
+
+/** How many nodes a folded one hides, on the side its branch grew: without it a folded branch looks deleted. */
+function drawFolded(g: CanvasRenderingContext2D, layout: Layout, id: ShapeId, s: BoxShape, m: Mat, pal: Palette, patch: string, zoom: number, dpr: number) {
+  const forest = mindForest(layout.doc), node = forest.nodes.get(id), n = node?.children.length ? subtreeOf(forest, id).length - 1 : 0;
+  if (!node || n < 1) return;
+  const root = dirOfRoot(layout.doc.get(node.root)), dir = root === "both" ? node.side ?? "right" : root;
+  const words = `+${n}`;
+  g.save();
+  g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  g.font = `${FOLD.size}px ${pal.font}`;
+  const w = Math.max(FOLD.h, cachedTextWidth(g, words) + 14), { h, off } = FOLD;
+  const x = dir === "right" ? s.w + off : dir === "left" ? -off - w : (s.w - w) / 2;
+  const y = dir === "down" ? s.h + off : dir === "up" ? -off - h : (s.h - h) / 2;
+  g.beginPath(); g.roundRect(x, y, w, h, h / 2);
+  g.fillStyle = patch; g.fill();
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = s.stroke === "none" ? pal.muted : pal.fills[s.stroke].stroke; g.stroke();
+  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(words, x + w / 2, y + h / 2 + 0.5);
   g.restore();
 }
 
@@ -1134,6 +1169,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
   }
+  if (scene.over?.size) {
+    const top = list.filter((id) => scene.over?.has(id));
+    if (top.length) { const rest = list.filter((id) => !scene.over?.has(id)); list.length = 0; list.push(...rest, ...top); }
+  }
 
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
@@ -1187,6 +1226,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       return;
     }
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+    if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
@@ -1224,7 +1264,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (!b || layout.hidden.has(id)) continue;
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
-      if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
+      // Over a frame the tag stands above the frame's own name, not on it.
+      const over = doc.get(id)?.kind === "frame" ? FRAME_LABEL.size + FRAME_LABEL.gap : 0;
+      if (first) { tag(g, b.x - 4 / zoom, b.y - (4 + over) / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
   // Several shapes selected: each keeps a thin line and the dashed box around them all leads, so a full board selected stays readable.
@@ -1265,7 +1307,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     // A sticky leaning in hand: its outline leans with it.
     const m = placedAt && s && at && !isConnector(at) && !isOpaque(at) ? leaning(placedAt, at, scene.lift?.get(id), scene.sway) : placedAt;
     // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
-    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at);
+    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at) && id !== editing;
     if (s && m && !isTranslation(m)) {
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
@@ -1282,7 +1324,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   for (const id of scene.selection) {
     const b = boundsOf(id), line = lineOf(id);
     // A shape being typed into has the text field's own ring; a second outline and handles behind it would only crowd the words.
-    if (!b || layout.hidden.has(id) || (id === editing && !line)) continue;
+    // A frame's name is typed above it, so the frame keeps its outline, which says whose name it is.
+    if (!b || layout.hidden.has(id) || (id === editing && !line && doc.get(id)?.kind !== "frame")) continue;
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);
