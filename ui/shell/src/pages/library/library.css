@@ -270,6 +270,7 @@
 .lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
 .lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
 .lib-sources b { font-weight: var(--fw-semibold); }
+.lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
 /* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
 .pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
