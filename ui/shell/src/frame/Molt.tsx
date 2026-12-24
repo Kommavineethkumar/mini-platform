@@ -117,7 +117,11 @@ function MoltNoteCard({ n }: { n: MoltNote }) {
       const b = n.itemId === WINDOW ? windowBox() : paneBox(n.itemId);
       if (el) {
         el.hidden = !b;
-        if (b) { el.style.left = `${b.x + b.w / 2}px`; el.style.top = `${b.y + b.h}px`; }
+        if (b) {
+          // In the middle of its pane, and whole: a note wider than a pane at the window's edge moves in.
+          const half = el.offsetWidth / 2 + 8;
+          el.style.left = `${Math.max(half, Math.min(b.x + b.w / 2, innerWidth - half))}px`; el.style.top = `${b.y + b.h}px`;
+        }
       }
       raf = requestAnimationFrame(place);
     };

@@ -6,4 +6,6 @@
 .off-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--warn-ink) 16%, var(--warn-wash)); }
 .off-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .off-panel { padding: var(--sp-1); outline: none; }
+/* The popover is the card here: a second edge just inside its own read as a box in a box. */
+.off-panel > .mini-fail-card { padding: var(--sp-2) var(--sp-2); background: none; box-shadow: none; }
 .off-synced { margin: var(--sp-2) var(--sp-15) var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
