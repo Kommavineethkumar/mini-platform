@@ -456,3 +456,59 @@ it("says why an undo did not work and leaves everything where it is", async () =
   expect(disk.fake.files.get("c.md")?.content).toBe("b");
   expect(disk.fake.files.get("b.md")?.content).toBe("someone else's");
 });
+
+const findField = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in this file"]');
+const count = () => root.querySelector(".find-count")?.textContent;
+
+it("finds words in the open file with Ctrl+F, steps round them, and Escape hands focus back", async () => {
+  await mount({ "README.md": "plan a\nPlan b\nplan c", "b.md": "b" });
+  await enter("README.md");
+  await opened("README.md");
+  await key(document.body, { key: "f", ctrlKey: true });
+  await settle();
+  expect(document.activeElement).toBe(findField());
+  await write(findField(), "plan");
+  await settle();
+  expect(count()).toBe("1 of 3");
+  await key(findField() ?? document.body, { key: "Enter" });
+  expect(count()).toBe("2 of 3");
+  await press(buttonIn(root, "Previous match"));
+  await press(buttonIn(root, "Previous match"));
+  expect(count()).toBe("3 of 3");
+  await write(findField(), "nowhere");
+  await settle();
+  expect(count()).toBe("No matches");
+  expect(buttonIn(root, "Next match")?.disabled).toBe(true);
+  await key(findField() ?? document.body, { key: "Escape" });
+  await settle();
+  expect(findField()).toBeNull();
+  expect(root.querySelector(".preview-column")?.contains(document.activeElement)).toBe(true);
+});
+
+it("a file found by its text opens at the words, with focus left where it was; one found by name does not", async () => {
+  await mount({ "README.md": "# Hello", "docs/trip.md": "Pack light.\nMuseum tickets", "docs/museum.md": "x" });
+  await opened("README.md");
+  await write(root.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]'), "museum");
+  await vi.waitFor(() => expect(rows().sort()).toEqual(["museum.md", "trip.md"]));
+  await enter("trip.md");
+  await opened("trip.md");
+  expect(findField()?.value).toBe("museum");
+  expect(count()).toBe("1 of 1");
+  expect(document.activeElement).not.toBe(findField());
+  await enter("museum.md");
+  await opened("museum.md");
+  expect(findField()).toBeNull();
+});
+
+it("offers no find while a file is edited, and none for a file without text", async () => {
+  await mount({ "README.md": "# Hello", "x.pdf": "%PDF" });
+  await opened("README.md");
+  expect(moreRow(root, "Find in this file")).not.toBeNull();
+  await press(buttonIn(root, "Edit"));
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
+  await press(buttonIn(root, "Cancel"));
+  await enter("x.pdf");
+  await key(document.body, { key: "f", ctrlKey: true });
+  expect(findField()).toBeNull();
+});
