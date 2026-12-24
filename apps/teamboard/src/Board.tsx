@@ -51,6 +51,7 @@ import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
 import { stepsIn } from "./steps";
+import { copyNote, copyOf } from "./duplicate";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -1098,6 +1099,27 @@ export function Board({ ctx }: { ctx: Ctx }) {
     since.own(undefined, made);
     setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
   };
+  /** Duplicate, in a task's More menu: the copy opens, ready for its own date or person. */
+  const duplicateTask = async (t: Task) => {
+    if (!data || !can.write || quickAddFlight.current) return;
+    const copy = copyOf(t, { board: data.board, people, milestones, meId, today, doneColumn, firstColumn: firstAddColumn });
+    quickAddFlight.current = true;
+    try {
+      const made = await write(() => api.createTask(copy));
+      if (!made || liveBoardApi.current !== api) return;
+      if (typeof made.id !== "string" || !made.id || made.id === t.id || made.boardId !== data.board.id || made.title !== t.title) {
+        mini.ui.toastError("Board could not confirm the copy. Check the board before trying again.");
+        void load();
+        return;
+      }
+      addCard(made);
+      void sync(true);
+      if (made.milestoneId) void reloadMilestones();
+      mini.ui.toast(copyNote(t, copy));
+      // Not over something that was opened or begun meanwhile.
+      if (openIdNow.current === t.id && !blockFollowing.current?.()) setOpenId(made.id);
+    } finally { quickAddFlight.current = false; }
+  };
   /** Tasks from a list (Labs): makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
   const addListed = async (item: ListItem): Promise<Task> => {
     const now = latestBoard.current;
@@ -1811,7 +1833,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
+          }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(id, was) => {
             focusBeside(id); setOpenId(null); since.ownGone(id); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d));
             // The bar says it was deleted and takes it back; a linked card's other places are more than the bar can say.
