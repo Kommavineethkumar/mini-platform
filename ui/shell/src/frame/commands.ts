@@ -713,6 +713,8 @@ export function askAgent(text: string): boolean {
 /** Execute an item dispatched from the standalone global floating palette inside the main shell window. */
 export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   const kind = typeof payload.kind === "string" ? payload.kind : "";
+  // Something of this window by its id, or done here with nothing brought forward (palette/linkAnswers.ts).
+  if (payload.quiet === true || kind === "need" || kind === "change" || kind === "notice") { void import("./palette/linkAnswers").then((m) => m.runFromLauncher(payload), failToast); return; }
   if (kind === "command" && typeof payload.command === "string") {
     runCommand(payload.command);
     return;

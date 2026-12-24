@@ -188,6 +188,7 @@ describe("the floating palette", () => {
     const p = must(dispatched()[0], "a hand-over");
     expect(p).toMatchObject({ kind: "hit", verb: "done", asked: true, hit: { ref: "T-1", workspace: "w1" } });
     expect(p.hit).not.toHaveProperty("hay");
+    act(() => render(null, root)); // the main window has no floating launcher in it
     handlePaletteDispatch(p);
     await vi.waitFor(() => expect(wrote()).toEqual([{ action: "teamboard.task.update.v1", input: { id: "T-1", column: "done" } }]));
     await vi.waitFor(() => expect(toastNow()).toMatchObject({ text: "Marked “Write the roadmap” as done.", action: "Undo" }));

@@ -952,6 +952,22 @@ side say what goes before Return.
 | `answerAsk.ts` `askModel`, "Answer here" | the question with each thing quoted under it (20,000 characters of each, 60,000 in all) | the person's own model, `textOnly` | the same | the same |
 | `mentionRun.ts` `mentionPayload`, from the floating launcher | `{ kind: "about", text, things: [{ label, hit }] }`: which things, never what is in them | Mini's main window, which reads them itself (`runMentionPayload`) | the same | the same |
 
+## The floating launcher and Mini's window
+
+The small launcher over other programs is a window of its own. A pick goes to the main window through the desktop (`palette.dispatch`); with
+`quiet: true` it is one that needs nothing shown, and the desktop brings no window forward (`crates/mini-desktop/src/app.rs`
+`palette_pick_stays`). The two also speak on `BroadcastChannel("mini.launcher.link")` (`ui/shell/src/state/launcherLink.ts`), which only
+windows of Mini's own origin hear; app frames never have it. The main window looks everything up again, runs it as the person
+and answers nothing while Mini is locked.
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `linkAnswers.ts` `answerLauncher`, "what needs me" | for each row what the launcher shows: its id, title, second line, icon, app and what Return does | the floating launcher, in memory while the words are typed | what a teammate wrote, what an action would send, and every name while presenting or sharing the screen (a count then); private rows are never gathered (`gatherNeeds`) | `linkAnswers.ui.test.ts`, `palette.floating.ui.test.ts` |
+| `linkAnswers.ts` `answerLauncher`, "undo" | the line, id, time and app name of each change that can be taken back | the same | how it is taken back; everything while presenting or sharing the screen | the same |
+| `linkAnswers.ts` `tellLauncher` | the words of the notice, and the names of its buttons | the same | what the action answered; private words while presenting | the same |
+| `copied.ts` "Save it as a note", "Add it as a task" | the last copy, from the clipboard history Mini keeps on this device, on the press | Notes or the Board, by their own actions | copies marked or read as secret, all of them with the history off or while Mini is locked | `palette.floating.ui.test.ts` |
+| `copied.ts` "Explain it here", and "Answer here" for words that point at it ("translate this to Tamil") | the question with the copy quoted under it (4,000 characters) | the person's own model, `textOnly` | the same; the row says it goes along | the same |
+
 ## Text tools in the launcher
 
 The launcher's text tools (`ui/shell/src/state/textTools.ts`, rows in `ui/shell/src/frame/palette/textToolRows.ts`) work on the

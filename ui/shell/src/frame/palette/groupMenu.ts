@@ -7,6 +7,7 @@ import type { RowAction } from "../picker/Actions";
 import { keyIs } from "../picker/keys";
 import type { Place } from "../picker/Place";
 import { plain } from "../picker/rows";
+import { holdFloating } from "./floating";
 import { isRisky, riskSentence } from "./barRows";
 import { groupVerbs, namesOf, type GroupVerb } from "./groupActions";
 import { elsewhere, hitForPayload } from "./hitRun";
@@ -40,7 +41,7 @@ export function groupMenu(d: GroupMenuDeps, hits: readonly CrossHit[]) {
   const act = (v: GroupVerb): void => {
     const x = v.does, no = hits.map(elsewhere).find(Boolean);
     if (no) { d.notice(no); return; }
-    if (x.do === "copy") { void navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that.")); d.close(); return; }
+    if (x.do === "copy") { void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that."))); d.close(); return; }
     const a = v.action ? d.actions.find((i) => i.id === v.action) : undefined;
     const go = (asked: boolean, text?: string) => {
       const more = { ...(text !== undefined ? { text } : {}) };

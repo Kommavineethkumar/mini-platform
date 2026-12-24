@@ -118,10 +118,13 @@ import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPal
 import { RecallNotItButton, RecallNotItOffer, RecallNotItSaidLine, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette, undoNotItFromPalette, type PaletteNotItChange } from "./recallPaletteNotIt";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
-  clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
+  clearClipboardHistory, clipboardHeld, clipboardKeep, shownClipboard,
   launchSystemApp, paletteFits, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
+import { closeFloating as closeFloatingPalette, handOver as dispatchPalettePayload, holdFloating } from "./palette/floating";
+import { FloatSaid } from "./palette/FloatSaid";
+import { useFloating } from "./palette/useFloating";
 import { isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
@@ -965,14 +968,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The bar's one undo (lab on), or the one a toast's Undo opened the launcher for, to ask first.
   const undoAsk = barUndoAsk.value;
   const undoNow = (undoAsk ? appUndoOf(undoAsk) : null) ?? (barOn ? barUndo.value : null);
+  // What was just copied elsewhere, and what the main window can take back: only in the floating launcher (palette/useFloating.ts).
+  const floating = useFloating({ standalone, on: scope === "all" && !only && !locked && !reelFocus && !pasted, q, seq: session.seq, workspace: ws, copies: clipEntries, actions, answers: agent?.id === AGENT_APP });
   // "undo", "what did I just do": what was changed from here, each with its way back (palette/undoTyped.ts). The floating launcher
-  // is a window of its own and does not hold what the main one changed.
-  const changes = launcherChanges.value;
-  const taking = useMemo(() => (scope === "all" && !standalone && !locked && !only && !scopedOn && !reelFocus && !pasted ? changeItems(changesIn(changes, ws, (id) => appById.value.get(id)?.enabled === true), readUndoAsk(q), actions, Date.now()) : []), [changes, ws, q, actions, scope, standalone, locked, only, scopedOn, reelFocus, pasted]);
+  // is a window of its own: it lists what the main one changed too.
+  const ownChanges = launcherChanges.value;
+  const changes = useMemo(() => (floating.far.length ? [...ownChanges, ...floating.far].sort((a, b) => b.at - a.at) : ownChanges), [ownChanges, floating.far]);
+  const taking = useMemo(() => (scope === "all" && !locked && !only && !scopedOn && !reelFocus && !pasted ? changeItems(changesIn(changes, ws, (id) => appById.value.get(id)?.enabled === true), readUndoAsk(q), actions, Date.now()) : []), [changes, ws, q, actions, scope, locked, only, scopedOn, reelFocus, pasted]);
   // "@bud" in a question: a thing of the person's own goes with it (palette/mention.ts).
   const mention = useMention({ on: everything && !pasted && agent?.id === AGENT_APP, standalone, q, setQ, field: input, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, make: crossItems, say: setSaid });
   // "Answer here" beside the ask, for words that read as a question (palette/answerHere.ts). Nothing is sent before a press on it.
-  const here = useAnswerHere({ locked, offer: !calc && !pasted, standalone, agentId: agent?.id, q, selection: seedSel, things: mention.held });
+  const here = useAnswerHere({ locked, offer: !calc && !pasted, standalone, agentId: agent?.id, q, selection: seedSel ?? floating.selection, things: mention.held });
   // Pick up again: what was opened from here in this workspace. Nothing of it while Mini is locked.
   const opened = useMemo(() => (locked ? [] : openedIn(openedList.value, ws)), [locked, openedList.value, ws]);
   // The team's shared items (state/teamFind.ts), from what is in memory: asked for once as the launcher opens, never as one types.
@@ -1264,7 +1270,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
   })()), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0)))), q, examples), alias ? 1 : 0), alias ? 1 : 0))), taking, alias ? 1 : 0), alias ? 1 : 0), [taking, listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, lines, walk.place, reminders.place, needs.place, nextUp, examples, city, elsewhere.place]);
-  const groups = mention.place(ranks, here.items);
+  const groups = floating.place(mention.place(ranks, here.items));
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1682,7 +1688,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setFilling(null);
     close();
     // After the palette has gone and handed focus back, so the field takes the text as typing.
-    setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, standalone, keep); }, 0);
+    void holdFloating(new Promise<void>((done) => { setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, false, keep).then(() => done()); }, 0); }));
   };
   const finishSnippet = (snippet: Snippet, values: Record<string, string> = {}) => {
     const text = expandSnippet(snippet.text, new Date(), latestClipboard(clipEntries) ?? "", values);
@@ -1709,7 +1715,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A text tool's result: over the selected text, where the person was typing, or on the clipboard.
   const textRun: TextRunDeps = {
     spot: whereTextGoes, safe: (spot, t) => spotForAppText(spot, t, (id) => frameById(id)?.appId), deliver, close,
-    fill: (t) => { setQ(t); input.current?.focus(); }, say: setSaid, toast: (t, icon) => { if (!standalone) toast(t, { icon }); },
+    fill: (t) => { setQ(t); input.current?.focus(); }, say: setSaid, toast: (t, icon) => { toast(t, { icon }); },
   };
 
   // Commands (frame/picker): what they and the places they step into may do, by the same paths the palette's own rows take.
@@ -1723,7 +1729,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     },
     run: async (a, payload, asked, what) => {
       if (!standalone) return (await runAction(a, payload, { ...(asked ? { asked: true } : {}), ...(what ? { what } : {}), viaBar: true })) === "ok";
-      const pick = { kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) };
+      const pick = { kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}), ...(what ? { what } : {}) };
       if (!tooLong(pick)) dispatchPalettePayload(pick);
       return true;
     },
@@ -1731,7 +1737,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (standalone) { dispatchPalettePayload({ kind: "view", appId, viewId, ...(params ? { params } : {}) }); return; }
       openView({ appId, viewId, ...(params ? { params } : {}) }); onStage(); focusFrontView();
     },
-    copy: (text) => { void navigator.clipboard.writeText(text).then(() => { if (!standalone) toast("Copied.", { icon: "copy" }); }, () => toast("Mini could not copy that.", { icon: "warn" })); },
+    copy: (text) => { void holdFloating(navigator.clipboard.writeText(text).then(() => { toast("Copied.", { icon: "copy" }); }, () => { toast("Mini could not copy that.", { icon: "warn" }); })); },
     insert: (text) => deliver(text, { inserted: "Typed it at the cursor.", copied: "Copied.", failed: "Mini could not copy that." }, spotForAppText(whereTextGoes(), text, (id) => frameById(id)?.appId)),
     link: (url) => { if (standalone) dispatchPalettePayload({ kind: "openUrl", url }); else openUrl(url); },
     close,
@@ -1772,7 +1778,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; },
     open: (appId, params, beside) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params, ...(beside ? { placement: "beside", newInstance: true } : {}) }); focusFrontView(); } },
     trigger: (id, h, said) => void runHit(id, (a) => (id === BOT_TRIGGER ? botTriggerInput(a, h.ref ?? "") : { id: h.ref }), said),
-    copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
+    copied: (text) => { toast(text, { icon: "copy" }); },
   });
   // A setting changed right here (palette/settingRows.ts): the launcher stays open and the row shows the new value.
   const settings = settingMenu({
@@ -1783,12 +1789,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     standalone, actions, installed, panes: standalone ? 3 : maxPanes.value, agent: !!agent, push, close, drop: picks.drop, fail: failToast, notice: (text) => toast(text, { icon: "warn" }),
     menu: (m) => { if (!locked) setRowActions(m); },
     send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; },
-    copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
+    copied: (text) => { toast(text, { icon: "copy" }); },
   }, picks.held);
   /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
   const sendTo = (it: PaletteItem | undefined) => sendToAction(foundOf(it), { off: locked, typed: q, selection: seedSel, actions, close, ...(standalone ? { post: (p: Record<string, unknown>) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } } : {}) });
   const peopleDeps: PeopleDeps = {
-    close, join: hits.join, notice: (text) => toast(text, { icon: "warn" }), said: (text) => { if (!standalone) toast(text, { icon: "copy", private: true }); },
+    close, join: hits.join, notice: (text) => toast(text, { icon: "warn" }), said: (text) => { toast(text, { icon: "copy", private: true }); },
     open: (appId, params) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } },
     fill: (text) => { setQ(text); input.current?.focus(); }, link: host.link,
   };
@@ -1884,7 +1890,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (runTextTool(item, tools, textRun)) return;
     // Something picked up again may have gone since: its app is asked first. A web page opens by its address, as below.
     const byWord = wordHitOf(item), again = pickUpOf(item) ?? byWord;
-    if (again && item.kind !== "bookmark" && item.kind !== "teampage" && item.kind !== "history") { close(); void openChecked(again, byWord ? checkWord : checkOpened); return; }
+    if (again && item.kind !== "bookmark" && item.kind !== "teampage" && item.kind !== "history") { close(); void holdFloating(openChecked(again, byWord ? checkWord : checkOpened)); return; }
     if (byTime.run(item)) return;
     const dayRow = glanceOf(item);
     if (dayRow) { runGlance(dayRow, { join: (h) => hits.join(h), open: (appId, params) => { close(); if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } } }); return; }
@@ -2009,7 +2015,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       case "clipboard": {
         const entry = item.data as ClipboardEntry;
         close();
-        void copyText(entry.text, !standalone);
+        void holdFloating(copyText(entry.text));
         return;
       }
       case "tiling": {
@@ -2037,8 +2043,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else askAgent(text);
         return;
       }
-      case "web": close(); openUrl((item.data as { url: string }).url); return;
-      case "calc": close(); void copyText((item.data as CalcResult).copy, !standalone); return;
+      case "web": close(); if (standalone) dispatchPalettePayload({ kind: "openUrl", url: (item.data as { url: string }).url }); else openUrl((item.data as { url: string }).url); return;
+      case "calc": close(); void holdFloating(copyText((item.data as CalcResult).copy)); return;
       case "quicklink": {
         const m = item.data as QuicklinkMatch;
         // A search quicklink with nothing to search for yet: put its name in the field and let the person type.
@@ -2050,7 +2056,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
       case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": case "live": {
         close();
-        void openChecked(item.data as CrossHit);
+        void holdFloating(openChecked(item.data as CrossHit));
         return;
       }
       case "shared": {
@@ -2081,7 +2087,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return;
       }
       case "verb": {
-        const d = item.data as { action: ActionInfo; input: Record<string, unknown> };
+        const d = item.data as { action: ActionInfo; input: Record<string, unknown>; /** What it did, in words. */ what?: string };
         const made = quickOf(item);
         if (made?.ask) { changeQuick(item); return; }
         const kept = cityOfferOf(item);
@@ -2092,11 +2098,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           return;
         }
         const input = made ? quickInput(made, Date.now()) : d.input;
-        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}) };
+        const pick = { kind: "action", actionId: d.action.id, title: d.action.title, input, ...(opts.asked ? { asked: true } : {}), ...(quickSaid ? { quick: quickSaid } : {}), ...(d.what ? { what: d.what } : {}) };
         if (tooLong(pick)) return;
         close();
         if (standalone) dispatchPalettePayload(pick);
-        else void runAction(d.action, input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}) });
+        else void runAction(d.action, input, { ...(opts.asked ? { asked: true } : {}), viaBar: true, ...(quickSaid ? { made: quickSaid } : {}), ...(d.what ? { what: d.what } : {}) });
         return;
       }
     }
@@ -2840,6 +2846,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </>}
         </div>
         </div>
+        {standalone && <FloatSaid field={() => input.current} />}
       </div>
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said ? `${said} ` : ""}{foundSaid}{notice ? ` ${notice}` : ""}</span>
     </>
