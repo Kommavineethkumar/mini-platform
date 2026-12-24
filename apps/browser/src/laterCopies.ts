@@ -13,7 +13,10 @@ const heldKey = (ws: string | undefined, id: string) => `${ws ?? ""}\u0000${id}`
 export async function loadLaterCopy(id: string): Promise<LaterCopy | null> {
   return readLaterCopy(await mini.kv.get<unknown>(laterCopyKey(id), mini.context?.workspace));
 }
-export const writeLaterCopy = (id: string, copy: LaterCopy, ws: string | undefined): Promise<void> => mini.kv.set(laterCopyKey(id), copy, ws);
+export async function writeLaterCopy(id: string, copy: LaterCopy, ws: string | undefined): Promise<void> {
+  await mini.kv.set(laterCopyKey(id), copy, ws);
+  held.delete(heldKey(ws, id)); // a fresh copy is never written over by one held for Undo
+}
 export const deleteLaterCopy = (id: string, ws: string | undefined): Promise<void> => mini.kv.delete(laterCopyKey(id), ws);
 
 const withCopy = (s: LaterList) => new Set(s.items.filter((x) => x.copyAt).map((x) => x.id));

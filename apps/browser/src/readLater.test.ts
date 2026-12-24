@@ -18,7 +18,7 @@ import { owners, pages } from "./pages";
 import { closedList, loadClosed } from "./tabActions";
 import { handleSidebarCommand } from "./sidebar";
 import { laterCopyKey } from "./core/laterCopy";
-import { LATER_COPIES_MAX, LATER_MAX, removeLater, restoreLater, type LaterList } from "./core/readLater";
+import { LATER_COPIES_MAX, LATER_MAX, removeLater, restoreLater, setLaterCopy, type LaterList } from "./core/readLater";
 import { KV } from "./core/types";
 import { BUTTONS, PRIVATE_REFUSED, changeReadLater, laterPrefs, learnArticle, loadReadLater, readLater, readLaterStatus, saveGroupForLater, saveLinkForLater, saveTabForLater, setLaterPrefs, waitingRow } from "./readLater";
 
@@ -151,6 +151,17 @@ describe("saving the page in front", () => {
     expect(await copyOf(row.id)).toBeUndefined();
     await changeReadLater((s) => restoreLater(s, row, 0));
     expect((await copyOf(row.id))?.blocks).toHaveLength(3);
+  });
+
+  it("does not bring an older copy back over a fresh one", async () => {
+    pageOpen("a");
+    fetchArticle.mockResolvedValue(article(7));
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    const row = need((await stored())?.items[0]);
+    await changeReadLater((s) => setLaterCopy(s, row.id, null));
+    fetchArticle.mockResolvedValue({ ...article(7), blocks: [{ t: "p", text: "Fresh words" }, { t: "p", text: "More" }, { t: "p", text: "And more" }] });
+    await act(async () => { await saveTabForLater("a"); await wait(); });
+    expect((await copyOf(row.id))?.blocks[0]?.text).toBe("Fresh words");
   });
 
   it("makes room by dropping the copy of the page read longest ago, and says so when every copy is still waited for", async () => {
