@@ -167,7 +167,9 @@ describe("the shared agenda instead", () => {
     await show(); await press("Bring up in a meeting…");
     for (const words of ["Put it on the shared agenda instead", "Keep it in your own notes instead"]) {
       act(() => button(words)!.focus());
-      await press(words);
+      // Not in act(), which runs every effect at once: in a window the menu's own care for a row that left has its turn first.
+      button(words)!.click();
+      await new Promise((r) => setTimeout(r, 80));
       expect(document.activeElement?.textContent).toContain("Design review");
     }
   });
