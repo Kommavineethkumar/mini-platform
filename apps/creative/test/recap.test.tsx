@@ -165,6 +165,29 @@ describe("the recap under the board", () => {
     expect(recap()?.querySelector(".recap-body")).toBeNull();
   });
 
+  it("opens the rest of a long lane in place, and folds it again", async () => {
+    // Eight cards in Ideas, one in Shortlist: the last ones written, without votes, are past the first five.
+    await open([...Array.from({ length: 8 }, (_, i) => card(`i${i}`, { text: `Idea ${i}`, at: T0 + i })), card("s", { lane: "shortlist" }), vote("i7")]);
+    await click(toggle());
+    const ideas = () => [...root.querySelectorAll('.recap-group[aria-label="Ideas"] .recap-item .recap-text')].map((t) => t.textContent);
+    const more = () => root.querySelector<HTMLButtonElement>('.recap-group[aria-label="Ideas"] .recap-more');
+    expect(ideas()).toEqual(["Idea 7", "Idea 0", "Idea 1", "Idea 2", "Idea 3"]);
+    expect(more()?.textContent).toBe("Show 3 more");
+    expect(more()?.getAttribute("aria-label")).toBe("Show 3 more in Ideas");
+    // A lane that fits has nothing to open.
+    expect(root.querySelector('.recap-group[aria-label="Shortlist"] .recap-more')).toBeNull();
+    const pressed = more();
+    pressed?.focus();
+    await click(pressed);
+    expect(ideas()).toHaveLength(8);
+    expect(ideas().at(-1)).toBe("Idea 6");
+    expect(more()?.textContent).toBe("Show fewer");
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(pressed);
+    await click(more());
+    expect(ideas()).toHaveLength(5);
+  });
+
   it("is not there on an empty board", async () => {
     await open([]);
     expect(recap()).toBeNull();

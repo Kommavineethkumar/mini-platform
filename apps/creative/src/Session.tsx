@@ -14,7 +14,7 @@ import {
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
-  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, RULES_ID, rulesOf,
+  appCardSource, boardOf, budgetText, cardIdsOf, endsView, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, oneLine, recapDay, recapOf, recapText, RECAP_LANE_CARDS, RECAP_TOP, removalOf, roomOf, RULES_ID, rulesOf,
   spentText, STARTERS, tallyOf, topOf, validItem, veil, VOTE_BUDGETS, voteId, votesLeft, votesLeftText, votesUsed, writerOf,
   cardCount, voteCount, votedBy, reactId, stackId, stackNameId, STACK_NAME_MAX, reactionLabel, reactionsOf, REACTION_NAME, REACTIONS, type ReactionKind, type ReactionView, type Board, type Card, type CardAbout, type CardView, type Item, type Kind, type Label, type Lane, type LaneView, type Opening, type Recap, type RecapCard, type VoteRules,
 } from "./model";
@@ -1646,6 +1646,13 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
   const [said, setSaid] = useState<{ ok: boolean; text: string; copy: boolean } | null>(null);
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
+  /** Lanes whose cards are all shown, past the first RECAP_LANE_CARDS. */
+  const [whole, setWhole] = useState<ReadonlySet<string>>(NONE);
+  const toggleWhole = (lane: string) => setWhole((was) => {
+    const next = new Set(was);
+    if (!next.delete(lane)) next.add(lane);
+    return next;
+  });
   const toggleRef = useRef<HTMLButtonElement>(null);
   const colsRef = useRef<HTMLDivElement>(null);
   const copyRef = useRef<HTMLSpanElement>(null);
@@ -1759,15 +1766,23 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onSave, on
               <div class="recap-lanes-wrap">
                 <h3>By lane</h3>
                 <div class="recap-lanes">
-                  {recap.groups.map((g) => (
+                  {recap.groups.map((g) => {
+                    const rest = g.cards.length - RECAP_LANE_CARDS, all = whole.has(g.id);
+                    return (
                     <section key={g.id} class="recap-group" aria-label={g.title} style={rowIn(row++)}>
                       <h4 class="recap-group-head"><span>{g.title}</span><span class="muted recap-group-n">{cardCount(recap.lanes.find((l) => l.id === g.id)?.cards ?? 0)}</span></h4>
                       {g.cards.length > 0 && (
-                        <ol class="recap-items">{g.cards.map((c) => <li key={c.id} class="recap-item"><RecapLine c={c} veiled={veiled} /></li>)}</ol>
+                        <ol class="recap-items">{(all ? g.cards : g.cards.slice(0, RECAP_LANE_CARDS)).map((c) => <li key={c.id} class="recap-item"><RecapLine c={c} veiled={veiled} /></li>)}</ol>
                       )}
-                      {g.more > 0 && <p class="muted recap-more">{g.more === 1 ? "And 1 more card" : `And ${g.more} more cards`}</p>}
+                      {/* The rest of a long lane opens in place; the button stays put, so the keyboard stays with it. */}
+                      {rest > 0 && (
+                        <button type="button" class="card-text-toggle recap-more" aria-expanded={all} aria-label={all ? `Show fewer cards in ${g.title}` : `Show ${rest} more in ${g.title}`} onClick={() => toggleWhole(g.id)}>
+                          {all ? "Show fewer" : `Show ${rest} more`}
+                        </button>
+                      )}
                     </section>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -2624,7 +2639,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   handoffNow.current = { putOnBoard, makeApp };
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
   const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
-  const recap = useMemo(() => recapOf(board), [board]);
+  // Every card, lane by lane: the recap itself shows the first few of each and opens the rest in place.
+  const recap = useMemo(() => recapOf(board, RECAP_TOP, Infinity), [board]);
   const copyRecapNow = useRef(copyRecap);
   copyRecapNow.current = copyRecap;
   const onRecapCopy = useCallback(() => copyRecapNow.current(), []);
