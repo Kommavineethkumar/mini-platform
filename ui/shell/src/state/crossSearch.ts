@@ -14,10 +14,11 @@ import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
 import { capThings, findThings, thingNow, THINGS_MAX, type ThingSource } from "./appThings";
+import { fileKind } from "./intents";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | MoreKind;
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | MoreKind;
 /** What an app says of a thing beyond its words: what decides which actions fit it (frame/palette/hitActions.ts). Absent: not said. */
 export interface HitFacts {
   /** A note is pinned. */
@@ -199,7 +200,9 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): H
     case "chat": case "bot": return { appId: h.appId, params: { conversationId: h.ref } };
     case "note": return { appId: h.appId, params: { noteId: h.ref, ...(h.params ?? {}) } };
     // The Editor opens the file at the line; without it, Files shows it.
-    case "file": return installed(EDITOR_APP) ? { appId: EDITOR_APP, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } } : { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
+    // A picture, a PDF or anything else that is no text has nothing to show there, so that is always Files.
+    case "folder": return { appId: h.appId, params: { folder: h.ref } };
+    case "file": return installed(EDITOR_APP) && fileKind({ path: h.ref }) === "text" ? { appId: EDITOR_APP, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } } : { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.
     case "task": return { appId: h.appId, params: { task: h.ref, taskId: h.ref } };
     case "recipe": return { appId: h.appId, params: { recipeId: h.ref } };

@@ -298,6 +298,7 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
 
 ## A person, from the launcher
