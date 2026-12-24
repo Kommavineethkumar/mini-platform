@@ -13,6 +13,7 @@ import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
 import type { LookOutcome } from "../core/bot-look-run";
+import type { BotJob } from "../core/bot-jobs";
 import type { BotUpdate } from "../core/bot-updates";
 import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
@@ -53,6 +54,8 @@ export interface HealthViewState { loading: boolean; on: boolean; issues: IssueV
 /** One bot's updates and its last look, as this view read them. */
 export interface BotLookView {
   updates: BotUpdate[];
+  /** The longer jobs it carries, those still going first (core/bot-jobs.ts). */
+  jobs?: BotJob[];
   state?: { day: string; looks: number; usd: number; lastAt: number; last: LookOutcome; why?: NoModelReason };
 }
 /** A model a bot may look with, and the most each of its two calls can cost. */

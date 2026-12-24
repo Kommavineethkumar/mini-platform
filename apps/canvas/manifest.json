@@ -20,12 +20,22 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
+  "launcher": { "search": { "action": "canvas.launcher.boards.v1" } },
   "actions": [
+    {
+      "id": "canvas.launcher.boards.v1",
+      "title": "Find a board in the launcher",
+      "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "canvas.widget.boards.v1",
       "title": "Canvas widget",
@@ -757,6 +767,13 @@
       "type": "boolean",
       "title": "Labs: Speaker notes",
       "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsThings",
+      "type": "boolean",
+      "title": "Labs: Cards from your other apps",
+      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

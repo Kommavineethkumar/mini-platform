@@ -9,6 +9,7 @@ import { problem } from "./core";
 import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, type Past, type Told, useKey, type Value, type Wish } from "./teamSubs";
 import { explain } from "./useBills";
 import { ask, askedAgain, oldNos, refused, type WishRow, wishesOf } from "./wishes";
+import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
 /** After this long without an answer the page says so. */
@@ -97,6 +98,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   }, [waits, scope?.key]);
 
   const viewOnly = here && rs.status !== "access-removed" && rs.readOnly, live = here && rs.status === "live", can = live && !viewOnly;
+  useNews(here ? scope?.key : undefined, live, entries, me, today, scope ? placeName(scope) : "");
   // Once, as the room is opened: while it is open, a subscription that was taken away may still come back with Undo.
   useEffect(() => { if (room && can) for (const id of [...leftOver(room.entries(), me.id), ...oldNos(room.entries(), me.id, today)]) void room.remove(id).catch(() => { /* the next time it is opened */ }); }, [room, can]);
   /** Changes whose own answer is still awaited: they say themselves what went wrong. */

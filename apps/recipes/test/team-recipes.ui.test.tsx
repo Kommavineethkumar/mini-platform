@@ -371,14 +371,15 @@ it("while a recipe runs for a list, nothing on sharing leads away from it", asyn
 const shell = () => {
   const said: (string | null)[] = [], openers = new Set<(key: string) => unknown>(), hears = new Set<(i: unknown) => void>();
   let info = { available: false, comments: 0, unread: 0, resolved: false };
-  const discuss = vi.fn();
+  const discuss = vi.fn(), did: string[] = [];
   define("shared", {
     show: (i: { key: string; title: string } | null) => { const now = i && `${i.key} ${i.title}`; if (said.at(-1) !== now) said.push(now); },
     onOpen: (fn: (key: string) => unknown) => { openers.add(fn); return () => openers.delete(fn); },
     info: () => info, onInfo: (cb: (i: unknown) => void) => { hears.add(cb); cb(info); return () => hears.delete(cb); }, discuss,
+    did: (words: string, i: { key: string; title: string }) => { did.push(`${words}: ${i.key} ${i.title}`); },
   });
   return {
-    said, discuss,
+    said, discuss, did,
     answer: async (comments: number) => { info = { ...info, available: true, comments }; await act(() => { for (const h of hears) h(info); }); },
     link: async (key: string) => { await act(() => { for (const o of openers) o(key); }); await settle(); },
   };
@@ -895,7 +896,7 @@ it("someone with a routine for a shared recipe tells the team, with just what th
   expect(live()).not.toContain(RUNS_ID);
 });
 
-it("everyone who opens the shared recipe sees who runs it and the newest result they shared; a viewer only reads", async () => {
+it("everyone who opens the shared recipe sees who runs it and the results shared from it; a viewer only reads", async () => {
   await samRuns();
   await samResult({ title: "Old week", from: teamKey("weekly", "usr_sam") });
   await samResult({ title: "New week", from: teamKey("weekly", "usr_sam") });
@@ -905,13 +906,15 @@ it("everyone who opens the shared recipe sees who runs it and the newest result 
   await tab();
   await card("Weekly summary");
   const group = () => sheet()?.querySelector("section[aria-label='Who runs this']");
-  expect(words(group())).toBe(`Who runs thisSam runs this ${MONDAY}. Newest result: New weekSee the result`);
+  expect(words(group())).toBe(`Who runs thisSam runs this ${MONDAY}.`);
+  const series = () => sheet()?.querySelector("section[aria-label='Results']");
+  expect(words(series())).toMatch(/^ResultsNew week Sam, .+OpenOld week Sam, .+Open$/);
   await press("Add to my recipes");
   await tab();
   await card("Weekly summary");
   await routinesAre([weekly((data.recipes as Recipe[])[0]?.id ?? "")]);
-  expect(buttons(group()).map((b) => b.textContent)).toEqual(["See the result"]); // nothing to tell with
-  await press("See the result Sam shared: New week", sheet());
+  expect(buttons(group())).toEqual([]); // nothing to tell with
+  await press("Open the result Sam shared: New week", sheet());
   expect(sheet()?.querySelector(".rs-text")?.textContent).toBe(ANSWER);
 });
 
@@ -1112,4 +1115,135 @@ it("the author is told that taking changes also changes what the team gets, and 
   await press("Decline", dialog());
   watch.disconnect();
   expect(seen.join(" ")).not.toContain("You declined this already");
+});
+
+// ---------------------------------------------------------------- the newest result of what one runs for the team
+
+/** Kim has a copy of Sam's recipe, a routine for it, and told the team. Gives the copy's id. */
+const kimRuns = async (history: unknown[] = []) => {
+  await samShares(WEEK());
+  const copy = await kimHasCopy();
+  await routinesAre([weekly(copy, { history })]);
+  await tab();
+  await card("Weekly summary");
+  await press("Tell the team I run this…", sheet());
+  await press("Tell the team", dialog());
+  await press("Close", sheet());
+  return copy;
+};
+const past = (recipeId: string, id: string, minutes: number, over = {}) => ran({ id, recipeId, routineId: "rt1", via: "schedule", at: Date.now() - minutes * 60_000, text: `Private-free words of ${id}`, ...over });
+const readyOnes = () => root.querySelector("section[aria-label='Ready to share']");
+
+it("the newest result of a routine told to the team is offered where they look, and goes only from the dialog that shows it", async () => {
+  const copy = await kimRuns();
+  expect(readyOnes()).toBeNull();
+  const before = net.log.length;
+  await routinesAre([weekly(copy, { history: [past(copy, "late", 0, { status: "error", error: "x" }), past(copy, "new", 1), past(copy, "old", 2)] })]);
+  expect(words(readyOnes())).toMatch(/^“Weekly summary” has a result from .+ that is ready to share\.Not this oneShare result…$/);
+  await card("Weekly summary");
+  expect(words(sheet()?.querySelector("section[aria-label='Who runs this']"))).toMatch(/and the team can see it\.Stop showing thisThe result from .+ is ready to share\.Not this oneShare result…$/);
+  await press("Share result…", sheet());
+  expect(dialog()?.querySelector("textarea")?.value).toBe("Private-free words of new");
+  await press("Cancel", dialog());
+  expect(net.log).toHaveLength(before);
+  expect(words(sheet())).toContain("is ready to share.");
+  net.refuse = true;
+  await press("Share result…", sheet());
+  await press("Share result", dialog());
+  expect(dialog()?.querySelector("[role=alert]")).not.toBeNull();
+  expect(words(sheet())).toContain("is ready to share."); // it did not go
+  net.refuse = false;
+  await press("Share result", dialog());
+  expect(words(sheet())).not.toContain("is ready to share");
+  expect(net.log).toHaveLength(before + 1);
+  expect((net.log.at(-1) as { value: unknown }).value).toEqual({ v: 1, kind: "result", by: "Kim", title: expect.stringMatching(/^Weekly summary, /), recipe: "Weekly summary", text: "Private-free words of new", from: teamKey("weekly", "usr_sam") });
+  expect(JSON.stringify(net.log)).not.toMatch(/rt1|My private label|Private prompt/);
+  await press("Close", sheet());
+  expect(readyOnes()).toBeNull();
+});
+
+it("“Not this one” puts a result away on this device, also after Recipes is opened again, and the next one is offered", async () => {
+  const copy = await kimRuns();
+  const old = past(copy, "old", 9);
+  await routinesAre([weekly(copy, { history: [old] })]);
+  const before = net.log.length;
+  button("Not this one: Weekly summary", readyOnes())?.focus();
+  await press("Not this one: Weekly summary", readyOnes());
+  expect(readyOnes()).toBeNull();
+  expect(document.activeElement).not.toBe(document.body);
+  expect(net.log).toHaveLength(before);
+  await act(() => render(null, root));
+  await open();
+  await tab();
+  expect(readyOnes()).toBeNull();
+  await routinesAre([weekly(copy, { history: [past(copy, "new", 1), old] })]);
+  expect(readyOnes()).not.toBeNull();
+  // Shared by hand from the run itself, it is not offered either.
+  await press("Share result…: Weekly summary", readyOnes());
+  await press("Share result", dialog());
+  expect(readyOnes()).toBeNull();
+  // Whoever stopped running it for the team, or may only look, is asked nothing.
+  await routinesAre([weekly(copy, { history: [past(copy, "newest", 0)] })]);
+  expect(readyOnes()).not.toBeNull();
+  await card("Weekly summary");
+  await press("Stop showing this", sheet());
+  await press("Close", sheet());
+  expect(readyOnes()).toBeNull();
+});
+
+it("the results of a shared recipe read as a series: the newest three first, and Earlier and Later between them", async () => {
+  const m = shell(), from = teamKey("weekly", "usr_sam");
+  await samShares(WEEK());
+  for (const n of [1, 2, 3, 4]) { await samResult({ title: `Week ${n}`, text: `Text ${n}`, from }); await new Promise((r) => setTimeout(r, 3)); }
+  await samResult({ title: "Something else", text: "Alone" });
+  await open(teamScope("usr_lee", "Lee", "viewer"));
+  await tab();
+  await card("Something else");
+  expect(sheet()?.querySelector(".rs-series")).toBeNull();
+  await press("Close", sheet());
+  await card("Weekly summary");
+  const series = () => sheet()?.querySelector("section[aria-label='Results']");
+  const titles = () => [...series()?.querySelectorAll("bdi") ?? []].map((b) => b.textContent).filter((t) => t !== "Sam");
+  expect(titles()).toEqual(["Week 4", "Week 3", "Week 2"]);
+  await press("Show all 4 results", series());
+  expect(titles()).toEqual(["Week 4", "Week 3", "Week 2", "Week 1"]);
+  await press("Open the result Sam shared: Week 4", series());
+  const at = () => words(sheet()?.querySelector(".rs-series"));
+  expect(at()).toBe("The newest of 4 results from this recipeEarlier");
+  await press("Earlier: Week 3", sheet());
+  expect([at(), sheet()?.querySelector(".rs-text")?.textContent]).toEqual(["One of 4 results from this recipeLaterEarlier", "Text 3"]);
+  expect(m.said.at(-1)).toMatch(/Week 3$/);
+  await press("Earlier: Week 2", sheet());
+  button("Earlier: Week 1", sheet())?.focus();
+  await press("Earlier: Week 1", sheet());
+  expect(at()).toBe("The oldest of 4 results from this recipeLater");
+  expect(document.activeElement?.textContent).toBe("Later"); // the button that was pressed is gone
+  await act(async () => { await sam?.stopResult(sam?.results().find((r) => r.title === "Week 2")?.key ?? ""); });
+  await settle();
+  await press("Later: Week 3", sheet());
+  expect(at()).toBe("One of 3 results from this recipeLaterEarlier");
+});
+
+it("tells Mini what was done by hand and has arrived, never what waits, is refused or is taken back", async () => {
+  const m = shell(), mine = teamKey("weekly", "usr_kim");
+  data.recipes = [WEEK()];
+  await open();
+  await card("Weekly summary");
+  await press("More for this recipe");
+  await press("Share with Garden…");
+  net.refuse = true;
+  await press("Share recipe", dialog());
+  expect(m.did).toEqual([]);
+  net.refuse = false;
+  await press("Share recipe", dialog());
+  expect(m.did.splice(0)).toEqual([`shared it: ${mine} Weekly summary`]);
+  await runs();
+  await press("Share result…", sheet());
+  await press("Share result", dialog());
+  expect(m.did.splice(0)).toEqual([expect.stringMatching(/^shared a result: result~r_\w+~usr_kim Weekly summary, /)]);
+  net.offline("usr_kim", true);
+  await settle();
+  await press("Share result…", sheet());
+  await press("Share result", dialog());
+  expect(m.did).toEqual([]);
 });

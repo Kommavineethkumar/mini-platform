@@ -1,14 +1,17 @@
-// The last command of a session, kept whether or not a lab is on: Run the last command again, Ask the Agent about it and (Labs) the
-// line after a failure need its text, folder and how it ended; so does sharing it with a team workspace (teamShare.tsx). In memory
-// only, one command, and nothing of what it printed: the marks are the ones live.ts already keeps for Copy last command's output, so
-// it costs no more than the text of one line. The rules (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
+// The last commands of a session, kept whether or not a lab is on. The newest is what most use: Run the last command again, Ask the Agent about it and (Labs) the
+// line after a failure need its text, folder and how it ended; so does sharing it with a team workspace (teamShare.tsx), where
+// the ones before it can become the steps of a runbook (RunbookPick.tsx). In memory only, and nothing of what they printed: the marks
+// are the ones live.ts already keeps for Copy last command's output, so it costs no more than the text of these lines. The rules (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
 import type { Terminal } from "@xterm/xterm";
 import { CommandLog, readLines, readOutput, type CmdEntry, type LineMark, type Spot } from "./cmdLog";
 import { READ_ROWS, tellLog } from "./sessionLog";
 import type { Mark } from "./shellint";
 
+/** Commands kept: more than a stretch of work, and less than a list nobody would read. */
+export const KEPT = 100;
+
 export class LastCommand {
-  readonly log = new CommandLog(1);
+  readonly log = new CommandLog(KEPT);
   /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
   private chunks: boolean[] = [];
 

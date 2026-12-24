@@ -18,7 +18,7 @@ export const notReached = (o: LeftOver): string[] => { const of = new Set(o.left
 
 /** The notes of the follow-up: which meeting it goes on from, what was to happen next, and what was not reached. Whole lines only. */
 export function followNotes(o: LeftOver & { when: string }): string {
-  const steps = o.left.steps.map((s) => `- ${s.text} (${s.who.name}${s.due ? `, by ${dueSaid(s.due)}` : ""})`), open = notReached(o).map((t) => `- ${t}`);
+  const steps = o.left.steps.filter((s) => !s.done).map((s) => `- ${s.text} (${s.who.name}${s.due ? `, by ${dueSaid(s.due)}` : ""})`), open = notReached(o).map((t) => `- ${t}`);
   const lines = [`Follows the meeting on ${o.when}.`, ...(steps.length ? ["", "Next steps from it:", ...steps] : []), ...(open.length ? ["", "Not reached:", ...open] : [])];
   let text = "";
   for (const line of lines) {

@@ -27,7 +27,9 @@ export function Page({ children, ownFocus }: { children?: ComponentChildren; /**
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div data-page-scroll="" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    // Positioned, so what is placed out of the flow inside (the lines only a screen reader hears) scrolls with the page. Else it made the
+    // page under this one taller than its pane, and a jump to a row near the end slid the whole page up, leaving an empty band.
+    <div data-page-scroll="" style={{ position: "relative", flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );
