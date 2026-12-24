@@ -4,6 +4,7 @@
 
 import { appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { handedOver, saidIn } from "./inboxAnswerLogic";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
@@ -37,6 +38,8 @@ export interface InboxView {
   who: string;
   what: string;
   title: string;
+  /** What they wrote, for a mention or a hand-over. */
+  said?: string | undefined;
   where: string;
   when: string;
   unread: boolean;
@@ -69,7 +72,14 @@ const discussed = (n: InboxNote) => (n.kind === "message" ? parseDiscussionTitle
 export const isDiscussion = (n: InboxNote): boolean => { const d = discussed(n); return !!d && d.appId !== "core"; };
 
 /** What this Mini knows that the notification does not say: an app's own name, and the name of the item a discussion is about. */
-export interface NoteWords { app(appId: string): string | undefined; item(it: InboxItem): string | undefined }
+export interface NoteWords {
+  app(appId: string): string | undefined;
+  item(it: InboxItem): string | undefined;
+  /** The reader's own id on an account: what was handed to them, and "you" for their name in what somebody wrote. */
+  me?(account: string): string | undefined;
+  /** How far an answer to a notification got: a row being answered keeps the words it answers when newer ones arrive. */
+  answer?(key: string): "open" | "done" | undefined;
+}
 
 /** What a row is about, as people say it. A channel Mini keeps for an item or a canvas is never shown by its own title. */
 export function noteTitle(it: InboxItem, words?: NoteWords): string {
@@ -154,9 +164,13 @@ const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number, words?: NoteWords): InboxView {
-  const item = all.find((i) => i.note.readAt === null) ?? all[0];
+  const answered = (how: "open" | "done") => all.find((i) => words?.answer?.(i.key) === how);
+  const item = answered("open") ?? all.find((i) => i.note.readAt === null) ?? answered("done") ?? all[0];
   const n = item.note;
-  const { who, action } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const me = words?.me?.(item.account);
+  const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const action = !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
+  const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = noteTitle(item, words);
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
@@ -165,8 +179,8 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
     id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
-    who, what: action, title, where, when, unread,
-    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${where}. ${when}.${more}`,
+    who, what: action, title, said, where, when, unread,
+    label: `${unread ? "Unread. " : ""}${who} ${action} ${title}. ${unread && said ? `${/[.!?…]$/.test(said) ? said : `${said}.`} ` : ""}${where}. ${when}.${more}`,
     openLabel: openLabelOf(n, words),
   };
 }

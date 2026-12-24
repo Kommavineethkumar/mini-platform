@@ -66,6 +66,7 @@ import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { setAppLookup } from "./askWords";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -298,6 +299,15 @@ export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value =
 export const desktopAppearance = computed<ThemePref>(() =>
   themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
+// A window kept ready beside the main one (the menu bar panel, the floating command bar) hears a new choice too: it read the theme
+// once, as it loaded, and stayed light over a dark Mini.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e: StorageEvent) => {
+    if (e.key !== "mini.theme" || !e.newValue) return;
+    try { const t: unknown = JSON.parse(e.newValue); if (t === "light" || t === "dark" || t === "system") themePref.value = t; } catch { /* not ours */ }
+  });
+}
+
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
@@ -386,6 +396,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+setAppLookup((id) => appById.value.get(id));
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value

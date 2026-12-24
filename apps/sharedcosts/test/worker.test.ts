@@ -310,3 +310,15 @@ it("reads past damaged values", async () => {
   host.kv.set("me", "junk");
   expect((await run("sharedcosts.groups.list.v1", {})).myName).toBeNull();
 });
+
+it("says who owes whom in every group in use at once, and leaves out the even and the archived ones", async () => {
+  expect(await run("sharedcosts.owed.v1", {})).toEqual({ groups: [], count: 0, text: "" });
+  const trip = await goa(["Ana", "Ben"]), flat = await goa(["Dev"], "Flat"), old = await goa(["Eli"], "Old"), even = await goa(["Fay"], "Even");
+  for (const [group, amount] of [[trip, 300], [flat, 100], [old, 50]] as const) await run("sharedcosts.cost.add.v1", { group, what: "Tea", amount });
+  await run("sharedcosts.group.update.v1", { group: old, archived: true });
+  const r = await run("sharedcosts.owed.v1", {});
+  expect(r.count).toBe(3);
+  expect(r.groups.map((g) => g.name)).toEqual(["Flat", "Goa"]);
+  expect(r.groups.map((g) => g.id)).not.toContain(even);
+  expect(r.text).toBe("### Flat\n\n- Dev pays you ₹50\n\n### Goa\n\n- Ana pays you ₹100\n- Ben pays you ₹100");
+});
