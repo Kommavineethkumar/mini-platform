@@ -801,7 +801,7 @@ export async function runDispatchedAction(actionId: string, input: Record<string
   else if (r.status === "ok") {
     const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
       ? (r.output as { message: string }).message
-      : `${title} done.`;
+      : `${title}: done.`;
     toast(msg, { icon: "check" });
   } else if (r.status === "pending") {
     void refreshRequests().catch(() => {});

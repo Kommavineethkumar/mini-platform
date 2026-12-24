@@ -1,6 +1,7 @@
 // The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
+import { appNameFromId, isMiniAppId } from "@mini/types/appNames";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
@@ -441,7 +442,7 @@ export function choosePile(id: string | null) { chosenPile.value = id; store.set
 export const now = signal(Date.now());
 
 /** Display name of an app. */
-export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId;
+export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? (isMiniAppId(appId) ? appNameFromId(appId) : appId.split(".").pop() ?? appId);
 
 // ---------------------------------------------------------------- wiring
 
