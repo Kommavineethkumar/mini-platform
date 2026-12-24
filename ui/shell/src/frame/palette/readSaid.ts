@@ -2,6 +2,7 @@
 // Its toast used to say only that it was done, so what it found was nowhere to be seen. Now it says what was read when that fits a
 // line, and has a button to open the app that knows it.
 import type { ActionInfo } from "@mini/types";
+import { saidOf } from "../../state/actionSaid";
 import { appById, openView } from "../../state/store";
 import { focusFrontView } from "../focusReturn";
 import { againInput, answerOf } from "./barAnswers";
@@ -30,7 +31,7 @@ export function readSaid(a: ActionInfo, input: Record<string, unknown>, output: 
   if (a.sideEffect !== "none") return null;
   const app = appById.peek().get(a.appId), views = app?.manifest.views?.length ?? 0;
   return {
-    text: lineOf(a, input, output) ?? `${a.title}: done.`,
+    text: lineOf(a, input, output) ?? saidOf(output) ?? `${a.title}: done.`,
     more: { icon: "check", private: true, ...(app && views > 0 ? { action: `Open ${app.manifest.name}`, onAction: () => { if (openView({ appId: app.id })) focusFrontView(); } } : {}) },
   };
 }
