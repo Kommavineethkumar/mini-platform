@@ -1026,6 +1026,19 @@ on the event (the person included) has it: "Asha: …", "Asha and Ben: …", "@A
 | `OpenWithLine.tsx`, "Bring up" and Undo | one press; the line under the rows says before it that it goes in the person's own notes | `notes.meeting.add.v1` and `notes.meeting.undo.v1` with the keys above ("bring it up in a meeting"). From Notes `text` is "Asha: Send the slides" and `params` `{ noteId }`; a task is sent word for word as Board sends it, so one brought up from both is on the list once | Notes (this device; nothing is shared or sent) | as above | `open-with.ui.test.tsx`, `apps/notes/test/meeting-bring.test.ts` |
 
 
+## Schedule and Board: how a next step of a meeting stands
+
+"Make it a task" beside a next step puts it on the project's board, and the step's button then says how that task stands, for everyone who
+can open the meeting: "On the Board: Doing", or "Done on the Board" with the step struck through. A finished task counts as a done step
+everywhere steps are listed (Next steps, Getting ready, Earlier times, the meeting's text, a follow-up), so nobody has to tick it off
+twice. The day shown is the task's own once it is known. Nothing is written to the meeting: how a task stands is read, not copied. When
+the Board is not here or does not answer, the step reads as it did when the task was made. On for everyone, no Labs switch: it is one
+line that was there already.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/stepStands.ts` `useStands`, `teamboard.tasks.list.v1` | something that lists steps is on screen (an open event, Next steps, Catch up, Getting ready, the meeting beside), and at least one step here is a task; then every two minutes while the window is in sight | `{ limit: 500 }`. Kept from the answer, in memory: each task's id, column, whether that is the last one, and due day | Board, a read | titles, notes, people, labels and comments are dropped; nothing about the meeting is sent | `apps/schedule/test/step-stands.test.ts`, `came-of-it.ui.test.tsx`, `two-people.integration.test.tsx` |
+
 ## Schedule and Canvas: a board for a meeting
 
 "Open its board" on an event, beside "Take notes", opens the board of the same workspace or project at a frame for that meeting.
@@ -1482,6 +1495,19 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | the team shelf: `ui/shell/src/state/teamShelf.ts` `keepForTeam`, `setShelfNote`, `moveOnShelf`, `takeOffShelf` | "Keep for the team" (a pane's View options, the command bar, the shelf's sheet), and the shelf's own controls | the item's app, view, key and title, who kept it and when, and the line the person typed | the people of the item's workspace or project (Portal room `core/shelf`, stored until taken off) | nothing from the item itself; nothing before a button is pressed; nothing is sent later when a change fails | `TeamShelf.ui.test.ts`, `teamShelfLogic.test.ts` |
 | a person's status: `ui/shell/src/state/teamStatus.ts` `sayStatus`, `clearStatus` | a ready one or "Save status" in "Here now"; "Clear" there and in the command bar | the words the person typed, when they said it and when it ends | the people of the workspace in front and of the person's other workspaces in that organisation, 12 at most (Portal room `core/status`, stored until it ends or is cleared) | nothing from a calendar, a focus block or idleness; nothing before a button is pressed; a workspace that could not be reached hears it within a day or not at all | `teamStatus.ui.test.ts`, `teamStatusLogic.test.ts` |
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
+
+## Browser, Tables and Notes: a log of a watched page
+
+"Keep a log" on a page the person watches ([page-watch.md](page-watch.md#a-log)). The Browser's worker sends a row after a check, with no
+view open. Only the person's press starts a log or chooses its place.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/browser/src/watch/log/log.ts` `keepLog`, `tables.create.v1` | "Start a log", New table | `{ name, columns }`, `name` the page's title, `columns` `Time`, `Value`, `Page` | Tables (`apps/tables/src/append.ts` `createTable`), which makes a CSV file under a free name | nothing is ever written over. Refused to an agent, a run and every app but the Browser (`forLog` in `apps/tables/src/worker.ts`) | `apps/browser/src/watch/log/log.test.ts`, `apps/tables/test/append.test.ts` |
+| the same, `tables.append.v1` | after a check of the watch | `{ path, columns, rows, once: true }`: when, what the page said (one line, at most 500 characters), the page's address | Tables, which adds the rows at the end of that file and answers `added`, or `why`, `words` and `wait` | what the file holds is never answered. Not while the person has changes to it that are not saved, or another program has it open; then the rows wait in the Browser | the same |
+| the same `tablesToChoose`, `tables.files.v1` | "A table you have…" | nothing | the Browser's list: path, name and folder of up to 100 CSV files | what is in them; Excel files, which a worker cannot open | the same |
+| the same, `notes.create.v1` and `notes.append.v1` | "Start a log", New note or "A note you have…", then after a check | `{ text, kind: "note" }`, the page's title and address; `{ id, text, heading?, once: true }`, `text` one line for each check | Notes, which adds under the last line, or under the log's own heading in a note that was there | the page's words make no link, tag or code. A note in Trash, deleted or full is left alone and the lines wait | `log.test.ts`, `apps/notes/test/append.test.ts` |
+| the same `notesToChoose`, `notes.list.v1`, `notes.search.v1` | "A note you have…" | the words typed; with nothing typed, 40 | the Browser's list: id and title | the text | `apps/browser/src/ui/WatchLog.test.tsx` |
 
 ## Schedule: my working hours (Labs, `labsWorkHours`)
 
