@@ -6,7 +6,8 @@
 .pl-pill > button:focus-visible, .pl-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pl-title { gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill) 0 0 var(--r-pill); }
 .pl-title-t { max-width: var(--pl-title, 168px); overflow: hidden; text-overflow: ellipsis; }
-.pl-icon { display: inline-flex; flex: none; color: var(--muted); }
+/* The sidebar's row icons draw a page's globe with --sb-label2, which only the sidebar has: without it the globe was not there. */
+.pl-icon { --sb-label2: currentColor; display: inline-flex; flex: none; color: var(--muted); }
 .pl-b { gap: var(--sp-05); padding: 0 var(--sp-15); }
 .pl-pill > .pl-b:last-of-type { padding-inline-end: var(--sp-2); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .pl-n { color: var(--muted); }
