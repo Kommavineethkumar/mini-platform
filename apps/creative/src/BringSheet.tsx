@@ -90,6 +90,12 @@ export function BringSheet({ scope, kind, me, isLocked, onAdd, onClose }: {
     const row = from === null && came.current ? step.current?.querySelector<HTMLElement>(`[data-place="${CSS.escape(came.current.key)}"] [data-other="${CSS.escape(came.current.session)}"] .session-open`) : null;
     (row ?? step.current)?.focus();
   }, [from]);
+  // What was read has come in: the keyboard, which waited on the step itself, starts on the first thing to choose.
+  const settled = from === null ? look !== null : cards !== "reading";
+  useLayoutEffect(() => {
+    const box = step.current;
+    if (settled && box && document.activeElement === box) (box.querySelector<HTMLElement>("input") ?? box.querySelector<HTMLElement>("button"))?.focus();
+  }, [settled, from]);
   const pick = (group: Group, row: Listed) => {
     const to = { group, row };
     came.current = { key: group.key, session: row.session, words };

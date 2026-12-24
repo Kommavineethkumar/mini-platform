@@ -64,7 +64,8 @@ const HIDES = (id: string): boolean => id === CALM_ID || id === BREAKOUT_ID || i
  */
 export function pickFrom(answer: Extract<LookAnswer, { ok: true }>, kind: Kind, me: string | undefined, now: number): PickBoard | null {
   const large = answer.large ?? [];
-  if (large.some(HIDES)) return null;
+  // More was left out than the large ones: a session past the bounds, where what hides a card may be among what is missing.
+  if (large.some(HIDES) || (answer.more ?? 0) > large.length) return null;
   const all: Entry<Item>[] = [];
   for (const { id, value } of answer.entries) if (validItem(id, value) === null) all.push({ id, value: value as Item });
   const calm = calmOf(all);

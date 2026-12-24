@@ -160,7 +160,8 @@ describe("the cards", () => {
     await open();
     await choose();
     expect(sheet()?.querySelector("h2")?.textContent).toBe("Cards from “Home page ideas”");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Cards from “Home page ideas”");
+    // The keyboard starts on the first card, not on the sheet around it.
+    expect(document.activeElement?.closest("li")?.textContent).toContain("Bigger search box");
     expect(sheet()?.textContent).toContain("From Website refresh. Everyone in Launch plan will see what you add.");
     expect([...(sheet()?.querySelectorAll("h3") ?? [])].map((h) => h.textContent)).toEqual(["Ideas", "Decided"]);
     expect(texts()).toEqual(["Bigger search box", "One clear button", "Fewer menus"]);

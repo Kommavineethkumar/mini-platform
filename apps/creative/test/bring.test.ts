@@ -65,6 +65,7 @@ describe("pickFrom", () => {
     expect(pick([card("a", "A"), calm({})])).toBeNull();
     expect(texts(pick([card("a", "A"), calm({ allowed: [ANA.id] })]))).toEqual(["A"]);
     expect(pick([card("a", "A"), { id: `cp:${ANA.id}`, value: { t: "calmp", person: ANA, quiet: false, out: true, by: BEN, at: 1 } }])).toBeNull();
+    expect(pick([card("a", "A")], { more: 1 })).toBeNull(); // past the bounds: what hides a card may be missing
     for (const id of ["calm", "breakout", "round", "cc:b", "cp:u", "bj:u"]) expect(pick([card("a", "A")], { more: 1, large: [id] }), id).toBeNull();
   });
 
