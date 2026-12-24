@@ -3,16 +3,15 @@
 // room). App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
 // are in core/teamToday.ts, the room in teamTodayState.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, Popover, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
 import type { Store } from "../store";
-import { notices } from "../noticesState";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
-import { modal } from "./ctx";
+import { toBar } from "./ctx";
+import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 
-const MENU_WIDTH = 240;
 const SHOWN = 6;
 
 /** The card, once the Dashboard has been on screen: a page opened out of sight joins no room. */
@@ -169,27 +168,18 @@ function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | unde
 }
 
 function More({ store, onRemove }: { store: Store; onRemove?: () => void }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   const hide = () => {
     store.showTeam(false);
     store.say("Team today is hidden for you. To show it again, press Edit, then More.", "info");
-    // The way back is where the keyboard goes.
-    document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]')?.focus();
+    toBar(); // the way back is there
   };
   return (
-    <>
-      <IconButton icon="more" label="More for Team today" haspopup="menu" expanded={!!menu} onClick={(e) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
-      }} />
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for Team today" onClose={() => setMenu(null)}>
-          {notices(store).canWrite.value && <MenuItem icon="pin" onClick={pick(() => { modal.value = { t: "notice" }; })}>Put up a notice…</MenuItem>}
-          {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
-          <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
-        </Popover>
-      )}
-    </>
+    <MoreMenu label="More for Team today">{(pick) => (
+      <>
+        <ForEveryone store={store} pick={pick} />
+        {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
+        <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
+      </>
+    )}</MoreMenu>
   );
 }
