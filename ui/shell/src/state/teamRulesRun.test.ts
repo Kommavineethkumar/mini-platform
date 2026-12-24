@@ -62,6 +62,7 @@ import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } fr
 import { lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
 import { looksOf } from "@mini/types/lookBacks";
+import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
 import { forgetRules } from "./teamRulesStore";
 import { ruleMayStart } from "./teamRulesOpen";
 import { OWED_KEY } from "./teamRulesOwed";
@@ -459,6 +460,29 @@ describe("a day that comes", () => {
     await look();
     const { open } = looksOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
     expect(open.map((l) => l.look.about)).toEqual(["The week to Mar 1"]);
+  });
+  it("asks everybody a question that says a rule did, and takes it back until somebody has answered", async () => {
+    const polls = () => pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now()).open;
+    rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "ask", text: "How did this week go?", answers: ["Well", "So so"], days: 2 }] }, true, before);
+    await look();
+    expect(did()).toEqual([["Asked everybody “How did this week go?”"]]);
+    const [asked] = polls();
+    expect(asked?.poll).toMatchObject({ by: "u_ben", via: "Team rule", question: { text: "How did this week go?", answers: ["Well", "So so"], several: false }, until: expect.any(Number) });
+    expect((asked?.poll.until ?? 0) - (asked?.poll.asked ?? 0)).toBeLessThanOrEqual(2 * 864e5);
+    const [run] = runs();
+    if (!run || !asked) throw new Error("no run");
+    const pick = pollPickId(asked.poll, "u_priya"), room = portal.rooms.asked ?? {};
+    room[pick] = { value: pollPickValue(asked.poll, [0]), seq: ++portal.seq, by: "u_priya", at: Date.now() };
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("Nothing was taken back: somebody has changed it since");
+    delete room[pick];
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(polls()).toEqual([]);
+  });
+  it("ends a question before it asks the next one", async () => {
+    rule("r", { when: { on: "time", each: "workday" }, does: [{ do: "ask", text: "What is in your way?", answers: ["Nothing", "Something"], days: 7 }] }, true, before);
+    await look();
+    const { open } = pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+    expect(open.map((c) => c.poll.until)).toEqual([new Date("2027-03-02T00:00").getTime()]);
   });
   it("does nothing for somebody who may only look or wants no rules, and looks again after the Portal was away", async () => {
     rule("r", PLAN, true, before);

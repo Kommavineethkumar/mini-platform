@@ -53,26 +53,6 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
   });
 }
 
-const WAS = "was:";
-/** What the last change of a habit's details changed, so that it can be put back. One for each habit. Answers its id. */
-export async function keepWas(ctx: WorkerCtx, was: Habit, now: Habit): Promise<string> {
-  const change = crypto.randomUUID();
-  await kv(ctx, "set", { key: `${WAS}${now.id}`, value: { v: 1, change, at: Date.now(), was: storeHabit(was), now: storeHabit(now) } });
-  return change;
-}
-/** Puts a habit's details back as they were before that change, only while they are as it left them. Ticks are not touched. */
-export async function putDetailsBack(ctx: WorkerCtx, id: string, wanted: string, check: (h: Habit) => void): Promise<Habit> {
-  const key = `${WAS}${id}`, kept = (await get(ctx, key)) as { change?: unknown; at?: unknown; was?: unknown; now?: unknown } | undefined, was = readHabit(kept?.was);
-  if (!was || kept?.change !== wanted || !(Number(kept.at) > Date.now() - KEEP_DELETED_MS)) throw notFound("That change can no longer be taken back.");
-  check(was);
-  const h = await changeHabit(ctx, id, (now) => {
-    if (JSON.stringify(storeHabit(now)) !== JSON.stringify(kept.now)) throw conflict(`${now.name} was changed since, so it was left as it is.`);
-    return was;
-  });
-  await kv(ctx, "deleteMany", { keys: [key] });
-  return h;
-}
-
 type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

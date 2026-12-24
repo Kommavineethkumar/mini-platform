@@ -144,24 +144,6 @@ describe("ticking", () => {
 });
 
 describe("changing a habit", () => {
-  it("puts one change back whole, only while the habit is as that change left it, and never its ticks", async () => {
-    const { id } = await add({ name: "Read", amount: 20, unit: "pages", from: back(9) });
-    const was = await run("habits.update.v1", { id, times: 3 });
-    const { undo } = await run("habits.update.v1", { id, name: "Read more", every: "day", paused: true });
-    expect(undo).toMatchObject({ action: "habits.restore.v1", input: { id }, title: "Put “Read” back as it was" });
-    await expect(run("habits.restore.v1", { id, change: "another" })).rejects.toThrow("can no longer be taken back");
-    await run("habits.tick.v1", { id, date: back(1) });
-    const put = await run("habits.restore.v1", undo?.input as never);
-    expect(put.habit).toMatchObject({ name: "Read", every: "week", times: was.habit.times, status: "active" });
-    expect(put.habit.recent.at(-2)?.state).not.toBe("open");
-    await expect(run("habits.restore.v1", undo?.input as never)).rejects.toThrow("can no longer be taken back");
-    const again = await run("habits.update.v1", { id, name: "Books" });
-    await add({ name: "Read" });
-    await expect(run("habits.restore.v1", again.undo?.input as never)).rejects.toThrow("another habit called Read");
-    await run("habits.update.v1", { id, amount: 5 });
-    expect((await run("habits.update.v1", { id, amount: 5 })).undo).toBeNull();
-    await expect(run("habits.restore.v1", again.undo?.input as never)).rejects.toThrow("can no longer be taken back");
-  });
   it("renames it, changes the rule from today, and leaves the rest", async () => {
     const { id } = await add({ name: "Read", from: back(10), amount: 20, unit: "pages" });
     expect((await run("habits.update.v1", { habit: "read", name: "Read a book" })).habit).toMatchObject({ id, name: "Read a book", amount: 20, unit: "pages" });
@@ -182,6 +164,18 @@ describe("changing a habit", () => {
     await refused("habits.tick.v1", { id }).toThrow("You stopped tracking Read. Start it again to tick it.");
     await refused("habits.add.v1", { name: "Read" }).toThrow("You stopped tracking Read. Start it again from Stopped habits, or give this one another name.");
     expect((await run("habits.update.v1", { id, stopped: false })).habit).toMatchObject({ status: "active", run: { count: 9 } });
+  });
+  it("says how to take a change back, and that does", async () => {
+    const { id } = await add({ name: "Read", from: back(9), amount: 20, unit: "pages" });
+    await run("habits.update.v1", { id, pausedFrom: back(-10), pausedUntil: back(-12) });
+    const now = async () => (await run("habits.list.v1", {})).habits[0], before = await now();
+    for (const change of [{ name: "Read more" }, { times: 3 }, { days: ["mon"], amount: 1, unit: "" }, { from: back(3) }, { ticksWith: { app: "focus" } }, { paused: true }, { pausedUntil: back(-4) }, { pausedUntil: back(-11) }, { pausedFrom: null }, { pausedFrom: back(-3) }, { stopped: true }, { name: "Books", paused: true }] as Actions["habits.update.v1"]["input"][]) {
+      const { undo } = await run("habits.update.v1", { id, ...change });
+      expect(undo, JSON.stringify(change)).toMatchObject({ action: "habits.update.v1", input: { id }, title: "Put “Read” back as it was" });
+      await run("habits.update.v1", undo?.input as Actions["habits.update.v1"]["input"]);
+      expect(await now(), JSON.stringify(change)).toEqual(before);
+    }
+    expect((await run("habits.update.v1", { id, name: "Read" })).undo).toBeNull();
   });
   it("keeps the order it is given, with the rest after", async () => {
     const [a, b, c] = [await add({ name: "A" }), await add({ name: "B" }), await add({ name: "C" })];

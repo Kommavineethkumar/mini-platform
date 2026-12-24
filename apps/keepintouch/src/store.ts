@@ -177,14 +177,15 @@ async function open(ctx: WorkerCtx, id: string) {
 }
 export async function readPerson(ctx: WorkerCtx, id: string): Promise<Person> { const { card, was } = await open(ctx, id); return personOf(card, was); }
 
-/** Changes one person as they are now, and keeps how to take it back. `change` is absent when nothing changed. */
-export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person, changes: readonly Change[]) => Person): Promise<{ person: Person; change?: string }> {
+/** Changes one person as they are now, and keeps how to take it back. `change` is absent when nothing changed. `takes`: this is the
+ *  taking back of that change, which is then no longer kept, and is none itself: so the ones before it stay to be taken back too. */
+export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person, changes: readonly Change[]) => Person, takes?: string): Promise<{ person: Person; change?: string }> {
   return trying(async () => {
     const { before, part, page, cards, card, was } = await open(ctx, id);
     const person = personOf(card, was), next = make(person, was.changes), steps = stepsBetween(person, next);
     if (!steps.length) return { person };
     const change = newId(), nextCard = cardOf(next);
-    const changes = [...was.changes, { id: change, steps }].slice(-CHANGES_MAX);
+    const changes = takes === undefined ? [...was.changes, { id: change, steps }].slice(-CHANGES_MAX) : was.changes.filter((c) => c.id !== takes);
     const ok = await commit(ctx, before, { [part]: shard(peopleOver(before[part], cards.map((c) => (c.id === id ? nextCard : c)))), [page]: isObj(before[page]) ? pageOver(before[page], card.name, pageOf(next, changes)) : pageOf(next, changes) });
     return ok ? { person: next, change } : null;
   });
@@ -217,17 +218,11 @@ export async function addPeople(ctx: WorkerCtx, people: readonly { person: Perso
     await trying(async () => {
       const { before, cards } = await parts(ctx, some.map((p) => p.person.id));
       for (const { person } of some) put(cards, person);
-      const pages = Object.fromEntries(some.map(({ person, kept }) => [PAGE + person.id, backAs(kept?.page) ?? pageOf(person)])), entries = written(before, cards);
+      const pages = Object.fromEntries(some.map(({ person, kept }) => [PAGE + person.id, kept?.page ?? pageOf(person)])), entries = written(before, cards);
       for (const { person, kept } of some) if (isObj(kept?.card)) { const at = partOf(person.id), { people: there } = entries[at] as { people: unknown[] }; entries[at] = shard(there.map((c) => (isObj(c) && c.id === person.id ? kept.card : c))); }
       return (await commit(ctx, before, { ...entries, ...pages }, some.flatMap((p) => p.bin ?? []))) ? true : null;
     });
   }
-}
-/** A page as it was, without the changes that could be taken back before. */
-function backAs(page: unknown): unknown {
-  if (!isObj(page)) return page ?? undefined;
-  const { changes: _changes, ...rest } = page;
-  return rest;
 }
 export function full(have: number, adding: number): void {
   if (have + adding > PEOPLE_MAX) throw problem(`Keep in touch holds at most ${PEOPLE_MAX} people. There ${have === 1 ? "is" : "are"} ${have} now.`, "conflict");

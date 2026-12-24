@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
-import { appChoices, appsOf, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
+import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, withOn, withSet } from "./ruleDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -45,6 +45,17 @@ describe("a day that comes", () => {
     // One of every other week that began long ago shows the next one there is, which is in its list.
     const old = draftOf({ when: { on: "time", each: "two", from: "2026-11-30" }, does: [{ do: "look" }] }), days = eachDays(old, today);
     expect(days.now).toBe("2026-12-28"); expect(days.options.some((o) => o.value === days.now)).toBe(true);
+  });
+  it("can ask everybody a question, with answers that are not the same and a time it ends", () => {
+    const ask = { do: "ask" as const, text: "How did this week go?", answers: ["Well", "So so"], days: 2 }, when = { on: "time" as const, ...MON };
+    expect(ruleWords({ when, does: [ask] })).toBe("Every Monday, ask everybody “How did this week go?” and take answers for 2 days");
+    expect(cleanRule({ when, does: [ask] })).toEqual({ when, does: [ask] });
+    expect(cleanRule({ when: { on: "all", label: "Design" }, does: [ask] })).toBeTruthy();
+    expect([{ ...ask, answers: ["Well"] }, { ...ask, answers: ["Well", "well"] }, { ...ask, text: " " }, { ...ask, days: 0 }, { ...ask, days: 15 }, { ...ask, answers: "Well" }].map((s) => cleanRule({ when, does: [s] }))).toEqual([null, null, null, null, null, null]);
+    expect(cleanRule({ when: { on: "done" }, does: [ask] })).toBeNull();
+    const d = draftOf({ when, does: [ask] }), typed = { ...newStep("ask"), text: "Lunch?", answers: ["Yes", "yes", ""] };
+    expect(ruleOf(d, place)).toEqual({ when, does: [ask] });
+    expect([askWrong(typed), askWrong(newStep("ask")), askDays(""), askDays("30"), askChoices("4").map((c) => c.value)]).toEqual(["Two answers are the same. Change one of them.", "", "2", "2", ["1", "2", "3", "4", "5", "7", "14"]]);
   });
   it("is a newer rule to a Mini that does not know it", () => {
     expect(parseRule(entry(ruleId("r"), { ...ruleValue({ when: { on: "time", ...MON }, does: [{ do: "look" }], on: true, by: BEN, pos: 1 }), when: { on: "time", each: "hour" } }))).toMatchObject({ newer: true, does: [] });

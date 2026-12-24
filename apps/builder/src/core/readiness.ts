@@ -32,7 +32,7 @@ export function workerHandlers(worker: string): string[] {
 
 /** The text of one handler: from its key to the next handler's key. Enough to ask "does it return a kind?". */
 function handlerBody(worker: string, id: string): string {
-  const at = worker.search(new RegExp("[\"'`]" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"'`]\\s*(?:\\(|:)"));
+  const at = worker.search(new RegExp(`["'\`]${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]\\s*(?:\\(|:)`));
   if (at < 0) return "";
   const rest = worker.slice(at + id.length + 2);
   const next = rest.search(/["'`][A-Za-z0-9_.-]+\.v\d+["'`]\s*(?:\(|:)/);

@@ -8,6 +8,7 @@ import * as MINI from "./appIds.ts";
 import type { CoreEntry } from "./coreRoom";
 import { ID, actor, type Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
+import { QUESTION_MAX, readyQuestion } from "./itemQuestion";
 import { eachWords, parseEach, type Each } from "./ruleDays";
 import { oneLine } from "./oneLine";
 import { parseSharedKey } from "./sharedItem";
@@ -68,6 +69,8 @@ export type Step =
   | { do: "due"; days: number }
   /** Ask everybody how it went (lookBacks.ts). */
   | { do: "look" }
+  /** Ask everybody one question with answers to pick (teamPolls.ts). It takes them for this many days. */
+  | { do: "ask"; text: string; answers: string[]; days: number }
   | { do: "hand"; to: Actor }
   | { do: "note"; title: string }
   | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number };
@@ -80,13 +83,15 @@ export const startsByDay = (on?: On): on is Day => on === "soon" || on === "late
 export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
 /** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. A set of tasks is no
  *  one item: what is done about it is new. A day is for work to come, and a look back for what is behind the team. Where a day starts it there is no item at all. */
-export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "note", "event", "look"] : on === "all" ? ["look", "task", "say", "note", "event"]
+export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "ask", "note", "event", "look"] : on === "all" ? ["look", "task", "say", "ask", "note", "event"]
   : startsWithTask(on) ? (["task", "say", "give", "move", "label", "due", "shelf", "look", "note", "event"] as const).filter((d) => (d !== "due" || on === "added" || on === "moved" || on === "given") && (d !== "look" || on === "done"))
   : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
 /** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
 export const RULES_LEAVE: ReadonlySet<string> = new Set([MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
 /** How long the event is that a rule puts on the Schedule. */
 export const EVENT_MINUTES = 30;
+/** A question a rule asks takes answers this many days at most: longer, and several of a weekly one are open at one time. */
+export const ASK_DAYS_MAX = 14;
 export interface RuleWords { when: When; does: Step[] }
 export interface Rule extends RuleWords {
   id: string; on: boolean;
@@ -140,6 +145,10 @@ function parseStep(v: unknown): Step | null {
   if (v.do === "give" || v.do === "hand") { const to = person(v.to); return to && { do: v.do, to }; }
   if (v.do === "note") { const title = ruleLine(v.title, TITLE_MAX); return title ? { do: "note", title } : null; }
   if (v.do === "event") { const title = ruleLine(v.title, TITLE_MAX), days = whole(v.days, 1, DAYS_MAX), at = whole(v.at, 0, 24 * 60 - 1); return title && days !== null && at !== null ? { do: "event", title, days, at } : null; }
+  if (v.do === "ask") {
+    const ready = readyQuestion(ruleLine(v.text, QUESTION_MAX), Array.isArray(v.answers) ? v.answers.filter((a) => typeof a === "string") : [], false), days = whole(v.days, 1, ASK_DAYS_MAX);
+    return "question" in ready && days !== null ? { do: "ask", text: ready.question.text, answers: ready.question.answers, days } : null;
+  }
   if (v.do === "label") { const label = cleanLabel(v.label); return label ? { do: "label", label } : null; }
   if (v.do === "move") { const c = column(v.column); return c && { do: "move", column: c }; }
   return null;
@@ -205,6 +214,7 @@ export function stepWords(s: Step, on?: On): string {
     case "label": return `add the label ${s.label}`;
     case "due": return `make it due ${inDays(s.days)} if it has no day yet`;
     case "look": return `start a look back${on === "all" || on === "time" ? "" : " on it"}`;
+    case "ask": return `ask everybody “${s.text}” and take answers ${s.days === 1 ? "for a day" : s.days === 7 ? "for a week" : `for ${s.days} days`}`;
     case "hand": return `hand it to ${s.to.name}`;
     case "note": return `start a note “${s.title}”`;
     case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
@@ -308,7 +318,9 @@ export type Back =
   | { kind: "label"; label: string }
   | { kind: "due"; /** The day it was given. */ to: string }
   /** Until somebody has written in it. */
-  | { kind: "look"; id: string };
+  | { kind: "look"; id: string }
+  /** Until somebody has answered. */
+  | { kind: "ask"; id: string };
 export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
 export interface RunItem { app: string; key: string; title: string }
 export interface Run {
@@ -332,7 +344,7 @@ function parseBack(v: unknown): Back | undefined {
     return id && typeof v.seq === "number" ? { kind: v.kind, id, seq: v.seq, ...(link && typeof l.seq === "number" ? { link: { id: link, seq: l.seq } } : {}) } : undefined;
   }
   if (v.kind === "due") { const to = text(v.to); return to ? { kind: "due", to } : undefined; }
-  if (v.kind === "look") { const id = text(v.id); return id ? { kind: "look", id } : undefined; }
+  if (v.kind === "look" || v.kind === "ask") { const id = text(v.id, 200); return id ? { kind: v.kind, id } : undefined; }
   if (v.kind === "label") { const label = cleanLabel(v.label); return label ? { kind: "label", label } : undefined; }
   if (v.kind === "move") { const to = text(v.to), was = text(v.was); return to && was ? { kind: "move", was, to } : undefined; }
   return undefined;
