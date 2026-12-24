@@ -16,7 +16,7 @@ import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
 import { TogetherCard } from "./TogetherCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView, toastError } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
 import { runFailure } from "./runFailure";

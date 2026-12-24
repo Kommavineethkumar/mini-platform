@@ -341,7 +341,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canMakeApp = makeApp && what === "answer" && !!notes && !!text.trim();
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
-  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
+  const answer = what === "answer" && !!text.trim();
+  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>

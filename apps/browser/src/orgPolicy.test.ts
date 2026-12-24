@@ -366,3 +366,15 @@ it("cancels policy-blocked Chromium downloads by id, falling back to stop on old
   events!({ id, event: "download", downloadId: "d2", state: "started" });
   await flush(); expect(wv.stop).toHaveBeenCalledWith(id);
 });
+
+describe("warming up a connection", () => {
+  it("is left out for a site the organization blocks", async () => {
+    const { mini } = await import("./mini");
+    const cap = mini.cap as unknown as ReturnType<typeof vi.fn>;
+    await set(pol({ blockedDomains: ["bad.example"] }));
+    cap.mockClear();
+    P.preconnectUrl("https://www.bad.example/x");
+    P.preconnectUrl("https://warm.example/x");
+    expect(cap.mock.calls.filter((c) => c[1] === "preconnect")).toEqual([["host.webview", "preconnect", { url: "https://warm.example" }]]);
+  });
+});

@@ -37,6 +37,7 @@ import { planActions } from "./planActions";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
+import { useLiveCards } from "./liveCards";
 import { MessageMenu } from "./MessageMenu";
 import { waitingSkills } from "../core/skillChoices";
 import { keepSteps } from "./keepSteps";
@@ -1177,6 +1178,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
+  const underAnswer = useLiveCards(c, conv); // Labs: an app's own widget under an answer about it
   // Kept answers are in the chat list: asking for them from ⌘K opens it.
   useEffect(() => { if (s.chatFilter === "kept") setShowList(true); }, [s.chatFilter]);
   // A kept answer that was opened: its chat is on screen now, so the thread goes to it, after the thread has gone to its end.
@@ -1475,6 +1477,7 @@ export function Chat({ c }: { c: Controller }) {
                       /> } : {})}
                     {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
+                    {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
                     <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
