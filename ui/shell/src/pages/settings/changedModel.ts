@@ -91,9 +91,10 @@ const SHELL: readonly Known[] = [
 /** What the Browser and Voice keep for their pages in Settings; undefined where the app is not here, or could not be read. */
 export interface AppFacts { browser?: Record<string, unknown>; voice?: Record<string, unknown> }
 
-export async function loadChangedFacts(): Promise<AppFacts> {
-  const read = (id: string) => (appById.peek().has(id) ? api.settings(id).catch(() => undefined) : undefined);
-  const [browser, voice] = await Promise.all([read(BROWSER_APP), read(VOICE_APP_ID), loadSettingFacts(false)]);
+/** `section`: only what its rows need. */
+export async function loadChangedFacts(section?: string): Promise<AppFacts> {
+  const read = (id: string, at: string) => ((!section || section === at) && appById.peek().has(id) ? api.settings(id).catch(() => undefined) : undefined);
+  const [browser, voice] = await Promise.all([read(BROWSER_APP, "tabs"), read(VOICE_APP_ID, "voice"), loadSettingFacts(false)]);
   return { browser, voice };
 }
 
@@ -132,7 +133,7 @@ function appRows(facts: AppFacts): Known[] {
 export interface ChangedSetting { id: string; section: string; row: string; title: string; now: string; dflt: string; value: Value; back: Value }
 
 /** Sections in the order of the side list. */
-const ORDER = ["general", "tabs", "appearance", "notifications", "voice", "privacy"];
+export const ORDER: readonly string[] = ["general", "tabs", "appearance", "notifications", "voice", "privacy"];
 const all = (facts: AppFacts): Known[] => [...SETTINGS.flatMap(fromEntry), ...SHELL, ...appRows(facts)].sort((a, b) => ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
 
 /** The settings that are not how Mini came, in the order of the side list. Read while drawing, it follows every change the shell hears. */
