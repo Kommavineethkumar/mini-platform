@@ -301,6 +301,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
+      ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
     expect(m.actions[6]?.input.required).toEqual(["company"]);

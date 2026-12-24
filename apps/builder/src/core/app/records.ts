@@ -18,6 +18,7 @@ import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
+import { launcherUndoId } from "./launch";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 
 /** The attribute that marks the declaration block. */
@@ -1269,6 +1270,8 @@ export interface RecordWorkerConfig {
   once: string;
   /** The app's name, for what a refusal says. */
   app: string;
+  /** The action that takes back what the person just added (launch.ts). */
+  undo: string;
 }
 
 export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string): RecordWorkerConfig {
@@ -1283,10 +1286,13 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     importRows: IMPORT_ROWS,
     once: "tb-once:",
     app,
+    undo: launcherUndoId(ns),
   };
 }
 
 interface WorkerCtx {
+  /** Who asked, by the host's word. */
+  actor?: { kind?: string };
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
 }
 type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
@@ -1421,7 +1427,11 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const now = Date.now();
       const r = { ...fields, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord;
       await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
-      return { item: show(r, linked, true) };
+      const item = show(r, linked, true);
+      if (ctx.actor?.kind !== "user") return { item };
+      // The person's own call, from Mini's launcher: what Mini says about it, with Undo (CONTRACT "Undo from the bar", launch.ts).
+      const name = tools.text(tools.title(t, r), 80, false) || `the ${t.one}`;
+      return { item, message: `Added ${name} to ${cfg.app}.`, undo: { action: cfg.undo, input: { table: t.name, id: r.id }, title: `Take ${name} out again` } };
     };
 
     table[ids.update] = async (input, ctx) => {

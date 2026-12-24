@@ -19,6 +19,8 @@ import { plain } from "./rows";
 
 /** The most rows of one app. */
 export const THINGS_PER_APP = 5;
+/** The most apps that did not come with Mini whose first press changes something ("Add to Customer list: Ana Ruiz"), one row each. */
+export const CHANGES_FROM = 2;
 /** How long after the last key the apps are asked, as for the search in Mini's own apps. */
 const AFTER_MS = 180;
 
@@ -34,6 +36,8 @@ export interface AppSearch {
   action: string;
   /** Asked as the person types. */
   asked: boolean;
+  /** It came with Mini. */
+  ours: boolean;
   /** The view a thing with no actions opens. */
   view?: string;
 }
@@ -46,7 +50,7 @@ export function appSearches(apps: readonly AppLike[], actions: readonly ActionIn
     if (!search || s.hidden.includes(row) || !actions.some((x) => x.appId === a.id && x.id === search.action && x.sideEffect === "none")) return [];
     const view = (a.manifest.views?.find((v) => v.unlisted !== true) ?? a.manifest.views?.[0])?.id;
     const appName = plain(a.manifest.name);
-    return [{ appId: a.id, appName, label: search.title ?? appName, action: search.action, asked: a.firstParty === true || s.shown.includes(row), ...(view ? { view } : {}) }];
+    return [{ appId: a.id, appName, label: search.title ?? appName, action: search.action, asked: a.firstParty === true || s.shown.includes(row), ours: a.firstParty === true, ...(view ? { view } : {}) }];
   });
 }
 
@@ -63,6 +67,20 @@ export function thingRows(search: AppSearch, output: unknown, query: string): Pa
     .filter((i) => (i.actions?.length || search.view) && (screen.search === "app" || hasWords(query, wordsOf(i))))
     .map((item) => ({ item, n: titleMatch(query, item.title) })).sort((a, b) => b.n - a.n).slice(0, THINGS_PER_APP)
     .map(({ item }) => ({ id: `thing:${search.appId}:${item.id}`, kind: "thing", title: item.title, sub: item.subtitle, icon: item.icon ?? "doc", keywords: item.keywords, data: { search, item } satisfies ThingData }));
+}
+
+/** A press on it changes something at once, or opens a form that will. */
+const changes = (r: PaletteItem): boolean => { const first = thingOf(r)?.item.actions?.[0]?.do; return first === "run" || first === "form"; };
+/**
+ * Rows that add what was typed are few, whatever the apps answer: one for an app, of two apps, those named in the words first.
+ * An app that came with Mini keeps its rows as they are.
+ */
+export function fewChanges(rows: readonly PaletteItem[], query: string): PaletteItem[] {
+  const first = new Map<string, PaletteItem>();
+  for (const r of rows) { const s = thingOf(r)!.search; if (!s.ours && changes(r) && !first.has(s.appId)) first.set(s.appId, r); }
+  const typed = ` ${query.toLowerCase()} `, named = (r: PaletteItem) => (typed.includes(thingOf(r)!.search.appName.toLowerCase()) ? 0 : 1);
+  const kept = new Set([...first.values()].sort((a, b) => named(a) - named(b)).slice(0, CHANGES_FROM));
+  return rows.filter((r) => thingOf(r)!.search.ours || !changes(r) || kept.has(r));
 }
 
 export const thingGroupKey = (appId: string): string => `thing:${appId}`;
@@ -121,7 +139,7 @@ export function useAppThings({ on, q, searches, workspace, context, opening, bef
         // An answer for a workspace the person has since left is dropped.
         if (!live || now.current !== workspace) return;
         before();
-        setGot({ q: query, workspace, rows: rows.flat(), failed: [...failed] });
+        setGot({ q: query, workspace, rows: fewChanges(rows.flat(), query), failed: [...failed] });
       }));
     }, AFTER_MS);
     return () => { live = false; clearTimeout(t); out.stop(); };
@@ -129,8 +147,9 @@ export function useAppThings({ on, q, searches, workspace, context, opening, bef
   return useMemo(() => {
     if (!key || got.workspace !== workspace) return { rows: [], failed: [], again };
     const asked = new Set(asks.map((s) => s.appId));
-    // Until the apps answer for the words as they are now, what they found before stays only where it still has them.
-    const rows = got.rows.filter((r) => { const d = thingOf(r)!; return asked.has(d.search.appId) && (got.q === query || hasWords(query, wordsOf(d.item))); });
+    // Until the apps answer for the words as they are now, what they found before stays only where it still has them. A row that
+    // changes something was made of the words before: Return would add those.
+    const rows = got.rows.filter((r) => { const d = thingOf(r)!; return asked.has(d.search.appId) && (got.q === query || (!changes(r) && hasWords(query, wordsOf(d.item)))); });
     return { rows, failed: got.q === query ? got.failed : [], again };
   }, [key, got, workspace]);
 }
