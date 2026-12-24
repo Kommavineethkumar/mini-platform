@@ -3948,7 +3948,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
@@ -5397,6 +5397,7 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
     window: input.contextWindow,
     focus: input.focus,
     reason: "manual",
+    ...(conv.tune?.own?.length ? { own: conv.tune.own } : {}),
     hooks: input.hooks,
     signal: input.signal,
     now: t,
