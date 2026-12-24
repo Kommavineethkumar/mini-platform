@@ -45,7 +45,8 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 | App | Rows | The plus on its row |
 | --- | --- | --- |
-| Browser, Agent, Terminal, Notes and the others that did before | As before | none |
+| Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
+| Browser, Agent and the others that did before | As before | none |
 | Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, beside the pinned ones | none |
@@ -77,6 +78,7 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * A row opens in the pane you are in. When another app is in front, it opens in the pane of its app you used last.
 * A row a pane shows already goes to that pane, so nothing is shown twice and no pane loses its place.
 * Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
+* Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).

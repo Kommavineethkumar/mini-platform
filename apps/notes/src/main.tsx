@@ -11,8 +11,20 @@ import { watchStain } from "./stainMarks";
 import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
 import { CaptureView } from "./capture/CaptureView";
+import { ALL_NOTES_ROW } from "./openRow";
 import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
 import "./styles.css";
+
+/**
+ * The capture sheet has no notes to open, and what is typed in it must stay. When it is the only Notes view on screen, a press on a
+ * note's row (or the plus) is asked of it: it has Mini open Notes itself in a view of its own.
+ */
+const rowsElsewhere = () => {
+  try {
+    mini.sidebar?.on("activate", ({ id }) => ({ another: id === ALL_NOTES_ROW.id ? {} : { noteId: id } }));
+    mini.sidebar?.on("create", () => ({ another: { fresh: true } }));
+  } catch { /* an older shell */ }
+};
 
 const root = document.getElementById("app")!;
 // Baton (labs): listen for the shell's switch before the first render, so the one sent right after `init` is not missed.
@@ -28,7 +40,7 @@ watchPremended(mini);
 mini.ready().then(
   () => {
     // "Save to Notes": the capture sheet is its own small view (manifest view `capture`), with none of the Notes workspace around it.
-    if (mini.view?.id === "capture") { render(<CaptureView />, root); return; }
+    if (mini.view?.id === "capture") { rowsElsewhere(); render(<CaptureView />, root); return; }
     // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
     if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
     render(<App />, root); watchSeams(); watchPointParts();

@@ -585,6 +585,16 @@
       "default": false
     }
   ],
+  "extensionPoints": [
+    {
+      "id": "editor.command",
+      "version": "1.0.0",
+      "title": "Commands in the More menu",
+      "ui": {
+        "slot": "context-menu"
+      }
+    }
+  ],
   "roles": [
     "desktop",
     "server"

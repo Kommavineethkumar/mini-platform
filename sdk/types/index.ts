@@ -13,6 +13,8 @@ import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
 // Language packs (CR IDE4): the `pack.languagePack` block and its checker, in ./languagePack.
 export * from "./languagePack";
+export * from "./extensionPoints"; // where an app lets add-ons in, and what they add (D25)
+import type { AddOnMenuItem, ExtensionPoint } from "./extensionPoints";
 import type { CatalogWidget, WidgetExt } from "./widgets";
 export * from "./widgets";
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
@@ -163,7 +165,9 @@ export interface Manifest {
   kind?: AppKind;
   /** Plugins and packs: the host app extension points this package attaches to. */
   extends?: Extends[];
-  /** Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). */
+  /** Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. */
+  extensionPoints?: ExtensionPoint[];
+  /** Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. */
   contributes?: Record<string, unknown>;
   /** Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). */
   webExtension?: Record<string, unknown>;
@@ -1135,6 +1139,11 @@ export type BridgeMessage =
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
   | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
+  // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
+  | { mini: 1; type: "addons.menu"; id: string; point: string }
+  | { mini: 1; type: "addons.menu.result"; re: string; items: AddOnMenuItem[] }
+  | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
+  | { mini: 1; type: "addons.run.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
   | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
   | { mini: 1; type: "mic.stop"; id: string }
