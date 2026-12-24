@@ -8,7 +8,7 @@ import type { Conversation, Source } from "../core/types";
 import { toastError } from "./common";
 import type { Controller } from "./controller";
 import { type ChatFileSource, chatFile } from "./export";
-import { plainTextOf } from "./MessageMenu";
+import { plainTextOf } from "./plainText";
 import { selectionIn, withSources } from "./notesFromChat";
 import { answerTitle } from "./slides";
 
