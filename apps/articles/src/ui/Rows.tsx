@@ -1,6 +1,6 @@
 // The lists' shared behaviour. The rows of a list are one Tab stop, and a single light moves to the row that is open, so the eye
 // follows it instead of finding a new box each time.
-import { useKeepFocus } from "@mini/kit";
+import { useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -12,7 +12,19 @@ const setStop = (r: HTMLElement, on: boolean): void => {
 };
 const rowsIn = (box: ParentNode): HTMLElement[] => [...box.querySelectorAll<HTMLElement>("[data-row]")];
 
-export function Rows({ children }: { children: ComponentChildren }) {
+/**
+ * One list inside Rows. When its fold is opened, the rest drops in under the first `few`, and what is under it makes room.
+ * `all`: whether the rest shows.
+ */
+export function FoldList({ few, all, children }: { few: number; all: boolean; children: ComponentChildren }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(list, all ? "all" : "", `:scope > :nth-child(n + ${few + 1})`);
+  // biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari
+  return <ul ref={list} role="list">{children}</ul>;
+}
+
+/** `keys`: every row it can show, folded ones too, as their `data-flip-key`. A row that a press takes away, brings or moves is followed. */
+export function Rows({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const light = useRef<HTMLDivElement>(null);
   // Remove takes its row with it: the keyboard goes on to the next one.
@@ -33,6 +45,8 @@ export function Rows({ children }: { children: ComponentChildren }) {
     // The first time it is simply there: it glides only from one row to another.
     if (lit.dataset.on === undefined) { lit.style.transition = "none"; void lit.offsetHeight; lit.style.transition = ""; lit.dataset.on = ""; }
   });
+  // After the light has found its row: from here on the rows are drawn where they stood.
+  useListMotion(box, keys);
   return (
     <div class="rows" ref={box} onFocusIn={(e) => {
       const at = e.target as Element, to = at.closest<HTMLElement>("[data-row]") ?? at.closest(".row-end")?.closest(".row")?.querySelector<HTMLElement>("[data-row]");

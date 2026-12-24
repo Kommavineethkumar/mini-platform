@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { host } from "./labHost";
-import { putBack, without } from "../src/lengths";
+import { lengthKeys, putBack, without } from "../src/lengths";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
@@ -73,4 +73,10 @@ it("takes off and puts back by place, and never the only one", () => {
   expect(change?.next).toEqual(SAVED.slice(0, 2));
   // The list got shorter since: it goes to the end.
   expect(change && putBack(SAVED.slice(0, 1), change.removed)).toEqual([SAVED[0], SAVED[2]]);
+});
+
+it("names a length the same after another one is taken off, and tells two that are alike apart", () => {
+  const all = [{ title: "Deep", minutes: 50 }, { title: "Quick", minutes: 15 }, { title: "Quick", minutes: 15 }];
+  expect(new Set(lengthKeys(all)).size).toBe(3);
+  expect(lengthKeys(all.slice(1))).toEqual(lengthKeys(all).slice(1));
 });

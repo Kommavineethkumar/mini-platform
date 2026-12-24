@@ -1,10 +1,11 @@
 // What the team shares where Cookbook is not open: its dishes in "Find a dish", its dinner tonight and its shopping in the widgets, and
 // all three for an agent. All of it from the copy on this device (teamCopy.ts), so what is older than today says which day it was read.
 // A worker can not write in the team's rooms, so each opens in Cookbook to be changed. Pure.
+import type { DateItem } from "@mini/sdk/dates";
 import type { LauncherSection, WidgetItem } from "@mini/types";
 import { toBuyText } from "./answers";
 import { addDays, dayAndMonth, dayInWords, WEEK } from "./days";
-import { bringsText, cookingText, type Dinner, type DinnersValue, eatsText, guestsOf, leftOvers, readDinners } from "./dinners";
+import { bringsText, cookingText, cooksText, type Dinner, type DinnersValue, eatsText, guestsOf, leftOvers, mine, readDinners } from "./dinners";
 import { findDishes, minutesText } from "./dish";
 import { counted, listed } from "./sentences";
 import { type Person, readShared, type SharedValue, sharedOut, youGet } from "./shared";
@@ -49,6 +50,18 @@ const upTo = (c: Copy<DinnersValue>, from: string, days: number): Dinner[] => re
 export const teamTonight = (c: Copy<DinnersValue>, today: string): WidgetItem[] => upTo(c, today, 1).map((d) => ({
   id: `team:${d.id}`, title: d.name, subtitle: [cookingText(d, c.me) || "Nobody cooks yet", eatsText(d, c.me), bringsText(d, c.me), asOf(c.day, today)].filter(Boolean).join(" · "), icon: "users", open: open(d.dish ? `dinner:${d.id}` : "dinners"),
 }));
+
+/** How long a dinner stands in Schedule, from when it is ready. */
+const AT_TABLE = 60;
+/** For Schedule: the shared dinners this person cooks or said they are in for, at the time they are ready when somebody said it. */
+export const teamDates = (c: Copy<DinnersValue>): DateItem[] => readDinners(c.entries).filter((d) => mine(d, c.me) || d.eats.yes.some((p) => p.id === c.me)).map((d) => {
+  const brings = d.brings.find((b) => b.id === c.me);
+  return {
+    id: `team:${d.id}`, title: d.name, day: d.date, ...(d.ready ? { time: d.ready, minutes: AT_TABLE } : {}),
+    detail: [`${cooksText(d.cooks, c.me) || "Nobody cooks yet"} in ${c.name}`, brings && `you bring ${brings.what}`].filter(Boolean).join(", ").slice(0, 120).trim(),
+    open: { view: "main", params: open(d.dish ? `dinner:${d.id}` : "dinners").params },
+  };
+});
 
 /** "Asha goes shopping today at 6:00 PM", for whoever goes next. */
 const nextTrip = (c: Copy<TripValue> | null, today: string, now: string): string => {

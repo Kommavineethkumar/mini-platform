@@ -11,10 +11,10 @@ const exactId = (value: unknown): value is string => typeof value === "string" &
 const positiveInt = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 const validApproval = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 const labels = {
-  hold: ["Review test job hold", "Confirm test job hold", "Portal recorded the hold."],
-  release: ["Review test job release", "Confirm test job release", "Portal recorded the release."],
-  "re-review": ["Review stale test job", "Confirm fresh test job review", "Portal recorded the fresh review. The test job remains held."],
-  "share-result": ["Review test result to share", "Share checked test result", "Portal recorded the test result share."],
+  hold: ["Hold the test job…", "Hold the test job", "The test job is held."],
+  release: ["Let the test job run…", "Let the test job run", "The test job is back in the queue."],
+  "re-review": ["Approve the test job again…", "Approve the test job again", "The test job is approved again. It is still held."],
+  "share-result": ["Share the test result…", "Share the test result", "The test result is shared."],
 };
 function staleGoal(error: unknown): boolean {
   const e = toPortalError(error);
@@ -148,7 +148,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
       if (current()) setPending(newer);
     }
     if (current()) onRecorded(record.goalReviewId
-      ? "Portal recorded the replacement goal review. The test job remains held." : labels[record.action][2]);
+      ? "The test job is approved for the new goal. It is still held." : labels[record.action][2]);
   };
   const confirm = (review: FixtureControlReview) => {
     if (!ready || pending || currentReview.current !== review || !available.includes(review.action)) return;
@@ -174,7 +174,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
       setPending(record);
       try { await capture(record, await fixtureDispatchControls.confirm(account, order, record.action, body)); }
       catch (e) {
-        if (current()) setMessage(`${dispatchProblem(e)} Check Portal for this action. Mini will not send it again automatically.`);
+        if (current()) setMessage(`${dispatchProblem(e)} Choose Check whether it went through. Mini will not send it again automatically.`);
       }
     });
   };
@@ -203,8 +203,8 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
   return <>
     {message && <p role="status">{message}</p>}
     {pending ? <>
-      <p>A test dispatch action is waiting for confirmation. Checking will not send it again.</p>
-      <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check Portal for this action</Button>{" "}
+      <p>Mini could not tell whether the last change went through. Checking does not send it again.</p>
+      <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check whether it went through</Button>{" "}
       {notFound && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Stop checking this action</Button>}
     </> : staged && available.includes(staged.action) ? <>
       <p>{staged.action === "hold" ? "Hold this test job before a runner starts it? This does not interrupt running work."

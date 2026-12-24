@@ -3,7 +3,7 @@
 // approves nothing and the task stays in its column.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, ago } from "@mini/kit";
-import { looksGoodBody, looksGoodNote, readyNote, requestNote } from "@mini/briefs/handover";
+import { looksGoodBody, looksGoodTo, readyNote, requestNote } from "@mini/briefs/handover";
 import type { BoardData, Comment, Task } from "./core";
 import { boardDoneColumn } from "./core";
 import { NoteWords, newestNote } from "./TaskWaits";
@@ -13,7 +13,7 @@ import { tellOnce, type TellApi } from "./tellOnce";
 /** Everybody who said that it looks good since it was asked, each once, in the order they first did. */
 export function lookedBy(comments: readonly Comment[] | null, ask: Comment): Comment[] {
   const seen = new Set<string>();
-  return (comments ?? []).filter((c) => c.createdAt >= ask.createdAt && looksGoodNote(c) !== undefined).sort((a, b) => a.createdAt - b.createdAt)
+  return (comments ?? []).filter((c) => looksGoodTo(comments ?? [], ask, c)).sort((a, b) => a.createdAt - b.createdAt)
     .filter((c) => !seen.has(c.author.id) && !!seen.add(c.author.id));
 }
 

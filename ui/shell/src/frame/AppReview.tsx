@@ -12,6 +12,7 @@ import { names } from "../pages/library/shareModel";
 import { AppIcon, Loading } from "../pages/common/ui";
 import { shellToast } from "../pages/common/shell";
 import type { InstallReview } from "../api/client";
+import { useDialogKeepsFocus } from "./focusReturn";
 import "../pages/library/share.css";
 
 interface Asked { id: string; name: string; description?: string; icon?: string | null; scopeKind: string; scope?: { name?: string }; people?: { name: string }[] | null; capabilities?: CapabilityRequest[] }
@@ -37,6 +38,7 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
     );
     return () => { live = false; };
   }, []);
+  useDialogKeepsFocus(".app-review", [asked, no]);
   const decide = async (decision: "approve" | "reject") => {
     if (busy || !asked) return;
     setBusy(true); setError(undefined);
@@ -71,7 +73,7 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
   }
   const lines = reviewLines({ capabilities: asked.capabilities ?? [] } as unknown as InstallReview);
   return (
-    <Dialog title={`${note.sender} asks to share ${asked.name}`} sub={asked.people ? `With ${names(asked.people)} in ${place}.` : `With everyone in ${place}.`} width={500} onClose={close} footer={<>
+    <Dialog class="app-review" title={`${note.sender} asks to share ${asked.name}`} sub={asked.people ? `With ${names(asked.people)} in ${place}.` : `With everyone in ${place}.`} width={500} onClose={close} footer={<>
       <Button onClick={() => setNo(true)} disabled={busy}>Say no…</Button>
       <Button kind="primary" onClick={() => void decide("approve")} disabled={busy}>{busy ? "Sharing…" : "Let them share it"}</Button>
     </>}>

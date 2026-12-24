@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBringUp, type BringUpHost, type BringUpThing } from "./bringUp";
-import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, bringUpInput, canBringUp, readBroughtUp, readComing, readTakenBack, whenSaid } from "./bringUpModel";
+import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, SHARE_POINT, SHARE_POINT_UNDO, bringUpInput, canBringUp, canShare, readBroughtUp, readComing, readShared, readTakenBack, whenSaid } from "./bringUpModel";
 
 const NOW = new Date(2026, 11, 3, 9, 30).getTime();
 const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
@@ -113,6 +113,92 @@ describe("the menu", () => {
     await press("Bring up in a meeting…"); await press("Design review");
     expect(m.ui.toastError).toHaveBeenCalledWith("You marked these notes as read only for agents and apps, so nothing was changed.");
     expect(m.ui.toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("for everyone in the meeting", () => {
+  const team = { ...review, sees: "Asha, Ben and Priya" };
+  const UNDOES = { name: "toast.action", args: { action: "Undo" } };
+  const checked = () => [...document.querySelectorAll('.mini-menu [aria-current="true"]')].map((b) => b.textContent);
+  beforeEach(() => {
+    list = { actions: [...LIST.actions, { id: SHARE_POINT }, { id: SHARE_POINT_UNDO }] };
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team, dentist] } };
+    answers[SHARE_POINT] = { status: "ok", output: { added: true, id: "p~1~u1", version: 7 } };
+    answers[SHARE_POINT_UNDO] = { status: "ok", output: { removed: true } };
+  });
+
+  it("opens on the person's own notes, also after the shared list was chosen, and one press on a meeting still adds there", async () => {
+    await show();
+    await press("Bring up in a meeting…");
+    expect(checked()).toEqual(["Only my notes"]);
+    expect(document.activeElement?.textContent).toContain("Design review");
+    expect(menu()?.textContent).toContain("Only you see it.");
+    await press("Everyone in the meeting");
+    expect(checked()).toEqual(["Everyone in the meeting"]);
+    await press("Design review");
+    await press("Bring up in a meeting…");
+    expect(checked()).toEqual(["Only my notes"]);
+    await press("Design review");
+    expect([asked(SHARE_POINT).length, asked(BRING_UP).length]).toEqual([1, 1]);
+  });
+
+  it("says who will see it before the press, offers only meetings with such a list, and sends the words and the meeting alone", async () => {
+    let done = (_: unknown) => {};
+    answers[SHARE_POINT] = () => new Promise((r) => { done = r; });
+    await show();
+    await press("Bring up in a meeting…"); await press("Everyone in the meeting");
+    expect(menu()?.textContent).toMatch(/Design review.*Asha, Ben and Priya will see it.*It goes under What to talk about, with your name\. Anyone who can open this schedule can see it\.$/);
+    expect(menu()?.textContent).not.toContain("Dentist");
+    expect(asked(SHARE_POINT)).toEqual([]);
+    const row = button("Design review");
+    await act(async () => { row?.click(); row?.click(); }); await calm();
+    expect(menu()?.textContent).toBe("Adding it for everyone in Design review…");
+    expect(asked(SHARE_POINT)).toEqual([{ key: "ev1@2026-12-03", series: "ev1", start: at(3, 15), text: "Write the launch post", expectedWorkspace: "ws1" }]);
+    await act(async () => { done({ status: "ok", output: { added: true, id: "p~1~u1", version: 7 } }); }); await calm();
+    expect(menu()).toBeNull();
+    expect(asked(BRING_UP)).toEqual([]);
+    expect(m.ui.toast.mock.calls).toEqual([["Added for everyone in Design review, today 3:00 PM", "Undo"]]);
+    await tell("command", UNDOES); await tell("command", UNDOES);
+    expect(asked(SHARE_POINT_UNDO)).toEqual([{ id: "p~1~u1", version: 7, expectedWorkspace: "ws1" }]);
+    expect(asked(BRING_UP_UNDO)).toEqual([]);
+    expect(m.ui.toast).toHaveBeenLastCalledWith("Taken off the list");
+  });
+
+  it("a double click on the choice shares nothing, wherever its second press lands", async () => {
+    await show();
+    await press("Bring up in a meeting…"); await press("Everyone in the meeting");
+    await act(async () => { button("Design review")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })); }); await calm();
+    expect(asked(SHARE_POINT)).toEqual([]);
+    expect(menu()).toBeTruthy();
+  });
+
+  it("is not offered by a Schedule from before it, or where no coming meeting has a list the person may add to", async () => {
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [review, dentist] } };
+    await show();
+    await press("Bring up in a meeting…");
+    expect(button("Everyone in the meeting")).toBeUndefined();
+    act(() => render(null, root));
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team] } };
+    list = LIST;
+    await show();
+    await press("Bring up in a meeting…");
+    expect(button("Everyone in the meeting")).toBeUndefined();
+    expect(canShare(LIST)).toBe(false);
+  });
+
+  it("passes on why it was not added, and that it waits while offline", async () => {
+    answers[SHARE_POINT] = { status: "ok", output: { added: false, message: "That meeting is over, so nothing was added. Choose a later one." } };
+    await show();
+    await press("Bring up in a meeting…"); await press("Everyone in the meeting"); await press("Design review");
+    expect(m.ui.toastError).toHaveBeenCalledWith("That meeting is over, so nothing was added. Choose a later one.");
+    expect(m.ui.toast).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+    expect(readShared({ status: "ok", output: { added: true, waits: true, id: "p", message: "You are offline." } }, "x")).toEqual({ said: "You are offline.", undo: { id: "p" } });
+    expect(readShared({ status: "ok", output: { added: false, id: "p" } }, "Design review, now")).toEqual({ said: "Already on the list for Design review, now" });
+    expect(readShared({ status: "pending" }, "x")).toEqual({ said: "It waits for your approval in Mini." });
+    expect(readShared({ status: "error", error: { code: "denied_by_rule", message: "rule 7" } }, "x")).toEqual({ failed: "Your settings do not let this app add to a meeting's shared list." });
+    for (const odd of [null, { status: "ok" }, { status: "ok", output: { added: "yes", id: 4 } }, new Error("no")]) expect(readShared(odd, "x")).toEqual({ failed: "That was not added. Try again." });
+    expect(readTakenBack(null, true)).toBe("Could not undo that. Open the meeting in Schedule instead.");
   });
 });
 

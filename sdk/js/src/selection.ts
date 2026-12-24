@@ -17,7 +17,22 @@ export interface SelectionReport {
   private?: boolean;
   /** The app can show where these words come from: the shell offers it beside the selection, and a press sends the app `SELECTION_WHERE`. */
   whereFrom?: boolean;
+  /** The note these words can go into with one press (`@mini/sdk/readingNote`): the shell offers it by name beside the selection, and a press sends the app `SELECTION_ADD`. */
+  addTo?: SelectionAddTo;
 }
+
+/** The note a selection can go into: its title, and whether other people read it. */
+export interface SelectionAddTo { name: string; shared?: boolean }
+export const ADD_TO_NAME_MAX = 80;
+/** One line for a name on the card, or null when it names nothing. */
+export function parseAddTo(raw: unknown): SelectionAddTo | null {
+  const r = raw as { name?: unknown; shared?: unknown } | null | undefined;
+  if (!r || typeof r !== "object" || typeof r.name !== "string") return null;
+  const name = r.name.slice(0, 1000).replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, ADD_TO_NAME_MAX);
+  return name ? { name, ...(r.shared === true ? { shared: true } : {}) } : null;
+}
+/** The command an app that reported `addTo` gets when the person presses it. It carries nothing: the app has the selection, adds it and says so itself. */
+export const SELECTION_ADD = "selection.add";
 
 /** The command an app that reported `whereFrom` gets when the person asks where the selected words come from. It carries nothing: the app has the selection. */
 export const SELECTION_WHERE = "selection.where";
@@ -49,15 +64,15 @@ export interface SelectionUi {
   /**
    * Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading
    * mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and
-   * `{ private: true }` keeps the text here (only the fact is reported), and `whereFrom: true` says the app can show where the
-   * words come from. When `fn` throws the selection counts as private.
+   * `{ private: true }` keeps the text here (only the fact is reported), `whereFrom: true` says the app can show where the
+   * words come from, and `addTo` names the note they can go into. When `fn` throws the selection counts as private.
    * One per app; returns a function that stops it.
    */
   selectionFrom(fn: SelectionFrom): () => void;
 }
 
 /** Where a selection in the app's own DOM is from. */
-export interface SelectionOrigin { url?: string; title?: string; private?: boolean; whereFrom?: boolean }
+export interface SelectionOrigin { url?: string; title?: string; private?: boolean; whereFrom?: boolean; addTo?: SelectionAddTo }
 export type SelectionFrom = (sel: { editable: boolean }) => SelectionOrigin | null | undefined;
 
 /** The most text a report carries. */
@@ -70,6 +85,7 @@ export function selectionPayload(sel: SelectionReport | null | undefined): Recor
   if (sel.private === true) return { text: "", private: true };
   const text = typeof sel.text === "string" ? sel.text.trim().slice(0, SELECTION_MAX) : "";
   if (!text) return { text: "" };
+  const addTo = parseAddTo(sel.addTo);
   const r = sel.rect;
   const rect = r && [r.x, r.y, r.w, r.h].every((n) => typeof n === "number" && Number.isFinite(n)) && r.w >= 0 && r.h >= 0 ? { x: r.x, y: r.y, w: r.w, h: r.h } : undefined;
   return {
@@ -79,6 +95,7 @@ export function selectionPayload(sel: SelectionReport | null | undefined): Recor
     ...(typeof sel.url === "string" && sel.url ? { url: sel.url } : {}),
     ...(typeof sel.title === "string" && sel.title ? { title: sel.title } : {}),
     ...(sel.whereFrom === true ? { whereFrom: true } : {}),
+    ...(addTo ? { addTo } : {}),
   };
 }
 
@@ -116,7 +133,7 @@ function withOrigin(bridge: Bridge, sel: SelectionReport): SelectionReport {
   try {
     const o = from({ editable: sel.editable === true });
     if (!o) return sel;
-    return o.private === true ? { ...sel, private: true } : { ...sel, ...(o.url ? { url: o.url } : {}), ...(o.title ? { title: o.title } : {}), ...(o.whereFrom === true ? { whereFrom: true } : {}) };
+    return o.private === true ? { ...sel, private: true } : { ...sel, ...(o.url ? { url: o.url } : {}), ...(o.title ? { title: o.title } : {}), ...(o.whereFrom === true ? { whereFrom: true } : {}), ...(o.addTo ? { addTo: o.addTo } : {}) };
   } catch { return { ...sel, private: true }; }
 }
 

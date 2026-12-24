@@ -1,6 +1,7 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
 // before the first time; after it what they said. A newer version, another question and stopping are each a step of their own from there.
-import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
 import { tablesOf } from "../core/app/records";
@@ -155,7 +156,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           {ask}
           {which}
           <p class="muted small">{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
-          {!canWrite && <p class="muted small">You can only look at what {team} has. Ask someone who manages it to let you add to it.</p>}
+          {!canWrite && <p class="muted small">You can only look at what {team} has. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
         </div>
       </Dialog>
     );
@@ -235,13 +236,6 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
             {canWrite && !behind && <Button size="sm" onClick={() => setView("question")}>{has ? "Change" : "Add"} {has ? "the" : "a"} {asks}</Button>}
           </div>
         )}
-        {!hand && ((onTell && !behind) || together) && (
-          <div class="bd-team-newer">
-            <p class="muted small">{onTell && !behind ? "Teammates see it when they open Builder. To have someone look now, ask them." : "See what each of you adds to it and selects in it."}</p>
-            {together && <Button size="sm" title="Live: you see what each other adds to it, and which part each other selects" onClick={() => onSee?.(true)}>Try it together</Button>}
-            {onTell && !behind && <Button size="sm" onClick={onTell}>Ask a teammate to try it</Button>}
-          </div>
-        )}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamPicked picks={picks} />
         {back && onGoTo && <div class="bd-team-newer"><p class="muted small">Your app is at version {number}.</p><Button size="sm" disabled={making} onClick={() => onGoTo(back.index)}>Go to version {back.number}</Button></div>}
@@ -256,6 +250,14 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         {comments.length
           ? <TeamComments comments={comments} number={shown.number} version={shown.version} onChange={(c) => onChange([c])} onWords={(c) => void run(() => onWords(c))} {...(worded ? { worded } : {})} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
+        {/* After what they said: that is what the person came for, and what waits for them. */}
+        {!hand && ((onTell && !behind) || together) && (
+          <div class="bd-team-newer">
+            <p class="muted small">{onTell && !behind ? "To have someone look at it now, ask them." : "See what each of you adds to it and selects in it."}</p>
+            {together && <Button size="sm" title="Live: you see what each other adds to it, and which part each other selects" onClick={() => onSee?.(true)}>Try it together</Button>}
+            {onTell && !behind && <Button size="sm" onClick={onTell}>Ask a teammate to try it</Button>}
+          </div>
+        )}
       </div>
     </Dialog>
   );

@@ -251,6 +251,23 @@ describe("guests at a shared dinner", () => {
     expect(row()).toContain("You are in"); expect(row()).not.toContain("guest");
     await press("Undo"); expect(row()).toContain("You are in, 2 guests come too");
   });
+  it("make it one press for whoever cooks to make enough, and its shopping says for how many that was", async () => {
+    await dinner("a1", "Dal", { serves: 2 }, dal); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open();
+    expect(has("Make Dal for 3")).toBe(false); await press("Add this week to shopping"); await press("Add 1 dish"); expect(row()).toContain("Added to shopping"); expect(row()).not.toContain("shopping for");
+    await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true, guests: 1 }, "kim"); expect(row()).toContain("3 people are in, and it is for 2");
+    // It is in the row already, so the menu does not say it again.
+    await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 3")).toBe(false); await press("More for Dal");
+    await press("Make Dal for 3"); expect(row()).toContain("for 3"); expect(row()).not.toContain("and it is for"); expect(row()).toContain("Added to shopping for 2"); expect(has("Make Dal for 3")).toBe(false);
+    expect(document.activeElement?.closest("[data-meal]")?.getAttribute("data-meal")).toBe("a1");
+    await press("Undo"); expect(row()).toContain("3 people are in, and it is for 2");
+  });
+  it("let anyone else make it enough from the menu, and say what went wrong", async () => {
+    await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
+    expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
+    team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
+    await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);
+  });
   it("of whoever cooks come without a word that they are in", async () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open();
     await press("More for Dal"); await press("Bring guests"); expect(text()).not.toContain("You are in too, then."); await press("Save");
@@ -285,6 +302,14 @@ describe("what is left over", () => {
     expect(nameOf(document.activeElement as Element)).toBe("Leave Dal for someone else"); await press("Leave Dal for someone else"); expect(lines()).toEqual(["Dal from yesterday: 1 portion left over, Kim has one"]);
     const button = find("I’ll have some Dal"); await act(async () => { team.put("dinners", "asha", haveKey("a1", "asha"), { name: "Asha", said: "x" }); button.click(); }); await settle();
     expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1")); expect(lines()).toEqual([]);
+  });
+  it("says who was first when two take the last of it, or say what is left, in the same moment", async () => {
+    await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); await open(); const left = () => team.all("dinners").find((e) => e.id === leftKey("a1"))?.value.portions;
+    team.state.first = () => team.put("dinners", "kim", haveKey("a1", "kim"), { name: "Kim", said: "x" }); await press("I’ll have some Dal");
+    expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1"));
+    team.state.first = () => team.put("dinners", "kim", leftKey("a1"), { portions: 4, date: TODAY, said: "x" });
+    await press("More for Dal"); await press("Change what is left over"); await write("Portions", "2"); await press("Save"); expect(left()).toBe(4);
+    await press("Save"); expect(left()).toBe(2); team.put("dinners", "kim", leftKey("a1"), { portions: 5, date: TODAY, said: "x" }); await settle(); await press("Undo"); expect(left()).toBe(5);
   });
   it("counts nobody from the time before when it is said again", async () => {
     await dinner("a1", "Dal"); await put(haveKey("a1", "kim"), { name: "Kim", said: "x" }, "kim"); await open();

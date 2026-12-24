@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
 import { firstTime, nextChange, whenWords } from "../src/meet";
-import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, rowWords, sharedOf, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
+import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, rowWords, sharedOf, startsOn, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 /** Nine in the morning of that day. */
@@ -30,6 +30,30 @@ const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): Habit
 });
 const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
+
+describe("a day to start on", () => {
+  const s = (id: string, ahead: number, by = "asha"): RoomEntry => ({ id: `s:${id}`, by, value: { from: day(-ahead) } });
+  const at = (o: { entries: RoomEntry[]; habits: HabitView[]; made?: boolean }) => wanted({ entries: o.entries, me: "me", name: "Me", place: "p", links: links(link("h1", "a", { since: day(2), made: o.made ?? true })), habits: o.habits, today: TODAY }).map((op) => [op.op, op.id, op.op === "set" ? op.value : null]);
+  it("is only of who shared it, and is over once it has come", () => {
+    expect(entryProblem("s:a", { from: day(-3) })).toBeNull(); expect(entryProblem("s:a", { from: "soon" })).not.toBeNull();
+    const [mine] = groups([h("a"), m("a", "asha"), s("a", 3)], "me"), [other] = groups([h("a"), m("a", "asha"), s("a", 3, "ben")], "me");
+    expect(mine && startsOn(mine, TODAY)).toBe(TODAY + 3); expect(mine && startsOn(mine, TODAY + 3)).toBeUndefined(); expect(other?.start).toBeUndefined();
+  });
+  it("asks nothing of the week before it, and less of the week it is in", () => {
+    // Thursday: they started on Wednesday, so 5 of the 7 days count.
+    const g = (ahead: number) => groups([h("a"), goal("a", 14), m("a", "me"), m("a", "asha"), s("a", ahead)], "me")[0] as ReturnType<typeof groups>[number];
+    expect(goalNow(g(2), TODAY)).toBeUndefined(); expect(goalNow(g(-1), TODAY)).toBe(10); expect(goalNow(g(-3), TODAY)).toBe(14); expect(goalNow(g(-30), TODAY)).toBe(14); expect(noteWith(g(2), TODAY, NOW)).toBe("with asha");
+  });
+  it("follows the habit of who shared it while it is to come, and stays once it has", () => {
+    const all = (since: string) => ({ name: "Me", since, done: [] as string[] }), to = view("h1", ["done"], { from: day(-3), status: "later" }), was = [h("a", {}, "me"), s("a", 3, "me")];
+    expect(at({ entries: [], habits: [to] })).toEqual([["set", "s:a", { from: day(-3) }], ["set", "m:a:t1:me", all(day(-3))], ["set", "h:a", read]]);
+    expect(at({ entries: was, habits: [{ ...to, status: "paused" }] })).toEqual([["set", "m:a:t1:me", all(day(-3))]]);
+    expect(at({ entries: was, habits: [view("h1", [], { from: day(0) })] })).toEqual([["del", "s:a", null], ["set", "m:a:t1:me", all(day(2))]]);
+    expect(at({ entries: [h("a", {}, "me"), s("a", 0, "me")], habits: [view("h1", ["done", "done"])] })).toEqual([["set", "m:a:t1:me", { ...all(day(0)), done: [day(0)] }]]);
+    // Whose habit it is not says nothing about the day, whatever theirs is.
+    expect(at({ entries: [h("a"), s("a", 3)], habits: [{ ...to, from: day(-1) }], made: false })).toEqual([["set", "m:a:t1:me", all(day(-3))]]);
+  });
+});
 
 describe("what may be in the room", () => {
   it("takes the kinds it knows and nothing else", () => {
