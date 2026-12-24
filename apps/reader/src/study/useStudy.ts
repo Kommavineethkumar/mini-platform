@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import type { Rotation } from "../core";
 import { chapterAt, type OutlineItem } from "../reading/queries";
 import { endPlaceLight, lightPlace } from "../placeLight";
+import { offerAction } from "../toastActions";
 import type { ReaderSession } from "../session";
 import type { PageScrollerHandle, ScrollerStudy } from "../view/PageScroller";
 import {
@@ -64,6 +65,8 @@ export interface StudyDeps {
   say(text: string): void;
   /** The words selected in the reading view, with their boxes on the drawn page (readingExcerpt.ts); null with none. */
   selectedInText?(): Promise<{ page: number; quote: string; rects: Box[] } | null>;
+  /** The panel would lie over the page, not beside it. */
+  narrow?(): boolean;
   /** Find these words from this page and light them: where the kept boxes do not apply, as in the reading view. */
   seek?(quote: string, page: number, path: string): void;
 }
@@ -112,6 +115,8 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const key = on && s.status === "ready" && s.path && workspace ? studyKey(workspace, s.path) : null;
   const [loaded, setLoaded] = useState<{ key: string; study: Study } | null>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [focus, setFocus] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const keyRef = useRef(key);
@@ -204,7 +209,9 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     const id = excerptId();
     change((x) => addExcerpt(x, n, id, Date.now()));
     try { window.getSelection?.()?.removeAllRanges(); } catch { /* nothing selected */ }
-    setOpen(true);
+    if (openRef.current || !d.narrow?.()) setOpen(true);
+    // In a narrow pane the panel would lie over the page, between the person and the next passage: it is offered instead.
+    else offerAction("Kept in Study", "Open Study", () => { if (keyRef.current === at) { setOpen(true); setFocus(id); } });
     setFocus(id);
     setFresh(id);
     setTimeout(() => setFresh((f) => (f === id ? null : f)), FRESH_MS);

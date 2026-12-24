@@ -51,6 +51,8 @@ describe("mini.webview.create", () => {
     expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ startHold: ["a.test"] }));
     await makeWebview(d).create({ url: "https://a.test/", bounds, startHold: [] });
     expect(d.cap.mock.calls.at(-1)?.[2]).not.toHaveProperty("startHold");
+    await makeWebview(d).create({ url: "https://a.test/", bounds, pageMenu: true });
+    expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ pageMenu: true }));
   });
 
   it("keeps the host's full answer", async () => {

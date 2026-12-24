@@ -438,9 +438,9 @@ export async function comingUp(input: ComingInput, { now, catalog, call, waitMs 
   const byDay = new Map<string, ComingItem[]>();
   for (const { day, late: isLate, any, ...i } of all) {
     if (isLate || any || day > to || (i.until ?? day) < from) continue;
-    const on = day < from ? from : day, list = byDay.get(on) ?? [];
+    const began = day < from, on = began ? from : day, list = byDay.get(on) ?? [];
     // What began before the first day stands on it, above what begins there.
-    if (day < from) { const { time: _t, ...rest } = i; list.push({ ...rest, since: day }); } else list.push(i);
+    if (began) { const { time: _t, ...rest } = i; list.push({ ...rest, since: day }); } else list.push(i);
     byDay.set(on, list);
   }
   const days = [...byDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, items]): ComingDay => ({ day, weekday: WEEKDAY_NAMES[weekdayOf(day)] ?? "", items: [...items.filter((i) => i.since), ...items.filter((i) => !i.since)] }));

@@ -46,7 +46,7 @@ export interface RunCardApp {
 
 /** Which of the apps the card hands things to are here and turned on. None when Mini does not say. */
 async function appsHere(): Promise<Apps> {
-  const list = await mini.actions.list().catch(() => []) as { id?: unknown; appId?: unknown }[];
+  const list = await mini.actions.list({ ids: [CREATE_FILE], apps: [TABLES_APP, NOTES_APP] }).catch(() => []) as { id?: unknown; appId?: unknown }[];
   const has = (test: (a: { id?: unknown; appId?: unknown }) => boolean) => Array.isArray(list) && list.some((a) => !!a && test(a));
   return { files: has((a) => a.id === CREATE_FILE), tables: has((a) => a.appId === TABLES_APP), notes: has((a) => a.appId === NOTES_APP) };
 }

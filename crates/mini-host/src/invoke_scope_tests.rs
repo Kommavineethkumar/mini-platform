@@ -49,7 +49,7 @@ fn install(fx: &Fx, id: &str, caps: Vec<CapabilityRequest>, actions: Vec<mini_co
     let app = InstalledApp {
         id: id.into(),
         version: "1.0.0".into(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope { kind: ScopeKind::User, id: None },
         enabled: true,
         required: false,

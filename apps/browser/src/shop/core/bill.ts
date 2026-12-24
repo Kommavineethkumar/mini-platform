@@ -38,7 +38,7 @@ const word = (s: string): RegExp => new RegExp(`(?<!${IN_WORD})(?:${s})(?!${IN_W
 
 const MONTH_NAMES = new Map<string, ReadonlyMap<string, number>>();
 /** The names of the months, long and short, as a language writes them alone and within a date. */
-function monthsOf(lang: string): ReadonlyMap<string, number> {
+export function monthsOf(lang: string): ReadonlyMap<string, number> {
   const kept = MONTH_NAMES.get(lang);
   if (kept) return kept;
   const out = new Map<string, number>();

@@ -18,7 +18,6 @@ import { focusFrontView, useDialogKeepsFocus } from "./focusReturn";
 
 const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
 const names = (ids: readonly string[]) => ids.map(appName).join(", ");
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What every kit leaves out, said once and the same way wherever a kit is published or previewed. */
 export const KIT_NEVER_CARRIES = "Never included: sessions and conversations, tab and file paths on this computer, view settings, secrets, commands.";
