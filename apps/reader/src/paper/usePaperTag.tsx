@@ -21,6 +21,8 @@ export interface PaperDeps {
   stage: { current: HTMLElement | null };
   /** Nothing of this shows now: the PDF is being presented. */
   quiet: boolean;
+  /** Goes up when what is kept for a PDF was moved in storage (home/): its stamp is read again. */
+  moves: number;
   tell(text: string): void;
   say(text: string): void;
 }
@@ -53,7 +55,7 @@ function useWorkspace(on: boolean): string {
 export function usePaperTag(deps: PaperDeps): PaperTag {
   const { s, quiet, labs } = deps, workspace = useWorkspace(labs.on.paper);
   const [shown, setShown] = useState<{ key: string; Front: TagFront; open: boolean } | null>(null);
-  const key = workspace && s.status === "ready" && s.model && !s.model.partial && s.pages <= PAPER_PAGES ? `${workspace} ${s.generation}` : "";
+  const key = workspace && s.status === "ready" && s.model && !s.model.partial && s.pages <= PAPER_PAGES ? `${workspace} ${s.generation} ${deps.moves}` : "";
   const Front = shown && shown.key === key && !quiet ? shown.Front : null;
   return {
     over: (rest) => (Front ? (d) => <>{rest?.(d)}{d.page === 1 && <Front drawn={d} />}</> : rest),

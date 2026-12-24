@@ -94,6 +94,8 @@ import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, ty
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
+import { restOf } from "../core/plan-check";
+import { editedSteps, planFirstFor } from "../core/plan-first";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
@@ -160,6 +162,7 @@ import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replay
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
 import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { projectFoldersFrom } from "../core/project-folder";
 import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -260,7 +263,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -960,6 +963,8 @@ export class Controller {
 
   /** The permission each session's last message was sent with, so a run that starts after the person moved on keeps to it. */
   private readonly sentPermission = new WeakMap<AgentSession, Mode>();
+  /** And, for a new chat left before its first run began, whether it was to show a plan before a big job. */
+  private readonly sentPlanFirst = new WeakMap<AgentSession, boolean | undefined>();
 
   /** A session's permission now: what is on screen while its chat is, else what its last message was sent with, else the chat's own. */
   private sessionPermission(sess: AgentSession, conversationId?: string): Mode | undefined {
@@ -969,14 +974,39 @@ export class Controller {
   }
 
   /** Labs (Live board): a chat's own session answers what the person sends, so asking for a drawing there may move the chat to Canvas. */
-  private asked<O extends { liveBoard?: LiveBoardOptions }>(o: O): O {
-    return o.liveBoard ? { ...o, liveBoard: { ...o.liveBoard, asks: true } } : o;
+  private asked<O extends { liveBoard?: LiveBoardOptions; mode: Mode; interactionMode?: InteractionMode }>(o: O, sess: AgentSession, conversationId = sess.snapshot.conversationId): O & { planFirst?: true; keepPlanFirst?: boolean } {
+    // A plan before a big job, too: only here is the person the one who asks, and there to start it (core/plan-first.ts).
+    const conv = this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId);
+    const chosen = conversationId ? conv?.planFirst : this.shows(sess) ? this.state.newChatPlan : this.sentPlanFirst.get(sess);
+    return {
+      ...o,
+      ...(o.liveBoard ? { liveBoard: { ...o.liveBoard, asks: true } } : {}),
+      ...(!conv?.bot && planFirstFor({ chat: chosen, setting: readSettings(this.mini.settings).planFirst, mode: o.mode, interactionMode: o.interactionMode }) ? { planFirst: true } : {}),
+      ...(!conversationId && chosen !== undefined ? { keepPlanFirst: chosen } : {}),
+    };
+  }
+
+  /**
+   * Whether the open chat shows a plan before a big job. Undefined where that cannot be: a bot's chat, a mode that changes
+   * nothing or always plans, or an outside agent, whose changes Mini does not see before they are made.
+   */
+  planFirst(): boolean | undefined {
+    const s = this.state;
+    if (s.conv?.bot || s.mode === "read" || (s.interactionMode ?? "act") !== "act" || parseModelKey(s.model).provider?.startsWith("acp_")) return undefined;
+    return planFirstFor({ chat: s.conv ? s.conv.planFirst : this.state.newChatPlan, setting: readSettings(this.mini.settings).planFirst, mode: s.mode });
+  }
+
+  /** On or off for this chat; it stays with the chat. A run at work goes on as it began. */
+  async setPlanFirst(on: boolean): Promise<void> {
+    const id = this.state.conv?.id;
+    if (!id) { this.set({ newChatPlan: on }); return; }
+    await this.patchConv(id, { planFirst: on });
   }
 
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess))),
+      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)), sess, conversationId),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -1807,6 +1837,27 @@ export class Controller {
       return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /** The workspace's folders this chat can be given to build in, by name. Throws when the folder cannot be read. */
+  async projectFolders(): Promise<string[]> {
+    return projectFoldersFrom(await this.mini.cap("host.fs", "list", { path: "." }));
+  }
+
+  /** Give the open chat (or the new one) a project folder for a coding agent, or none. */
+  async setProjectFolder(name: string | undefined): Promise<void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return;
+    if (this.state.session.running) { this.set({ info: "Wait for the run to finish, or stop it, before changing the project folder." }); return; }
+    if (!conv) { this.set({ projectFolder: name }); return; }
+    try {
+      await this.editConv((c) => {
+        if (name) c.projectFolder = name;
+        else delete c.projectFolder;
+      });
+    } catch (e) {
+      this.set({ error: `Could not change the project folder: ${errMessage(e)}` });
     }
   }
 
@@ -3366,9 +3417,10 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined, projectFolder: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
+      ...(fromChat || started ? { newChatPlan: undefined } : {}),
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
@@ -4286,6 +4338,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    if (!this.openId() && this.state.projectFolder && !opts.projectFolder) opts = { ...opts, projectFolder: this.state.projectFolder };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4494,7 +4547,8 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -7355,51 +7409,77 @@ export class Controller {
     }
   }
 
-  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
-  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+  /**
+   * Change only the plan the person sees on the card, even if another pane last saved this chat, then send `message` when
+   * there is one. `next` gives the plan as it is to be kept.
+   */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, next: (plan: PlanArtifact) => PlanArtifact, o: { message?: string; mode?: Mode; interactionMode?: InteractionMode } = {}): Promise<boolean> {
     const nav = this.navSeq, scope = this.goalWorkspaceScope();
     const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
     const changed = "The plan changed. Review the current draft before deciding.";
     const key = stableStringify(reviewed);
-    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+    if (!current() || stableStringify(this.state.conv?.activePlan) !== key) {
       this.note(changed);
       return false;
     }
     let savedDecision = false;
     await this.editConv(latest => {
-      const draft = latest.activePlan;
+      const plan = latest.activePlan;
       // The store calls this again with a newer chat if another pane wins the compare-and-swap.
-      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
-      if (!savedDecision || !draft) return false;
-      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+      savedDecision = current() && !this.state.session.running && !!plan && stableStringify(plan) === key;
+      if (!savedDecision || !plan) return false;
+      latest.activePlan = next(plan);
     }, chatId);
     if (!current()) {
-      if (!this.disposed) this.note(savedDecision
-        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
-        : "The chat changed. The plan decision was not sent.");
+      if (!this.disposed) this.note(!savedDecision ? "The chat changed. The plan decision was not sent."
+        : o.message ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+          : "The change to the plan was saved in the original chat.");
       return false;
     }
     if (!savedDecision) {
       this.note(changed);
       return false;
     }
+    if (!o.message) return true;
     if (this.state.session.running) {
       this.note("The plan decision was saved, but another turn started before its message could be sent.");
       return false;
     }
-    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
-    return await this.send(message, { literal: true }) === true;
+    this.set({ ...(o.interactionMode ? { interactionMode: o.interactionMode } : {}), ...(o.mode ? { mode: o.mode } : {}) });
+    return await this.send(o.message, { literal: true }) === true;
   }
 
-  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
-  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
-    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  /** Start the displayed draft (in act mode, and in `modeOverride` when given). */
+  async approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "approved", approvedAt: Date.now() }),
+      { message: "Start the plan.", interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
   }
 
-  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  /** Send feedback on the displayed draft, not on a plan that replaced it. The next run only looks until it has shown a new one. */
   async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    return !!text && this.decidePlan(chatId, plan, "revised", text);
+    return !!text && plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "revised" }), { message: text, interactionMode: this.planFirst() ? "act" : "plan" });
+  }
+
+  /** The person's own words on the steps, kept with the draft; nothing is started. */
+  async editPlan(chatId: string, plan: PlanArtifact, rows: readonly { id?: string; text: string }[]): Promise<boolean> {
+    const steps = editedSteps(plan.steps, rows);
+    if (!steps.length || plan.status !== "draft") return false;
+    return this.decidePlan(chatId, plan, (p) => ({ ...p, steps, edited: true }));
+  }
+
+  /** Not now: a draft that is not wanted, or a started plan that is not to go on. Nothing it did is taken back. */
+  async dropPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    if (plan.status !== "draft" && plan.status !== "approved" && plan.status !== "executing") return false;
+    if (!await this.decidePlan(chatId, plan, (p) => ({ ...p, status: "dropped" }))) return false;
+    if (this.state.interactionMode === "plan") this.setInteractionMode("act");
+    return true;
+  }
+
+  /** Start again with the steps of a checked plan that were not done. */
+  async finishPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    const at = Date.now(), rest = restOf(plan, { id: `plan_${globalThis.crypto.randomUUID()}`, now: at });
+    return !!rest && plan.status === "completed" && this.decidePlan(chatId, plan, () => ({ ...rest, status: "approved", approvedAt: at }), { message: "Do what is left of the plan.", interactionMode: "act" });
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
@@ -10731,6 +10811,7 @@ export class Controller {
       out.projectId = cur.projectId;
       out.projectWorkspace = cur.projectWorkspace;
       out.memoryOff = cur.memoryOff;
+      if (cur.planFirst !== undefined) out.planFirst = cur.planFirst;
       if (cur.canvas !== undefined) out.canvas = cur.canvas;
       if (cur.titleSet) {
         out.title = cur.title;

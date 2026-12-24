@@ -27,6 +27,7 @@ import { OPEN_USE } from "./links";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { SEND_USE } from "./sends";
+import { pagelessSource } from "./sources";
 import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
 import {
@@ -606,8 +607,8 @@ interface WorkerCtx {
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
 export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
-  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
   const extra = [jobs, tools].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);

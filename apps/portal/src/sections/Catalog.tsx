@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, LinkButton, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
-import { Async, EmptyState, ErrorState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
-import { can, mayTry } from "../perms";
+import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead, QuietSelect } from "../kitx";
+import { mayTry } from "../perms";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, midName, plural } from "../util";
@@ -296,7 +296,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{scopeName} · requested by {midName(requesterName(listing, s.nameOf))} · {ago(listing.requestedAt)}</div>
         </div>
         <StatusPill status={listing.status} />

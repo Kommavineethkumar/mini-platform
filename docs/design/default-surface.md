@@ -46,6 +46,8 @@ of the ten places: its entry goes from `state/labs.ts`, and its switch stays in 
 by default, so a person who had turned it off stays off.
 
 * Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
+* Tidy a folder (`labsTidy`) is **Tidy this folder…** in Files: one row behind the folder menu's "More…". The line that offered it under
+  a full folder went, and a tidy can be put back for 30 days from the same sheet.
 
 ## Adding to the list
 

@@ -261,7 +261,7 @@ describe("calling another app's action", () => {
   });
   it("fails as in Mini when it is not declared, not allowed or not on the list", async () => {
     await expect(call({ manifest: manifest() })).rejects.toMatchObject({ code: "capability_not_declared", message: "Standup did not declare actions.invoke in its manifest." });
-    await expect(call({ manifest: manifest({}), grants: [] })).rejects.toMatchObject({ code: "capability_not_granted", message: "Standup has not been allowed to use actions.invoke." });
+    await expect(call({ manifest: manifest({}), grants: [] })).rejects.toMatchObject({ code: "capability_not_granted", message: notAllowedText("Standup", "actions.invoke") });
     await expect(call({ manifest: manifest({ actions: ["notes.create.v1"] }) })).rejects.toMatchObject({ code: "forbidden", detail: { reason: "action_not_declared" } });
   });
   it("needs nothing for the app's own actions, and still says when no app answers", async () => {

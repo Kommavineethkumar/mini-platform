@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -39,7 +39,7 @@
       "id": "browser.open.v1",
       "title": "Open in Browser",
       "description": "Open a web URL in a normal personal Browser tab.",
-      "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
+      "input": { "type": "object", "properties": { "url": { "type": "string", "title": "Web address", "description": "The page to open, like https://example.com" } }, "required": ["url"] },
       "output": { "type": "object", "properties": { "opened": { "type": "boolean" }, "tabId": { "type": "string" } } },
       "preview": { "kind": "text", "template": "Opens {url} in a new tab" },
       "sideEffect": "local",
@@ -124,7 +124,8 @@
         "properties": {
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -356,21 +357,25 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "The words to search for. Cut to 300 characters."
+            "title": "What to search for",
+            "description": "The words to search for, up to 300 characters."
           },
           "limit": {
             "type": "integer",
+            "title": "How many results",
             "minimum": 1,
             "maximum": 10,
-            "description": "How many results to return, 1 to 10. Defaults to 8."
+            "description": "From 1 to 10. 8 when left out."
           },
           "newTab": {
             "type": "boolean",
-            "description": "Open in a new agent tab instead of reusing the current one"
+            "title": "In a new tab",
+            "description": "Opens the results in a new agent tab, not in the one used last."
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -2417,16 +2422,24 @@
         "type": "object",
         "properties": {
           "q": {
-            "type": "string"
+            "type": "string",
+            "title": "Words to look for",
+            "description": "Words in the page’s title or address. Left out, every page."
           },
           "limit": {
-            "type": "number"
+            "type": "number",
+            "title": "At most this many",
+            "description": "The most pages to find."
           },
           "since": {
-            "type": "number"
+            "type": "number",
+            "title": "Visited since",
+            "description": "Only pages visited at or after this time, in milliseconds."
           },
           "until": {
-            "type": "number"
+            "type": "number",
+            "title": "Visited before",
+            "description": "Only pages visited at or before this time, in milliseconds."
           }
         }
       },
@@ -2489,23 +2502,35 @@
     {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
-      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time, those in one folder or those with given addresses. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
       "input": {
         "type": "object",
         "properties": {
           "sinceMs": {
             "type": "number",
+            "title": "Added since",
             "description": "Only bookmarks added at or after this time, in milliseconds."
           },
           "folder": {
             "type": "string",
-            "description": "Only bookmarks in the folder with this name."
+            "title": "Only in this folder",
+            "description": "The name of a bookmarks folder."
+          },
+          "urls": {
+            "type": "array",
+            "title": "Only these pages",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Only the bookmarks with exactly these web addresses."
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
             "minimum": 1,
             "maximum": 5000,
-            "description": "At most this many, the newest ones."
+            "description": "The most bookmarks to list, the newest ones."
           }
         }
       },
@@ -4267,6 +4292,13 @@
       "default": false
     },
     {
+      "key": "labsPageLinks",
+      "type": "boolean",
+      "title": "Labs: What links to this page",
+      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNotices",
       "type": "boolean",
       "title": "Labs: Say no to cookie notices",
@@ -4301,6 +4333,13 @@
         "about",
         "item"
       ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "editor.saved",
+      "range": "^1.0.0",
+      "optional": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, textPx, isApplePlatform, keyClick, useDelayed, useListMotion, useSettle } from "@mini/kit";
+import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, isApplePlatform, keyClick, useDelayed, useListMotion, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
 import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
@@ -50,6 +50,9 @@ import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
 import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
 import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } from "../lookAgainTiles";
+import { recipesHere } from "@mini/sdk/recipe-offer";
+import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
+import { forBookmarks } from "../recipeThis";
 
 // ---------------------------------------------------------------- start page
 
@@ -1641,7 +1644,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const nothingSaved = !readStatus && b.items.length === 0 && !search;
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row bm-nav" title={label} aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)}>
-      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <RollingTally class="muted num bm-count" style={{ fontSize: textPx(11.5) }} value={count} />}
+      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <RollingTally class="muted num bm-count" style={{ fontSize: "var(--fs-meta)" }} value={count} />}
     </button>
   );
   const addFolder = async () => {
@@ -1852,6 +1855,10 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
       </p>
     );
   };
+  // "Run a recipe on these…": asked once Select is on, so the button is there when the first bookmark is ticked.
+  const [recipes, setRecipes] = useState(false);
+  useEffect(() => { let live = true; if (selecting) void recipesHere(mini).then((here) => { if (live) setRecipes(here); }); return () => { live = false; }; }, [selecting]);
+  const recipe = recipes && tickedItems.length ? forBookmarks(tickedItems) : null;
   const now = Date.now();
   return (
     <div class="int"><div class="int-in bm-manager" style={{ maxWidth: 960 }}>
@@ -1915,6 +1922,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
                 options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
               {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              {recipe && <Button size="sm" title={recipe.label} onClick={() => mini.ui.openView(recipe.view)}>{tickedItems.length > SEVERAL_MAX ? recipe.label : "Run a recipe…"}</Button>}
               <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
             </>}
             <span class="bm-picked-end">

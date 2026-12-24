@@ -12,7 +12,7 @@
   position: fixed; z-index: var(--z-dialog-scrim); top: var(--sp-12); left: 50%; translate: -50% 0;
   display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100vw - var(--sp-8));
   padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-pill);
-  background: var(--sheet); box-shadow: var(--card-lift); border: 1px solid var(--line);
+  background: var(--sheet); box-shadow: var(--card-lift);
   animation: door-chip-in var(--dur-enter) var(--ease-pop) both;
 }
 .door-knocks-faces { display: inline-flex; }
@@ -24,7 +24,7 @@
 .door-guest {
   display: inline-block; padding: 0 var(--sp-1); border-radius: var(--r-pill);
   background: var(--fill); color: var(--ink2);
-  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-body, 1.4);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh);
 }
 
 @keyframes door-chip-in { from { opacity: 0; translate: -50% calc(var(--sp-3) * -1); scale: .94; } to { opacity: 1; translate: -50% 0; scale: 1; } }
@@ -67,7 +67,7 @@
 }
 
 .door-words { display: grid; justify-items: center; gap: var(--sp-1); text-align: center; }
-.door-words h2 { margin: 0; font-size: var(--fs-title); }
+.door-words h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .door-words p { margin: 0; }
 .door-guest-line { color: var(--ink2); font-size: var(--fs-sm); max-width: 36ch; }
 .door-said { min-height: 1.4em; color: var(--ink2); font-size: var(--fs-sm); }
@@ -101,5 +101,6 @@
 }
 @media (forced-colors: active) {
   .door { border-color: CanvasText; }
+  .door-knocks { border: 1px solid CanvasText; }
   .door-knob { background: CanvasText; }
 }
