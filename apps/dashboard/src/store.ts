@@ -1061,6 +1061,11 @@ export class Store {
     return this.stopped(INVOKE_CAP) || !this.host.readBlocks ? Promise.resolve(null) : this.host.readBlocks(input).catch(() => null);
   }
 
+  /** What came of the person's team meetings on some days; null when Schedule is not here or cannot say. It rejects when it could not be read. */
+  readOutcomes(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readOutcomes ? Promise.resolve(null) : this.host.readOutcomes(input);
+  }
+
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
   changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);

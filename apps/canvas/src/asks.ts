@@ -83,6 +83,20 @@ export function askState(v: Pick<ThreadView, "value" | "replies">): AskState | n
   return a.on === undefined ? "waiting" : "on";
 }
 
+const weekend = (d: Date): boolean => d.getDay() === 0 || d.getDay() === 6;
+/** A working day after `at`: a question of Friday afternoon has had one on Monday afternoon, and one of a weekend when Monday is over. */
+export function workdayAfter(at: number): number {
+  const d = new Date(at);
+  while (weekend(d)) { d.setDate(d.getDate() + 1); d.setHours(0, 0, 0, 0); }
+  do d.setDate(d.getDate() + 1); while (weekend(d));
+  return d.getTime();
+}
+/**
+ * Whether a question may be asked again: more than a working day has gone since it was asked, or since they said they are on it. Asking
+ * again starts that day anew for everybody here, so nobody is told of one question twice in a day, whoever presses.
+ */
+export const mayAskAgain = (ask: Pick<Ask, "at" | "on">, now: number): boolean => now > workdayAfter(Math.max(ask.at, ask.on ?? 0));
+
 /** The threads that wait for me: asked, and not answered yet. */
 export const forMe = (views: readonly ThreadView[], me: string): Set<ThreadId> =>
   new Set(views.filter((v) => v.value.ask?.to.id === me && !v.pending && (askState(v) === "waiting" || askState(v) === "on")).map((v) => v.id));

@@ -51,6 +51,7 @@ import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
+import { outcomeDays, outcomesOf, sharedIn, type MeetingOutcome } from "./outcomes";
 import { askedIds, everyonesRoom, lastChange, mayAskTaskEvents, taskEvents, type TaskEvents } from "./taskEvents";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -82,6 +83,7 @@ export type ScheduleActions = {
   "schedule.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
   "schedule.day.plan.v1": { input: Record<string, unknown> | undefined; output: DayPlanAnswer };
+  "schedule.meetings.outcomes.v1": { input: { from: string; to: string }; output: { meetings: MeetingOutcome[]; incomplete?: true; problem?: string } };
   "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
   "schedule.meeting.steps.v1": { input: BriefAsk & { steps: unknown[] }; output: StepsAnswer };
 };
@@ -605,6 +607,20 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     const replies = me ? await readAnswers(ctx, keys, events, sharedAhead(events, now)).catch(() => undefined) : undefined;
     return { meetings: nextMeetings(events, now, { me, onlyMe, replies }) };
+  },
+
+  // What came of the person's meetings on some days (outcomes.ts), for the Dashboard's "Your week in review". Who asks is settled first.
+  async "schedule.meetings.outcomes.v1"(input, ctx) {
+    if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard and you can ask what came of your meetings."), { code: "forbidden" });
+    const days = outcomeDays(input);
+    if (!days) throw Object.assign(new Error("Give the first and the last day as YYYY-MM-DD, at most 31 days."), { code: "invalid_input" });
+    try {
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
+      // Nothing is written down in common where nobody else is, or before Schedule was open here.
+      if (!me) return { meetings: [] };
+      const now = Date.now(), [talk, replies] = await Promise.all([readMeetingTalk(ctx, keys, events, now), readAnswers(ctx, keys, events, sharedIn(events, days)).catch(() => undefined)]);
+      return { meetings: talk ? outcomesOf({ events, left: talk.left, replies, me, days, now }) : [], ...(capped ? { incomplete: true as const } : {}) };
+    } catch (e) { return { meetings: [], problem: readProblem(e) }; }
   },
 
   // The events that name a web page (interface `page.links`, pageLinks.ts), for the Browser acting for the person and nobody

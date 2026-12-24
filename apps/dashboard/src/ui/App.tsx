@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon, MenuItem, MenuSep, Toast, Toolbar as KitToolbar, ToolbarButton, inShell, Waiting } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { historyKey } from "../core/history";
-import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, weekAhead, wrapOpen } from "./ctx";
+import { StoreCtx, catalogDrag, editing as editSignal, modal, toBar, weekAhead, weekReview, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { Suggested, cards } from "./Suggested";
@@ -32,6 +32,7 @@ const loadCalm = () => import("./CalmToggle");
 const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 const loadWeek = () => import("./WeekAheadCard");
+const loadReview = () => import("./WeekReviewCard");
 const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
 const loadSince = () => import("./Since");
@@ -144,6 +145,7 @@ function EditMore({ store }: { store: Store }) {
         <MenuItem icon="layers" onClick={pick(open({ t: "presets" }))}>Layouts…</MenuItem>
         <MenuItem icon="download" onClick={pick(open({ t: "io" }))}>Export or import…</MenuItem>
         {weekAhead.value?.hidden && <MenuItem icon="cal" onClick={pick(() => { weekAhead.peek()?.show(); store.say("The week ahead is back at the top of your Dashboard."); })}>Show The week ahead</MenuItem>}
+        {weekReview.value?.hidden && <MenuItem icon="note" onClick={pick(() => { weekReview.peek()?.show(); store.say("Your week in review is back at the top of your Dashboard."); })}>Show Your week in review</MenuItem>}
         {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={pick(() => { store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); })}>Show Team today</MenuItem>}
         {teamHere(store) && <ShowHidden store={store} pick={pick} />}
         {/* Their place is Team today's own menu; while that is hidden, here. */}
@@ -223,6 +225,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The week ahead (Labs): the same, and it stays (drawing nothing) while editing, where the bar's menu brings it back once hidden.
   const weekOn = Boolean(doc && !store.fixed.value && labOn(store.mine.value, "labsWeekahead"));
   const weekMod = useLazy(loadWeek, weekOn);
+  // Your week in review (Labs): the same. While its card is open the other two wait behind one button each, and asking for one folds it.
+  const reviewOn = Boolean(doc && !store.fixed.value && labOn(store.mine.value, "labsWeekreview"));
+  const reviewMod = useLazy(loadReview, reviewOn);
+  const reviewOpen = reviewOn && weekReview.value?.open === true, instead = () => weekReview.peek()?.aside();
   // Team today: in a team workspace, unless the person hid it. While the checklist shows it waits behind one button, too.
   const teamOn = teamHere(store);
   useEffect(() => { if (noticesOn) void store.loadTeam(); }, [store, noticesOn]);
@@ -265,8 +271,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
           {doc && <FirstCard store={store} />}
-          {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
-          {weekOn && weekMod && <weekMod.WeekAheadCard store={store} waits={setupOn || (wrapOn && wrapOpen.value)} />}
+          {reviewOn && reviewMod && <reviewMod.WeekReviewCard store={store} waits={setupOn} />}
+          {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} behind={reviewOpen} onAsk={instead} />}
+          {weekOn && weekMod && <weekMod.WeekAheadCard store={store} waits={setupOn || reviewOpen || (wrapOn && wrapOpen.value)} onAsk={instead} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
           {((teamShown && !teamWaits) || datesShown || goalsShown) && (
             <div class="tops">

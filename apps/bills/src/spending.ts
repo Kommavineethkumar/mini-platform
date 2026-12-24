@@ -3,7 +3,7 @@
 // Spending a key for each, so a payment is not written twice even when Mini stopped between the two.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Bill, byHand, type Payment, paymentsIn, problem } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dateText, isDay } from "./days";
 import { swap, TRIES, values } from "./kv";
 import { type Cash, toDecimal } from "./money";

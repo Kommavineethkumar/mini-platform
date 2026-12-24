@@ -48,7 +48,7 @@ import { Ideas } from "./Ideas";
 import { MadeIdeas } from "./MadeIdeas";
 import type { MadeIdea } from "../madeIdeas";
 import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
-import { isSlashToFocus } from "./slash";
+import { escapeClears, isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { waitingIn } from "../question";
 import { ended, nextRunOf, skipping } from "../skip";
@@ -409,7 +409,9 @@ export function App() {
   const head = `rc-head${tab === "recipes" && !compact ? " rc-stay" : ""}`;
   const search = tab === "recipes" && (
     <div ref={barRef} class={`rc-bar${compact ? " rc-stay" : ""}`}>
-      <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the key is pressed in the field inside */}
+      <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches, and Escape clears the search."
+        onKeyDown={escapeClears(q, clearSearch)}>
         <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
           onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined, start = !shown.length && shownStarts.length === 1 ? shownStarts[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); else if (start) pickStart(start); }}
           trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -658,7 +660,8 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     if (focusFell()) list.current?.querySelector<HTMLElement>(`.rc-row-open[aria-describedby="routine-${CSS.escape(id)}-when"]`)?.focus({ preventScroll: true });
   }, [runningRows]);
   // A deleted routine leaves and the rest close up; opening one's history slides the ones under it down instead of dropping them.
-  useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
+  // So does what ran while nobody watched, once it is dismissed.
+  useListMotion(list, [...(rows && away.news ? ["away"] : []), ...(rows ?? []).map((r) => r.id)], { selector: ":scope > :is(.rc-away, .card)", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <RoutineOffers recipes={recipes} actions={actions} starts={starts} onOffer={onOffer} onStart={onStart} onBrowse={onNew} />;

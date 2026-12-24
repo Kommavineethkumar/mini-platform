@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
-import { Button, LinkButton } from "@mini/kit";
+import { Button, LinkButton, useListMotion } from "@mini/kit";
 import { askProblem, type AskResult } from "../core/ownCalls";
 import { changeOften, OFTEN_KEY, oftenProblem, readOften, withOften, withoutOften } from "../core/often";
 import "./often.css";
@@ -68,6 +68,8 @@ export function OftenAsks({ often, ask }: { often: Often; ask: (text: string) =>
     if (was.current !== gone && (!at || at === document.body)) box.current?.querySelector<HTMLElement>(gone ? ".often-gone button" : ".often-list button")?.focus();
     was.current = gone;
   }, [gone]);
+  // The one removed leaves, the others close up, and the line with Undo comes in under them.
+  useListMotion(box, [...often.list, ...(gone ? ["gone"] : []), ...(msg ? ["said"] : [])], { layout: String(editing) });
   if (often.list.length === 0 && !gone) return null;
   const send = async (text: string) => {
     if (sending.current) return;
@@ -93,14 +95,14 @@ export function OftenAsks({ often, ask }: { often: Often; ask: (text: string) =>
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul role="list" class="often-list">
           {often.list.map((text, i) => (
-            <li key={text}>{done
+            <li key={text} data-flip-key={text}>{done
               ? <Button size="sm" icon="x" label={`Remove “${text}”`} title={text} onClick={() => void remove(text, i)}><span class="ell">{text}</span></Button>
               : <Button size="sm" class="often-ask" label={`Ask “${text}”`} title={text} onClick={() => void send(text)}><span class="ell">{text}</span></Button>}</li>
           ))}
         </ul>
       )}
-      {gone && <p class="often-gone"><span role="status">Removed from Ask often.</span> <LinkButton size="inline" onClick={() => void undo(gone)}>Undo</LinkButton></p>}
-      {msg && <p class="often-said" role="status">{msg}</p>}
+      {gone && <p class="often-gone" data-flip-key="gone"><span role="status">Removed from Ask often.</span> <LinkButton size="inline" onClick={() => void undo(gone)}>Undo</LinkButton></p>}
+      {msg && <p class="often-said" data-flip-key="said" role="status">{msg}</p>}
     </section>
   );
 }

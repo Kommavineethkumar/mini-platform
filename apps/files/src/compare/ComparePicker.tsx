@@ -6,6 +6,7 @@ import { api, explain } from "../api";
 import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
 import { useRowKeys } from "../focus";
 import { parentPath } from "../policy";
+import { useEscapeClears } from "../SearchField";
 import { nameLikeness } from "./compare";
 import "./compare.css";
 
@@ -23,6 +24,7 @@ export function ComparePicker({ path, onPick, onClose }: { path: string; onPick:
   const words = query.trim();
   const list = useRef<HTMLElement>(null), field = useRef<HTMLInputElement>(null);
   const keys = useRowKeys(list, "button.file-row"); // one Tab stop, and Home and End; `step` below also goes to the field and back
+  useEscapeClears(() => field.current, query, () => setQuery(""));
 
   useEffect(() => {
     const workspace = mini.context?.workspace;

@@ -215,9 +215,9 @@ describe("run health stage 4 gates", () => {
     const offered = manifest.actions.map((a) => ({ ...a, appId: AGENT_APP_ID, sideEffect: a.sideEffect ?? "none" }) as unknown as ActionInfo);
     expect(offered.length).toBeGreaterThan(0);
     const seen = filterActions(offered, { mode: "full" }).map((a) => a.id).sort();
-    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.skill.read.v1"]);
+    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.report.refresh.v1", "agent.report.write.v1", "agent.skill.read.v1"]);
     expect(seen).not.toContain("agent.bot.trigger.v1");
-    expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.skill.read.v1"]);
+    expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.report.write.v1", "agent.report.refresh.v1", "agent.skill.read.v1"]);
 
     const ids = manifest.actions.map((a) => a.id);
     expect(ids.some((id) => id === REPORT_ISSUE || id.includes("report_issue") || id.includes("health.alert") || id.startsWith("rh.alert."))).toBe(false);
@@ -231,7 +231,10 @@ describe("run health stage 4 gates", () => {
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1",
       // the days ahead, joined from every app: read-only, offered only when there are apps to join
       "agent.coming.list.v1",
-      "agent.memory.files.v1", "agent.receipt.review.v1", "agent.skill.read.v1",
+      "agent.memory.files.v1",
+      // reports from facts: write and refresh for the model, and the facts for Notes' Update facts, never offered to the model
+      "agent.report.write.v1", "agent.report.refresh.v1", "agent.report.facts.v1",
+      "agent.receipt.review.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",
       // page.links for the Browser: read-only, answers no agent, and never offered to Mini's own model either
       "agent.page.links.v1",

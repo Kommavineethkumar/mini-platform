@@ -394,6 +394,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
+/* Fields that a choice asks for (useMakesRoom): the box around them stands them as far apart as the sheet does. */
+.rc-parts { display: flex; flex-direction: column; gap: inherit; }
 .rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
 .rc-evt > legend { padding: 0; }

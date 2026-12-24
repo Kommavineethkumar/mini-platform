@@ -92,7 +92,6 @@ export type LabId =
   | "agentids"
   | "reel"
   | "zoom"
-  | "readerzoom"
   | "quiet"
   | "zoomout"
   | "rim"
@@ -149,7 +148,6 @@ export type LabId =
   | "sentenceapp"
   | "surface"
   | "moldtalk"
-  | "rewrite"
   | "fork"
   | "wakelater"
   | "pointlive"
@@ -169,7 +167,6 @@ export type LabId =
   | "cuesheet"
   | "drift"
   | "attention"
-  | "exthole"
   | "designpick"
   | "partcode"
   | "editwords"
@@ -178,7 +175,6 @@ export type LabId =
   | "pageafter"
   | "practice"
   | "pagechecks"
-  | "pagecalls"
   | "testrows"
   | "testcompare"
   | "testwatch"
@@ -333,7 +329,7 @@ export type LabId =
   | "codeguides"
   | "commitfiles"
   | "runandfix"
-  | "findnames"
+  | "findnames" | "sayedit"
   | "sharefree"
   | "everyonesday"
   | "whatholds"
@@ -481,6 +477,8 @@ export type LabId =
   | "workhours"
   | "daysaway"
   | "weekahead"
+  | "weekreview"
+  | "taskline"
   | "fileflags"
   | "foldersetup"
   | "newhere"
@@ -539,6 +537,8 @@ export interface Lab {
   place?: LabPlace;
   /** On until the person turns it off. */
   defaultOn?: boolean;
+  /** Older switches this one took the place of. Until the person moves this one it reads on while any of them is on; the app reads them the same way. */
+  was?: readonly string[];
   /**
    * Another lab of the same app that brings this one: it follows that one until the person moves this switch, and keeps their
    * choice from then on. The app reads it the same way, and its manifest gives the setting no default.
@@ -1287,13 +1287,6 @@ export const LABS: readonly Lab[] = [
     where: "Agent, pinch the chat or the length switch at its top",
     switch: { kind: "app", app: AGENT_APP, key: "labsZoom" },
   },
-  {
-    id: "readerzoom",
-    name: "Pinch to shorten in Reader",
-    sentence: "Pinch an article in Reader and it shortens in place with your model, then to one line; your highlights stay word for word. A private tab asks first.",
-    where: "Browser, in Reader",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsZoom" },
-  },
   // Study (apps/reader/src/study/; docs/design/reader-study.md), after MarginNote: excerpts of a PDF become cards beside it,
   // under its chapters, and a mind map in Canvas whose nodes go back to their passage.
   {
@@ -1504,10 +1497,11 @@ export const LABS: readonly Lab[] = [
   // Browse hub: Typeset Reader (browse.html#typeset-reader), built on the Browser's Reader and its kept highlights.
   {
     id: "typeset",
-    name: "Typeset Reader",
-    sentence: "Reader puts footnotes in the margin beside their passage, next to your highlights and notes, which are kept on this device. Read it as one scroll or as numbered pages, two side by side in a wide pane.",
+    name: "Reader extras",
+    sentence: "Footnotes move to the margin and an article can be read as pages. Pinch it to shorten it, or press Rewrite for me. Shortening and rewriting send the article to your AI model; a private tab asks first or is left out.",
     where: "Browser, in Reader",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
+    switch: { kind: "app", app: BROWSER_APP, key: "labsReaderExtras" },
+    was: ["labsTypeset", "labsZoom", "labsRewrite"],
   },
   // Not from the hub's ranking: a post of a getting-started list whose steps play a clip of the step already done. Here Mini
   // rehearses each step on your own screen instead of in a clip (frame/Rehearse.tsx).
@@ -2296,6 +2290,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: DASHBOARD_APP, key: "labsWeekahead" },
   },
   {
+    id: "weekreview",
+    name: "Your week in review",
+    sentence: "Looks back on your week from Friday noon: tasks you finished, what your meetings decided, time by what it was for and what is still open. Untick what to leave out, then make one note of it in Notes to edit and send, or copy it.",
+    where: "The top of the Dashboard",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsWeekreview" },
+  },
+  {
     id: "leftoff",
     name: "Pick up where you left off",
     sentence: "The Up next and Blockers lines of your own last check-in wait above the form, so you can mark each one done, still going or dropped as you write the new one.",
@@ -2392,6 +2393,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Paste or type several lines, check them as tasks, and add up to 50 at a time to a column you choose, with @name and due Fri at the end of a line read as who and when.",
     where: "On a board you can change: More, then Add from a list",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsTasksFromList" },
+  },
+  {
+    id: "taskline",
+    name: "One line as a task",
+    sentence: "Type “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha” as a new task. Chips show what was read; Enter sets the date and person and puts the time on your Schedule, where only you see it. One Undo takes it all back.",
+    where: "On a board you can change: New task, or Add task under a column",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsTaskLine" },
   },
   {
     id: "columnroom",
@@ -3312,6 +3320,13 @@ export const LABS: readonly Lab[] = [
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
   },
+  {
+    id: "sayedit",
+    name: "Change code by saying so",
+    get sentence() { return `Select lines, or put the caret in a function, press ${formatShortcut("Mod+Shift+I")} and say what should change. The model you chose answers with new lines, shown next to the old ones, and nothing in the file changes until you press Keep. On an empty line it writes something new. Before the first time you see what is sent.`; },
+    get where() { return `Editor: ${formatShortcut("Mod+Shift+I")} in the text, or Change… in the bar over selected lines`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSayEdit" },
+  },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
   {
@@ -3542,15 +3557,6 @@ export const LABS: readonly Lab[] = [
     where: "Moldable › Tools, under a view's preview: \"Say what to change\"",
     switch: { kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" },
   },
-  // frontier.html#rewritten-web: Reader rewrites the article for you (shorter, plainer, or for a goal you type), every sentence
-  // tied to the passage it came from, with what it left out listed and restorable (apps/browser/src/core/rewrite.ts).
-  {
-    id: "rewrite",
-    name: "Rewrite an article for you",
-    sentence: "Ask for shorter, plainer or your own goal. The article's text goes to your model, or stays on this device when you have none. You see what was left out and what could not be checked. Never used on a private tab.",
-    where: "Browser, in Reader: \"Rewrite for me\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsRewrite" },
-  },
   // Frontier hub: Fork the moment, desk scope (frontier.html#fork-moment, shell.html#rewind-desk; CRITIQUE "Time travel").
   // Built on Tape's record only: "Fork from here" in Rewind the desk opens a new Room laid out as the desk was, pages at
   // their address, everything else as it is now, with a note on each pane that could not be put back. The desk you are on
@@ -3762,16 +3768,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.attention" },
     place: "sidebar",
   },
-  // Browse hub: Extensions, the extension-shaped hole (browse.html#extensions), v1 only. Lives entirely in the Browser, so it is the
-  // Browser's own setting. Mini runs no extension code: on a store listing it reads the page already open, says what the extension
-  // does, and points to the part of Mini that does the same job from a curated local table (apps/browser core/extHole.ts); no model.
-  {
-    id: "exthole",
-    name: "What an extension would do in Mini",
-    sentence: "Open an extension's page in the Chrome Web Store or Firefox Add-ons and press the dashed piece in the toolbar. Mini reads only the page you opened, never installs or runs the extension, and says so when nothing matches.",
-    where: "Browser, the dashed piece in the toolbar on a store listing",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsExtHole" },
-  },
   // Point it out to the Agent (design mode). Lives entirely in the Browser, so it is the Browser's own setting: with it on, the
   // Browser menu offers a pick of one part of the page, and the Agent gets the person's note with that part's HTML, styles,
   // nearby text and a picture as a draft to read before sending (apps/browser core/designPick.ts, designPick.ts,
@@ -3821,18 +3817,11 @@ export const LABS: readonly Lab[] = [
   // (apps/browser src/pagecheck). Off, no menu entry is shown, no page gets the script, and the three actions refuse.
   {
     id: "pagechecks",
-    name: "Page checks",
-    sentence: "In the Browser, record what you do on a page, like signing up, and run it again whenever you like. Each run says pass or fail, with a picture of the step that failed. Passwords, cards and codes are never recorded, private tabs never are, and no model is used.",
-    where: "Browser menu: \"Record a page check\" and \"Page checks\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
-  },
-  // Calls this page makes: the Browser's own setting (apps/browser src/pagecalls). Off, no menu entry is shown and no engine is asked.
-  {
-    id: "pagecalls",
-    name: "See what a page asks its server for",
-    sentence: "In the Browser, see the calls a page makes, the failed and slow ones first, in words. Press Watch what this does, do one thing, and see only what that sent. Open a call in Tests or copy it for a bug report, keys covered. It can't see headers or what was sent. Nothing is kept.",
-    where: "Browser menu: \"Calls this page makes\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsPageCalls" },
+    name: "Check your website",
+    sentence: "Record what you do on a page, like signing up, and run it again: each run says pass or fail, with a picture. See the calls a page makes, the failed and slow ones first. Passwords, cards and codes are never recorded, and no model is used.",
+    where: "Browser menu, For developers",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsSiteChecks" },
+    was: ["labsPageChecks", "labsPageCalls"],
   },
   // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
   // shown, a table given before is not used, and a check compares with what is typed in it.
@@ -4908,7 +4897,7 @@ export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boole
 /** An app lab's switch from its app's settings: the person's own choice, or else what the lab it comes with gives it. */
 export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
   const base = lab.comesWith && labById(lab.comesWith);
-  return labOn(settings[lab.switch.key], base ? appLabOn(base, settings) : lab.defaultOn === true);
+  return labOn(settings[lab.switch.key], base ? appLabOn(base, settings) : lab.defaultOn === true || !!lab.was?.some((k) => settings[k] === true));
 }
 
 /** On when Mini came: a lab another one brings is on when that one is. */

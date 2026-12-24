@@ -2,7 +2,7 @@
 // (the inbox's rows that can be answered, a question by pressing one of its answers), each with the answers it takes. Only on a paired phone. It names the button that was
 // pressed, and sends the reply that was written. The pure part is ../teamcard.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, TextArea, ago } from "@mini/kit";
+import { Button, TextArea, ago, useListMotion } from "@mini/kit";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
 import { TEAM_REPLY_MAX, entrySays, entryWhere, lockedSays, type TeamDigest, type TeamEntry, type TeamPress, type TeamWire } from "../teamcard";
@@ -25,9 +25,11 @@ const MAY_NOT = "This phone may not do that. Pair it again with full access to a
 export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: TeamCardsProps) {
   /** The last press and what the link said of it. What the computer did comes in the digest. */
   const [mine, setMine] = useState<{ cmd: string; item: string; say: string } | null>(null);
-  const latest = useRef("");
+  const latest = useRef(""), box = useRef<HTMLElement>(null);
   /** The reply being written. The entry is kept with it: it may leave the list meanwhile, and the words must not go with it. */
   const [draft, setDraft] = useState<{ entry: TeamEntry; text: string } | null>(null);
+  // One that was answered leaves, and the rest close up. One that a teammate hands over meanwhile moves nothing.
+  useListMotion(box, digest?.items.map((e) => e.id) ?? []);
   const last = digest?.last && digest.last.cmd === mine?.cmd ? digest.last : null;
   /** The press the computer answered. It stays answered when its words go from the digest: another phone was pressed, or the person is somewhere else. */
   const answered = useRef("");
@@ -50,14 +52,14 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
   };
   const items = writing && !digest.items.some((e) => e.id === writing.entry.id) ? [writing.entry, ...digest.items] : digest.items;
   return (
-    <section class="deck-sec tm" aria-labelledby="team-h">
+    <section ref={box} class="deck-sec tm" aria-labelledby="team-h">
       <h2 id="team-h" class="m-h">From your team</h2>
       {digest.locked && digest.count > 0 && <p>{lockedSays(digest.count)}</p>}
       {items.map((e) => {
         // Sent, and not answered yet by the computer.
         const busy = mine?.item === e.id && answered.current !== mine.cmd;
         return (
-          <article key={e.id} class="tm-one" aria-label={`${entrySays(e)}: ${entryWhere(e)}`} aria-busy={busy || undefined}>
+          <article key={e.id} data-flip-key={e.id} class="tm-one" aria-label={`${entrySays(e)}: ${entryWhere(e)}`} aria-busy={busy || undefined}>
             <span class="tm-who"><span>{entrySays(e)}</span>{e.kind !== "join" && e.at > 0 && <span class="num">{ago(e.at)}</span>}</span>
             <strong class="tm-what">{entryWhere(e)}</strong>
             {e.words && <p class="tm-words">{e.words}</p>}
