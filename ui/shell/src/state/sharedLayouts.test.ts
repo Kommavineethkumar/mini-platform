@@ -84,7 +84,7 @@ vi.mock("../api/client", async (importOriginal) => {
 import { saved as myLayout, teamLook } from "./layoutEdit";
 import { SAVED_LAYOUTS_KEY, applySavedLayout, captureLayout, savedLayouts } from "./savedLayouts";
 import {
-  PORTAL_TOO_OLD, acceptProposal, applyBundle, followTeam, resetSharedLayoutsForTests, arrangementOf, bundleFor, captureCurrent, cloneTeam, decodeHere, following, keepMine, loadReceived, loadTeam,
+  PORTAL_TOO_OLD, acceptProposal, applyBundle, followTeam, resetSharedLayoutsForTests, arrangementOf, bundleFor, captureCurrent, cloneTeam, decodeHere, following, keepMine, loadReceived, loadTeam, ownLayoutRev,
   parseArrangement, propose, proposals, publishTeam, readTeam, saveCopy, shareTo, sharedWithMe, targets, team, teamTargets, wireSharedLayouts, type Bundle,
 } from "./sharedLayouts";
 import { apps, confirmDlg, contexts, layout, toasts, winW } from "./store";
@@ -227,6 +227,21 @@ describe("team layout for a workspace or project", () => {
     keepMine();
     expect(following.value).toBe(false);
     expect(teamLook.value).toBeNull();
+  });
+
+  it("remembers the one this person published here, and never takes a teammate's for it", async () => {
+    const [workspace, project] = targets.value;
+    if (!workspace || !project) throw new Error("no targets");
+    await publishTeam(workspace, bundle(), "suggested");
+    await vi.waitFor(() => expect(ownLayoutRev.value).toBe(team.value?.rev));
+    const mine = ownLayoutRev.value;
+    expect(mine).toBeTruthy();
+    // Someone else's layout is in force in the project: publishing to the workspace again does not make that one mine.
+    host.config.set("project", { shellLayout: bundle("Theirs"), shellLayoutMode: "suggested" });
+    await publishTeam(workspace, bundle("Mine again"), "suggested");
+    await vi.waitFor(() => expect(team.value?.level).toBe("project"));
+    await Promise.resolve();
+    expect(ownLayoutRev.value).toBe(mine);
   });
 
   it("someone with their own layout keeps it until they switch", async () => {
