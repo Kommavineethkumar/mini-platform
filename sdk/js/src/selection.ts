@@ -181,9 +181,19 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
+  // The one-line field the person has selected in themselves since it got the keyboard. A name an app selects whole when it opens
+  // for renaming (or one Tab lands on) is there to be typed over, not text to ask about: no panel stands over it.
+  let picked: Element | null = null;
+  const selected = () => {
+    if (!hasNonEmptySelection(doc)) return false;
+    const el = doc.activeElement;
+    return !(isTextField(el) && el.tagName === "INPUT" && el !== picked && el.selectionStart === 0 && el.selectionEnd === el.value.length);
+  };
+  const onFocusIn = () => { picked = null; };
+  const onMouseUp = () => { picked = doc.activeElement; now(); };
   const now = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         dismissed = null;
         gone = false;
         if (!hadSelection) return;
@@ -201,10 +211,10 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     } catch { /* a selection that cannot be read is not reported */ }
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
-  const laterIfActive = () => { if (hadSelection || hasNonEmptySelection(doc)) later(); };
+  const laterIfActive = () => { if (hadSelection || selected()) later(); };
   const changed = () => {
     try {
-      if (!hasNonEmptySelection(doc)) {
+      if (!selected()) {
         gone = true;
         if (!hadSelection) return;
       }
@@ -212,9 +222,11 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     later();
   };
   const onKeyDown = (e: Event) => {
-    if ((e as KeyboardEvent)?.key !== "Escape") return;
+    const k = e as KeyboardEvent;
+    if (/^(Arrow|Home$|End$|Page)/.test(k?.key ?? "") ? k.shiftKey : (k?.ctrlKey || k?.metaKey) && k.key?.toLowerCase() === "a") picked = doc.activeElement;
+    if (k?.key !== "Escape") return;
     try {
-      if (!hasNonEmptySelection(doc)) return;
+      if (!selected()) return;
       const sel = readDomSelection(doc);
       if (sel.text) { dismissed = sel.text; hadSelection = false; report(null); }
     } catch { /* nothing selected to dismiss */ }
@@ -225,7 +237,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   doc.addEventListener("selectionchange", changed);
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("keydown", onKeyDown);
-  doc.addEventListener("mouseup", now);
+  doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("keyup", now);
   // Scrolling and resizing move the box, so the rect is read again only when a selection exists.
   doc.addEventListener("scroll", laterIfActive, { capture: true, passive: true });
@@ -235,7 +248,8 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
     doc.removeEventListener("selectionchange", changed);
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("keydown", onKeyDown);
-    doc.removeEventListener("mouseup", now);
+    doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("focusin", onFocusIn);
     doc.removeEventListener("keyup", now);
     doc.removeEventListener("scroll", laterIfActive, true);
     win?.removeEventListener("resize", laterIfActive);
