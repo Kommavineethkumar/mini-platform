@@ -221,6 +221,17 @@ offer is there only while the other app is installed and on, and each app's `act
 | People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Add them" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
 | Flashcards (`apps/flashcards/src/AskAgent.tsx`, `ask.agent`) | "Ask the Agent to make cards" where there are no cards | a question filled in, with the deck's name; not sent | the Agent | cards | `apps/flashcards/test/ui.test.tsx` |
 
+## Files: where a file is used
+
+Labs (`labsUsedIn` in Files), off by default; the rules are in [file-uses.md](file-uses.md). Only Files' own view does this, with its own token
+and no agent run behind it, and each side checks that (`isFilesActor` in `@mini/sdk/fileUses`).
+
+| From | What crosses | To | Left out | Tests |
+|---|---|---|---|---|
+| Files `apps/files/src/usedin/client.ts`, `<ns>.file.used.v1` | paths in the workspace: the open file, or what just went to Trash | Notes, Recipes (any app that answers) | what is in the file | `apps/files/test/usedin.test.ts`, `usedin.ui.test.tsx` |
+| Notes `apps/notes/src/fileuses/serve.ts`, Recipes `apps/recipes/src/fileUses.ts` | per place: the path, the id, the title, the one line that names the file, and where to open it. In the view's memory only | Files | the rest of the note, notes in Trash, a team's notes, a routine's other answers | `apps/notes/test/fileuses.test.ts`, `apps/recipes/test/file-uses.test.ts` |
+| Files, `notes.file.moved.v1`, `recipes.file.moved.v1` | old and new path of what the person renamed or moved, or put back | Notes, Recipes, which answer with a count | moves an agent or another app made: those wait in Files' storage until the person presses Update links | the same, and `tools/e2e/file-uses.e2e.mjs` |
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each

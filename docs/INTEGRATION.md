@@ -146,6 +146,27 @@ How the rules above apply:
 | consumer on an older host (no `actions` narrowing) | the narrowing key is ignored and `actions.invoke` is unnarrowed; everything else works |
 | host older than `actions.invoke/list` | no catalogue: no providers, Notes shows its own sections only |
 
+## `file.uses`: what points at a file
+
+Status: v1, 2026-12, part of "Where a file is used" (Labs in Files, off by default). The rules of the feature are in
+[design/file-uses.md](design/file-uses.md), the page for app authors is [developer/file-uses.md](../developer/file-uses.md), and the
+shapes and parsers are `@mini/sdk/fileUses`. Like `kept.items` it is consumed **by action**: Notes and Recipes provide, Files consumes.
+
+| action | side effect | input | output |
+| --- | --- | --- | --- |
+| `<ns>.file.used.v1` | none | `{ paths }`, 1 to 50 paths in the workspace; a folder stands for all in it | `{ uses: [{ path, id, title, how: "shows"\|"names"\|"runs", line?, open: { view, params } }], total, noun? }`, at most 100 rows |
+| `<ns>.file.moved.v1` | local | `{ moves: [{ from, to }] }`, 1 to 200, none starting where another ends | `{ changed, noun? }` |
+
+* **Only Files is answered**, by the actor the host vouches for and only with no agent run behind it (`isFilesActor`). Anyone else gets
+  `{ uses: [], total: 0 }` from the first and `forbidden` from the second. Files calls them from its view and never from its worker, which
+  may be running for an agent.
+* **Permission.** Files' `actions.invoke` has the tail `*.file.used.v1`; a tail reaches only actions that change nothing, so each
+  `.file.moved.v1` is listed by its exact id. A provider that is not listed is asked where a file is used and not told about moves.
+* **Discovery and degrading** are as for `kept.items`: the action catalogue (`findFileUsesProviders`), 2.5 s for an answer and 30 s
+  for a move; absent, slow, failing, refusing or malformed all read as nothing. An app whose rule asks the person is asked once per view.
+* **Safe to repeat.** `parseFileMoves` refuses a call whose moves touch each other; `fileMoveBatches` splits a run of moves into calls
+  that do not, in order.
+
 ## `work.here`: a frame link for who is working somewhere now
 
 Status: v1.2, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the

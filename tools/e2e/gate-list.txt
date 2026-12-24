@@ -251,3 +251,8 @@ builder-share.e2e.mjs
 # Added 2026-12-24 with widgets that act in place: every widget of every app read on the real host, and the everyday buttons pressed.
 # Needs packed apps (`pnpm build`), and no browser.
 widgets-in-place.e2e.mjs
+
+# Added 2026-12-24: where a file is used: Files' own token asks Notes and Recipes which of their things point at a file and tells them
+# where it went; an agent, another app and the person's token are told nothing. 6 of 6 checks against a debug binary, a few seconds.
+# Needs packed apps (`pnpm build`), and no browser.
+file-uses.e2e.mjs
