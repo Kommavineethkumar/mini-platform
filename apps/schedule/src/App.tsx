@@ -78,6 +78,7 @@ import { followDraft, hasSomething } from "./followUp";
 import { AfterMeeting } from "./AfterMeeting";
 import { duringOf, onNow } from "./during";
 import { DuringCard } from "./DuringCard";
+import { BESIDE_VIEW, MeetingBeside, besideOf, isBeside } from "./MeetingBeside";
 import { gather, hasReady, readyFor, whoSaid } from "./getReady";
 import { EarlierTimes } from "./EarlierTimes";
 import { GetReady } from "./GetReadyCard";
@@ -2354,6 +2355,10 @@ export function App() {
   const readyNow = labs.getReady ? readyFor(next, now, isMine) : null;
   // "While a meeting is on" (Labs, during.ts): the point it is at, and a line to write down what came of it.
   const running = labs.during && talk.state === "ready" ? onNow(next, now, isMine) : null;
+  // The same card beside another app (MeetingBeside.tsx): there an event opens in Schedule itself.
+  const beside = isBeside(mini.view);
+  const openInMain = (o: Occurrence) => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: { eventId: o.eventId, day: o.day } });
+  const openHere = beside ? openInMain : openOccurrence;
   const runningOf = (o: Occurrence) => {
     if (o.id !== running?.id || o.private) return null;
     const meeting: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
@@ -2361,10 +2366,11 @@ export function App() {
     // Time blocked out for oneself is no meeting, unless there is something to go through.
     if (alone && points.length === 0) return null;
     const people = [me, o.value.host, ...o.value.attendees].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) })).filter((p, i, all) => p.name && !p.id.startsWith("name:") && all.findIndex((q) => q.id === p.id) === i);
-    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} points={points} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openOccurrence(o)} />;
+    return <DuringCard key={`${o.id}`} title={o.value.title} meeting={meeting} points={points} during={duringOf({ points, left: talk.left(meeting), end: o.value.end, now })} talk={talk} people={people} onOpenEvent={() => openHere(o)}
+      onBeside={beside ? undefined : () => mini.ui.openView({ app: "dev.mini.schedule", view: BESIDE_VIEW, params: {} })} />;
   };
-  const readyOf = (o: Occurrence) => {
-    if (o.id !== readyNow?.id || hiddenReady.has(`${o.private} ${o.id}`)) return null;
+  const readyOf = (o: Occurrence, always = false) => {
+    if ((!always && o.id !== readyNow?.id) || hiddenReady.has(`${o.private} ${o.id}`)) return null;
     const kept = labs.bring ? bring.of(bringTo(o.eventId, o.private, o.repeating, o.day).event) : undefined;
     const on: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
     const brought = kept ? broughtTo(kept, bringTo(o.eventId, o.private, o.repeating, o.day)) : [];
@@ -2380,6 +2386,21 @@ export function App() {
     return { ready, all, before: event ? lastEnded(event.value, o.day) : null };
   };
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming" || o.id === readyNow?.id);
+
+  if (beside) {
+    const about = besideOf(running, next, isMine, now, addDays(startOfDay(now), 1)), live = !!about && about.value.start <= now, v = about?.value;
+    const prep = about && (labs.getReady || labs.bring) ? readyOf(about, true) : null, following = about && next.find((o) => o.value.start > now && o.id !== about.id && o.value.start < addDays(startOfDay(now), 1) && isMine(o));
+    const wait = v ? Math.max(1, Math.ceil((v.start - now) / MINUTE)) : 0;
+    return <MeetingBeside on={labs.during} ready={eventsRead && (talk.state === "ready" || talk.state === "off" || talk.state === "failed")} about={about} live={live} me={me}
+      when={!v ? "" : live ? timeLeft(v.end - now) : wait < 60 ? `in ${wait} min` : clock(v.start, hour12)} acts={about && stripActs(about)}
+      card={about && live ? runningOf(about) : null}
+      prep={about && prep && <GetReady key={about.id} title={about.value.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openInMain(about)} current={() => roomFor(about.private) !== null}
+        load={(again) => { if (labs.bring) bring.load(bringTo(about.eventId, about.private, about.repeating, about.day).event, again); }}
+        onHide={() => setHiddenReady((had) => new Set([...had, `${about.private} ${about.id}`]))} />}
+      left={about && !about.private ? talk.left({ event: about.eventId, day: about.day }) : NOTHING}
+      after={following ? `Then ${following.value.title}, ${clock(following.value.start, hour12)}.` : null}
+      onOpenEvent={openInMain} problem={notice} onOpenSchedule={() => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: {} })} />;
+  }
 
   /** Nothing on the schedule at all: ways to begin, in place of a sentence. */
   const beginning = blocksNow ? (
