@@ -52,6 +52,11 @@ That an agent is working says nothing of the chat's words, its steps or its tool
 it again every 4 minutes, and teammates stop believing it after 10 minutes without a word, so an app that was closed never looks busy.
 It is said while the Agent is open on the device that shared the chat; a chat shared from another device can't be switched there.
 
+**Team prompts** are words that anyone in the workspace can use: from the **More** menu, or by typing `/` in the message box. Using one puts its
+words in the box, after what is typed there. It is never sent by itself, not even when its whole name is typed and Enter is pressed, because a
+teammate wrote it and the person who sends it should have read it. A prompt that looks like it holds a key or password is refused. Only the person who
+shared one can change it; they, or someone who runs the workspace, can remove it.
+
 ## Data
 
 | Room | Entries |
@@ -60,6 +65,7 @@ It is said while the Agent is open on the device that shared the chat; a chat sh
 | `chat-copy-<copy>` | one version's messages as JSON, in pieces: `p0000…`, each `{ d: <up to 30,000 base64 characters> }` |
 | `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
+| `chat-prompts` | one per prompt: `id, by, at, name, text` |
 
 A version is `{ v: 1, turns: [{ w: "p" | "a", t, at? }], stands?: [{ s: "done" | "now" | "left" | "stuck", t, why? }] }`. A field a version of
 Mini doesn't know is left out, so an older one shows the messages without the checklist.
@@ -76,11 +82,11 @@ messages that went and those left out, and which rooms still need clearing. The 
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
 of what is being worked on also opens while a chat the person chose to show is working. Any other chat opens no
-room. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+room. The prompts' room opens with their page and when `/` is typed in a team workspace. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps

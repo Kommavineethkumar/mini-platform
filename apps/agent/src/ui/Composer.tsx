@@ -9,7 +9,7 @@ import { swapOnce } from "../core/seam-box";
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useKeepClear, useListMotion, type EffortLevel, type ModelOption, textPx } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
@@ -18,9 +18,10 @@ import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
-import { UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
@@ -41,6 +42,7 @@ import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
+import { TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
@@ -63,6 +65,8 @@ import { readPlace } from "./yourwork/place";
 const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then((m) => m.FromYourWork));
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
+/** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
+const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
 
 // ---------------------------------------------------------------- menus
 
@@ -693,8 +697,8 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
   return room;
 }
 
-const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
-const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", command: "layers", template: "doc", skill: "wand" };
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["team", "Team prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team: "users", command: "layers", template: "doc", skill: "wand" };
 
 /** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
 const SUGGESTIONS_ID = "ag-suggestions";
@@ -1264,6 +1268,15 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   return name;
 }
 
+const NO_TEAM: { of: string; all: TeamPrompt[] } = { of: "", all: [] };
+/** The prompts the team shares, read while "/" is typed in a team workspace. `reader` is what reads them: it draws nothing. */
+function useTeamSlash(text: string, s: UiState) {
+  const door = useContext(TeamDoor), key = door?.scope.key;
+  const [found, setFound] = useState(NO_TEAM);
+  const list = useMemo(() => found.of !== key || !found.all.length ? [] : slashPrompts(found.all, [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(s.templates ?? []), ...(s.skills ?? [])].map((x) => x.name)), [found, key, s.templates, s.skills]);
+  return { list, scope: door && text.startsWith("/") ? door.scope : undefined, onPrompts: useCallback(setFound, []) };
+}
+
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
 /** How long a chat's saved draft may take to read before the composer says that it waits for it. */
 const DRAFT_WAIT_MS = 700;
@@ -1529,6 +1542,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
       const taken = skillNamed(name);
+      // A teammate's words are read before they are sent: they come into the box, with what was typed after the name under them.
+      const shared = team.list.find((t) => t.name === name);
+      if (shared && fromBox) { fill(arg ? `${shared.text}\n\n${arg}` : shared.text); return; }
       const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
       const editsAtSubmit = edits.current;
       const done = (keep = "") => {
@@ -1698,7 +1714,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return false;
   };
   const sources = c.attachSources();
-  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  const team = useTeamSlash(text, s);
+  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
   // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
@@ -1836,8 +1853,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     c.saveDraft(convId, value);
     ta.current?.focus();
   };
-  /** A saved prompt comes back as its own words, to send or change; the rest as `/name `. */
+  /** A saved prompt, or one the team shares, comes back as its own words, to send or change; the rest as `/name `. */
   const pick = (name: string) => {
+    const shared = team.list.find((t) => t.name === name);
+    if (shared) return fill(shared.text);
     const saved = s.templates?.find((t) => t.saved && t.name === name);
     fill(saved ? savedWords(saved) : `/${name} `);
   };
@@ -2117,6 +2136,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               )}
             </div>
           )}
+          {team.scope && <LazyPromptList key={team.scope.key} c={c} scope={team.scope} onPrompts={team.onPrompts} />}
           {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
           {(mentions.length > 0 || !!mentionNote) && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} empty={mentionNote} />}
           {unknown && (
@@ -2227,7 +2247,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}
