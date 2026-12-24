@@ -4,6 +4,7 @@ import { platformKind } from "@mini/kit/src/platform";
 import type { RestoreReview } from "./core";
 import { type Own, tellOwn } from "./newhere/own";
 import type { PutBackAsk } from "./keepfolder/putBack";
+import type { TidyMoveInput } from "./tidy/move";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
@@ -27,6 +28,18 @@ export const api = {
   emptyTrash: () => files.call("files.trash.empty.v1", undefined),
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => did(files.call("files.copy.v1", to === undefined ? { path } : { path, to }), (out) => ({ did: "wrote", path: out.path })),
+  /** What a tidy moved is the person's own doing too, for each file and each folder it made. */
+  tidyMove: async (ask: TidyMoveInput) => {
+    const out = await files.call("files.tidy.move.v1", ask), at = (name: string) => (ask.path ? `${ask.path}/${name}` : name), to = new Map(ask.moves.map((move) => [move.name, move.folder]));
+    for (const folder of out?.made ?? []) tellOwn({ did: "wrote", path: at(folder) });
+    for (const name of out?.moved ?? []) tellOwn({ did: "moved", from: at(name), to: at(`${to.get(name)}/${name}`) });
+    return out;
+  },
+  tidyBack: async (id: string, most: number) => {
+    const out = await files.call("files.tidy.undo.v1", { id, most });
+    for (const { from, to } of out?.back ?? []) tellOwn({ did: "moved", from, to });
+    return out;
+  },
   move: (path: string, to: string) => did(files.call("files.move.v1", { path, to }), (out) => ({ did: "moved", from: path, to: out.path })),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
