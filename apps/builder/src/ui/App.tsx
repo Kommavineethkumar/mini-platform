@@ -82,7 +82,8 @@ import { type Toured, whereOn, whereWords } from "../core/whereChanged";
 import { NO_STEPS, planStepsOn } from "../core/planSteps";
 import { madeTogetherText, type MiniLink, serveWorkTogether, type TogetherAnswer, type TogetherBuild, type TogetherCredit } from "@mini/sdk";
 import {
-  creditFor, type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogetherProject, togetherAsk, togetherOn, togetherRecord, togetherState, withCredit,
+  BEAT_MS, creditFor, cutShort, type KeptTogether, projectForSession, projectForTurn, type PublishGate, type TogetherEnd, type TogetherRun, publishGate, readTogether, togetherAsk, togetherOn, togetherState,
+  withBeat, withCredit, withEnd, withProject, withTurn,
 } from "../core/together";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -387,13 +388,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stepsLab, setStepsLab] = useState(() => { try { return planStepsOn(host.settings?.()); } catch { return false; } });
   // Labs: Build together from Creative. Off unless the Builder setting `labsTogether` is on: Builder serves
   // `work.together.builder`, so a Creative session on this device can ask it to build what the group chose, and tells the
-  // session how that turn goes (core/together.ts). `tg` is the session's latest turn; `tgProject` the app it builds.
+  // session how that turn goes (core/together.ts). `tg` is the session's latest turn.
   const [togetherLab, setTogetherLab] = useState(() => { try { return togetherOn(host.settings?.()); } catch { return false; } });
   const togetherLabNow = useRef(togetherLab);
   togetherLabNow.current = togetherLab;
   const tg = useRef<(TogetherRun & { ctl: AbortController; project?: string }) | null>(null);
   const tgGate = useRef<PublishGate | null>(null);
-  const tgProject = useRef<string | null | undefined>(undefined);
+  // Which app each session builds and how its last turn stands, kept on this device. Read and written one after the other, and
+  // read again each time, since another Builder window keeps the same record.
+  const tgKept = useRef<Promise<unknown>>(Promise.resolve());
+  const togetherBook = (): Promise<KeptTogether> => tgKept.current.then(() => host.together?.last.get()).then(readTogether, () => readTogether(null));
+  const keepTogether = (change: (k: KeptTogether) => KeptTogether) => {
+    const last = host.together?.last;
+    if (last) tgKept.current = tgKept.current.then(async () => { await last.set(change(readTogether(await last.get()))); }).catch(() => {});
+  };
   // Made together (work.together 1.1): who made the app on screen, when a session finished it here. Only with the lab on.
   const [madeBy, setMadeBy] = useState<{ project: string; names: string[] } | null>(null);
   // How the last turn ended, read once when it is over: a kept change lets the line move on, anything else holds it.
@@ -708,6 +716,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const endTogether = (r: TogetherRun | null | undefined, end: TogetherEnd) => {
     if (!r || r.end) return;
     r.end = end;
+    r.waiting = false;
+    keepTogether((k) => withEnd(k, r.turn, end));
     pushTogether();
   };
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
@@ -741,11 +751,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       tgRun.screen = base.app ? screenFor(base.app.html) : undefined;
       if (base.projectId) {
         tgRun.project = base.projectId;
-        tgProject.current = base.projectId;
-        void host.together?.last.set(togetherRecord(base.projectId)).catch(() => {});
+        const project = base.projectId;
+        keepTogether((k) => withProject(k, tgRun.turn, project));
       }
       pushTogether();
     }
+    const beat = tgRun ? setInterval(() => keepTogether((k) => withBeat(k, tgRun.turn, Date.now())), BEAT_MS) : undefined;
     try {
       if (!live()) return;
       const result = await engine.runTurn({
@@ -807,12 +818,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
+            if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
             if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
+          if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, approval: added, asks });
         }),
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
@@ -822,12 +835,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           const settle = (ok: boolean) => {
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
+            if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
             if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
+          if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, uses: usesSentence(added) });
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
@@ -880,6 +895,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
       else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     } finally {
+      clearInterval(beat);
       if (live()) {
         // A stop ends a session's turn in `stop`, where the controller is let go; here it ends as the turn came out.
         endTogether(tgRun, tgEnd);
@@ -1212,14 +1228,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     pushTogether();
     void (async () => {
-      let project = b.fresh ? null : tgProject.current;
-      if (project === undefined) {
-        try { project = readTogetherProject(await host.together?.last.get()); } catch { project = null; }
-        tgProject.current = project;
-      }
+      const kept = await togetherBook();
+      let project = b.fresh ? null : projectForSession(kept, b.session);
       // Gone since (deleted, or another device's list): the session's next app is a new one.
       if (project) { try { if (!(await host.store.projects()).some((a) => a.id === project)) project = null; } catch { project = null; } }
       if (runCtl.current !== ctl) return;
+      keepTogether((k) => withTurn(k, { session: b.session, turn: b.turn, project, at: Date.now() }));
       if (project) {
         if (currentDraft.current?.projectId !== project) await openApp(project);
         const d = currentDraft.current;
@@ -1244,11 +1258,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (!togetherLabNow.current) return { ok: false, reason: "off" };
     if (!kept) return { ok: false, reason: "refused" };
     if (runCtl.current) return { ok: false, reason: "busy" };
-    let project = tgProject.current;
-    if (project === undefined) {
-      try { project = readTogetherProject(await host.together?.last.get()); } catch { project = null; }
-      tgProject.current = project;
-    }
+    const project = projectForTurn(await togetherBook(), c.turn);
     if (!project) return { ok: false, reason: "refused" };
     try { if (!(await host.store.projects()).some((a) => a.id === project)) return { ok: false, reason: "refused" }; } catch { return { ok: false, reason: "refused" }; }
     try { await kept.set(withCredit(await kept.get(), project, c, Date.now())); } catch { return { ok: false, reason: "refused" }; }
@@ -1286,7 +1296,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const gate = publishGate((s) => served.publish(s));
     tgGate.current = gate;
     pushTogether();
+    // A turn that was going when Builder last went away: nobody ends it any more, so its session is told that it stopped.
+    let open = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const settle = async () => {
+      const left = cutShort(await togetherBook(), Date.now());
+      if (!open || tg.current) return; // a turn sent meanwhile speaks for itself
+      if (left.waitMs !== undefined) { again = setTimeout(() => void settle(), left.waitMs); return; }
+      if (!left.turn) return;
+      const r = { turn: left.turn, fresh: false, ctl: new AbortController() };
+      tg.current = r;
+      endTogether(r, "stopped");
+    };
+    void settle();
     return () => {
+      open = false;
+      clearTimeout(again);
       gate.close();
       if (tgGate.current === gate) tgGate.current = null;
       served.close();
