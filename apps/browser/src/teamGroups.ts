@@ -11,15 +11,18 @@ import {
 } from "./core/teamGroups";
 import { choiceEntryId } from "./core/teamPicks";
 import { uniqueGroupName } from "./core/groupName";
-import { teamOffer, type Offer } from "./core/teamPages";
+import { teamOffer } from "./core/teamPages";
+import type { ShownOffer } from "./core/walkthroughShown";
 import type { Group } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
+import { goToPassage } from "./teamPassages";
 import { TEAM_CLOSED, askOfTeam, teamGroups, teamHere, teamPagesStatus, teamPlace, teamWhy } from "./teamPages";
 
 /** The dialog is asked about this group. */
-export const teamGroupAsk = askOfTeam<{ groupId: string }>();
+/** What the dialog is asked to share: a tab group here, or the pages of a walkthrough (`shown`), which are in no group yet. */
+export const teamGroupAsk = askOfTeam<{ groupId: string; shown?: { name: string; offers: readonly ShownOffer[]; left: number; done(): void } }>();
 
 const FULL = `The team has ${TEAM_GROUPS_MAX} shared tab groups already. Stop sharing one, then share this one.`;
 const localGroup = (id: string): Group | undefined => tabs.value.groups.find((g) => g.id === id);
@@ -49,17 +52,18 @@ const profileOf = (groupId: string) => tabs.peek().tabs.find((t) => t.group === 
 
 /**
  * Give the team these pages of a group: the whole set the first time, only more pages after that. Answers why it did not happen, or null.
+ * `loose`: the pages are in no tab group here, and stay so until somebody opens the set.
  * The pages go first and the set last, so nobody sees a group before it has its pages.
  */
-export async function shareTeamGroup(groupId: string, name: string, offers: readonly Offer[]): Promise<string | null> {
+export async function shareTeamGroup(groupId: string, name: string, offers: readonly ShownOffer[], loose = false): Promise<string | null> {
   const at = teamHere();
   if (!at?.self) return TEAM_CLOSED;
   const g = localGroup(groupId);
-  if (!g) return "That group is gone.";
+  if (!g && !loose) return "That group is gone.";
   const { room, self } = at, by = { id: self.id, name: self.name }, row = teamGroups.peek().find((r) => r.id === groupId);
   if (!row && teamGroups.peek().length >= TEAM_GROUPS_MAX) return FULL;
   if ((row?.pages.length ?? 0) + offers.length > TEAM_GROUP_PAGES_MAX) return `A shared tab group holds up to ${TEAM_GROUP_PAGES_MAX} pages. Untick some.`;
-  const now = Date.now(), pages = offers.map((o, i) => ({ id: uid("t"), url: o.url, title: o.title, at: now + i }));
+  const now = Date.now(), pages = offers.map((o, i) => ({ id: uid("t"), url: o.url, title: o.title, ...(o.quote ? { quote: o.quote } : {}), at: now + i }));
   const sent: string[] = [];
   try {
     for (const { id, ...p } of pages) {
@@ -67,15 +71,15 @@ export async function shareTeamGroup(groupId: string, name: string, offers: read
       await room.update(key, { v: 1, ...p, by } satisfies TeamGroupPage);
       sent.push(key);
     }
-    if (!row) await room.update(groupEntryId(groupId), { v: 1, name: cleanGroupName(name) || cleanGroupName(g.name) || "Tab group", at: now, by } satisfies TeamGroup);
+    if (!row) await room.update(groupEntryId(groupId), { v: 1, name: cleanGroupName(name) || cleanGroupName(g?.name ?? "") || "Tab group", at: now, by } satisfies TeamGroup);
   } catch (e) {
     // Half a group is worse than none: what went is taken back, as far as the connection allows.
     if (!row) await Promise.allSettled(sent.map((key) => room.remove(key)));
     return teamWhy(e, row && sent.length ? `${sent.length} of ${pages.length} pages were shared.` : "The group was not shared.", FULL);
   }
   // From here on the group keeps step. Its own pages count as handed over, so they do not come back as second tabs.
-  await dispatch({ type: "teamPages", groupId, pages: [...(row?.pages ?? []), ...pages], now: Date.now(), ...(followed(groupId) ? {} : { follow: true as const }) });
-  const words = row ? `Shared ${pages.length === 1 ? "1 more page" : `${pages.length} more pages`} with the team.` : `Shared “${cleanGroupName(name) || g.name}” with the team.`;
+  if (g) await dispatch({ type: "teamPages", groupId, pages: [...(row?.pages ?? []), ...pages], now: Date.now(), ...(followed(groupId) ? {} : { follow: true as const }) });
+  const words = row ? `Shared ${pages.length === 1 ? "1 more page" : `${pages.length} more pages`} with the team.` : `Shared “${cleanGroupName(name) || g?.name || "Tab group"}” with the team.`;
   mini.ui.toast(sent.some((key) => room.get(key)?.pending) ? `${words} The team sees it when you’re back online.` : words);
   return null;
 }
@@ -97,11 +101,15 @@ export async function openTeamGroup(row: TeamGroupRow, viewerId?: string): Promi
   } catch { mini.ui.toastError("Couldn’t open that group. Try again."); }
 }
 
-/** Open one page of the set, in the tab of the group that has it when there is one. */
-export async function openTeamGroupPage(row: TeamGroupRow, url: string): Promise<void> {
+/** Open one page of the set, in the tab of the group that has it when there is one, at the words shown on it. */
+export async function openTeamGroupPage(row: TeamGroupRow, { url, quote }: { url: string; quote?: string }): Promise<void> {
   const key = (u: string) => { const o = teamOffer({ url: u, title: "" }); return typeof o === "object" ? o.url : ""; };
   const open = tabs.peek().tabs.find((t) => t.group === row.id && !t.snoozedUntil && key(t.url) === url);
-  try { if (open) await activate(open.id); else await openTab(url, {}); } catch { mini.ui.toastError("Couldn’t open that page. Try again."); }
+  try {
+    let tab = open?.id;
+    if (tab) await activate(tab); else tab = await openTab(url, {});
+    if (quote) await goToPassage(tab, quote);
+  } catch { mini.ui.toastError("Couldn’t open that page. Try again."); }
 }
 
 /** Take a page the person added out of the team's set. Tabs that are open stay. */

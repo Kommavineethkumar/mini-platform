@@ -98,6 +98,12 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. A row says why it is there unless its own line shows the name. An app that is not installed
   is said only under "Where this comes from", and with none of the three the section is not on the page. Nothing of it is stored.
+  Events only the person can see are there too: Mini's owner decided this, for that page alone. Schedule finds the ones that name
+  the contact itself (`schedule.with.person.v1`, `apps/schedule/src/withPerson.ts`) and gives title, times, host and people, never
+  notes or links. It answers People and refuses every other app, the Agent, recipes, bots and guests before it reads anything. People
+  asks only while the page is on screen, does not put the answer with the ones it keeps in memory for a minute (`ask.ts`), writes it
+  nowhere, and the Agent's lookup never asks for it. With Schedule's setting "Show my event titles in Focus, Capital, Check-ins,
+  People and the Dashboard" off, the page says only how many private events it could not match.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
 
 ## Picked from another app
