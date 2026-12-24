@@ -215,6 +215,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             }} />
         </div>
       )}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it */}
       <div ref={listRef} class="panel-scroll" onKeyDown={walk}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
