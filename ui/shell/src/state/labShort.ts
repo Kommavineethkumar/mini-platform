@@ -305,6 +305,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sessionnote: "Keep what you ran as a note, after you have looked it over.",
   termsetups: "Save your open tabs and folders, and open them again in one press.",
   scripts: "Lists what your project can run, and runs the one you pick.",
+  repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
@@ -366,6 +367,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
+  edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
@@ -379,6 +381,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
+  // Notes
+  printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
+  teamnote: "One note a day that everyone in the team writes in.",
+  // Files
+  foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

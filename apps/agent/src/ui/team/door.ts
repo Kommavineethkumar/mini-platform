@@ -13,6 +13,8 @@ export interface Door {
   team: string;
   /** Open the dialog for one of the person's own chats. It asks; it never shares by itself. */
   share: (chatId: string) => void;
+  /** Open the team's prompts, or the form that shares these words as one. It asks; it never shares by itself. */
+  prompts: (words?: string) => void;
 }
 /** Only there in a team workspace or project, so a row that needs it is not shown anywhere else. */
 export const TeamDoor = createContext<Door | undefined>(undefined);
@@ -22,6 +24,9 @@ export interface DoorState {
   /** The chat the dialog is open for. */
   sharing: string | undefined;
   closeSharing: () => void;
+  /** The team's prompts are open: the list, or the form for `words`. */
+  prompting: { words?: string } | undefined;
+  closePrompts: () => void;
   /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice. */
   asked: { id: string; n: number } | undefined;
   /** What this device notes about its shares changed. */
@@ -56,6 +61,7 @@ export function useShares(c: Controller, door: DoorState, chatId: string | undef
 export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const scope = useTeam(c.mini);
   const [sharing, setSharing] = useState<{ chat: string; of: string }>();
+  const [prompting, setPrompting] = useState<{ words?: string; of: string }>();
   const [asked, setAsked] = useState<DoorState["asked"]>();
   const [notes, setNotes] = useState(0), noted = useMemo(() => () => setNotes((n) => n + 1), []);
   const show = useRef(showPage);
@@ -64,7 +70,7 @@ export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const see = useMemo(() => (id: string) => { setAsked((now) => ({ id, n: (now?.n ?? 0) + 1 })); show.current(); }, []);
   useEffect(() => c.mini.shared?.onOpen?.(see), [c]);
   const key = scope?.key;
-  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }) }, [scope]);
+  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }) }, [scope]);
   // A dialog belongs to the workspace it was opened in, and goes with it.
-  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), asked, noted, notes, see };
+  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), asked, noted, notes, see };
 }

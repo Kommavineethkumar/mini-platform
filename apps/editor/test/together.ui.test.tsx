@@ -364,6 +364,7 @@ describe("a teammate's file", () => {
     await type(0, "Ada ");
     await until(() => expect(ben.text).toBe(`Ada ${PLAN}`));
     expect(root.querySelector('.tab[data-on="true"] .dirty')).toBeNull();
+    expect(text(root.querySelector(".status"))).toContain("Not in your files");
     expect(mocks.write).not.toHaveBeenCalled();
     expect(await row()).toEqual([]);
   });
