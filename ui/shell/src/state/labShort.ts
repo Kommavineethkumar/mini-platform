@@ -357,6 +357,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keepdates: "Circle a day in a PDF, and hear of it before it passes.",
   cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
+  coverpdf: "Cover names and numbers in a PDF, gone from the copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -414,6 +415,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
   pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
+  filestory: "See where a file came from and what still uses it, before you move or delete it.",
+  filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
+  smallpdf: "Make a small copy of a heavy PDF, under the size a form allows.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
