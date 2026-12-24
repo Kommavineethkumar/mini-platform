@@ -119,6 +119,7 @@ Added 2026-12-24. A person can say in a few words how things are with them ("Out
 - **Names** come from the Portal's list of the workspace's members (then of the organisation's owners and admins), never from the entry. Someone who has left is not shown.
 - **Privacy.** Setting it is an act of telling, so it shows also with "Show teammates what I have open" off, and the form says so then. Mini never makes a status from a calendar, a focus block, idleness or being offline. Focus has its own "In focus now" inside its app, from its own room; the two do not read each other, and the ready ones here do not use the word.
 - **Viewers and guests** see it and have no row of their own. A personal workspace has none.
+- **On the phone** a paired phone has the same row as "Your status" (`ui/shell/src/state/phoneStatus.ts`, `apps/remote/src/mystatus.ts`, `ui/MyStatus.tsx`): the ready ones, own words for an hour, until tomorrow or until cleared, and "Clear". The computer writes it, with the person's own rights. A press is a `focus_app` for `core/mystatus` that names the workspace the phone was shown, so it is never said in another. A phone that may only read is refused; one limited to some apps, or to approvals, does not get the row; while Mini is locked no phone does.
 - **Offline**, setting or clearing says that it did not go through and keeps the words in the form. What was read before stays, with a line that says it cannot be read now.
 
 ### Asking teammates to come and look

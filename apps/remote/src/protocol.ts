@@ -19,6 +19,7 @@ import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
 import type { ToPhone } from "./tophone";
 import type { PadDigest } from "./phonepad";
+import type { StatusDigest } from "./mystatus";
 import type { TeamDigest } from "./teamcard";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
@@ -323,6 +324,8 @@ export interface RemoteSnapshot {
   phonepad?: PadDigest | null;
   /** What teammates handed to the person, and who asks them to join. Taken out of `shell.statusItems` (as `TEAM_STATUS`). */
   team?: TeamDigest | null;
+  /** What the person says to their team of how things are with them. Taken out of `shell.statusItems` (as `MYSTATUS_STATUS`). */
+  mystatus?: StatusDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands
