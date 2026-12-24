@@ -1,5 +1,5 @@
 // The bookings, with what is needed at a counter: the code large, and one press to copy it, the address or the phone number.
-import { Button, Disclosure, EmptyPanel, IconButton, MenuItem, Popover, useKeepFocus } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, IconButton, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingForm, PasteBooking } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
@@ -14,7 +14,7 @@ const MENU = 190;
 function BookingCard({ b, desk, onMenu }: { b: BookingOut; desk: Desk; onMenu: (e: MouseEvent) => void }) {
   const line = (text: string | undefined, what: string) => text && <div class="tr-copy"><span class="tr-pick">{text}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
   return (
-    <li class="tr-booking" data-id={b.id} tabIndex={-1} aria-label={b.title}>
+    <li class="tr-booking" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
         <div class="tr-grow"><h3 class="tr-title">{b.title}</h3><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
@@ -35,6 +35,7 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   const over = trip.status === "now" ? bookings.filter((b) => b.over) : [], rest = bookings.filter((b) => !over.includes(b));
+  useListMotion(box, [...over, ...rest].map((b) => b.id), { view: bookings.length ? "" : "none" });
   const [past, setPast] = useState(false);
 
   useEffect(() => {
@@ -62,7 +63,8 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
   });
   const timed = plans && menu && !menu.booking.over ? bookingEvent(menu.booking) : null;
   const cards = (some: readonly BookingOut[]) => <ul class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} desk={desk} onMenu={(e) => setMenu({ ...under(e, MENU), booking: b })} />)}</ul>;
-  return (
+  // The menu and the forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
+  return <>
     <div ref={box} class="tr-parts">
       {bookings.length === 0 ? (
         <EmptyPanel level={2} icon="bookmark" title="What you need at the counter" body="Keep the code, the times and the address of each booking here. They show on the plan too."
@@ -76,15 +78,15 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
         {over.length > 0 && <Disclosure title={`Already past (${over.length})`} open={past} onToggle={setPast}>{cards(over)}</Disclosure>}
         {cards(rest)}
       </>}
-      {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${menu.booking.title}`} onClose={() => setMenu(null)}>
-        <MenuItem icon="edit" onClick={() => { setMenu(null); setOpen({ kind: "edit", booking: menu.booking }); }}>Edit…</MenuItem>
-        {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
-        <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
-      </Popover>}
-      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
-      {open?.kind === "add" && <BookingForm trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
-      {open?.kind === "paste" && <PasteBooking trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
-      {open?.kind === "edit" && <BookingForm trip={trip} booking={open.booking} onSave={save(open.booking.id)} onClose={() => setOpen(null)} />}
     </div>
-  );
+    {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${menu.booking.title}`} onClose={() => setMenu(null)}>
+      <MenuItem icon="edit" onClick={() => { setMenu(null); setOpen({ kind: "edit", booking: menu.booking }); }}>Edit…</MenuItem>
+      {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
+      <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
+    </Popover>}
+    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+    {open?.kind === "add" && <BookingForm trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
+    {open?.kind === "paste" && <PasteBooking trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
+    {open?.kind === "edit" && <BookingForm trip={trip} booking={open.booking} onSave={save(open.booking.id)} onClose={() => setOpen(null)} />}
+  </>;
 }

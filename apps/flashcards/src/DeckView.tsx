@@ -1,4 +1,4 @@
-import { Button, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { AskAgent } from "./AskAgent";
@@ -6,6 +6,7 @@ import { call, words } from "./api";
 import { capital, counted } from "./days";
 import { at, type Card, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
+import { Counted, useScrolledOn } from "./motion";
 import { More, Top, Words } from "./parts";
 import { comesBack } from "./schedule";
 
@@ -33,10 +34,14 @@ export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, on
 
   const found = useMemo(() => findCards(data?.cards ?? [], query), [data, query]);
   const chunk = useAutoChunk(found.length, { resetKey: query });
+  // "empty" and "cards" are two pages of one deck; a card added, deleted or put back moves among the others.
+  useListMotion(root, found.slice(0, chunk.shown).map((c) => c.id), { view: data?.cards.length ? "cards" : "empty", ready: !!data, still: useScrolledOn(found.length, chunk.shown) });
 
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!data);
   if (!data) {
     return <div class="column" ref={root}><Top title={decks.find((d) => d.id === id)?.name ?? "Deck"} back={{ label: "All decks", go: onBack }} />
-      {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your decks</Button></div></> : <><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></>}</div>;
+      {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your decks</Button></div></> : slow && <><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></>}</div>;
   }
   const { deck, cards } = data;
   const now = at(Date.now());
@@ -87,13 +92,13 @@ export function DeckView({ id, stamp, decks, tell, refresh, onBack, onReview, on
               : deck.newWaiting > 0 && <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>}
           </section>
           <div class="list-head" ref={search}>
-            <h2>{query.trim() ? `${counted(found.length, "card")} found` : counted(cards.length, "card")}</h2>
+            <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : counted(cards.length, "card")} /></h2>
             {cards.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search this deck" placeholder="Search this deck" value={query} onInput={setQuery} />}
           </div>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
           <ul class="rows cards" aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => (
-              <li key={c.id}>
+              <li key={c.id} data-flip-key={c.id}>
                 <ListRow size="lg" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={c.paused ? "Paused" : capital(comesBack(c.plan, now))}
                   onClick={() => setOpen({ kind: "edit", card: c })}
                   actions={<More label={`More for ${c.front}`} items={[

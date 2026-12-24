@@ -432,3 +432,16 @@ it("follows changes made elsewhere without losing what is being typed, and turns
   await act(async () => { for (const f of shell.ticks) f(); });
   expect(lines(".day")).toEqual(["Yesterday"]);
 });
+
+describe("motion", () => {
+  it("says the new state once and whole, beside the figures that roll", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open();
+    await press("Paid: You pay Ana ₹50");
+    const live = document.querySelector(".head-text [aria-live]");
+    expect(live?.childElementCount).toBe(0);
+    expect(live?.textContent).toBe("Everyone is even");
+    expect(live?.previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
+  });
+});

@@ -120,7 +120,7 @@ describe("on", () => {
     expect(session().status).toBe("active");
     await runTo(25 * 60);
     expect(session().status).toBe("completed");
-    expect(root.querySelector(".dial .dial-caption")?.textContent).toBe("Block complete");
+    expect(root.querySelector(".done")?.textContent).toMatch(/^Focused 25 min/);
     expect(titles.at(-1)).toBe("Block complete");
     expect(root.querySelector(".face-choice")).toBeNull();
   });

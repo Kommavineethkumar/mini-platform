@@ -49,6 +49,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sticky { position: sticky; bottom: 0; padding: var(--sp-3) 0 calc(var(--sp-3) + var(--safe-bottom)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
 .said:empty { display: none; }
+.added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
 .pairs li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
@@ -98,6 +99,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
 .finish > p { font-size: var(--fs-lead); }
+.done-count { display: inline-block; }
 .finish .pairs li { align-items: start; }
 
 @media (max-width: 460px) {

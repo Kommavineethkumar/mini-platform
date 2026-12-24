@@ -365,3 +365,24 @@ describe("a time to talk, in Schedule", () => {
     expect(dialog()?.textContent).toContain("That time has already passed.");
   });
 });
+
+describe("what moves", () => {
+  it("names a person apart in each list they stand in", async () => {
+    await add("Leena", { every: "week", lastTalked: "2026-11-01", birthday: "12-30", dates: [{ title: "Anniversary", date: "12-30", yearly: true }] });
+    await mount();
+    const names = [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((e) => e.dataset.flipKey);
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+  });
+  it("fades in what is read about a person, under what was known", async () => {
+    await add("Leena");
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {} } as unknown as Animation; });
+    await act(async () => { root.querySelector<HTMLElement>("li button")?.click(); }); await settle();
+    const page = document.querySelector(".kt-page");
+    expect(played).toContain([...page?.children ?? []].find((e) => e.textContent?.includes("Worth remembering")));
+    expect(played).not.toContain(page?.querySelector(":scope > .kt-acts"));
+    vi.restoreAllMocks();
+  });
+});

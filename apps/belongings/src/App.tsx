@@ -1,5 +1,6 @@
 import { mini } from "@mini/sdk";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, Skeleton, ToastStack, type StackToast } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
@@ -25,6 +26,8 @@ const SEARCH_FROM = 8;
 const STARTERS = ["Washing machine", "Laptop", "Bicycle", "Drill"];
 const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty", "Under warranty"], ["lent", "Lent out"], ["returnable", "Can still be returned"]];
 
+const NONE: readonly string[] = [];
+
 type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" };
 
 const thingOf = (params: unknown): string | null => {
@@ -32,6 +35,13 @@ const thingOf = (params: unknown): string | null => {
   return typeof id === "string" ? id : null;
 };
 const focusRow = (id: string | undefined) => requestAnimationFrame(() => (id && document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`) || document.querySelector<HTMLElement>("[data-page-scroll] .btn.primary"))?.focus());
+
+/** What the second column holds. The column itself comes and goes beside the list; another thing in it settles into its place. */
+function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
+  const card = useRef<HTMLDivElement>(null);
+  useSettle(card, id, SETTLE_SM);
+  return <div ref={card} class="bl-beside-card">{children}</div>;
+}
 
 export function App() {
   const { list, version, error, reload } = useThings();
@@ -54,6 +64,10 @@ export function App() {
   const shown = useMemo(() => search(rows, { query, place, filter }), [rows, query, place, filter]);
   const narrowed = query.trim() || place || filter ? `${query}\n${place}\n${filter ?? ""}` : "";
   const open = rows.find((r) => r.id === openId);
+  // The list moves aside for the thing opened beside it, and back; the first thing takes the place of the empty page.
+  const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
+  useListMotion(first, NONE, { view: rows.length ? "" : "none", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p); if (id) setOpenId(id); }), []);
   useEffect(() => {
@@ -172,10 +186,10 @@ export function App() {
   const searching = rows.length >= SEARCH_FROM || !!query;
 
   return (
-    <main class="mini-root belongings" data-beside={wide && open ? "" : undefined} data-page-scroll>
+    <main ref={all} class="mini-root belongings" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div class="bl-main">
+        : <div ref={first} class="bl-main">
           {error && <ErrorNote error={error} />}
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it." action={addButton}>
@@ -201,7 +215,7 @@ export function App() {
       {wide && open && (
         // Escape puts the thing away, as it does the sheet a narrow pane shows it in.
         <aside ref={beside} tabIndex={-1} class="bl-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) closePage(); }}>
-          <div class="bl-beside-card"><header class="bl-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{page}</div>
+          <BesideCard id={open.id}><header class="bl-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={closePage} /></header>{page}</BesideCard>
         </aside>
       )}
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={closePage}>{page}</Sheet>}

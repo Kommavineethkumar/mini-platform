@@ -1,7 +1,7 @@
 // The app's one screen: the header, three ways to look at the bills, and one bill beside them or over them. App holds what is on
 // screen; every change goes through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AmountsProvider, sayAmount } from "./amounts";
 import { BillForm, type FormValues } from "./BillForm";
@@ -11,6 +11,7 @@ import { copyText } from "./copyText";
 import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";
 import { MonthsView } from "./MonthsView";
+import { Figures, useBeside, useShown } from "./motion";
 import { asText, averageText, type BillOut, billsWord, capital, type Decision, type PastPayment, type Say, toComeText } from "./outlook";
 import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
@@ -61,7 +62,8 @@ export function App() {
   const hold = (id: string, bill?: BillOut) => setHeld((all) => { const next = new Map(all); if (bill) next.set(id, bill); else next.delete(id); return next; });
   function drop(id: StackToast["id"]) {
     const t = toasts.find((x) => x.id === id);
-    if (t?.holds && t.of) hold(t.of);
+    // The row leaves now as the answer to its Paid, which only waited for the way back.
+    if (t?.holds && t.of) { markActed(); hold(t.of); }
     setToasts((all) => all.filter((x) => x.id !== id));
   }
   /** Says what was done, with a way back. A bill has one such message: only its last change can be undone. */
@@ -70,10 +72,11 @@ export function App() {
     const back = undo && (async () => {
       let left: string | undefined;
       try { left = (await mini.call<{ spending?: string } | undefined>(undo.action, undo.input))?.spending; } catch (e) { failed(e); }
-      if (of) hold(of);
       setToasts((all) => all.filter((t) => t.id !== id));
       if (left) say("Undone", { sub: left });
       await reload();
+      // Let go once the list is as it was, or the row would go to its next date and come back.
+      if (of) hold(of);
     });
     const actions = [...(also ? [also] : []), ...(back ? [{ label: "Undo", run: back }] : [])];
     if (of && !holds) hold(of);
@@ -168,6 +171,11 @@ export function App() {
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const add = (starter?: Starter) => setDialog({ kind: "add", ...(starter ? { starter } : {}) });
+  const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
+  const way: Tab = running ? tab : "list";
+  useShown(main, !list ? "" : all.length ? "bills" : "none");
+  useShown(panel, !list ? "" : way);
+  useBeside(main, beside, wide && open ? open.id : "");
   const page = open && list && <BillPage key={open.id} bill={open} today={list.today} version={version} spending={spending} onPaid={paid} onEdit={(bill) => setDialog({ kind: "edit", bill })} onResume={resume} onMenu={setMenu} onPayment={(bill, payment) => setDialog({ kind: "payment", bill, payment })} />;
 
   return (
@@ -175,7 +183,7 @@ export function App() {
     <main class="mini-root bills" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       {!list ? (error ? <EmptyPanel kind="error" title="Your bills could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bi-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
-        : <div class="bi-main">
+        : <div ref={main} class="bi-main">
           {error && <ErrorNote error={error} />}
           {all.length === 0 ? (
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Add your subscriptions and regular bills to see what is next, what it all costs and when to cancel. Bills never pays anything itself."
@@ -188,22 +196,24 @@ export function App() {
           ) : <>
             <header class="bi-head">
               <div class="bi-sum">
-                <p class="bi-to-come">{running ? toComeText(list, inWords) : "No bills are running now"}</p>
-                {running && <p class="muted">{averageText(list, inWords)}</p>}
+                <p class="bi-to-come">{running ? <Figures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
+                {running && <p class="muted"><Figures text={averageText(list, inWords)} /></p>}
               </div>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </header>
             {running && <Tabs label="Ways to look at your bills" value={tab} onChange={setTab} items={[{ value: "list", label: "Coming up" }, { value: "months", label: "By month" }, { value: "costs", label: "Costs" }]} />}
-            {running && tab === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
-              : running && tab === "costs" ? <CostsView data={list} onOpen={setOpenId} />
+            <div ref={panel}>
+            {way === "months" ? <MonthsView today={list.today} version={version} onOpen={setOpenId} />
+              : way === "costs" ? <CostsView data={list} onOpen={setOpenId} />
               : <BillList data={list} held={held} openId={wide ? openId : null} onOpen={setOpenId} onPaid={paid} onKeep={(d) => void keep(d)} onCancel={(id) => void cancel(id)} />}
+            </div>
           </>}
         </div>}
       {wide && open && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
         <aside class="bi-beside" aria-label={open.name} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
-          <div class="bi-beside-card"><header class="bi-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
+          <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{open.name}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {page}</div>
         </aside>
       )}

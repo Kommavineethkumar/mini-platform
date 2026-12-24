@@ -9,6 +9,7 @@ import { call, linesOf, type Undo, words } from "./api";
 import { amountText } from "./amount";
 import { type DishFields, dishProblem, flat, ingredientLines, LIMITS, readTags, SERVES, stepLines, tidyFields } from "./dish";
 import { hasUnread, readIngredient } from "./ingredient";
+import { useSettled } from "./motion";
 import { readWhole } from "./paste";
 import { focusSoon, Top, useEscape, Words } from "./parts";
 import type { Sent } from "./sent";
@@ -88,6 +89,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
     } catch (e) { setError(words(e)); setBusy(false); }
   }
 
+  useSettled(form, reading);
   const lines = d ? ingredientLines(d.ingredients) : [], read_ = lines.map(readIngredient).filter((i) => !i.head), kept = read_.filter(hasUnread).length;
   const chosen = d ? readTags(d.tags) : [], offered = tags.filter((t) => !chosen.some((c) => flat(c) === flat(t.name))).slice(0, OFFERED);
   const wrong = (name: string): string | undefined => (problem?.field === name ? problem.text : undefined);

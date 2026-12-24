@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The real view on the real worker: `mini.call` runs the action on the test host, as Mini would.
+import { applyMotion } from "@mini/kit";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -180,7 +181,28 @@ describe("cooking", () => {
   });
 });
 
+/** What is animated during `work`, on a page where every element stands under the one before it. */
+async function moving(work: () => Promise<void>): Promise<Element[]> {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown }, seen: Element[] = [];
+  proto.animate = function (this: Element) { seen.push(this); const a = { cancel() {}, onfinish: null as null | (() => void), finished: Promise.resolve() }; setTimeout(() => a.onfinish?.(), 0); return a; };
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const y = [...document.querySelectorAll("*")].indexOf(this);
+    return { left: 0, top: y, right: 100, bottom: y + 10, width: 100, height: 10, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  applyMotion("full");
+  try { await work(); } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
+  return seen;
+}
+
 describe("the week", () => {
+  it("shows a dish travel to its new day, also when it is the only one", async () => {
+    await run("cookbook.week.plan.v1", { text: "Leftovers" });
+    await open({ tab: "week" });
+    const meal = (): HTMLElement => document.querySelector<HTMLElement>("[data-meal]:not([data-exit])") as HTMLElement;
+    const seen = await moving(async () => { await act(async () => { meal().querySelector<HTMLElement>(".meal-main")?.focus(); }); await key("ArrowDown", { altKey: true }); });
+    expect(meal().closest("section")?.getAttribute("aria-label")).toBe("Friday 25 December");
+    expect(seen).toContain(meal());
+  });
   const plan = (): string[] => [...document.querySelectorAll(".day")].flatMap((d) => [...d.querySelectorAll(".meal-main")].map((m) => `${d.getAttribute("aria-label")?.split(" ")[0]}: ${m.textContent}`));
   it("plans a dish by typing, and a line of one's own", async () => {
     await add("Palak paneer"); await add("Pie");

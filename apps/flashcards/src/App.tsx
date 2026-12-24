@@ -8,6 +8,7 @@ import { type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
 import { NewPerDay } from "./dialogs";
+import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { readSent, type Sent } from "./sent";
@@ -112,6 +113,10 @@ export function App() {
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
+  // Another screen settles in, and so does the list once the first deck is in it. A sitting settles its cards itself.
+  const screen = useRef<HTMLDivElement>(null);
+  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
+
   async function addSample() {
     try {
       const r = await addAll(SAMPLE_NAME, SAMPLE, false);
@@ -138,6 +143,7 @@ export function App() {
   return (
     <main class="flashcards mini-root">
       {error && <div class="column"><ErrorNote error={error} /></div>}
+      <div ref={screen}>
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
@@ -160,6 +166,7 @@ export function App() {
         <ReviewView key={page.sitting} deck={page.deck} library={library} tell={tell} refresh={refresh}
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from)} />
       )}
+      </div>
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
         setAskingLimit(false);

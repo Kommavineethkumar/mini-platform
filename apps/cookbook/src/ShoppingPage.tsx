@@ -1,6 +1,6 @@
 // The shopping list: a line to type on, then the things in their groups. A thing is ticked with one press on its name; the arrow
 // beside it opens what it is for, and the ways to change it.
-import { BusyButton, Button, Checkbox, Chip, Dialog, EmptyPanel, ErrorNote, Field, Icon, LinkButton, Select, useFlip } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, Dialog, EmptyPanel, ErrorNote, Field, Icon, LinkButton, Select, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toBuyText } from "./answers";
 import { call, copyText, type Desk, words } from "./api";
@@ -31,7 +31,7 @@ export function ShoppingPage({ list, desk, onList, hasPlan, onPlan }: { list: Li
   const items = list.groups.flatMap((g) => g.items);
   // One stop for Tab in the whole list: the arrow keys go from thing to thing.
   const [at, setAt] = useState<string | null>(null), stop = items.some((i) => i.id === at) ? at : items[0]?.id;
-  useFlip(items.map((i) => i.id), box, { selector: "[data-flip-key]" });
+  useListMotion(box, items.map((i) => i.id), { layout: open ?? "" });
   const boxOf = (id: string | null): HTMLInputElement | null | undefined => (id ? box.current?.querySelector<HTMLInputElement>(`[data-item="${CSS.escape(id)}"] input`) : null);
   useLayoutEffect(() => { if (next.current) { boxOf(next.current)?.focus(); next.current = null; } });
 
@@ -139,7 +139,8 @@ function ItemDialog({ item, desk, onClose }: { item: ItemOut; desk: Desk; onClos
 /** What the person always has: each change is saved as it is made. */
 function BasicsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const [items, setItems] = useState<string[] | null>(null), [text, setText] = useState(""), [error, setError] = useState("");
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), chips = useRef<HTMLDivElement>(null);
+  useListMotion(chips, items ?? [], { selector: ":scope > *", ready: !!items });
   useLayoutEffect(() => { call("cookbook.basics.get.v1", {}).then((r) => setItems(r.items), (e: unknown) => setError(words(e))); }, []);
   const focusField = (): void => focusSoon(() => form.current?.querySelector("input"));
   async function save(next: string[]): Promise<void> {
@@ -151,7 +152,7 @@ function BasicsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
     <Dialog title="Always at home" sub="These are left out when dishes are added to shopping. You can still type one onto the list." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); if (items && typed.length) void save([...items, ...typed]).then(() => setText("")); }}>
         <div class="add-line"><Field ariaLabel="Add something you always have" placeholder="Black pepper" value={text} onInput={setText} /><Button type="submit">Add</Button></div>
-        {items && (items.length ? <div class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i))} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}
+        {items && (items.length ? <div ref={chips} class="chips">{items.map((i) => <Chip key={i} onRemove={() => void save(items.filter((x) => x !== i))} removeLabel={`Remove ${i}`}>{i}</Chip>)}</div> : <p class="muted">Nothing here, so everything a dish needs goes on the list.</p>)}
         <ErrorNote error={error} />
       </form>
     </Dialog>

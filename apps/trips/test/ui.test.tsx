@@ -436,3 +436,38 @@ describe("text from another app", () => {
     expect(dialog()).toBeNull();
   });
 });
+
+describe("what moves", () => {
+  const keys = () => [...root.querySelectorAll<HTMLElement>("[data-flip-key]")].map((e) => e.dataset.flipKey);
+  it("gives every row of the plan a name of its own, that goes with it to another day", async () => {
+    const id = await tuscany();
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", to: "2027-05-16" });
+    await run("trips.plan.add.v1", { trip: id, text: "Climb the tower", day: "2027-05-14" });
+    await mount({ trip: id });
+    const before = keys(), row = () => root.querySelector<HTMLElement>("li:has([aria-label='More for Climb the tower'])")?.dataset.flipKey;
+    expect(before).toHaveLength(3);
+    expect(new Set(before).size).toBe(3);
+    const was = row();
+    await press("More for Climb the tower"); await press("Move to Sat 15 May");
+    expect(part("Sat 15 May")).toContain("Climb the tower");
+    expect(row()).toBe(was);
+  });
+  it("leaves the trips on screen while one is read, and settles it into place", async () => {
+    await tuscany();
+    await mount();
+    const played: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement) { played.push(this); return { cancel() {}, finished: Promise.resolve() } as unknown as Animation; });
+    let answer = () => {};
+    const call = shell.call;
+    shell.call = async (action, input) => { if (action === "trips.get.v1") await new Promise<void>((r) => { answer = r; }); return call(action, input); };
+    await act(async () => { root.querySelector<HTMLElement>(".tr-main-open")?.click(); }); await settle();
+    expect(text()).toContain("Add trip");
+    await settle(220);
+    expect(root.querySelector(".tr-column")?.getAttribute("aria-busy")).toBe("true");
+    expect(text()).not.toContain("Add trip");
+    await act(async () => answer()); await settle(20);
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    expect(played).toContain(root.querySelector(".tr-trip-head"));
+    vi.restoreAllMocks();
+  });
+});

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
+import { applyMotion } from "@mini/kit";
 import { createTestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -64,6 +65,35 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+/** What is animated during `work`, on a page where every element stands under the one before it. */
+async function moving(work: () => Promise<void>): Promise<Element[]> {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown }, seen: Element[] = [];
+  proto.animate = function (this: Element) { seen.push(this); const a = { cancel() {}, onfinish: null as null | (() => void), finished: Promise.resolve() }; setTimeout(() => a.onfinish?.(), 0); return a; };
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const y = [...document.querySelectorAll("*")].indexOf(this);
+    return { left: 0, top: y, right: 100, bottom: y + 10, width: 100, height: 10, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  applyMotion("full");
+  try { await work(); } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
+  return seen;
+}
+
+describe("a chore marked done", () => {
+  it("is seen to go to its new group once its message is gone, and stays in its place till then", async () => {
+    await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-01" });
+    // Also last before and first after: the order alone does not say that it moved.
+    await run("chores.add.v1", { name: "Clean the oven", rhythm: "1 month", lastDone: "2026-10-01" });
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2026-11-01" });
+    await mount();
+    await press("Mark Water the plants done");
+    expect(group("Due")).toContain("Water the plants");
+    const row = () => [...root.querySelectorAll("li")].find((li) => !li.closest("[data-exit]") && li.textContent?.includes("Water the plants"));
+    const seen = await moving(async () => { await press("Dismiss"); await settle(180); });
+    expect(group("Due")).not.toContain("Water the plants");
+    expect(seen).toContain(row());
+  });
+});
 
 describe("first run", () => {
   it("offers one thing to do, and adds a chore with Enter", async () => {

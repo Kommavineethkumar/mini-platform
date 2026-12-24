@@ -1,9 +1,10 @@
-import { BusyButton, Button, Checkbox, ErrorNote, Field, IconButton, Select, Tabs, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, ErrorNote, Field, IconButton, Select, Tabs, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { type MutableRef, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Added, addAll, call, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
 import { type Card, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, TEXT_MAX, tidy, tidyName } from "./decks";
+import { Counted, useSettled } from "./motion";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import { type List, type Mark, MARK_WORDS, NO_SIDES, parseList } from "./paste";
 
@@ -41,6 +42,7 @@ export function AddView({ deck, how, decks, stamp, draft, refresh, onHow, onDeck
   useEffect(() => { const frame = requestAnimationFrame(() => focusField(form.current, 0)); return () => cancelAnimationFrame(frame); }, [how]);
 
   useEscape(onBack);
+  useSettled(form, how);
 
   /** The deck to add to, or null after saying what is missing. A new deck without a name is only let through when it is the first. */
   const target = (): string | null => {
@@ -98,6 +100,8 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   const [said, setSaid] = useState("");
   /** Goes up with every card added: the front, by then the first field, is ready for the next one. */
   const [turn, setTurn] = useState(0);
+  const added = useRef<HTMLDivElement>(null);
+  useListMotion(added, recent.map(pairKey));
   useEffect(() => { if (turn) focusField(form.current, 0); }, [turn]);
 
   async function save() {
@@ -134,16 +138,16 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
         <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>
       </div>
       <p class="said" role="status">{said}</p>
-      {recent.length > 0 && (
+      <div ref={added} class="added">{recent.length > 0 && (
         <div class="block">
-          <h2>{`Added just now: ${counted(count, "card")}`}</h2>
+          <h2><Counted text={`Added just now: ${counted(count, "card")}`} /></h2>
           <ul class="pairs">
             {recent.map((c) => (
-              <li key={pairKey(c)}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words><IconButton icon="x" size={14} label={`Take ${c.front} back out`} onClick={() => undo(c)} /></li>
+              <li key={pairKey(c)} data-flip-key={pairKey(c)}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words><IconButton icon="x" size={14} label={`Take ${c.front} back out`} onClick={() => undo(c)} /></li>
             ))}
           </ul>
         </div>
-      )}
+      )}</div>
     </>
   );
 }

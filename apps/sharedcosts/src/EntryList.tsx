@@ -1,8 +1,9 @@
 // The costs and payments in their days. The whole list is one stop for Tab: the arrow keys move from entry to entry, Enter opens
 // one, Delete deletes it (with an undo).
-import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayTitle } from "./days";
+import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
 import { paymentWords } from "./words";
 
@@ -46,6 +47,9 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }:
   if (here >= 0) place.current = here;
   const stop = shown[Math.min(place.current, shown.length - 1)]?.e.id;
 
+  // An entry that is added, moved to another day or taken away, with its day when it is the only one. The rest of a long list, asked for, is simply there.
+  useListMotion(box, days.flatMap((d) => [d, ...shown.filter((r) => r.e.date === d).map((r) => r.e.id)]), { still: useChanged(all) });
+
   useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, g]);
 
   function onKeyDown(ev: KeyboardEvent): void {
@@ -66,10 +70,10 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }:
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
       {days.map((d) => (
         <section key={d} aria-label={dayTitle(d, today)}>
-          <h3 class="day">{dayTitle(d, today)}</h3>
+          <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
           <ul class="card-list">
             {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount }) => (
-              <li key={e.id} data-entry={e.id} data-new={e.id === newest || undefined}>
+              <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
                   lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={e.note ? `${about}. ${e.note}` : about}
                   trail={<span class="num amount">{amount}</span>}

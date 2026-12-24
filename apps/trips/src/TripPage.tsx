@@ -1,5 +1,5 @@
 // One trip: its head, the three tabs, and the menu for the trip as a whole.
-import { IconButton, MenuItem, MenuSep, Popover, Tabs } from "@mini/kit";
+import { IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Tabs, useSettle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
 import { plural } from "./core";
@@ -19,7 +19,8 @@ export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: Tri
   const [open, setOpen] = useState<Open | null>(null);
   const [starting, setStarting] = useState(false);
   const [show, setShow] = useState<string | null>(null);
-  const title = useRef<HTMLHeadingElement>(null);
+  const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
+  useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
   const pick = (run: () => void) => () => { setMenu(null); run(); };
@@ -43,7 +44,7 @@ export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: Tri
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
     </header>
     <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }]} />
-    <div role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing" }[tab]}>
+    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing" }[tab]}>
       {tab === "plan" ? <PlanTab data={data} desk={desk} onDates={() => setOpen("edit")} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
         : tab === "bookings" ? <BookingsTab data={data} desk={desk} show={show} onShown={() => setShow(null)} />
         : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}

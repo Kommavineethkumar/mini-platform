@@ -1,26 +1,29 @@
 // The first screen: what is due today, each with one tick, and the rest folded away under it.
-import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, MenuItem, Popover, Skeleton, useFlip } from "@mini/kit";
-import { useRef, useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, MenuItem, Popover, Skeleton, Waiting } from "@mini/kit";
+import { useState } from "preact/hooks";
 import { type HabitView, isLeft, STARTERS, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
 import { type OnDay, WeekStrip } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
+import { Counted } from "./motion";
 import { type OnTick, Tick } from "./Tick";
 import type { Lists } from "./useHabits";
 
+/** What is not due today folds away, unless there is nothing else. */
+export const restShows = (open: boolean, due: readonly HabitView[]): boolean => open || !due.length;
+
 interface RowsProps { habits: HabitView[]; label: string; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
 
-function Rows({ habits, label, onTick, onDay, onCommand, onOpen }: RowsProps) {
-  const list = useRef<HTMLUListElement>(null);
-  useFlip(habits.map((h) => h.id), list);
+/** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
+function Rows({ habits, label, folded, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul ref={list} class="rows" role="list" aria-label={label}>
+    <ul class="rows" role="list" aria-label={label}>
       {habits.map((h, i) => (
-        <li key={h.id} class="habit" data-habit={h.id} data-state={h.today.state}>
+        <li key={h.id} class="habit" data-habit={h.id} data-flip-key={folded ? undefined : h.id} data-state={h.today.state}>
           <button type="button" class="habit-open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
             <span class="habit-name">{h.name}</span><span class="sr-only">, </span>
-            <span class="habit-note num">{h.note}</span>
+            <span class="habit-note num"><Counted text={h.note} /></span>
           </button>
           <WeekStrip habit={h} onDay={onDay} />
           {h.status === "active" ? <Tick habit={h} onTick={onTick} /> : <span class="tick-box" />}
@@ -56,7 +59,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
   lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
-  if (!lists) return <div class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</div>;
+  if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
   const { habits, stopped } = lists, today = parseDate(lists.date) ?? 0;
   const due = habits.filter((h) => h.today.due), rest = habits.filter((h) => !h.today.due);
   const left = due.filter(isLeft);
@@ -84,14 +87,14 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
       ) : (
         <>
           <header class="head">
-            <div class="head-text"><h1 class="t-head num" tabIndex={-1}>{tally(habits).text}</h1><p class="muted">{longDate(today, today)}</p></div>
+            <div class="head-text"><h1 class="t-head num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}</p></div>
             <span class="head-acts"><Button icon="plus" label="Add a habit" onClick={onAdd}><span>Add<span class="wide"> a habit</span></span></Button>{menu}</span>
           </header>
           {head && <DayHeads habit={head} />}
           {due.length > 0 && <Rows habits={due} label="Today" {...rows} />}
           {rest.length > 0 && (
-            <Disclosure class="rest" title={`Not today (${rest.length})`} open={restOpen || !due.length} onToggle={onRest}>
-              <Rows habits={rest} label="Not today" {...rows} />
+            <Disclosure class="rest" title={`Not today (${rest.length})`} open={restShows(restOpen, due)} onToggle={onRest}>
+              <Rows habits={rest} label="Not today" folded={!restShows(restOpen, due)} {...rows} />
             </Disclosure>
           )}
         </>
