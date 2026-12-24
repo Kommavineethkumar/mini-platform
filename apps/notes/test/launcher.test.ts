@@ -27,11 +27,11 @@ describe("Notes in the launcher", () => {
     await w["notes.create.v1"]({ text: "Plan\nship it", pinned: true }, ctx);
     const all = await screen(ctx);
     expect(all.items.map((i) => [i.title, i.icon])).toEqual([["Plan", "pin"], ["Groceries", "note"]]);
-    expect(all.items[1]!.tags).toEqual([{ text: "#food" }]);
-    expect(all.items[1]!.detail!.markdown).toBe("Groceries\nmilk and #food");
+    expect(all.items[1].tags).toEqual([{ text: "#food" }]);
+    expect(all.items[1].detail!.markdown).toBe("Groceries\nmilk and #food");
     const found = await screen(ctx, { query: "milk" });
     expect(found.items.map((i) => i.title)).toEqual(["Groceries"]);
-    expect(found.items[0]!.actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
+    expect(found.items[0].actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
     expect((await screen(ctx, { query: "zebra" })).empty.title).toBe("No notes match");
   });
 

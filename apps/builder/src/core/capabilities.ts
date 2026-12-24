@@ -133,7 +133,7 @@ const USES: Record<string, RegExp> = {
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */
 export function usedCapabilities(...sources: string[]): string[] {
   const text = sources.join("\n");
-  return CAPABILITY_IDS.filter((id) => USES[id]!.test(text));
+  return CAPABILITY_IDS.filter((id) => USES[id].test(text));
 }
 
 /** Does the code write or delete through host.fs? (A read-only request is enough when it does not.) */

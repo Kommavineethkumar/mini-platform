@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); labJournal.value = false; vi.restoreAllMocks(); __resetJournalForTests(""); __resetRoomsForTests(""); });
 const draw = () => act(() => render(h(JournalList, {}), root));
 const button = (label: string, scope: ParentNode = root) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label)!;
-const toastAction = () => { const t = toasts.value[toasts.value.length - 1]!; act(() => t.onAction?.()); };
+const toastAction = () => { const t = toasts.value[toasts.value.length - 1]; act(() => t.onAction?.()); };
 
 describe("the Journal sidebar", () => {
   it("shows the empty state and records nothing while the lab is off", () => {
@@ -84,7 +84,7 @@ describe("the Journal sidebar", () => {
     expect(root.querySelector(".jr-k")?.textContent).toBe("Kept on this computer · 7 days");
     expect(button("Keep")).toBeUndefined();
     toastAction();
-    expect(journal.value.entries[0]!.state).toBe("draft");
+    expect(journal.value.entries[0].state).toBe("draft");
   });
 
   it("Not this removes the entry and stops drafting about the room until Draft again", () => {
@@ -124,8 +124,8 @@ describe("the Journal sidebar", () => {
     act(() => button("Reopen").click());
     const cols = layout.value.items.filter((i) => i.slot === "pane");
     expect(cols.map((i) => i.appId)).toEqual(["dev.mini.browser", "editor"]);
-    expect(cols[0]!.params).toEqual({ url: "https://example.org/queues" });
-    expect(cols[1]!.id).toBe("e");
+    expect(cols[0].params).toEqual({ url: "https://example.org/queues" });
+    expect(cols[1].id).toBe("e");
   });
 
   it("As it was shows a plain line first and reopens the desk only on its own button", () => {
@@ -180,7 +180,7 @@ describe("the Journal sidebar", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await act(async () => { button("Into a note").click(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0]![0]).toMatch(/^> .+ · Ring buffer vs durable queue beside audit\.rs\n\n- Ring buffer vs durable queue: https:\/\/example\.org\/queues$/);
+    expect(writeText.mock.calls[0][0]).toMatch(/^> .+ · Ring buffer vs durable queue beside audit\.rs\n\n- Ring buffer vs durable queue: https:\/\/example\.org\/queues$/);
     const notes = app("dev.mini.notes", "Notes") as unknown as { manifest: { views: { id: string; title: string; slots: string[] }[] } };
     notes.manifest.views.push({ id: "capture", title: "Save to Notes", slots: ["pane"] });
     apps.value = [...apps.value, notes as never];
@@ -189,13 +189,13 @@ describe("the Journal sidebar", () => {
     // Nothing is saved from here: the sheet opens with the quote, and the person presses Save there.
     expect(invoke).not.toHaveBeenCalled();
     const sheet = layout.value.items.find((i) => i.appId === "dev.mini.notes" && i.viewId === "capture");
-    expect(sheet?.params).toEqual({ capture: { title: expect.stringMatching(/^What was on screen at /), selection: writeText.mock.calls[0]![0], quoted: true, app: "Journal" } });
+    expect(sheet?.params).toEqual({ capture: { title: expect.stringMatching(/^What was on screen at /), selection: writeText.mock.calls[0][0], quoted: true, app: "Journal" } });
     expect(writeText).toHaveBeenCalledTimes(1);
   });
 
   it("a private window leaves a gap with no time and nothing about the panes", () => {
     settleJournal(Date.now());
-    sidebarEntries.value = [entry("dev.mini.browser", "p", { title: "Secret plans", ownerInstance: "b", private: true, state: { active: true } }), sidebarEntries.value[1]!];
+    sidebarEntries.value = [entry("dev.mini.browser", "p", { title: "Secret plans", ownerInstance: "b", private: true, state: { active: true } }), sidebarEntries.value[1]];
     settleJournal(Date.now() + 60_000);
     draw();
     const gap = root.querySelector(".jr-e.gap")!;
@@ -214,7 +214,7 @@ describe("the Journal sidebar", () => {
     expect(journal.value.entries[0]).toMatchObject({ state: "kept", keptBy: "auto" });
     const sel = root.querySelector<HTMLSelectElement>(".jr-ret select")!;
     act(() => { sel.value = "30"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(journal.value.entries[0]!.keepFor).toBe(30);
+    expect(journal.value.entries[0].keepFor).toBe(30);
     flushJournal();
     expect(JSON.parse(localStorage.getItem(journalKey(""))!).entries).toHaveLength(1);
     expect(JSON.parse(localStorage.getItem("mini.journal.prefs.v1")!)).toEqual({ keepAll: true, keepFor: 30 });

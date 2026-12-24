@@ -37,6 +37,7 @@ import { labsOf } from "./labs";
 import { datesDay, datesFrom, mayAskDates, type DatesDay } from "./datesDay";
 import { sendMorning } from "./datesMorning";
 import { nextScreen } from "./launcherScreen";
+import { liveKey, readLive } from "./liveKey";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { isAssistant, mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
 import { appAsking, eventsFromApp, type FromApp } from "./fromApp";
@@ -275,7 +276,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
   for (let i = 0; i < unique.length; i += 500) {
     const slice = unique.slice(i, i + 500);
     if (slice.length === 1) {
-      out.set(slice[0]!, await readKv(ctx, slice[0]!));
+      out.set(slice[0], await readKv(ctx, slice[0]));
       continue;
     }
     let values: Record<string, unknown> | undefined;
@@ -289,7 +290,7 @@ async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<
       for (const k of slice) out.set(k, Object.hasOwn(values, k) ? values[k] : null);
     } else {
       const fallback = await Promise.all(slice.map((k) => readKv(ctx, k)));
-      for (let j = 0; j < slice.length; j++) out.set(slice[j]!, fallback[j] ?? null);
+      for (let j = 0; j < slice.length; j++) out.set(slice[j], fallback[j] ?? null);
     }
   }
   return out;
@@ -396,10 +397,14 @@ async function meetingFound(ctx: WorkerCtx, input: BriefAsk | undefined) {
 
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
 async function personHere(ctx: WorkerCtx): Promise<ReturnType<typeof readPerson>> {
+  return readPerson(await readKv(ctx, personKey(sharedKey(ctx))));
+}
+/** The shared schedule's own key, of the workspace or project this runs in. */
+function sharedKey(ctx: WorkerCtx): string {
   const { account, org, workspace, project } = ctx.context;
-  return readPerson(await readKv(ctx, personKey(collabScopeKey(project ? "project" : "workspace", {
+  return collabScopeKey(project ? "project" : "workspace", {
     ...(account ? { account } : {}), ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
-  }))));
+  });
 }
 
 /** When other people here share that they are busy, from this device's copy. This person's own computers are left out: their Only me events are already in the list. */
@@ -480,10 +485,10 @@ export default defineWorker<ScheduleActions>({
     const includePrivate = mayReadPrivate(ctx, input);
     const onlyMe = byRecipes(ctx) ? { onlyMe: includePrivate ? "shown" as const : "hidden" as const } : {};
     try {
-      const [{ events, capped, keys }, told, self] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null]);
+      const [{ events, capped, keys }, told, self, last] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null, isPersonalContext(ctx.context) ? null : readKv(ctx, liveKey(sharedKey(ctx))).catch(() => null)]);
       // Reminders remember who the person is only while they are on. The person themselves is told which events are theirs without them; the Agent hears what it did.
       const me = self && !told.includes(self.id) ? [...told, self.id] : told;
-      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), me }];
+      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), live: readLive(last, Date.now()), me }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));

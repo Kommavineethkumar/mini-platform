@@ -123,13 +123,13 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
   const ask = async (script: string): Promise<unknown> => Promise.race([wv("eval", { id, script }).then((x) => x?.result, () => null), wait(5000).then(() => null)]);
   try {
     await wv("setMuted", { id, muted: true }).catch(() => {}); // not every engine can, and a hidden page rarely plays
-    let quiet = 0, readyAt = 0;
+    let quiet = 0, readyAt = 0, silent = 0;
     const still = (looks: number) => quiet >= looks;
     for (;;) {
       await wait(POLL_MS);
       const now = Date.now(), over = overLimit({ startedAt, bytes }, now, allowed);
       const r = readAnswer(await ask(READ_SCRIPT));
-      no = r ? astray(r.url) : undefined;
+      no = r ? astray(r.url) : ++silent % 4 === 0 ? await keptFrom() : undefined; // a page whose connection was refused may never answer
       if (no) break;
       if (r) {
         bytes = Math.max(bytes, r.bytes);

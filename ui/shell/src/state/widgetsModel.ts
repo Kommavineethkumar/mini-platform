@@ -273,7 +273,7 @@ export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: numb
   if (i < 0 || j < 0 || j >= list.length) return list;
   const next = list.slice();
   const [it] = next.splice(i, 1);
-  next.splice(j, 0, it!);
+  next.splice(j, 0, it);
   return next;
 }
 

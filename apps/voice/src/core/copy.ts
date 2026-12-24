@@ -47,7 +47,7 @@ export function tailWords(text: string, max: number): string {
   const words = text.split(/\s+/);
   let out = "";
   for (let i = words.length - 1; i >= 0; i--) {
-    const next = out ? `${words[i]} ${out}` : words[i]!;
+    const next = out ? `${words[i]} ${out}` : words[i];
     if (next.length > max && out) break;
     out = next;
   }
@@ -58,7 +58,7 @@ export function tailWords(text: string, max: number): string {
 export function tailStart(words: string[], max: number): number {
   let len = 0, i = words.length;
   while (i > 0) {
-    const add = words[i - 1]!.length + (len ? 1 : 0);
+    const add = words[i - 1].length + (len ? 1 : 0);
     if (len + add > max && len > 0) break;
     len += add; i--;
   }

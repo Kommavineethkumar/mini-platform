@@ -9,8 +9,8 @@ describe("matchInSight", () => {
     const text = `${"word ".repeat(12)}needle here`;
     const r = matchInSight(text, [[60, 66]], 30);
     expect(r.text.startsWith("…")).toBe(true);
-    expect(r.text.slice(...r.ranges[0]!)).toBe("needle");
-    expect(r.ranges[0]![1]).toBeLessThanOrEqual(30);
+    expect(r.text.slice(...r.ranges[0])).toBe("needle");
+    expect(r.ranges[0][1]).toBeLessThanOrEqual(30);
   });
 });
 
@@ -42,7 +42,7 @@ describe("snippet", () => {
     expect(s.text.endsWith("…")).toBe(true);
     expect(s.text.length).toBeLessThan(190);
     expect(s.ranges).toHaveLength(1);
-    expect(s.text.slice(s.ranges[0]![0], s.ranges[0]![1])).toBe("needle");
+    expect(s.text.slice(s.ranges[0][0], s.ranges[0][1])).toBe("needle");
   });
 });
 
@@ -110,7 +110,7 @@ describe("groupResults", () => {
     expect(r.total).toBe(MAX_HITS);
     expect(r.truncated).toBe(true);
     expect(r.groups).toHaveLength(13);
-    expect(r.groups[12]!.hits).toHaveLength(20);
+    expect(r.groups[12].hits).toHaveLength(20);
   });
 });
 
@@ -128,7 +128,7 @@ describe("searchWorkspace", () => {
     const r = await searchWorkspace(" foo ", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
     expect(walk).not.toHaveBeenCalled();
     expect(r).toMatchObject({ source: "files", total: 2, truncated: true });
-    expect(r!.groups.map((g) => [g.path, g.hits[0]!.line, g.hits[0]!.text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
+    expect(r!.groups.map((g) => [g.path, g.hits[0].line, g.hits[0].text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
   });
 
   it("falls back to scanning the workspace when the Files app is not available", async () => {

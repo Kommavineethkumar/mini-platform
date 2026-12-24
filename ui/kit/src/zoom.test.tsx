@@ -129,7 +129,7 @@ describe("kept passages", () => {
     }
     act(() => { render(<One />, root); });
     await flush();
-    expect(calls[0]!.keep).toEqual(["revenue is up 12% on last week", "up 12% on last week."]);
+    expect(calls[0].keep).toEqual(["revenue is up 12% on last week", "up 12% on last week."]);
     const keepers = [...root.querySelectorAll(".zoom-keep")].map((e) => e.textContent).join("");
     expect(keepers).toBe("up 12% on last week.");
   });

@@ -771,7 +771,7 @@ function pile(id: string, title: string, list: SbEntry[], noun: string, appName:
 export function prettySite(domain: string): string {
   if (!domain) return "";
   const parts = domain.split(".");
-  const name = parts.length > 2 && parts[parts.length - 2]!.length <= 3 ? parts[parts.length - 3]! : parts[parts.length - 2] ?? parts[0]!;
+  const name = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts[parts.length - 3] : parts[parts.length - 2] ?? parts[0];
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -818,7 +818,7 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
       }
     }
   }
-  for (const [k, list] of groups) piles.push(pile(k, list[0]!.group!.title, list, "tab", appName, list[0]!.group!.color));
+  for (const [k, list] of groups) piles.push(pile(k, list[0].group!.title, list, "tab", appName, list[0].group!.color));
   if (tasks.length) piles.push(pile("k:task", "Tasks", tasks, "task", appName));
   if (chats.length) {
     chats.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));

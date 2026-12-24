@@ -75,8 +75,8 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
 function ChangeDialog({ projectId, access, person, onClose, onApplied }: { projectId: string; access: Access; person: AccessPerson; onClose: () => void; onApplied: () => Promise<void> }) {
   const choices = changeChoices(person);
   const roles = roleChoices(person);
-  const [kind, setKind] = useState<AccessChange["kind"]>(choices[0]!.kind);
-  const [role, setRole] = useState<ProjectRoleChoice>(roles[0]!);
+  const [kind, setKind] = useState<AccessChange["kind"]>(choices[0].kind);
+  const [role, setRole] = useState<ProjectRoleChoice>(roles[0]);
   const latestChoice = useRef({ kind, role });
   const [preview, setPreview] = useState<AccessPreview | null>(null);
   const [applied, setApplied] = useState<AccessApplied | null>(null);

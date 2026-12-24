@@ -208,6 +208,8 @@ last row of "Here now" › More, name eleven everyday jobs in three groups, each
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
 * **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
   bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
+* **After an update** the "What's new" note names up to four of these jobs under "New for your team", when they came after the version the
+  person had (`state/newForTeam.ts`). Each opens in one press, and the note leads to the whole list. Nobody working alone sees that part.
 
 ## First steps
 

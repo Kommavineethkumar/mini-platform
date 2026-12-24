@@ -133,7 +133,7 @@ export function LayoutGlyph({ mode, weights, dock, span = "all", w = 30, h = 20 
     x += cw + gap;
     return box;
   });
-  const first = cols[0]!;
+  const first = cols[0];
   return (
     <svg class="lp-glyph" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" focusable="false">
       {cols.map((c) => (

@@ -187,6 +187,7 @@ import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type Create
 import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { useLastLive } from "./lastLive";
 import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -268,7 +269,7 @@ function dayWord(ts: number, now: number): string {
 
 /** The days on screen, in words. One day of this year goes without the year: with it the line is too long for the bar beside it. */
 function rangeTitle(days: number[], now: number): string {
-  const [first, last] = [days[0]!, days[days.length - 1]!];
+  const [first, last] = [days[0], days[days.length - 1]];
   if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric",
     ...(new Date(first).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
   const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -726,6 +727,7 @@ export function App() {
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
   }, [selfId, scopeKey, rs.readOnly]);
+  useLastLive(room && room.scope.kind !== "personal" ? room.scope.key : null, rs.status === "live");
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -889,7 +891,7 @@ export function App() {
     ? { weekStart: portfolioWeekStart, days: days.map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
   const portfolio = usePortfolioWeek(portfolioScope, () => ownsOverlayRoom() &&
     room?.status !== "closed" && room?.status !== "access-removed");
-  const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
+  const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1], 1) }), [stored, days]);
   // Events in projects (Labs, ProjectLine.tsx): while only the project's events are drawn, nothing else is.
   const project = useProjectOnly(), only = project.only;
   const projectHas = project.has;
@@ -2293,7 +2295,7 @@ export function App() {
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
-  const riverDay = days[0]!;
+  const riverDay = days[0];
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;
   const visiblePlan = planned?.day === riverDay ? planned : null;
@@ -2911,7 +2913,7 @@ export function App() {
         </div>
         <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
           open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
-        {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
+        {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3])}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
@@ -3393,5 +3395,5 @@ const commonSaid = (hour12: boolean): string => reachSaid(usualOf(COMMON), hour1
 /** "Tue, Feb 6" for a `YYYY-MM-DD`: what "this one" means in the delete question. */
 function dayFromKeyLabel(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
-  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }

@@ -98,7 +98,7 @@ describe("searchSettings", () => {
     for (const w of ["what you've allowed", "strike a yes", "remove a permission", "add a line", "blocks"]) expect(searchSettings(agent, w)[0], w).toMatchObject({ value: "agent", row: "trust" });
   });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
-    for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
+    for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section].map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
   });
   it("jumps to the row in the sections that were converted last", () => {
     expect(searchSettings(SECTIONS, "recovery")[0]).toMatchObject({ value: "privacy", match: "Recovery key", row: "recovery-key" });
@@ -172,13 +172,13 @@ describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
   for (const [section, names] of Object.entries(FILES)) {
     const src = read(names);
-    const ids = new Set([...src.matchAll(/(?:<Setting|<SettingGroup|data-setting=)[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]!).concat([...src.matchAll(/data-setting="([^"]+)"/g)].map((m) => m[1]!), BUILT[section] ?? []));
+    const ids = new Set([...src.matchAll(/(?:<Setting|<SettingGroup|data-setting=)[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]).concat([...src.matchAll(/data-setting="([^"]+)"/g)].map((m) => m[1]), BUILT[section] ?? []));
     it(`${section}: every row search names exists`, () => {
       for (const [k, id] of Object.entries(ROW_IDS[section] ?? {})) expect(ids.has(id), `${section} › "${k}" → ${id}`).toBe(true);
     });
     it(`${section}: every Setting row can be found by search`, () => {
       const named = new Set(Object.values(ROW_IDS[section] ?? {}));
-      const rows = [...src.matchAll(/<Setting\b[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]!);
+      const rows = [...src.matchAll(/<Setting\b[^>]*?\bid="([^"]+)"/g)].map((m) => m[1]);
       const missing = rows.filter((id) => !named.has(id) && !(ROW_ALIASES[section] ?? []).includes(id));
       expect(missing, `${section}: rows with no search keyword`).toEqual([]);
     });
