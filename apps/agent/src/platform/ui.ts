@@ -4,7 +4,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -77,6 +77,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         if (!signal?.aborted) throw e;
       }
     },
+    listModels: async () => asModels(await mini.model.models()),
     async listSkills(context) {
       try {
         return asSkills(await mini.cap("actions.invoke", "skills", skillContext(context)));
