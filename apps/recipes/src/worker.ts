@@ -25,6 +25,8 @@ import {
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, waitsFor } from "./chain";
 import { startNext } from "./chainStart";
+import { HOUR_STARTS, OFTEN_REASON, countHour } from "./eventCap";
+import { fitsOnly, onlyFor } from "./eventOnly";
 import { EVENT_KEY, type SentEvent, eventStarts, takeEvent, waitingEvent } from "./eventStart";
 import { DOWNLOAD_EVENT, FINISHED, eventCooldown, fillFor, knownEvent, needsEvent, startsItself } from "./events";
 import {
@@ -522,6 +524,22 @@ async function claimStart(ctx: WorkerCtx, routine: Routine): Promise<boolean> {
   } catch { /* a host without it: set it below */ }
   await kv.set(ctx, key, now);
   return true;
+}
+
+/** One more start by what happened in an app, or false when it is one too many in an hour: it is paused then, and says so. */
+async function mayStartInHour(ctx: WorkerCtx, r: Routine): Promise<boolean> {
+  for (let i = 0; i < 5; i++) {
+    const last = await kv.get<number[]>(ctx, KEY.starts + r.id);
+    const starts = countHour(last, Date.now());
+    if (!starts) {
+      await kv.del(ctx, KEY.starts + r.id); // turned on again, it starts from none
+      await pauseWithReason(ctx, r, OFTEN_REASON);
+      await ctx.cap("notify", "toast", { text: `“${r.label.slice(0, 80)}” is paused. It ran ${HOUR_STARTS} times in an hour.`, action: "See the routine", view: { viewId: "main", params: { tab: "routines", routineId: r.id } } }).catch(() => undefined);
+      return false;
+    }
+    if (await swap(ctx, KEY.starts + r.id, last, starts)) return true;
+  }
+  return false;
 }
 
 const nextDeps = (ctx: WorkerCtx) => ({
@@ -1665,7 +1683,7 @@ export default defineWorker<RecipesActions>({
     const lab = labOn(ctx.settings, "labsWhen");
     let started = 0, busy = 0;
     for (const routine of await listRoutinesOnly(ctx)) {
-      const waits = routine.when ? routine.when.on === "download" && event === DOWNLOAD_EVENT && fits(routine.when.match, facts.name ?? "") : routine.triggerOnEvent === event;
+      const waits = routine.when ? routine.when.on === "download" && event === DOWNLOAD_EVENT && fits(routine.when.match, facts.name ?? "") : routine.triggerOnEvent === event && fitsOnly(event, routine.eventOnly, facts);
       if (!waits || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       if (!routine.enabled) {
         // Mini paused it, not the person: what comes meanwhile is said, so that it is not a silence nobody can explain.
@@ -1684,6 +1702,7 @@ export default defineWorker<RecipesActions>({
         if (lab) await noteMissed(ctx, routine.id, "soon", facts);
         continue;
       }
+      if (!(await mayStartInHour(ctx, routine))) { await noteMissed(ctx, routine.id, "paused", facts); continue; }
       // what the event carried is its sender's, quoted; an app's or an agent's event is their firing, not the person's
       const sent: SentEvent = { event, payload: input.payload ?? {}, from, by, at: Date.now() };
       const did = await startForEvent(ctx, routine.id, sent);
@@ -1824,6 +1843,11 @@ export default defineWorker<RecipesActions>({
     if (input.respectFocus === true) routine.respectFocus = true;
     routine.triggerOnEvent = trigger || undefined;
     if (ref) routine.after = { ...ref, title: first ?? "" };
+    if (input.eventOnly !== undefined) {
+      const only = onlyFor(trigger, input.eventOnly);
+      if (!only) throw new Error(`eventOnly: that condition cannot be used with ${trigger || "a routine that waits for nothing (give triggerOnEvent)"}.`);
+      routine.eventOnly = only;
+    }
     routine.cooldownSec = typeof input.cooldownSec === "number" && Number.isFinite(input.cooldownSec) ? Math.max(0, input.cooldownSec) : trigger ? eventCooldown(trigger) : undefined;
     await checkChain(ctx, routine, "invalid_input");
     await saveRoutine(ctx, routine);

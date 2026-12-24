@@ -15,6 +15,7 @@ import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/ta
 import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { pageBookmarked } from "./core/happened";
 import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -456,7 +457,8 @@ export default {
       if (!await write(KV.bookmarks, stored, b)) continue;
       const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
       // a page newly bookmarked can start a routine (docs/design/cross-app-flow.md); one already here is not news
-      if (!existing) await tellRoutines(ctx, "dev.mini.browser", "browser.bookmarked", { url: final.url, title: final.title });
+      const news = existing ? null : pageBookmarked({ url: final.url, title: final.title, folder: b.folders.find((x) => x.id === final.folder)?.name });
+      if (news) await tellRoutines(ctx, "dev.mini.browser", news.event, news.payload);
       return { id: final.id, created: b.items.length > before };
     }
     throw new Error("Bookmarks kept changing while saving.");

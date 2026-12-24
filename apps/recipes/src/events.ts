@@ -45,7 +45,11 @@ const TITLE = (use: string): EventThing => ({ key: "title", types: ["text"], use
 export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   "browser.bookmarked": {
     appId: "dev.mini.browser", app: "Browser", label: "A page is bookmarked", when: "a page is bookmarked", past: "a page was bookmarked", cooldown: 60,
-    things: [{ key: "url", types: ["url", "text"], use: "the page that was bookmarked" }, TITLE("what the page is called")],
+    things: [{ key: "url", types: ["url", "text"], use: "the page that was bookmarked" }, TITLE("what the page is called"), { key: "folder", types: ["text"], use: "the folder it was put in", maybe: true }],
+  },
+  "browser.readlater.saved": {
+    appId: "dev.mini.browser", app: "Browser", label: "A page is saved to Read later", when: "a page is saved to Read later", past: "a page was saved to Read later", cooldown: 60,
+    things: [{ key: "url", types: ["url", "text"], use: "the page that was saved" }, TITLE("what the page is called")],
   },
   "focus.session.ended": {
     appId: "dev.mini.focus", app: "Focus", label: "A focus block ends", when: "a focus block ends", past: "a focus block ended", cooldown: 60,

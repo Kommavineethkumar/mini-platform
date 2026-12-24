@@ -14,6 +14,11 @@ describe("a bookmark saved by the person", () => {
     await settle();
     expect(sdk.call.mock.calls).toEqual([["recipes.trigger.event.v1", { event: "browser.bookmarked", payload: { url: "https://a.example/x", title: "A long read" } }]]);
   });
+  it("goes with its folder, and without a name or password in the address", async () => {
+    tellBookmarked({ url: "https://me:secret@a.example/x" }, "A", "Travel");
+    await settle();
+    expect(sdk.call.mock.calls).toEqual([["recipes.trigger.event.v1", { event: "browser.bookmarked", payload: { url: "https://a.example/x", title: "A", folder: "Travel" } }]]);
+  });
   it("is never told from a private tab, or for an edit", async () => {
     tellBookmarked({ url: "https://secret.example/", private: true }, "Secret");
     tellBookmarked({ url: "https://a.example/", edit: { bookmark: {} } }, "Renamed");

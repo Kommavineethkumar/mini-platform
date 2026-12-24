@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, newId, nextRuns, KNOWN_EVENTS, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
 import { UNDO } from "../recentlyDeleted";
 import type { Start } from "../ready/starts";
+import { onlyFor, onlyProblem } from "../eventOnly";
 import { eventOf } from "../when";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -16,6 +17,7 @@ import { useHeld } from "./drafts";
 import { OnlyMe } from "./OnlyMe";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
+import { NO_ONLY, OnlyWhen } from "./OnlyWhen";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
 import { RunBeside } from "./Runners";
@@ -50,6 +52,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const wait = useWhenFields(from?.when, routine?.triggerOnEvent || start?.event ? "app" : "file");
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? start?.event ?? "");
+  const [only, setOnly] = useState(routine?.eventOnly ?? NO_ONLY);
   const [after, setAfter] = useState<AfterRef | undefined>(routine?.after ?? start?.after);
   /** What the one it runs after hands on; anything an app's event carries. */
   const givesOfNow = (a = after) => (event === FINISHED || a !== after ? handsOn(firstRecipe(a, recipes, routines)) : undefined);
@@ -85,6 +88,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   /** The events of the apps that are here; the one a saved routine waits for is always shown by its name. */
   const events = useMemo(() => [...KNOWN_EVENTS.filter((e) => !installed.size || installed.has(knownEvent(e)?.appId ?? "")), ...(recipes.length > 1 ? [FINISHED] : [])], [installed, recipes.length]);
   const pickEvent = (event: string) => {
+    if (event !== trigger) setOnly(NO_ONLY);
     setTrigger(event);
     // beside a schedule the answers typed here stay, since the scheduled runs need them
     setFill(onEvent ? suggestedFill(event, recipe.inputs, currentValues.current, event === FINISHED ? handsOn(firstRecipe(after, recipes, routines)) : undefined) : {});
@@ -99,11 +103,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   /** What runs after this one: said where its name changes and where it is deleted. */
   const followers = routine ? followersOf(routines, { routineId: routine.id }) : [];
   /** The event of the choice not shown, so going to and fro loses nothing and nothing stays on unseen. */
-  const other = useRef("");
+  const other = useRef({ event: "", only: NO_ONLY });
   const pickWhen = (next: WhenKind) => {
     if (next === when) return;
-    const back = other.current || (next === "event" ? trigger : "");
-    other.current = trigger;
+    const was = other.current, back = was.event || (next === "event" ? trigger : "");
+    other.current = { event: trigger, only };
+    if (back !== trigger) setOnly(was.only);
     setWhen(next);
     setTrigger(back);
     setFill(next === "event" ? suggestedFill(eventFor(wait.on, back), recipe.inputs, currentValues.current, eventFor(wait.on, back) === FINISHED ? handsOn(firstRecipe(after, recipes, routines)) : undefined) : {});
@@ -112,7 +117,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const pickKind = (on: On) => { setFill(suggestedFill(eventFor(on, trigger), recipe.inputs, currentValues.current)); setError(null); };
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
-  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, when, fill, only, trigger === FINISHED ? after : null, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
   const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? (start ? presetInputs : undefined))));
   useHeld(busy !== null || words !== asSaved, onHeld);
@@ -155,6 +160,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
     if (!onEvent && formError) { setError(formError); return; }
     if (own && typeof wait.when === "string") { setError(wait.when); return; }
     if (onEvent && !own && !trigger.trim()) { setError("Pick what the routine waits for."); return; }
+    const unclear = onEvent && !own ? onlyProblem(trigger, only.field, only.value) : null;
+    if (unclear) { setError(unclear); return; }
     if (event === FINISHED && ((!after?.recipeId && !after?.routineId) || after.gone)) { setError("Choose which recipe or routine it runs after."); return; }
     const itself = startsItself(event, (a) => allowed(recipe.actions, a));
     if (itself) { setError(itself); return; }
@@ -188,6 +195,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         ...(routine?.failures ? { failures: routine.failures } : {}),
         triggerOnEvent: trigger.trim() || undefined,
         ...(trigger === FINISHED && after ? { after } : {}),
+        eventOnly: onlyFor(trigger, only),
         cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       }),
       tzOffsetMinutes: tz,
@@ -267,7 +275,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         {!waits && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
-      {canWait ? <WhenDo w={wait} event={trigger} time={onEvent ? undefined : formError ? "At a time you choose" : scheduleWords(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
+      {canWait ? <WhenDo w={wait} event={trigger} only={only} time={onEvent ? undefined : formError ? "At a time you choose" : scheduleWords(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
       {ready && <StartNote start={ready} />}
       <Field label="Name" value={label} onInput={setLabel}
         onCompositionStart={() => { composingName.current = true; }}
@@ -275,7 +283,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       {label.trim() !== routine?.label && label.trim() && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       {!ready && <WhenSwitch value={when} onChange={pickWhen} />}
       {canWait && onEvent && <WhenFields w={wait} onKind={pickKind} start={ready} />}
-      {!onEvent ? <ScheduleFields s={sched} /> : own ? (!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>) : <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}<BurstLine event={trigger} cooldown={cooldown} />
+      {!onEvent ? <ScheduleFields s={sched} /> : own ? (!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>) : <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}{trigger && <OnlyWhen key={trigger} event={trigger} value={only} onChange={setOnly} />}<BurstLine event={trigger} cooldown={cooldown} />
         {!routine && notify === WHEN_NEEDED && <div class="rc-sub">{WHEN_LINE}</div>}</div>}
       {!routine && <RunBeside team={team} recipe={recipe} />}
 

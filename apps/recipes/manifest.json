@@ -1033,7 +1033,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, browser.readlater.saved, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
           },
           "after": {
             "type": "object",
@@ -1053,10 +1053,26 @@
           },
           "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+            "description": "Recipe inputs to fill from what happened, by input name: url, title or folder (browser.bookmarked), url or title (browser.readlater.saved), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "eventOnly": {
+            "type": "object",
+            "description": "Start only when what happened fits one condition: field is url:site, folder:same or title:has (browser.bookmarked), url:site or title:has (browser.readlater.saved), column:same or title:has (teamboard.task.moved), from:has or title:has (platform.item.handed), title:has (the others).",
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "field",
+              "value"
+            ]
           },
           "cooldownSec": {
             "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",

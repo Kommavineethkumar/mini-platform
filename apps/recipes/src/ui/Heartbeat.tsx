@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
+import { onlyFor, onlyProblem, onlyWords } from "../eventOnly";
+import { NO_ONLY, OnlyWhen } from "./OnlyWhen";
 import { BurstLine, type WhenKind, WhenSwitch } from "./EventWhen";
 import { EventTrigger } from "./parts";
 import { eventCooldown, eventWhen } from "../events";
@@ -32,17 +34,19 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
+  const [only, setOnly] = useState(routine?.eventOnly ?? NO_ONLY);
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
   const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" ? "event" : "schedule");
   const onEvent = when === "event";
-  const other = useRef("");
+  const other = useRef({ event: "", only: NO_ONLY });
   const pickWhen = (next: WhenKind) => {
     if (next === when) return;
-    const back = other.current || (next === "event" ? trigger : "");
-    other.current = trigger;
+    const was = other.current, back = was.event || (next === "event" ? trigger : "");
+    other.current = { event: trigger, only };
+    if (back !== trigger) setOnly(was.only);
     setWhen(next); setTrigger(back); setError(null);
   };
-  const pickEvent = (event: string) => { setTrigger(event); setCooldown(String(eventCooldown(event))); setError(null); };
+  const pickEvent = (event: string) => { if (event !== trigger) setOnly(NO_ONLY); setTrigger(event); setCooldown(String(eventCooldown(event))); setError(null); };
   useEffect(() => {
     void mini.call("agent.conversations.list.v1", { limit: 100 }).then((result) => {
       const rows = (result as { conversations?: { id: string; title: string; bot?: boolean }[] }).conversations ?? [];
@@ -76,7 +80,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
-  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, when, botTitle, botRole, botInstructions]);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, when, only, botTitle, botRole, botInstructions]);
   const [asOpened] = useState(words);
   useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
@@ -98,6 +102,8 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     if (!conversationId) { setError(unavailable ? "Enter the chat's ID. You can copy it from the chat's menu." : "Pick a Bot or chat to continue."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
     if (onEvent && !trigger.trim()) { setError("Pick what the routine waits for."); return; }
+    const unclear = trigger ? onlyProblem(trigger, only.field, only.value) : null;
+    if (unclear) { setError(unclear); return; }
     const bad = onEvent ? null : validateSchedule(form);
     if (bad) { setError(bad); return; }
     const now = Date.now();
@@ -122,6 +128,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger.trim() || undefined,
+      eventOnly: onlyFor(trigger, only),
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
@@ -134,7 +141,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     try {
       await api.saveRoutine(r);
       if (!active.current) return;
-      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`);
+      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}${onlyWords(trigger, only)}` : `Routine saved · ${describeSchedule(form)}`);
       onSaved();
       close();
     } catch (e) { if (active.current) showError(explain(e)); }
@@ -161,7 +168,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       {unavailable && <div><LinkButton tone="accent" size="sm" expanded={advanced} onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</LinkButton>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <WhenSwitch value={when} onChange={pickWhen} />
-      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} /></div> : <ScheduleFields s={sched} />}
+      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} />{trigger && <OnlyWhen key={trigger} event={trigger} value={only} onChange={setOnly} />}<BurstLine event={trigger} cooldown={cooldown} /></div> : <ScheduleFields s={sched} />}
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">

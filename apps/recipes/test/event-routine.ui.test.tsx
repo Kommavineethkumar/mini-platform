@@ -141,3 +141,46 @@ it("asks about events only the person can see where the routine is set up, and o
   await press("Open Schedule’s settings");
   expect(openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.schedule", section: "settings", row: "recipesReadPrivate" } });
 });
+
+const pick = async (label: string, option: string) => {
+  const select = root.querySelector<HTMLSelectElement>(`select[id="${field(label)?.getAttribute("for")}"]`);
+  const row = [...select?.options ?? []].find((o) => o.textContent === option);
+  if (!select || !row) throw new Error(`No “${label}: ${option}”`);
+  await act(async () => { select.value = row.value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+};
+const type = async (label: string, value: string) => {
+  const box = [...root.querySelectorAll("input")].find((i) => i.id === field(label)?.getAttribute("for") || field(label)?.contains(i));
+  if (!box) throw new Error(`No “${label}”`);
+  await act(async () => { box.value = value; box.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+
+it("can wait for one site only, and says it in words", async () => {
+  const t = await sheet();
+  await press("When something happens");
+  await press("A page is bookmarked");
+  await pick("Only when", "The site is…");
+  expect(document.activeElement?.id).toBe(field("Site")?.getAttribute("for")); // straight on to its word
+  await press("Save");
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Type the site, like example.com.");
+  await type("Site", "https://www.Example.com/news");
+  expect(root.querySelector('.rc-ev-only [role="status"]')?.textContent).toBe("Runs when a page is bookmarked on example.com, while Mini is open.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ eventOnly: { field: "url:site", value: "example.com" } });
+  expect(t.toast).toHaveBeenLastCalledWith("Routine saved. It runs when a page is bookmarked on example.com");
+});
+
+it("lets go of the condition when another thing is picked, and keeps the one that was saved", async () => {
+  const site = { schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventOnly: { field: "url:site", value: "example.com" }, cooldownSec: 0 } as const;
+  const kept = await sheet(site, { ...recipe, inputs: [] });
+  await press("On a schedule");
+  await press("When something happens"); // to and fro loses nothing
+  await press("Save");
+  expect(kept.saved()).toMatchObject({ triggerOnEvent: "browser.bookmarked", eventOnly: site.eventOnly });
+  await act(() => render(null, root)); root.remove();
+  const t = await sheet(site, { ...recipe, inputs: [] });
+  await press("Change");
+  await press("A focus block ends");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ triggerOnEvent: "focus.session.ended", cooldownSec: 60 });
+  expect(t.saved().eventOnly).toBeUndefined();
+});

@@ -26,7 +26,7 @@ export function scheduleWords(f: ScheduleForm): string {
 }
 
 /** When a routine runs: at its times, when something happens, or both. */
-export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when">): string {
+export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "eventOnly" | "after" | "when">): string {
   const when = waitWords(r), after = afterWords(r);
   if (after) return r.schedule.kind === "event" ? after : `${scheduleWords(r.schedule)}, and ${after.replace(/^A/, "a")}`;
   if (r.schedule.kind === "event") return when ? `When ${when}` : "Waits for something to happen";

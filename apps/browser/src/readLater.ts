@@ -11,6 +11,7 @@
 // Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list; Notes' list of
 // what the person keeps may show the titles that wait (core/kept.ts). A private tab is refused in words: its address would outlive it.
 // While the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and the toast says so.
+// Recipes hears the address and title of a page newly put here, for a routine that waits for one (tellRoutines.ts).
 import { signal } from "@preact/signals";
 import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
 import { knownTitle } from "./core/knownTitle";
@@ -26,6 +27,7 @@ import { allHistory, bookmarks, tabs, uid } from "./state";
 import { keepCopy } from "./articles";
 import { closeTabWithUndo } from "./closeUndo";
 import { closeTabOutcome, undoCloseTab } from "./tabActions";
+import { tellSavedForLater } from "./tellRoutines";
 
 export const readLater = signal<LaterList>(emptyLater());
 /** "loading" until the list was read in this workspace; "unavailable" when it could not be, and then nothing is written over it. */
@@ -255,6 +257,7 @@ async function put(url: string, title: string, profile: string | undefined): Pro
     await changeReadLater((s) => { done = addLater(s, { id, url: clean, title, at, profile }); return done.list; });
   } catch { fail(UNCONFIRMED); return null; }
   if (!done || done.kind === "full") { fail(FULL); return null; }
+  if (!wasWaiting(done)) tellSavedForLater({ url: clean, title });
   return done;
 }
 

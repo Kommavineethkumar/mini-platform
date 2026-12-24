@@ -21,6 +21,7 @@ import { OPEN_ALL_CAP, bookmarkUrlKey, fileBookmarks, fileBookmarksBack, findBoo
 import { siteSearchUrl, type SiteSearch } from "../core/siteSearch";
 import { hostOf, parseInput } from "../core/url";
 import { START_KEPT_MAX, START_ROW, keepSite, keptOnStart, letGoSite, putSiteBack, startTiles, takeSiteOff } from "../core/startSites";
+import { tellBookmarked } from "../tellRoutines";
 import { changeStartSites, loadStartSites, startSites } from "../startSites";
 import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
@@ -559,6 +560,7 @@ function StarterTile({ s, onOpen, onOpenBackground, menu }: { s: (typeof STARTER
     const started = epoch.current;
     const stillHere = () => epoch.current === started && mini.context?.workspace === change.workspace;
     busy.value = true;
+    let added = false;
     try {
       if (!checking) {
         problem.value = undefined;
@@ -566,8 +568,10 @@ function StarterTile({ s, onOpen, onOpenBackground, menu }: { s: (typeof STARTER
           await mutateBookmarks((st) => {
             if (change.removeId) return st.items.some(mark => mark.id === change.removeId) ? bm.remove(st, change.removeId) : st;
             // Adding a suggestion must not rename an existing bookmark that another view saved meanwhile.
-            return findBookmark(st, s.url) ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
+            added = !findBookmark(st, s.url);
+            return !added ? st : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() });
           });
+          if (added) tellBookmarked({ url: s.url, private: activeTab.peek()?.private }, s.title);
           return;
         } catch { if (!stillHere()) return; }
       }

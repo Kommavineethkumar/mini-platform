@@ -1086,7 +1086,7 @@ export function Main() {
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));
-    tellBookmarked(ask, choice.title);
+    tellBookmarked(ask, choice.title, folder);
   }
 
   async function toggleReader() {

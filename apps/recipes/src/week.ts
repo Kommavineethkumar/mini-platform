@@ -3,10 +3,11 @@
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
 import { afterWords } from "./chainWords";
+import { onlyWords } from "./eventOnly";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 import { whenWords } from "./when";
 
-export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "when">> & {
+export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "eventOnly" | "after" | "skipUntil" | "when">> & {
   history?: RunRecord[];
   host?: { nextAt?: number | null };
 };
@@ -108,7 +109,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
 
   for (const r of on) {
     const base = { id: r.id, label: r.label };
-    if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: afterWords(r) || (e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}`) }); }
+    if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: afterWords(r) || (e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}${onlyWords(r.triggerOnEvent, r.eventOnly)}`) }); }
     if (r.when) events.push({ ...base, what: whenWords(r.when) });
     const earlier = (r.history ?? []).filter((h) => !h.missed && h.at >= first && h.at <= now);
     const step = stepOf(r.schedule);

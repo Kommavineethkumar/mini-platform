@@ -5,6 +5,7 @@ import { Button, Field, Icon, IconButton, Radio, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
+import { onlyWords } from "../eventOnly";
 import { eventWhen } from "../events";
 import { BEFORE_CHOICES, type When, cleanWhen, kindWords, whenTail } from "../when";
 import { usesOneFile } from "../whenFire";
@@ -184,15 +185,15 @@ export function whenNote(on: When["on"], fill: Readonly<Record<string, string>>)
 }
 
 /** After "When", while something may still be missing. `event`: the app's event that is picked. */
-const wordsOf = (w: WhenState, event: string): string =>
-  w.on === "app" ? (event ? eventWhen(event) : "something happens in an app") : typeof w.when !== "string" ? whenTail(w.when) : `${kindWords(w.match)} arrives in a folder you choose`;
+const wordsOf = (w: WhenState, event: string, only: unknown): string =>
+  w.on === "app" ? (event ? eventWhen(event) + onlyWords(event, only) : "something happens in an app") : typeof w.when !== "string" ? whenTail(w.when) : `${kindWords(w.match)} arrives in a folder you choose`;
 
 /** The whole routine as one sentence: what starts it, a line, what it does. Drawn once when what starts it changes. */
-export function WhenDo({ w, event, time, recipe }: { w: WhenState; event: string; /** Its times, in words, when it runs on a schedule. */ time?: string; recipe: Recipe }) {
+export function WhenDo({ w, event, only, time, recipe }: { w: WhenState; event: string; /** Its one condition. */ only?: unknown; /** Its times, in words, when it runs on a schedule. */ time?: string; recipe: Recipe }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div key={time === undefined ? w.on : "time"} class="wh-pair" role="group" aria-label="What this routine does">
-      <div class="wh-tile"><span class="wh-ic"><Icon name={time === undefined ? iconOf(w.on) : "clock"} size={14} /></span><span class="wh-says"><span class="wh-cap">When</span> <span class="wh-what">{time ?? wordsOf(w, event)}</span></span></div>
+      <div class="wh-tile"><span class="wh-ic"><Icon name={time === undefined ? iconOf(w.on) : "clock"} size={14} /></span><span class="wh-says"><span class="wh-cap">When</span> <span class="wh-what">{time ?? wordsOf(w, event, only)}</span></span></div>
       <span class="wh-line" aria-hidden="true" />
       <div class="wh-tile"><span class="wh-ic do"><Icon name={recipe.icon || "wand"} size={14} /></span><span class="wh-says"><span class="wh-cap">Do</span> <span class="wh-what">{recipe.title}</span></span></div>
     </div>

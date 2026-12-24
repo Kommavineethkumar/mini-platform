@@ -1,5 +1,6 @@
 // Routines started because something happened: through the host, once at a time, with their answers from the event.
 import { expect, it } from "vitest";
+import { HOUR_STARTS, OFTEN_REASON } from "../src/eventCap";
 import worker from "../src/worker";
 import { fakeCtx, type FakeOpts } from "./fake-ctx";
 
@@ -135,4 +136,23 @@ it("says a teammate made it happen, not the person, and keeps what was handed ov
   const input = t.invoked.at(-1)?.input ?? {};
   expect(input.mode).toBe("ask");
   expect(input.prompt).toContain('<event_context from="teammate">\nThis event came from teammate, not from the person.');
+});
+
+it("starts only for the site it waits for, and what does not fit takes no turn", async () => {
+  const t = await set({}, { eventOnly: { field: "url:site", value: "https://www.example.com/" } });
+  expect(t.routine.eventOnly).toEqual({ field: "url:site", value: "example.com" });
+  expect(await t.send({ url: "https://other.test/", title: "x" })).toEqual({ records: [], started: 0 });
+  expect(await t.send({ url: "https://news.example.com/a", title: "x" })).toEqual({ records: [], started: 1 }); // the wait had not begun
+  expect(await t.fire()).toMatchObject({ status: "ok" });
+  await expect(set({}, { eventOnly: { field: "column:same", value: "Done" } })).rejects.toThrow("eventOnly: that condition cannot be used with browser.bookmarked");
+});
+
+it("pauses itself, with the reason and a message, when it starts too often in an hour", async () => {
+  const t = await set({}, { cooldownSec: 0 });
+  for (let i = 0; i <= HOUR_STARTS; i++) { await t.send({ url: `https://a.example/${i}` }); if (i < HOUR_STARTS) await t.fire(); }
+  expect(t.runs()).toBe(HOUR_STARTS);
+  expect(t.store.get(`routine:${t.routine.id}`)).toMatchObject({ enabled: false, pausedReason: OFTEN_REASON });
+  expect(t.caps.filter((c) => c.op === "toast").at(-1)?.args.text).toBe(`“Keep for reading” is paused. It ran ${HOUR_STARTS} times in an hour.`);
+  await worker["recipes.routine.resume.v1"]({ id: t.routine.id }, t.ctx);
+  expect(await t.send({ url: "https://a.example/again" })).toMatchObject({ started: 1 }); // from none again
 });

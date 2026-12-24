@@ -8,7 +8,7 @@ const input = (name: string, type: "text" | "url" | "note" | "folder", required 
 const PAGE = "browser.bookmarked";
 
 it("offers only events an app really sends, and still says in words what an old routine waits for", () => {
-  expect([...KNOWN_EVENTS].sort()).toEqual(["browser.bookmarked", "focus.session.ended", "platform.item.handed", "schedule.event.starting", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
+  expect([...KNOWN_EVENTS].sort()).toEqual(["browser.bookmarked", "browser.readlater.saved", "focus.session.ended", "platform.item.handed", "schedule.event.starting", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
   for (const old of ["notes.updated", "portal.bot.published"]) {
     expect(KNOWN_EVENTS).not.toContain(old);
     expect(isRetired(old)).toBe(true);
