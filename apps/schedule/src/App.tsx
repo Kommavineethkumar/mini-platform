@@ -30,6 +30,8 @@ import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { countedKeys, placeSig } from "./gridMotion";
+import { ElsewhereLine } from "./ElsewhereLine";
+import { foundElsewhere, searchSaid } from "./elsewhere";
 import { UndoStack, backSaid, deletedSaid, movedSaid, takeBack, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
@@ -144,9 +146,9 @@ const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
   `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${rangeLabel(v.start, v.end, hour12)}`;
 
 /** How many events a search found, said once the typing rests. */
-function SearchSaid({ query, count }: { query: string; count: number }) {
+function SearchSaid({ query, count, elsewhere }: { query: string; count: number; elsewhere: number }) {
   const [said, setSaid] = useState("");
-  const line = query ? count === 0 ? `No events match “${query}”.` : `${count} ${count === 1 ? "event matches" : "events match"} “${query}”.` : "";
+  const line = searchSaid(query, count, elsewhere);
   useEffect(() => {
     if (!line) { setSaid(""); return; }
     const t = setTimeout(() => setSaid(line), 600);
@@ -606,6 +608,18 @@ export function App() {
     room?.status !== "closed" && room?.status !== "access-removed");
   const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
+  // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
+  const searchDay = startOfDay(now);
+  const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay]);
+  const goingTo = useRef<Occurrence | null>(null);
+  useLayoutEffect(() => {
+    const to = goingTo.current;
+    if (!to) return;
+    goingTo.current = null;
+    // Focus also brings the event into sight, whatever its hour.
+    const cards = page.current?.querySelectorAll<HTMLElement>(`[data-day="${to.day}"] button[data-event]`);
+    [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus();
+  }, [anchor]);
   const overlays = useMemo<OverlayItem[]>(
     () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (i.source !== "notes" || labs.noteTodos) && (!q || i.title.toLowerCase().includes(q))),
     [gathered, shownSources, labs.noteTodos, q],
@@ -731,6 +745,11 @@ export function App() {
     else if (s === "today") goToday();
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
+  };
+  const goToFound = (o: Occurrence) => {
+    portfolio.close();
+    goingTo.current = o;
+    setAnchor(startOfDay(o.value.start));
   };
   const goToday = () => { portfolio.close(); setAnchor(startOfDay(now)); };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
@@ -1263,7 +1282,7 @@ export function App() {
   return (
     <main ref={page} class="schedule-app">
       <p class="sr-only" role="status">{spoken}</p>
-      <SearchSaid query={query.trim()} count={shown.length} />
+      <SearchSaid query={query.trim()} count={shown.length} elsewhere={elsewhereFound.length} />
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={`Previous ${period}`} shortcut="ArrowLeft" onClick={() => stepBy(-1)} />
@@ -1275,7 +1294,7 @@ export function App() {
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         <div ref={searchRegion} class="bar-search"><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width="100%"
-          trailing={query ? undefined : <Kbd>/</Kbd>} onInput={(value) => {
+          trailing={query ? undefined : <Kbd>/</Kbd>} onEnter={() => { const to = elsewhereFound[0]; if (to && shown.length === 0) goToFound(to); }} onInput={(value) => {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} /></div>
@@ -1335,6 +1354,10 @@ export function App() {
             {banner.action}
             {banners.length > 1 && <Button size="sm" kind="ghost" class="banner-more" onClick={nextBanner}>{banners.length - 1} more</Button>}
           </> : undefined}>{banner.body}</Banner>
+      )}
+
+      {elsewhereFound.length > 0 && (
+        <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
 
       {nextShown.length > 0 && (
@@ -1438,7 +1461,7 @@ export function App() {
       ) : view === "month" ? (
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
-          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <MonthGrid
             rootRef={viewRoot}
             search={q}
@@ -1456,7 +1479,7 @@ export function App() {
       ) : (
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
-          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}

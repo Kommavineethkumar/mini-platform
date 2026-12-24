@@ -296,7 +296,7 @@ export function lastDay(e: ScheduleEvent): number | null {
 const MAX_OCCURRENCES = 800;
 
 /** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
-function firstIndexFrom(e: ScheduleEvent, day: number): number {
+export function firstIndexFrom(e: ScheduleEvent, day: number): number {
   let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
