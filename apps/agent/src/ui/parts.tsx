@@ -744,7 +744,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   const words = markWords(mark);
   return (
     <div class="step-mark">
-      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+      <button type="button" class="lnk" aria-label={`${words}. Open it in What you've allowed`} title="Open it in What you've allowed"
         onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
         <Icon name="shield" size={11} />{words}
       </button>

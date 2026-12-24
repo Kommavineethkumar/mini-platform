@@ -6,6 +6,7 @@ import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_CO
 import { redactSecrets } from "../memory/safety";
 import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
+import { checkNext, type Next, staleNext } from "./next";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
 import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
@@ -270,6 +271,31 @@ export async function hush(room: ListRoom, ids: readonly string[]): Promise<void
 export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ which shared chat another one goes on from
+
+/** Say that the person's own shared chat goes on from `after`, or, with none, take that back. */
+export async function follow(desk: Desk, room: ListRoom, chatId: string, after: string | undefined): Promise<void> {
+  must(desk);
+  must(desk, room);
+  if (listed(desk, chatId).by.id !== desk.me.id) throw new ShareProblem("Only the person who shared this chat can change this.");
+  const said = room.get(chatId)?.value as Next | undefined;
+  if (after === undefined) return unfollow(room, [chatId]);
+  if (said?.after === after && checkNext(chatId, said) === null) return;
+  listed(desk, after);
+  const value: Next = { v: 1, id: chatId, after, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk) };
+  await add(room, chatId, value);
+}
+/** Take away what these chats said they go on from. */
+export async function unfollow(room: ListRoom, ids: readonly string[]): Promise<void> {
+  const there = ids.filter((id) => room.get(id)).slice(0, 50);
+  if (there.length) await room.batch(there.map((id) => ({ op: "del" as const, id })));
+}
+/** Clear what this person's devices said of chats that are no longer there. */
+export async function sweepNext(desk: Desk, room: ListRoom): Promise<void> {
+  if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
+  await unfollow(room, staleNext(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ prompts a team shares

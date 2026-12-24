@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.47.0",
-    "sha256": "46f06ea5f06837f51f07dbc9b71347d009ed9f8a7e6903c03503e03e8c656343",
-    "size": 2113837,
+    "version": "1.49.0",
+    "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
+    "size": 2117710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.47.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5419,8 +5419,8 @@
         {
           "key": "costBudgetUsd",
           "type": "string",
-          "title": "Cost budget per run (USD)",
-          "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+          "title": "Spending limit per run (USD)",
+          "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
           "default": ""
         },
         {
@@ -14416,14 +14416,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.40.0",
-    "sha256": "67a0bde9f9a817c6f89788951fa9040a60cd83b497e70231430c98fbb0f6a534",
-    "size": 1257904,
+    "version": "1.41.0",
+    "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
+    "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.40.0",
+      "version": "1.41.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19017,8 +19017,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.11.0",
-    "sha256": "ee2f3fa1e487996a8a0ee187a3bacd7d350ecc806dbda15b5c7399890e2c2a2d",
-    "size": 1155655,
+    "sha256": "f91a4a7d7770b166e9e4018166dfc8eb06a0a651b4afaf1fb5628c01d20b5c5d",
+    "size": 1155676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -19932,14 +19932,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.18.1",
+    "version": "0.19.0",
     "sha256": "7b5ed8b3833923c6b818eea4d6b69917573f5b1e9171fb273c16b1ec0b5cada3",
     "size": 787755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.18.1",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29011,14 +29011,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.27.0",
-    "sha256": "c35dccd677ff32cec16bfd22db3e05f71b67ac79fc0652101eea430827dd3447",
-    "size": 807061,
+    "version": "0.28.0",
+    "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
+    "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29246,9 +29246,10 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
           "actions": [
             "schedule.live.upcoming.v1",
+            "schedule.origin.events.v1",
             "teamboard.work.tasks.v1",
             "teamboard.tasks.list.v1",
             "teamboard.project.people.v1",
@@ -31523,14 +31524,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.18.0",
-    "sha256": "0ca6302b303e5ed25aec533889caac175fed1162843ecef9838fa79544d6ebf0",
-    "size": 1123804,
+    "version": "1.19.0",
+    "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
+    "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33851,7 +33852,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device"
+          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together, that it has offered to tidy every week, the files you marked, the folder layouts you kept and when you last looked in a folder, on this device"
         },
         {
           "id": "actions.invoke",
@@ -34020,6 +34021,27 @@
           "type": "boolean",
           "title": "Labs: Keep a folder as it is now",
           "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFlags",
+          "type": "boolean",
+          "title": "Labs: Files to come back to",
+          "description": "Adds “Mark…” to a file or folder. Give it a colour with a name you choose, a few words on what it waits for, and a day if there is one. “Marked” in the More menu lists them all, the nearest day first, wherever they are kept. Marks follow a file that is renamed or moved in Files, and the file itself never changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFolderSetup",
+          "type": "boolean",
+          "title": "Labs: Start a folder the way you always do",
+          "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNewHere",
+          "type": "boolean",
+          "title": "Labs: What is new here",
+          "description": "Marks files that are new or changed since you last opened a folder, and adds “What is new here…” to the More menu: added, changed, renamed and gone, by day, in this folder and the ones inside it. Files remembers only names, sizes and dates, on this device. Off by default; also in Settings › Labs.",
           "default": false
         }
       ]
@@ -36895,14 +36917,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.21.0",
-    "sha256": "b413d775017e62af5756aa875c3b758db4752a868aba0d3466e7e7633578ab02",
-    "size": 279018,
+    "version": "0.20.0",
+    "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
+    "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.21.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -37832,13 +37854,6 @@
           "type": "boolean",
           "title": "Labs: A focus goal for the week",
           "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsPulledAway",
-          "type": "boolean",
-          "title": "Labs: What pulled you away",
-          "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
           "default": false
         }
       ]
@@ -45043,14 +45058,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.42.0",
-    "sha256": "f74283d80a33c1ebd80df34a847e19bef7b44fe65eab24300c4b193c7a6b1b66",
-    "size": 794214,
+    "version": "1.43.0",
+    "sha256": "dfc70d2f33cb844a9dafc7c6ccd1cf1b8fc2631faeccba3b71ab4e0a8a4c9b40",
+    "size": 842384,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.42.0",
+      "version": "1.43.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48160,6 +48175,34 @@
           "type": "boolean",
           "title": "Labs: Live windows",
           "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLiveMarks",
+          "type": "boolean",
+          "title": "Labs: Text that looks like what it means",
+          "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBringBack",
+          "type": "boolean",
+          "title": "Labs: Bring a note back later",
+          "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMoveWords",
+          "type": "boolean",
+          "title": "Labs: Move words to another note",
+          "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCards",
+          "type": "boolean",
+          "title": "Labs: See your notes as cards",
+          "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -54486,8 +54529,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.13.0",
-    "sha256": "db9d1a5e7f2b4dccb1510851a41fdd9dce2635d81015a068a17631b833a55773",
-    "size": 1068281,
+    "sha256": "b7b7b6c64a8bdf8fe7bf2cc6465ee872e9b2244bbd58b28feac97b3c380a5983",
+    "size": 1068276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -58193,14 +58236,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.38.0",
-    "sha256": "c6600a4e75c34d7808174026c7b52a2cf7ffe91870486280f9eb5c65eadc9c55",
-    "size": 448238,
+    "version": "0.40.0",
+    "sha256": "cf14993caeec23ca06dbb34b33628730a88ecd63b6a6a745ef95c180243bf6ec",
+    "size": 449854,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.38.0",
+      "version": "0.40.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59246,6 +59289,88 @@
             },
             "required": [
               "found"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.origin.events.v1",
+          "title": "Events made from an app's own things",
+          "description": "The events on now or still to come that were made from something an app sent to Schedule, such as the follow-up of a session: each one's id, its start and end, its title unless only the person can see it, and the way back it was made with. Events the app heard of from the person's teammates can be named by id. Answered only to that app itself and to the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "description": "The id of the app that asks."
+              },
+              "params": {
+                "type": "object",
+                "description": "What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An event whose way back holds all of them is found.",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional. Events on a shared schedule that the app heard of from teammates, by their ids, at most 50."
+              }
+            },
+            "required": [
+              "app",
+              "params"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "number",
+                      "description": "ms time"
+                    },
+                    "end": {
+                      "type": "number",
+                      "description": "ms time"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "repeats": {
+                      "type": "boolean"
+                    },
+                    "private": {
+                      "type": "boolean",
+                      "description": "true for an Only me event"
+                    },
+                    "params": {
+                      "type": "object",
+                      "description": "The texts of the way back it was made with. Left out for an event only its id was known of.",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "incomplete": {
+                "type": "boolean",
+                "description": "true when not every event could be read or listed, or this device has not heard of one that was named"
+              }
+            },
+            "required": [
+              "events"
             ]
           },
           "sideEffect": "none",
@@ -68294,14 +68419,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.20.1",
-    "sha256": "7dfbcbdbe7d97e6891390f200e1dbc2ba7f4dabe5266adea8b114bd24ed5b39b",
-    "size": 648770,
+    "version": "1.22.0",
+    "sha256": "570402dc4563316ecc86fb7fbb6b132383e5a96f44fd118c3914992d8418c897",
+    "size": 663916,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.20.1",
+      "version": "1.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -70264,6 +70389,13 @@
           "default": false
         },
         {
+          "key": "labsEverywhere",
+          "type": "boolean",
+          "title": "Labs: My tasks everywhere",
+          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsHereAlready",
           "type": "boolean",
           "title": "Labs: Is it here already?",
@@ -70397,6 +70529,10 @@
         {
           "id": "storage.kv",
           "reason": "Keep your personal board tasks on this device when working outside an organisation, and what you pick for today"
+        },
+        {
+          "id": "storage.person",
+          "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
         },
         {
           "id": "shell.views",
