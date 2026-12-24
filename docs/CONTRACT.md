@@ -257,7 +257,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`), saveLogin (`{site, username?, password}` → `{status: "created"|"updated"|"unchanged", item}` with the item's metadata, never the password: keeps one login per site host and sign-in name, creating it when there is none and changing only the password of the one changed last when the password differs; side effect `local`; the Agent and external agents get `forbidden`; `site` must be a website address and `password` non-empty, else `invalid`; `crates/mini-caps/src/vault_cap.rs`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`saveLogin`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill`, `saveLogin` and `use` are never exempt (the `saveLogin` question names the site and the sign-in name, never the password; it is what the Browser's Save login offer reaches through Vault's `vault.login.save.v1`), nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
-| `condense` | — | text (§ 3.0.3): shorten text for display through the person's model; no other use of the model | install review |
+| `condense` | — | text, translate (§ 3.0.3): shorten or translate text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply). A declaration may carry `actions`: 1 to 24 patterns (an exact action id, or `*.` and a tail of at least two segments ending in a version, such as `*.kept.list.v1`); a call to another app's action must then match a pattern of both the manifest and the grant, otherwise `forbidden` with `detail.reason: "action_not_declared"`. A `*.` pattern reaches only actions with side effect `none`. | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
@@ -379,7 +379,7 @@ into pieces of at most 25 s and transcribed in order, because the model hears ab
 `audio/wav`; `format`, `voice` and `model` are ignored. A run is stopped after 5 minutes (`timeout`); an engine failure is
 `upstream_error` with the tool's last line.
 
-### 3.0.3 `condense` (shorten text for display; implemented in `mini-caps/src/condense.rs`)
+### 3.0.3 `condense` (shorten or translate text for display; implemented in `mini-caps/src/condense.rs`)
 
 `condense/text {text, level, kind?, keep?, provider?, model?}` → `{text, level, words, sourceWords, unchanged}`. Side effect
 `external`. The capability exists so an app can offer semantic zoom (a long reply, article or mail thread that shrinks in
@@ -398,6 +398,15 @@ place on a pinch) without being granted `model`: it can only ask for a shorter v
 * Errors: `invalid_input` (empty, more than 100,000 characters with `detail.maxChars`, an unknown `level`, a malformed
   `keep`), and whatever `model/complete` returns (`not_found` with no model, `upstream_error`, `timeout`); an empty answer is
   `upstream_error`.
+
+`condense/translate {texts, to, from?, provider?, model?}` → `{texts: (string|null)[], to}` (additive). Side effect `external`. The
+same door for another language: the host owns the prompt and the list of languages (`mini-caps/src/translate.rs`), the caller picks
+codes from it and nothing it writes reaches the prompt outside a numbered `<passage>` wrapper, with tags inside defused.
+
+* Bounds, checked before any model is asked: 1 to 40 passages, each at most 4,000 characters, 12,000 together.
+* The answer is lined up by number. A passage that is missing, repeated, unfinished or run together with another is `null`; the
+  host never guesses. An answer with no text at all is `upstream_error`.
+* Everything else (caller, policy, scrubbing, limits, errors) is as for `condense/text`.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
@@ -1797,7 +1806,7 @@ Rules the shell enforces:
 * One recording at a time, in the whole shell. A second `mic.start` gets `NotReadableError`.
 * Audio and levels go only to the frame that started the recording. `mic.stop`/`mic.cancel` from any other frame, or with another `id`, are ignored.
 * While recording the island shows a red "Mic in use" indicator (press it to stop; the app receives `mic.clip` with `reason: "user"`).
-* The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). A hidden frame (mounted only to answer a UI action) cannot start a recording.
+* The shell lets go of the microphone when the frame unmounts, is reloaded (a new `hello` from the same window), or its app is stopped, disabled or uninstalled (`apps.changed`; the app gets `mic.error AbortError`), and when the window goes to the background (the clip so far is delivered, `reason: "hidden"`). While the person talks in the menu bar window, that window records instead and this rule is about it: the app sees the same messages. A hidden frame (mounted only to answer a UI action) cannot start a recording.
 * The recording is WebM/Opus where the browser supports it (`mime` says what it is).
 
 ### Island takeover (`topbar-island`, the Island app)

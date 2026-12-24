@@ -30,7 +30,13 @@ It is there where Builder is open in a workspace or project, and nothing about i
    it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
    It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
 7. **Make my own copy** starts an app of the teammate's own from the page they see. The maker's app does not change.
-8. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+8. **Suggest to Asha…** is in that copy's More menu. The note to the maker starts with what was asked for since the copy was made, and
+   can be changed before anything is sent. The maker reads "Ben suggests a version of this app", tries it beside their own (a switch in
+   the header goes between the two), and sees what more it would ask people for. **Use this version** makes it the next version in the
+   maker's own chat, under the app's own name and icon, and Undo goes back. If the maker changed the app after the copy was made, the
+   screen says that those changes are not in it. The teammate reads "Asha used the version you suggested", and what they suggest next
+   starts from there. A copy can also be shown as an app of its own.
+9. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
 
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
@@ -43,9 +49,11 @@ to a teammate. Only an app that its maker shows is ever named there.
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
-| A copy of one's own | `src/core/teamCopy.ts` |
+| A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
+| Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
-- One room, `team-apps`, has a card for each app, the comments, the answers and the maker's ticks. Each app's page is in a room of its own in
+- One room, `team-apps`, has a card for each app, the comments, the answers and the maker's ticks. A
+  suggested version is such a card too, with the app and the version that it started from. Each app's page is in a room of its own in
   pieces, because a page can be larger than one entry. The card names the pieces and what they add up to, so a page that is half
   there is never shown.
 - The team gets the page and its header (name, description, icon, what it asks for). It never gets the chat with Builder, the older
@@ -63,5 +71,6 @@ to a teammate. Only an app that its maker shows is ever named there.
 ## Limits
 
 - Showing needs a connection. A comment written offline waits on the device and says so.
-- The team has one version of each app at a time.
+- The team has one version of each app at a time, and one suggested version from each copy.
+- A suggested version takes the place of the whole page: two people's changes are not merged into one.
 - Someone who may arrange a workspace can remove any entry in its rooms, as in every room.
