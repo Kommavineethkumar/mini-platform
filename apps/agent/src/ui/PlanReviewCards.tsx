@@ -171,7 +171,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
             const status = fixes.get(requestKey);
             const locked = !!status && status !== "not-sent";
             return (
-              <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
+              <li key={key} class={`review-finding ${f.severity}`} style={{ borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                   <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
                   {f.file && <span class="review-loc" title={f.file} style={filePill}><PathName path={`${f.file}${typeof f.line === "number" ? `:${f.line}` : ""}`} /></span>}
