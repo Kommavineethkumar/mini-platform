@@ -71,7 +71,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | See what a reference points to | Reader app setting `labsReferences` | Reader, point at a reference, or press an underlined one in the reading view | Off: English words only; not yet seen in a running Mini |
 | Review notes on the page | Reader app setting `labsReviewMarks` | Reader, with a review open: a marker in the margin, or a comment in the panel | Off: only comments on the revision shown; not yet seen in a running Mini |
 | Team highlights | Reader app setting `labsTeamMarks` | Reader, with a PDF open in a team workspace: More › Share highlights with … | Off: PDFs only |
-| Comments on a line | Editor app setting `labsComments` | Editor, in a team workspace: More › Comment on this line, and More › Comments | Off: no mentions, none in Preview, Table or Diff |
+| Comments on a line | Editor app setting `labsComments` | Editor, in a team workspace: More › Comment on this line, and More › Comments | "Next new comment" goes from file to file; a commented file can be gone to, discussed and handed over. Off: no mentions on a line, none in Preview, Table or Diff |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files; an open one can be discussed, handed over and gone to; a dot marks what is new | Off: copies up to 2 MB, no notice outside Files |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
