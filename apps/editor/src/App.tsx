@@ -77,6 +77,8 @@ import { useGridMode } from "./grid/link";
 import { LazyGrid } from "./grid/LazyGrid";
 import { GridStatus } from "./grid/GridStatus";
 import { endingsForSave, isGridPath, keepLineEndings } from "./grid/eol";
+import { useOutline } from "./outline/useOutline";
+import { useLogs } from "./logs/useLogs";
 import { labSwitchOn } from "./labSwitch";
 import { fileMarks, marksTeller, type MarksTeller } from "./placeMarks";
 import { useBeside } from "./beside/useBeside";
@@ -118,6 +120,10 @@ const LazyCommentCount = lazyModule(() => import("./comments/Comments").then((m)
 const LazyCommentPeople = lazyModule(() => import("./comments/Comments").then((m) => m.CommentPeople));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
 const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
+/** Read JSON as an outline (Labs, ./outline): loads the first time Outline shows. */
+const LazyOutlinePane = lazyModule(() => import("./outline/OutlinePane").then((m) => m.OutlinePane));
+/** Read a log file (Labs, ./logs): loads the first time a log shows. */
+const LazyLogPane = lazyModule(() => import("./logs/LogPane").then((m) => m.LogPane));
 /** The Editor's keys (./keys), listed from More. */
 const LazyShortcuts = lazyModule(() => import("./keys/ShortcutsDialog").then((m) => m.ShortcutsDialog));
 /** Review and commit (Labs, ./commit): loads the first time Changes opens. */
@@ -194,8 +200,8 @@ interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: n
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
-/** What the file's place shows: a mode, or the grid of a .csv or .tsv in place of Edit (Labs, grid/link.ts). */
-type Shown = Mode | "table";
+/** What the file's place shows: a mode, or in place of Edit the grid of a .csv or .tsv (Labs, grid/link.ts) the outline of a JSON file (Labs, ./outline) or the lines of a log (Labs, ./logs). */
+type Shown = Mode | "table" | "outline" | "log";
 class ReviewLeft extends Error {}
 type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } | { none: true } | { rows: DiffRow[]; note?: string; label: string });
 
@@ -340,6 +346,11 @@ export function App() {
   /** Tables as a grid (Labs): the grid edits the same document, so what is being typed in it goes in before the document is read. */
   const grid = useGridMode();
   const gridLink = grid.link;
+  /** Read JSON as an outline (Labs): read only, so it holds nothing to put into the document. */
+  const outline = useOutline(() => wsRef.current);
+  /** Read a log file (Labs): it reads the file itself, in pieces, so one too large for a buffer opens too. */
+  const logs = useLogs();
+  useEffect(() => { const t = tabsRef.current.find((x) => x.path === active); if (logs.lab && t) logs.look(t, () => (t.kind === "text" ? saved.current.get(t.path)?.sliceString(0, 40_001) ?? "" : null)); }, [logs.lab, active, tabs.length]);
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name);
   /** See how code is nested (Labs, ./guides): lines down each step, the names around, stray white space. */
@@ -619,7 +630,7 @@ export function App() {
           v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
-        if (modeRef.current === "edit") jump(); else { setMode("edit"); requestAnimationFrame(jump); }
+        if (modeRef.current === "edit") jump(); else { outline.leave(path); logs.leave(path); setMode("edit"); requestAnimationFrame(jump); }
       }
       requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); else if (modeRef.current === "table") gridLink.focus(true); });
     }
@@ -1077,7 +1088,7 @@ export function App() {
     const next = list.filter((t) => t.path !== path);
     states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
-    autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path);
+    autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
@@ -1548,14 +1559,14 @@ export function App() {
       v.dispatch({ effects: [core.rewindGhostEffect.of(d.marks), core.EditorView.scrollIntoView(at, { y: "center" })] });
       setGhost({ reviewId: r.id, path: r.path, drawn: true, note: ghostDrawnText(d) });
     };
-    if (modeRef.current === "edit") draw(); else { grid.pick(r.path, false); setMode("edit"); requestAnimationFrame(draw); }
+    if (modeRef.current === "edit") draw(); else { grid.pick(r.path, false); outline.leave(r.path); logs.leave(r.path); setMode("edit"); requestAnimationFrame(draw); }
   };
 
   // ------------------------------------------------------------------ find in files
   /** Go to a part of the file (Labs): only over the file's own text, so not in Preview or Diff. */
   const openParts = (): boolean => {
     const path = activeRef.current;
-    if (!partsOn.current || !path || !view.current || modeRef.current === "preview" || modeRef.current === "diff" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return false;
+    if (!partsOn.current || !path || !view.current || modeRef.current === "preview" || modeRef.current === "diff" || modeRef.current === "outline" || modeRef.current === "log" || !tabsRef.current.some((t) => t.path === path && t.kind === "text")) return false;
     if (parts === null) trail.hold();
     setQuick(false); setFind(null); setAskMenu(null); setMoreMenu(null); setParts(path);
     return true;
@@ -1836,7 +1847,7 @@ export function App() {
       // Gravity (labs, placeLight.ts): "you land exactly there, with the paragraph lit". It only shows, in this view.
       if (lit && gravityLab.on) lightPlace(a, b, (l) => v.dispatch({ effects: core.placeLitEffect.of(l) }), () => activeRef.current === path && view.current === v);
     };
-    if (modeRef.current === "edit") go(); else { setMode("edit"); requestAnimationFrame(go); }
+    if (modeRef.current === "edit") go(); else { outline.leave(path); logs.leave(path); setMode("edit"); requestAnimationFrame(go); }
   };
 
   /** `sidebar.activate` on a pinned file: open it. */
@@ -2238,7 +2249,7 @@ export function App() {
     window.addEventListener("focus", onFocus);
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
-      gridLink.commit(); grid.clear();
+      gridLink.commit(); grid.clear(); outline.clear(); logs.clear();
       saver.flush(); // drafts of the workspace being left, under its own key
       autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
       keepPlace(); void left.flush(); lastWork.flush();
@@ -2407,8 +2418,8 @@ export function App() {
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
   const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
-  const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain;
-  if (shown === "table") modeRef.current = "table";
+  const shown: Shown = plain === "edit" && grid.shows(tab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain;
+  if (shown === "table" || shown === "outline" || shown === "log") modeRef.current = shown;
   const showEditor = isText && shown === "edit";
   const scriptHere = moreMenu && showEditor ? scripts.atCaret() : undefined;
   const { desk: comments, open: commentsOpen, openShared } = useComments(view, isText && !tab.draft && !tab.unavailable ? tab.path : null, textShows, wsRef, openFile);
@@ -2536,7 +2547,7 @@ export function App() {
   // on disk brought in, with a card or routing number masked (`diskShown`); the draft and the other lines are as written.
   const diskShownText = useMemo(() => (diskReview ? diskShown(diskReview.disk, diskReview.own) : ""), [diskReview]);
   const stats = diffStats(diffRows);
-  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(tab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
+  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(tab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Diff" });
   const pickMode = (next: Shown | "both") => {
     gridLink.commit();
@@ -2545,9 +2556,11 @@ export function App() {
       // Edit opens at the cell the grid was on.
       if (next === "edit") requestAnimationFrame(() => { const v = view.current, core = loadedEditorCore(); if (v && core) v.dispatch({ effects: core.EditorView.scrollIntoView(v.state.selection.main.head, { y: "center" }) }); });
     }
+    if (tab && outline.offers(tab) && (next === "edit" || next === "outline")) outline.pick(tab.path, next === "outline");
+    if (tab && logs.offers(tab) && next !== "diff" && next !== "preview") logs.choose(tab.path, next === "log");
     if (next === "both" && two.path) two.close(); // its place is taken by the page
     if (isMd && beside.offered && (next === "both" || next === "edit")) beside.choose(next === "both");
-    setMode(next === "table" || next === "both" ? "edit" : next);
+    setMode(next === "table" || next === "outline" || next === "log" || next === "both" ? "edit" : next);
   };
   // Hosted, the shell already shows the Editor's icon and name, so the path bar keeps only the file path and actions.
   const shell = inShell();
@@ -2712,7 +2725,7 @@ export function App() {
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
-          {tab && tab.kind !== "text" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
+          {tab && tab.kind !== "text" && shown !== "log" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
             action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Open in Files</Button>} /></div>}
           {!tab && (
             <div class="center"><div class="welcome">
@@ -2749,6 +2762,13 @@ export function App() {
           {tab && shown === "table" && <LazyGrid key={`${wsRef.current}:${tab.path}`} path={tab.path} name={tab.name} link={gridLink} onRefuse={(why) => grid.refuse(tab.path, why)}
             view={() => (activeRef.current === tab.path ? view.current : null)} />}
 
+          {tab && shown === "outline" && <LazyOutlinePane key={`${wsRef.current}:${tab.path}`} name={tab.name} text={bufferText} lines={outline.lines(tab.name)} place={outline.place(tab.path)}
+            caret={() => (activeRef.current === tab.path ? view.current?.state : states.current.get(tab.path))?.selection.main.head ?? 0} onLink={(url) => openLink(url)}
+            onText={(offset) => { const doc = view.current?.state.doc; if (!doc) return; const at = doc.lineAt(Math.min(offset, doc.length)); activate(tab.path, { line: at.number, column: offset - at.from + 1 }); }} />}
+
+          {tab && shown === "log" && <LazyLogPane key={`${wsRef.current}:${tab.path}`} name={tab.name} path={tab.path} keep={logs.keep(tab.path)} held={folderGone}
+            files={() => indexFiles(() => true).then((found) => found.files)} onOpen={(path, line, column) => { void openFile(path, { line, column }).catch(() => {}); }} />}
+
           {tab && shown === "diff" && (
             <div class="ed-pane">
               <div class="pane-bar diff-bar">
@@ -2774,7 +2794,7 @@ export function App() {
             </div>
           )}
 
-          {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
+          {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && (
             <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments ? "Selected lines" : "Ask Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
@@ -2802,13 +2822,13 @@ export function App() {
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff" : shown === "outline" ? "Outline" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           <RunStatus run={run} />
-          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {tab && isText && shown !== "log" && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
@@ -2833,7 +2853,7 @@ export function App() {
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}
           {scriptHere && <MenuItem icon="term" sub={`${scriptHere.command}, to run with Enter`} onClick={() => { setMoreMenu(null); scripts.put(scriptHere); }}>Put this script in Terminal</MenuItem>}
-          {partsLab && isText && shown !== "preview" && shown !== "diff" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
+          {partsLab && isText && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && <MenuItem icon="list" shortcut={formatShortcut("Mod+Shift+O")} onClick={() => { openParts(); }}>Go to a part</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
           {names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}

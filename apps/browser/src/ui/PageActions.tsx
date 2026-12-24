@@ -36,9 +36,9 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  * `at`: where a right-click menu opened (frame pixels), so the Lasso card's answer to Summarize / Translate / Explain sits beside it.
  * Those three show only on a right-click with selected text (flow BRW-21).
  * `part`: the right-click menu shows the daily rows at rest (asking the agent) and the rest behind its "More…"; "all" (the
- * default) is every row at once, as the Browser's own menu shows them.
+ * default) is every row at once, as the Browser's own menu shows them. `onTranslate`: Translate a page (Labs) may be offered here.
  */
-export function PageActions({ tabId, selection: given, source, at, part = "all", onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onDone(): boolean | void }) {
+export function PageActions({ tabId, selection: given, source, at, part = "all", onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onTranslate?(): void; onDone(): boolean | void }) {
   const used = useRef(false);
   useEffect(() => { void articleMenuOpened(tabId); }, [tabId]);
   const follow = canFollow(tabs.value.tabs.find((t) => t.id === tabId));
@@ -69,6 +69,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
     {part === "all" && askPage}
+    {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
