@@ -35,7 +35,7 @@
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
 /* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
 .msg-group { position: sticky; bottom: 0; background: var(--ground); }
-.msg-group-head { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
+.msg-group-head { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.msg-group-head { cursor: pointer; border-radius: var(--c-row-r, var(--r-md)); }
 button.msg-group-head:hover { background: var(--c-row-hov-c, var(--hover)); }
 button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

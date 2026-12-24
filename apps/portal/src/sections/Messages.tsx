@@ -69,6 +69,14 @@ const PREVIEWS = 30;
 /** How far back a link to one message pages before giving up on it. */
 const FIND_PAGES = 20;
 
+/** Scrolls the log alone. `scrollIntoView` would also move what stands around it, and put the conversation's own name out of sight in a narrow window. */
+function bringTo(log: HTMLElement, row: HTMLElement, where: "middle" | "nearest"): void {
+  const box = log.getBoundingClientRect(), at = row.getBoundingClientRect();
+  if (where === "middle") log.scrollTop += at.top - box.top - Math.max(0, (log.clientHeight - at.height) / 2);
+  else if (at.top < box.top || at.height > log.clientHeight) log.scrollTop += at.top - box.top;
+  else if (at.bottom > box.bottom) log.scrollTop += at.bottom - box.bottom;
+}
+
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now);
@@ -911,7 +919,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         requestAnimationFrame(() => {
           if (handle.current !== h) return;
           const el = log.current?.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
-          el?.scrollIntoView({ block: "center" });
+          if (el && log.current) bringTo(log.current, el, "middle");
           el?.focus({ preventScroll: true });
         });
       } else if (!reachedStart && olderPage(oldestSeq(list))) {
@@ -1181,7 +1189,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     stick.current = false;
     setHighlight(original.id);
     row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest", behavior: "instant" });
+    bringTo(logEl, row, "nearest");
   };
   const place = status === "ready" && conv && placeReceipt.current?.owner === contextOwner &&
     placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
