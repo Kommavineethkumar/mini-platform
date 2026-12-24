@@ -24,6 +24,8 @@ export type Modal =
   | { t: "date"; key?: string }
   /** A goal for the team: a new one, or one to change (`key`). */
   | { t: "goal-edit"; key?: string }
+  /** A duty that goes round: a new one, or one to change (`key`). */
+  | { t: "duty"; key?: string }
   /** One of the team's goals, with its last steps. */
   | { t: "goal"; key: string }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */

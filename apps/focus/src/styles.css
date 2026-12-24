@@ -455,13 +455,35 @@ body {
 .notes-left { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
 .notes-left h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .in-focus li.note-left { display: grid; justify-content: stretch; justify-items: start; gap: var(--sp-05); }
+.note-left > .note-box { justify-self: stretch; }
+.in-focus > .notes-read { font-size: var(--fs-meta); }
 .focus > .notes-for-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .notes-for-me h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .notes-got { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .note-from { font-weight: var(--fw-medium); color: var(--ink2); }
 .note-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* It can't wait: what comes up under a running block (NowNotesView.tsx), and who may do that (ReachView.tsx). */
+.focus > .now-notes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
+.now-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); min-width: 0; }
+.now-note .note-acts { gap: var(--sp-2); margin-top: var(--sp-05); }
+.reach-line { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; text-wrap: pretty; }
+.reach-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-height: 14em; padding: var(--sp-1); overflow-y: auto; overflow-wrap: anywhere; color: var(--ink2); }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me, .notes-read, .now-note) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
+/* Finishing in this block: who wants to finish what, and how it went (PromisesView.tsx). The names stand in a column of their own. */
+.focus > .in-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.in-block h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.in-block ul { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.in-block li { display: grid; grid-template-columns: minmax(0, 7em) minmax(0, 1fr); gap: 0 var(--sp-3); align-items: baseline; }
+.in-block-who { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.in-block-what, .in-block-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); min-width: 0; }
+.in-block-ask { gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.in-block > .mini-linkbtn, .in-block-open { justify-self: start; }
+.in-block-came { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.in-block-ask, .in-block-came) { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
@@ -479,6 +501,7 @@ body {
 .propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
+.propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */
@@ -820,3 +843,5 @@ body {
   .goal-chart i { background: CanvasText; forced-color-adjust: none; }
   .goal-chart [data-when="today"] i { background: Highlight; }
 }
+/* The two ways out of the list, and what came of a press. */
+.spent-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
