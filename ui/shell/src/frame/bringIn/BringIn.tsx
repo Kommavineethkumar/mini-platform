@@ -11,11 +11,12 @@ import { bytes } from "../../pages/common/format";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
 import { activeWorkspaceId, appById, contexts, newWorkspaceOpen, openCore, refreshApps, toast } from "../../state/store";
 import { workspaceEdit } from "../../state/workspaceEdit";
+import { canMakeFolder, folderPlace, makeFolder } from "../../state/workspaceFolder";
 import { broughtBackup } from "../../state/broughtBackup";
 import type { Taker } from "@mini/bring/kinds";
 import { refusalWords } from "@mini/bring/text";
 import { addBookmarks, addNotes, handToApp, hasFolder, keepCopy, type Outcome } from "./carry";
-import { APP, needsOf, type AppKey, type Needs, type Place } from "./places";
+import { APP, madeWords, needsOf, type AppKey, type Needs, type Place } from "./places";
 import { addToBringIn, closeBringIn, dropRow, openBringIn, placeOf, readDropped, rows, setRow, type Row } from "./store";
 import "./bringIn.css";
 
@@ -33,7 +34,11 @@ export function BringInSheet() {
   const [adding, setAdding] = useState<AppKey | null>(null);
   const [flow, setFlow] = useState<InstallTarget & { row?: number } | null>(null);
   const list = rows.value, apps = appById.value;
-  const has = { app: (id: string) => !!apps.get(id)?.enabled, folder };
+  // No folder yet, and Mini can make one: bringing a file in makes it, and each such row says so.
+  const makes = folder === false && canMakeFolder();
+  const [place, setPlace] = useState<string | null>(null);
+  useEffect(() => { let live = true; if (makes) void folderPlace().then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [makes]);
+  const has = { app: (id: string) => !!apps.get(id)?.enabled, folder, makes };
 
   // Asked again when an app that can tell arrives, and when the person comes back from choosing a folder.
   const spot = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value)?.folder;
@@ -55,6 +60,10 @@ export function BringInSheet() {
   /** Everything that needs no further look: notes in one go, then the rest in order. */
   const runQuiet = async (todo: Row[]) => {
     for (const r of todo) setRow(r.id, { state: "working" });
+    let noFolder = "";
+    if (makes && todo.some((r) => placeOf(r)?.id === "keep")) {
+      try { await makeFolder(activeWorkspaceId.peek()); setFolder(true); } catch (e) { noFolder = explain(e); }
+    }
     const notes = todo.filter((r) => placeOf(r)?.id === "note" && r.file);
     const outs = notes.length ? await addNotes(notes.map((r) => r.file as File)) : [];
     for (const [i, r] of notes.entries()) land(r, outs[i] as Outcome);
@@ -62,7 +71,7 @@ export function BringInSheet() {
       const p = placeOf(r);
       if (!r.file || !p) continue;
       if (p.id === "bookmarks") land(r, await addBookmarks(r.file));
-      if (p.id === "keep" && p.app) land(r, await keepCopy(r.file, p.app));
+      if (p.id === "keep" && p.app) land(r, noFolder ? { ok: false, note: `The folder could not be made. ${noFolder}` } : await keepCopy(r.file, p.app));
     }
     // One file, done: show it, rather than a sheet that says it is there.
     const now = rows.peek().find((r) => r.id === only?.id);
@@ -177,26 +186,26 @@ export function BringInSheet() {
         ) : (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="bi-list" role="list" aria-label="Files">
-            {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} others={othersOf(r)} busy={busy} adding={adding} solo={list.length === 1}
+            {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} making={makes && r.state === "ready" && placeOf(r)?.id === "keep" && !needs(r) ? madeWords(place) : undefined} others={othersOf(r)} busy={busy} adding={adding} solo={list.length === 1}
               look={looks.includes(r) && quiet.length === 0 && looks[0] !== r ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
           </ul>
         )}
-        <span class="sr-only" role="status" aria-live="polite">{said(list, busy)}</span>
+        <span class="sr-only" role="status" aria-live="polite">{said(list, busy, only && makes && placeOf(only)?.id === "keep" ? madeWords(place) : "")}</span>
       </div>
     </Dialog>
   );
 }
 
 /** One line for a screen reader: what was found, then what was done. Never a file's contents. */
-function said(list: readonly Row[], busy: boolean): string {
+function said(list: readonly Row[], busy: boolean, making: string): string {
   if (!list.length || busy) return busy ? "Bringing files in" : "";
   if (list.some((r) => r.state === "looking")) return "";
   const ok = list.filter((r) => r.state === "done").length, bad = list.filter((r) => r.state === "failed").length;
   if (ok || bad) return [ok ? `${files(ok)} brought in` : "", bad ? `${files(bad)} not brought in` : ""].filter(Boolean).join(", ");
-  return list.length === 1 && list[0] ? `${list[0].name}: ${list[0].words?.what ?? ""}. ${placeOf(list[0])?.will ?? ""}` : `${files(list.length)} looked at`;
+  return list.length === 1 && list[0] ? `${list[0].name}: ${list[0].words?.what ?? ""}. ${placeOf(list[0])?.will ?? ""}${making ? ` ${making}` : ""}` : `${files(list.length)} looked at`;
 }
 
-function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }: { r: Row; need: Needs; others: Other[]; busy: boolean; adding: AppKey | null; solo: boolean; look?: () => void; onAdd: (k: AppKey) => void; onFolder: () => void }) {
+function FileRow({ r, need, making, others, busy, adding, solo, look, onAdd, onFolder }: { r: Row; need: Needs; /** The press also makes the folder: how that is said. */ making?: string; others: Other[]; busy: boolean; adding: AppKey | null; solo: boolean; look?: () => void; onAdd: (k: AppKey) => void; onFolder: () => void }) {
   const p = placeOf(r);
   const app = p?.app ? APP[p.app] : undefined;
   const settled = r.state === "done" || r.state === "failed";
@@ -210,11 +219,12 @@ function FileRow({ r, need, others, busy, adding, solo, look, onAdd, onFolder }:
         <span class="bi-name"><span class="bi-n" title={title}>{title}</span>{part ? <span class="bi-size bi-from" title={r.name}>{r.name}</span> : r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
         <span class="bi-will">
           {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
-            : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need && p?.unsure ? "Mini is not sure which app this is for. " : null}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
+            : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need && p?.unsure ? "Mini is not sure which app this is for. " : null}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : making ? `${p?.will} ${making}` : p?.will}</>}
         </span>
-        {r.state === "ready" && !busy && (others.length > 0 || need || look) && <span class="bi-acts">
+        {r.state === "ready" && !busy && (others.length > 0 || need || look || making) && <span class="bi-acts">
           {need && !solo && ("app" in need ? <LinkButton onClick={() => onAdd(need.app)}>{adding === need.app ? "Opening…" : `Add ${APP[need.app].name}`}</LinkButton> : <LinkButton onClick={onFolder}>Choose a folder</LinkButton>)}
           {look && p && <LinkButton onClick={look}>{p.verb}</LinkButton>}
+          {making && <LinkButton onClick={onFolder}>Use a folder I have</LinkButton>}
           {others.map((o) => <LinkButton key={o.pick} onClick={() => setRow(r.id, { pick: o.pick })}>{o.words}</LinkButton>)}
         </span>}
         {r.state === "done" && (r.open || r.undo) && <span class="bi-acts">

@@ -7,6 +7,9 @@
 .mbc-none { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 /* The rows start at the card's text edge; only their hover fill steps out past it. */
 .mbc-sec .tb-cust { margin: 0 calc(-1 * var(--sp-15)); }
+/* A long part is folded by the settings' own list (pages/settings/LongList.tsx); what it adds starts at the text edge too. */
+.mbc-sec .set-long-rows { display: flex; flex-direction: column; gap: var(--sp-05); }
+.mbc-sec .set-long, .mbc-sec .set-long-more { padding: var(--sp-1) var(--sp-15); border-top: 0; }
 /* The app an item comes from, on the item's own line. */
 .mbc-from { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 /* Under the item's name, past the box in front of it. */

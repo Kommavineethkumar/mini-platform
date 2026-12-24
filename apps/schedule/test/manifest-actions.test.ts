@@ -52,6 +52,8 @@ describe("the manifest's actions for Chat", () => {
     // Moving an event changes one thing; taking it off is asked about, also where an assistant may change things without asking.
     expect(find("schedule.event.change.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["id"] }, output: { required: ["changed"] } });
     expect(find("schedule.event.remove.v1")).toMatchObject({ handler: "ui", sideEffect: "destructive", input: { required: ["id"] }, output: { required: ["removed"] } });
+    expect(find("schedule.about.free.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["tasks", "events"] }, output: { required: ["freed"] } });
+    expect(find("schedule.about.restore.v1")).toMatchObject({ handler: "ui", sideEffect: "local", input: { required: ["key"] }, output: { required: ["restored"] } });
   });
 
   it("chatReadsPrivate defaults to false", () => {
