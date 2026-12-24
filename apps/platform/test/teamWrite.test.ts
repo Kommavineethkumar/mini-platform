@@ -177,3 +177,72 @@ describe("platform.team.shelf", () => {
     expect(await failed(run("shelf.keep", item("a"), p))).toMatchObject({ code: "forbidden", message: "The person may look at this shelf but not change it." });
   });
 });
+
+describe("platform.team.discussion.decide and undecide", () => {
+  const long = `Ship on Friday, ${"after the last check ".repeat(20)}`.trim();
+  const talked = (over = {}) => {
+    const p = fakePortal({ items: [talk("a")], ...over }), c = p.channel(discussionTitle(APP, "a"), ["u_asha", "u_ben"]);
+    for (const s of ["When do we ship?", "@{user:u_asha}, let us\nship on Friday", long]) p.say(c, "u_ben", s);
+    return p;
+  };
+  it("marks the comment whose words the person was shown, with the agent's name, and every answer tells of it", async () => {
+    const p = talked();
+    expect(await run("discussion.decide", item("a", { seq: 2, text: "@Asha, let us ship on Friday" }), p, claude)).toEqual({ changed: true, seq: 2 });
+    expect(p.channels[0].messages, "nothing is written in the discussion").toHaveLength(3);
+    expect(talkEntry(p, "a")).toMatchObject({ resolved: { by: BEN }, decided: [{ id: "m_c_1_2", seq: 2, text: "@Asha, let us ship on Friday", by: ASHA, via: "Claude" }] });
+    const row = { text: "@Asha, let us ship on Friday", decidedBy: "You", via: "Claude", at: expect.any(String), seq: 2 };
+    for (const input of [{}, { show: "decisions" }, { person: "me" }]) expect((await run("items", input, p)).items).toEqual([expect.objectContaining({ key: "a", decided: [row] })]);
+    const read = await run("discussion.read", { app: APP, key: "a" }, p);
+    expect([read.decided, read.messages.map((m: Out) => m.decided)]).toEqual([[row], [undefined, true, undefined]]);
+    expect(await run("discussion.decide", item("a", { seq: 2, text: "@Asha, let us ship on Friday" }), p)).toEqual({ changed: false, seq: 2, note: "It is marked as decided already, by Asha." });
+  });
+  it("takes the start of a long comment, and keeps one line of it", async () => {
+    const p = talked();
+    expect(await run("discussion.decide", item("a", { seq: 3, text: `${long.slice(0, 119)}…` }), p)).toMatchObject({ changed: true });
+    expect(talkEntry(p, "a")?.decided?.[0].text).toHaveLength(120);
+  });
+  it("sends what was agreed elsewhere as a comment and marks that", async () => {
+    const p = fakePortal({});
+    expect(await run("discussion.decide", item("new", { text: "We use tokens" }), p, claude)).toEqual({ changed: true, seq: 1 });
+    expect(p.channels[0].messages.map((m) => m.body)).toEqual(["We use tokens"]);
+    expect(talkEntry(p, "new")).toMatchObject({ count: 1, last: ASHA, decided: [{ seq: 1, text: "We use tokens", via: "Claude" }] });
+  });
+  it("tells the list of the newest comment too when it had lost the item", async () => {
+    const p = talked({ items: [] });
+    await run("discussion.decide", item("a", { seq: 1, text: "When do we ship?" }), p);
+    expect(talkEntry(p, "a")).toMatchObject({ count: 3, lastSeq: 3, last: BEN, decided: [{ seq: 1 }] });
+  });
+  it("refuses other words than the comment's, a comment that is not there, and a sixth, and then sends nothing", async () => {
+    const p = talked();
+    for (const [input, says] of [
+      [item("a", { seq: 1, text: "Ship on Monday" }), /not what the comment says/], [item("a", { seq: 3, text: "Ship on Friday" }), /not what the comment says/],
+      [item("a", { seq: 9, text: "Hi" }), /no comment 9/], [item("a", { seq: 0, text: "Hi" }), /seq must be/], [item("a", { text: " " }), /is empty/],
+      [item("a", { title: "Board b", text: "Hi" }), /is called “Board a” here/],
+    ] as const) expect((await failed(run("discussion.decide", input, p))).message).toMatch(says);
+    expect(p.sent).toEqual([]);
+    for (let i = 0; i < 5; i++) await run("discussion.decide", item("a", { text: `Rule ${i}` }), p);
+    const before = p.sent.length;
+    for (const input of [item("a", { text: "Rule 6" }), item("a", { seq: 1, text: "When do we ship?" })]) expect((await failed(run("discussion.decide", input, p))).message).toMatch(/holds 5 decisions already/);
+    expect(p.sent).toHaveLength(before);
+  });
+  it("does not read or mark in a discussion the person never opened", async () => {
+    const p = fakePortal({ items: [talk("a")] });
+    p.say(p.channel(discussionTitle(APP, "a"), ["u_ben"]), "u_ben", "Secret");
+    expect((await failed(run("discussion.decide", item("a", { seq: 1, text: "Guess" }), p))).message).toMatch(/has not opened this discussion yet/);
+    expect(p.sent).toEqual([]);
+  });
+  it("takes off the decision that was named, and leaves the comment", async () => {
+    const p = talked();
+    await run("discussion.decide", item("a", { seq: 1, text: "When do we ship?" }), p);
+    expect((await failed(run("discussion.undecide", item("a", { seq: 1, text: "Ship it" }), p))).message).toMatch(/says “When do we ship\?”/);
+    expect(await run("discussion.undecide", item("a", { seq: 1, text: "When do we ship?" }), p)).toEqual({ changed: true });
+    expect(talkEntry(p, "a")).not.toHaveProperty("decided");
+    expect(p.channels[0].messages).toHaveLength(3);
+    expect(await run("discussion.undecide", item("a", { seq: 1, text: "When do we ship?" }), p)).toEqual({ changed: false, note: "That comment is not marked as decided." });
+  });
+  it("says so when the person may only look", async () => {
+    const no = { status: 403, code: "forbidden", message: "No.", reason: "read_only" }, p = talked({ refuse: { "/items/ops": no } });
+    expect((await failed(run("discussion.decide", item("a", { seq: 1, text: "When do we ship?" }), p))).message).toBe("Asha may look here but not change it.");
+    expect(await run("discussion.decide", item("a", { text: "So be it" }), p)).toEqual({ changed: false, seq: 4, note: "The comment was sent, but it is not marked as decided: Asha may look here but not change it." });
+  });
+});

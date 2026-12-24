@@ -45,6 +45,30 @@
     {
       "id": "shell.views",
       "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning what is for dinner tonight"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "provides": [
@@ -2991,6 +3015,32 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "cookbook.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is for dinner tonight"
+      }
     },
     {
       "id": "cookbook.widget.tonight.v1",
