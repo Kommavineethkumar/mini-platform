@@ -66,6 +66,8 @@ export interface CommandLabs {
   /** A list is open beside or over the terminal. */
   open: boolean;
   toggleCommands(): void;
+  /** The errors of the last command, as the button in the tab bar opens them. */
+  toggleErrors(): void;
   /** Settings may have changed. */
   refresh(): void;
   /** A session's log changed (live.ts `onLogChange`). */
@@ -129,6 +131,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   };
   const closeFilter = useCallback(() => { setFiltering(null); now.current.session()?.focus(); }, []);
 
+  const toggleErrors = () => { if (which === "problems") close(); else openPanel("problems"); };
   const read = () => d.session()?.log ?? null;
   const frame = { activeId: d.activeId, bus, read, over: d.over, takeFocus, close, gone, now };
   return {
@@ -140,9 +143,10 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
       return <FilterView key={`${filtering.id}/${filtering.n}`} session={session} log={log} n={filtering.n} rect={rect} onLogs={(fn) => bus.on(fn)} onClose={closeFilter} />;
     },
     toggleCommands: () => { if (which === "commands") close(); else openPanel("commands"); },
+    toggleErrors,
     button: d.activeId && (errors || sites) ? <>
       {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} onOpen={(url) => now.current.openLink(url)} />}
-      {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} onPress={() => (which === "problems" ? close() : openPanel("problems"))} />}
+      {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} inLine={() => !!d.session()?.errorsInLine} onPress={toggleErrors} />}
     </> : null,
     panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} /> : <ProblemsPane key={d.activeId} {...frame} />,
   };
@@ -163,10 +167,10 @@ function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; o
   return <LocalSiteButton sites={p.read()?.sites ?? []} short={p.short} onOpen={p.onOpen} />;
 }
 
-function ProblemsButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; open: boolean; onPress(): void }) {
+function ProblemsButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; open: boolean; /** The line at the foot of the pane counts them already (Labs, What to do after a command fails). */ inLine(): boolean; onPress(): void }) {
   useLogs(p.bus);
   const words = p.read()?.found?.words;
-  if (!words) return null;
+  if (!words || p.inLine()) return null;
   return (
     <Button size="sm" kind="ghost" icon={words.includes("error") ? "danger" : "warn"} expanded={p.open} title="Files and lines the last command complained about"
       label={`${words} to open`} onClick={p.onPress}>{p.short ? words : `${words} to open`}</Button>

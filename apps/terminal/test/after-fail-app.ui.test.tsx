@@ -262,6 +262,31 @@ it("offers what comes next after a failure, and goes when the next command start
   expect(root.querySelector(".after-box, .has-after")).toBeNull();
 });
 
+it("counts the errors in one place when they can also be opened from a list, and opens that list from the line", async () => {
+  await boot({ labsAfterFail: true, labsOpenErrors: true });
+  await feed(ran("make", ERRORS(3), 2));
+  await failedBar("Failed in under 1s");
+  const inTabs = () => by("button", /to open$/);
+  await vi.waitFor(() => expect(inTabs()).toBeUndefined());
+  const list = () => by(".after-line button", "Show all of them in a list");
+  await press(list());
+  await vi.waitFor(() => expect(by(".spanel h2", "Errors to open")).toBeDefined());
+  expect(root.querySelectorAll(".spanel [data-prow]")).toHaveLength(3);
+  await press(list());
+  expect(root.querySelector(".spanel")).toBeNull();
+  // Closed, the line counts nothing any more: the tab bar does.
+  await press(by(".after-line button", "Close"));
+  await vi.waitFor(() => expect(inTabs()?.textContent).toMatch(/^3 errors/));
+  // One error needs no list, and a line without errors says nothing about them.
+  await feed(ran("make", ERRORS(1), 2));
+  await vi.waitFor(() => expect(bar()?.querySelector("button")?.textContent).toBe("1 of 3 errors left"));
+  expect(list()).toBeUndefined();
+  await setLabs({ labsAfterFail: true });
+  await feed(ran("make", ERRORS(2), 2));
+  await failedBar("Failed in under 1s");
+  expect(list()).toBeUndefined();
+});
+
 it("counts the errors down over the runs, and says for a moment that it passes", async () => {
   await boot({ labsAfterFail: true });
   await feed(ran("make", ERRORS(5), 2));
