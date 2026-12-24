@@ -1068,8 +1068,9 @@ async fn frames_until_quiet(t: &T, tok: &str, ev: &mut mpsc::UnboundedReceiver<V
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen: Vec<Value> = Vec::new();
     loop {
-        let left = quiet.min(deadline.saturating_duration_since(Instant::now()));
-        match tokio::time::timeout(left, ev.recv()).await {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // Quiet is counted from the first frame: a busy computer can take a while to draw it.
+        match tokio::time::timeout(if seen.is_empty() { left } else { quiet.min(left) }, ev.recv()).await {
             Err(_) if Instant::now() < deadline => return seen,
             Err(_) => panic!("the stream never went quiet: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
             Ok(None) => panic!("event stream closed"),
@@ -1221,8 +1222,9 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     let path=PathBuf::from(download["path"].as_str().unwrap());
     assert!(path.starts_with(work_dir().join("downloads")));
     assert_eq!(std::fs::read_to_string(&path).unwrap(),"download payload");
-    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"var popup=window.open('about:blank');setTimeout(()=>popup.location.href='https://example.com',20);true"})).await.status,200);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":format!("var popup=window.open('about:blank');setTimeout(()=>popup.location.href='{}',20);true",t.page("/"))})).await.status,200);
     let popup=wait_for(&mut events,"deferred popup URL",10,|e|e["event"]=="newWindow"&&e["id"]==id).await;
+    assert_eq!(popup["url"],t.page("/"));
     assert_eq!(popup["engine"],PACK_A);
     assert_eq!(popup["store"],"personal");
     assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,403,"the old view's token cannot close the adopted page");
@@ -1254,6 +1256,10 @@ async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
     let error=wait_for(&mut events,"late navigation error",20,|e|e["event"]=="loadError"&&e["id"]==id).await;
     assert_eq!(error["url"],url);
     assert!(error["error"].as_str().unwrap().contains("net::ERR_"),"{error}");
+    // Stopped before the site speaks, the page says that it stays and is not loading.
+    assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":url})).await.status,200);
+    assert_eq!(t.wv(&tok,"stop",json!({"id":id})).await.status,200);
+    wait_for(&mut events,"the stopped page to say it stays",2,|e|e["event"]=="navigated"&&e["id"]==id&&e["loading"]==false).await;
     t.host.shutdown.shutdown();
 }
 
@@ -1267,10 +1273,10 @@ async fn create_binds_header_reports_navigation_failure_and_updates_inspector_ti
     let tok=t.view_token(BROWSER,Some("pane-1")).await;
     let forger=t.view_token(BROWSER,Some("forged")).await;
     let mut events=t.events(&tok).await;
-    // Release a local ephemeral port to exercise connection refusal without an external service.
-    let unused=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let bad_url=format!("http://127.0.0.1:{}/",unused.local_addr().unwrap().port());
-    drop(unused);
+    // A local port that is held and does not listen refuses connections. One let go could be taken by another test's server.
+    let refusing=tokio::net::TcpSocket::new_v4().unwrap();
+    refusing.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let bad_url=format!("http://127.0.0.1:{}/",refusing.local_addr().unwrap().port());
     let (endpoint,token,body)=(format!("{}/api/v1/cap/host.webview/create",t.host.url()),tok.clone(),json!({"engine":PACK_A,"url":bad_url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"forged"}));
     let created:Value=tokio::task::spawn_blocking(move||ureq::post(endpoint).header("Authorization",&format!("Bearer {token}")).header("instance","pane-1").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
     let id=created["id"].as_str().unwrap();
@@ -1289,12 +1295,6 @@ async fn create_binds_header_reports_navigation_failure_and_updates_inspector_ti
     // Chrome's own error page has loaded too, and "/" is in its address as well: wait for this very page, or the title below is given to
     // the one that is leaving.
     wait_arrived(&mut events,id,&t.page("/")).await;
-    // The error page can end its own load under the new address, so ask the page itself whether it is complete.
-    let arrived=Instant::now();
-    while t.wv(&tok,"eval",json!({"id":id,"script":"document.title=='start'&&document.readyState=='complete'"})).await.body["result"]!=true {
-        assert!(arrived.elapsed()<Duration::from_secs(10),"the page never completed");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
     assert_eq!(t.wv(&tok,"inspect",json!({"id":id})).await.status,200);
     system.0.lock().unwrap().clear();
     assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.title='Live inspector title';true"})).await.status,200);

@@ -2042,6 +2042,35 @@ async fn a_page_that_says_again_that_it_loads_still_tells_where_it_went() {
 }
 
 #[tokio::test]
+async fn a_page_being_left_does_not_say_that_the_next_one_has_loaded() {
+    // Regression: the host names the address it asks for at once, so the end of the load before it was reported as the end of that one
+    // (for a new page: of the blank one it starts from). A click sent then went to the document that was about to vanish.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.held.lock().unwrap().push("Page.navigate");
+    let (cr,page)=(f.cr.clone(),id.clone());
+    let nav=tokio::spawn(async move { cr.navigate(&page,"app",None,"http://127.0.0.1/next").await });
+    while !f.commands.lock().unwrap().iter().any(|c|c["method"]=="Page.navigate") {tokio::time::sleep(Duration::from_millis(5)).await;}
+    for ev in [page_ev(&session,"Page.loadEventFired",json!({"timestamp":1.0})),page_ev(&session,"Page.frameStoppedLoading",json!({"frameId":"main"}))] {
+        f.cr.on_event("test-engine",Store::Personal,ev);
+    }
+    assert!(f.cr.tab_of(&id,"app").unwrap().loading,"the page asked for is still on its way");
+    for ev in document_load(&session,"http://127.0.0.1/next") { f.cr.on_event("test-engine",Store::Personal,ev); }
+    let reports=load_reports(&f,&mut events,&id,1).await;
+    assert_eq!(kinds(&reports),["loading","loading","navigated","loaded"],"{reports:?}");
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+    nav.abort();
+
+    // An address that Chrome never brings leaves the page as it was: the ends of its loads count again.
+    f.held.lock().unwrap().clear();
+    assert!(!f.cr.navigate(&id,"app",None,"http://files.example/report.zip").await.unwrap());
+    assert!(!f.cr.tab_of(&id,"app").unwrap().leaving);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
 async fn navigated_carries_back_and_forward_from_the_pages_own_history() {
     // CHANGE_REQUESTS EUX2: the Browser enables Back and Forward from `navigated`. The engine reads the browser's history for
     // every address it reports, so the flags follow the history list, not a guess (first page: neither; then back; then forward).

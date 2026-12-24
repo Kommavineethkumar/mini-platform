@@ -187,6 +187,9 @@ struct Tab {
     /// `Page.loadEventFired` and `Page.frameStoppedLoading` (and a back/forward-cache restore with the latter alone),
     /// and apps count "loaded" reports to tell one document from the next, so each document is reported once.
     settled: bool,
+    /// The host asked for another address (which `url` already names) and Chrome has not brought its document yet: until it does,
+    /// or answers that it will not, a load that ends is still the one of the document being left.
+    leaving: bool,
     /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
     announcing: u32,
     /// The newest of those reports: an older one leaves the word to it.
@@ -1400,6 +1403,7 @@ impl Chromium {
                         settled: false,
                         announcing: 0,
                         announced: 0,
+                        leaving: false,
                         owed: false,
                         cursor: String::new(),
                         cursor_at: None,
@@ -1533,6 +1537,7 @@ impl Chromium {
         let from = t.url.clone();
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.loading = true;
+            t.leaving = true;
             t.url = url.to_string();
         }
         self.page_event(app, id, "loading", json!({ "url": url }));
@@ -1560,7 +1565,11 @@ impl Chromium {
                         self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
                         return Ok(true);
                     }
-                    r => break r?,
+                    Err(e) => {
+                        self.update(id, |t| t.leaving = false);
+                        return Err(e);
+                    }
+                    Ok(r) => break r,
                 },
                 _ = &mut notified => {}
             }
@@ -1588,6 +1597,9 @@ impl Chromium {
     /// What Chrome's answer to `Page.navigate` means for the page.
     #[allow(clippy::too_many_arguments)]
     fn navigation_answered(&self, t: &Tab, id: &str, app: &str, url: &str, from: &str, ask: u64, r: &Value) -> MiniResult<bool> {
+        if t.auto.nav_in_charge(ask) {
+            self.update(id, |t| t.leaving = false);
+        }
         if navigation_stayed(r) {
             // Only the navigation still in charge of the page puts its address back: one that was aborted because
             // a later one replaced it leaves the page to that later one.
@@ -2574,6 +2586,7 @@ impl Chromium {
                     t.history.committed.notify_waiters();
                     // A new document either way; one restored from the back/forward cache is already complete.
                     t.settled = bfcache;
+                    t.leaving = false;
                     t.owed = false;
                     if bfcache {
                         t.loading = false;
@@ -2597,7 +2610,10 @@ impl Chromium {
                     return;
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
-                self.update(&id, |t| t.url = url.clone());
+                self.update(&id, |t| {
+                    t.url = url.clone();
+                    t.leaving = false;
+                });
                 t.history.committed.notify_waiters();
                 self.navigation_event(&id);
             }
@@ -2619,6 +2635,11 @@ impl Chromium {
                 if ev.method == "Page.frameStoppedLoading" && t.main_frame.as_deref() != p["frameId"].as_str() { return; }
                 let mut first = false;
                 self.update(&id, |t| {
+                    // The page being left has finished, not the one asked for: "loaded" now would name an address that is not there
+                    // yet, and a click or a script sent on the strength of it would go to the page that is about to vanish.
+                    if t.leaving {
+                        return;
+                    }
                     t.loading = false;
                     first = !std::mem::replace(&mut t.settled, true);
                 });
