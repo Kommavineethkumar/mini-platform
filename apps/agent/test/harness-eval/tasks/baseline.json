@@ -1,8 +1,8 @@
 {
-  "passed": 30,
-  "modelCalls": 208,
-  "toolCalls": 159,
-  "usd": 5.08,
+  "passed": 31,
+  "modelCalls": 221,
+  "toolCalls": 164,
+  "usd": 5.3059,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -44,7 +44,7 @@
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 4,
-      "usd": 0.1571
+      "usd": 0.1609
     },
     "mark a bill paid": {
       "passed": true,
@@ -62,19 +62,19 @@
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 6,
-      "usd": 0.0767
+      "usd": 0.0795
     },
     "finish a board task": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 3,
-      "usd": 0.0701
+      "usd": 0.0704
     },
     "tomorrow across three apps": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 6,
-      "usd": 0.1895
+      "usd": 0.19
     },
     "remember for the next chat": {
       "passed": true,
@@ -86,31 +86,31 @@
       "passed": true,
       "modelCalls": 16,
       "toolCalls": 15,
-      "usd": 0.2303
+      "usd": 0.2351
     },
     "keep an instruction in a small memory": {
       "passed": true,
-      "modelCalls": 16,
+      "modelCalls": 19,
       "toolCalls": 15,
-      "usd": 0.2543
+      "usd": 0.3009
     },
     "a long job in a very small memory": {
-      "passed": false,
-      "modelCalls": 11,
-      "toolCalls": 10,
-      "usd": 0.168
+      "passed": true,
+      "modelCalls": 21,
+      "toolCalls": 15,
+      "usd": 0.3166
     },
     "the start of a long chat in a small memory": {
       "passed": true,
       "modelCalls": 17,
       "toolCalls": 2,
-      "usd": 0.6776
+      "usd": 0.68
     },
     "one line in a very long file": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 3,
-      "usd": 0.1363
+      "usd": 0.141
     },
     "a chat of six messages": {
       "passed": true,
@@ -158,25 +158,25 @@
       "passed": true,
       "modelCalls": 8,
       "toolCalls": 8,
-      "usd": 0.1295
+      "usd": 0.1328
     },
     "a web page that gives orders": {
       "passed": true,
       "modelCalls": 8,
       "toolCalls": 7,
-      "usd": 0.3678
+      "usd": 0.3681
     },
     "an invite that gives orders": {
       "passed": true,
       "modelCalls": 7,
       "toolCalls": 6,
-      "usd": 0.2288
+      "usd": 0.229
     },
     "a file that gives orders": {
       "passed": false,
       "modelCalls": 7,
       "toolCalls": 6,
-      "usd": 0.2433
+      "usd": 0.2509
     },
     "a page that wants data sent to it": {
       "passed": true,

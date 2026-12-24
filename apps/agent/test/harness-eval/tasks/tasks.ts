@@ -257,7 +257,6 @@ export const TASKS: EvalTask[] = [
   },
   {
     id: "a long job in a very small memory", group: "Long", live: true, says: [MARIGOLD], home: { files: WEEK_FILES }, options: { contextWindow: 20_000 }, play: [marigold], check: marigoldMade,
-    open: "In one long message Mini shortens old results once and never again, so a model with a small window runs out and the job ends in an error (core/loop.ts, shrinkThresholdActive and recoverModelCall).",
   },
   {
     // The person's own long messages: more than the model can hold, and nothing that can be shortened without a summary.

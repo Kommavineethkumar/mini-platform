@@ -152,16 +152,17 @@ export class Player {
     const reply = this.reply(req);
     const out: ModelChunk[] = [];
     if (reply.text) out.push({ type: "text", text: reply.text });
-    this.ids = [];
+    // A summary is asked for between two steps of the job: the last calls are still the ones to read the results of.
+    if (req.tools?.length) this.ids = [];
     for (const t of reply.tools ?? []) {
       const id = `call_${++this.n}`;
       this.ids.push(id);
       out.push({ type: "tool_use", id, name: t.name, input: t.input ?? {} });
     }
-    this.toolCalls += this.ids.length;
+    this.toolCalls += reply.tools?.length ?? 0;
     const wrote = (reply.text ?? "").length + (reply.tools ?? []).reduce((s, t) => s + JSON.stringify([t.name, t.input ?? {}]).length, 0);
     this.written += wrote;
-    out.push({ type: "done", stopReason: this.ids.length ? "tool_use" : "end_turn", usage: { inputTokens: tokensOf(req), outputTokens: Math.ceil(wrote / CHARS_PER_TOKEN) } });
+    out.push({ type: "done", stopReason: reply.tools?.length ? "tool_use" : "end_turn", usage: { inputTokens: tokensOf(req), outputTokens: Math.ceil(wrote / CHARS_PER_TOKEN) } });
     return out;
   }
 
