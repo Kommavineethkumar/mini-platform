@@ -99,12 +99,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
     ...(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))
       ? [{ label: "Agent services", sub: "Services other teams offer to this workspace", icon: "agent", open: () => setDirectory(view()) }] : []),
-    ...(canManageSharedActions ? [{ label: "Goal reviews", sub: "Goal proposals shared with this workspace", open: () => setGoalReviews(view()) }] : []),
+    ...(canManageSharedActions ? [{ label: "Goal reviews", sub: "Goal proposals shared with this workspace", icon: "flag", open: () => setGoalReviews(view()) }] : []),
     ...(inWs ? [
-      { label: "Shared Agent actions", sub: "Previews of agent actions shared with this workspace", open: () => setSharedActions(view()) },
-      { label: "Rehearsal reviews", sub: "Practice runs waiting for a decision here", open: () => setRehearsals(view()) },
-      { label: "Work orders", sub: "Work agreed between teams, and its history", icon: "history", open: () => setOrders(view()) },
-      { label: "Pilot checks", sub: "Checks for apps on trial in this workspace", open: () => setPilotChecks(view()) },
+      { label: "Shared Agent actions", sub: "Previews of agent actions shared with this workspace", icon: "zap", open: () => setSharedActions(view()) },
+      { label: "Rehearsal reviews", sub: "Practice runs waiting for a decision here", icon: "eye", open: () => setRehearsals(view()) },
+      { label: "Work orders", sub: "Work agreed between teams, and its history", icon: "note", open: () => setOrders(view()) },
+      { label: "Pilot checks", sub: "Checks for apps on trial in this workspace", icon: "check", open: () => setPilotChecks(view()) },
     ] : []),
   ];
 

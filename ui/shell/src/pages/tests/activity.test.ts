@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEvent } from "@mini/types";
-import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, heatTitles, eventWhatShown, kindLabel, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions } from "../activity/logic";
+import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, heatTitles, eventWhatShown, kindLabel, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions, eventLine } from "../activity/logic";
 
 const ev = (o: Partial<ActivityEvent> = {}): ActivityEvent => ({ id: "e", at: 1_000_000, actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, kind: "action.invoke", summary: "Read FEASIBILITY.md", result: "ok", detail: {}, ...o });
 
@@ -121,7 +121,7 @@ describe("display", () => {
   });
   it("names kinds", () => {
     expect(kindLabel("capability.call")).toBe("Capability");
-    expect(kindLabel("foo.bar_baz")).toBe("foo bar baz");
+    expect(kindLabel("foo.bar_baz")).toBe("Foo bar baz");
   });
   it("exports JSON with a dated name", () => {
     const x = exportPayload([ev()], {}, new Date(2026, 10, 7).getTime());
@@ -144,5 +144,22 @@ describe("redactSecrets", () => {
   it("exports without secrets", () => {
     const { body } = exportPayload([{ id: "1", ts: 1, kind: "x", actor: { type: "user" }, summary: "s", detail: { password: "NOPE" } } as never], {});
     expect(body).not.toContain("NOPE");
+  });
+});
+
+describe("eventLine", () => {
+  const app = { kind: "app", appId: "dev.mini.browser" } as const;
+  const you = { kind: "user" } as const;
+  const names = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes" };
+  it("leaves out the app the Who column names, and names any other", () => {
+    expect(eventLine({ kind: "action.invoke", actor: app, summary: "dev.mini.browser: Read Dashboard widgets" }, names)).toBe("Read Dashboard widgets");
+    expect(eventLine({ kind: "action.invoke", actor: you, summary: "Removed dev.mini.notes" }, names)).toBe("Removed Notes");
+    expect(eventLine({ kind: "action.invoke", actor: you, summary: "Removed com.acme.time" }, names)).toBe("Removed com.acme.time");
+  });
+  it("says where an app was installed by the workspace's name", () => {
+    const ev = (summary: string) => ({ kind: "app.installed", actor: you, summary });
+    expect(eventLine(ev("Installed Notes 1.7.0 (user)"), names)).toBe("Installed Notes 1.7.0");
+    expect(eventLine(ev("Installed Board 1.1.2 (workspace:a/ws_1)"), names, (id) => (id === "a/ws_1" ? "Engineering" : undefined))).toBe("Installed Board 1.1.2 for Engineering");
+    expect(eventLine(ev("Installed Board 1.1.2 (workspace:a/ws_2)"), names)).toBe("Installed Board 1.1.2 for one workspace");
   });
 });

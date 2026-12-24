@@ -118,6 +118,9 @@ fn parse_app_id(v: &Value, key: &str) -> MiniResult<String> {
     }
 }
 
+/// The longest sidebar row id (the host refuses a longer one).
+const MAX_ROW_ID: usize = 200;
+
 fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
     v.get(key).and_then(|x| x.as_str()).filter(|x| is_window_id(x)).map(str::to_string).ok_or_else(|| MiniError::invalid(format!("{key} is not a window id.")))
 }
@@ -433,6 +436,8 @@ pub enum ShellIpc {
     RuntimeAbsorbed { nonce: String, accepted: Vec<usize>, reason: Option<String> },
     /// `{type:"runtime.focus", windowId}`: bring a window to the front (the main window is shown if hidden).
     RuntimeFocus { window_id: String },
+    /// `{type:"runtime.showTab", windowId, id}`: ask window `windowId` to bring the Browser tab `id`, whose page it holds, to its front.
+    RuntimeShowTab { window_id: String, id: String },
     /// `{type:"runtime.pull", windowId, edge?}`: ask window `windowId` to send every view it holds to the asking window.
     RuntimePull { window_id: String, edge: AbsorbEdge },
     /// `{type:"view.closed", viewInstance}`: a shell view closed, so any native pages it still owns must close now.
@@ -550,6 +555,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::RuntimeSend(_)
         | ShellIpc::RuntimeAbsorbed { .. }
         | ShellIpc::RuntimeFocus { .. }
+        | ShellIpc::RuntimeShowTab { .. }
         | ShellIpc::RuntimePull { .. }
         | ShellIpc::ViewClosed { .. }
         | ShellIpc::AppStopped { .. }
@@ -601,7 +607,7 @@ pub fn remote_admits(msg: &ShellIpc, focused: bool, same_environment: impl Fn(&s
             ShellIpc::AppMenuSync { .. } => focused,
             // These reach the main window: only when it is on the same environment.
             ShellIpc::Window(WindowOp::ShowMain | WindowOp::MoveBack) => same_environment(MAIN_WINDOW),
-            ShellIpc::RuntimeFocus { window_id } => same_environment(window_id),
+            ShellIpc::RuntimeFocus { window_id } | ShellIpc::RuntimeShowTab { window_id, .. } => same_environment(window_id),
             ShellIpc::OpenExternal(url) => remote_link_allowed(url),
             _ => true,
         }
@@ -616,6 +622,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::RuntimeSend(_) => "runtime.send",
         ShellIpc::RuntimeAbsorbed { .. } => "runtime.absorbed",
         ShellIpc::RuntimeFocus { .. } => "runtime.focus",
+        ShellIpc::RuntimeShowTab { .. } => "runtime.showTab",
         ShellIpc::RuntimePull { .. } => "runtime.pull",
         ShellIpc::ViewClosed { .. } => "view.closed",
         ShellIpc::AppStopped { .. } => "app.stopped",
@@ -1150,6 +1157,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.send") => Ok(ShellIpc::RuntimeSend(parse_runtime_send(&v)?)),
         Some("runtime.absorbed") => parse_runtime_absorbed(&v),
         Some("runtime.focus") => Ok(ShellIpc::RuntimeFocus { window_id: parse_window_id(&v, "windowId")? }),
+        Some("runtime.showTab") => {
+            let id = v.get("id").and_then(|x| x.as_str()).filter(|s| !s.is_empty() && s.chars().count() <= MAX_ROW_ID && !s.chars().any(char::is_control)).ok_or_else(|| MiniError::invalid("id is not a tab's id."))?;
+            Ok(ShellIpc::RuntimeShowTab { window_id: parse_window_id(&v, "windowId")?, id: id.to_string() })
+        }
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
         Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
@@ -1793,7 +1804,13 @@ mod tests {
         assert_eq!(parse(r#"{"type":"runtime.focus","windowId":"main"}"#).unwrap(), ShellIpc::RuntimeFocus { window_id: "main".into() });
         assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"win_3"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "win_3".into(), edge: AbsorbEdge::Auto });
         assert_eq!(parse(r#"{"type":"runtime.pull","windowId":"main","edge":"left"}"#).unwrap(), ShellIpc::RuntimePull { window_id: "main".into(), edge: AbsorbEdge::Left });
+        assert_eq!(parse(r#"{"type":"runtime.showTab","windowId":"main","id":"t_1"}"#).unwrap(), ShellIpc::RuntimeShowTab { window_id: "main".into(), id: "t_1".into() });
+        assert!(parse(&serde_json::json!({"type": "runtime.showTab", "windowId": "main", "id": "a".repeat(201)}).to_string()).is_err());
         for bad in [
+            r#"{"type":"runtime.showTab","windowId":"main"}"#,
+            r#"{"type":"runtime.showTab","id":"t_1"}"#,
+            r#"{"type":"runtime.showTab","windowId":"main","id":""}"#,
+            r#"{"type":"runtime.showTab","windowId":"main","id":"a\nb"}"#,
             r#"{"type":"runtime.focus"}"#,
             r#"{"type":"runtime.focus","windowId":"insp_1"}"#,
             r#"{"type":"runtime.focus","windowId":"win_3/../main"}"#,
@@ -2058,6 +2075,7 @@ mod tests {
         assert!(remote_ok(&ShellIpc::RuntimeFocus { window_id: "pop_win_7".into() }));
         for other in ["pop_win_8", MAIN_WINDOW] {
             assert!(!remote_ok(&ShellIpc::RuntimeFocus { window_id: other.into() }), "{other}");
+            assert!(!remote_ok(&ShellIpc::RuntimeShowTab { window_id: other.into(), id: "t_1".into() }), "{other}");
         }
         // The main window is this computer's unless it is on the same environment.
         assert!(!remote_ok(&ShellIpc::Window(WindowOp::ShowMain)));
@@ -2175,6 +2193,7 @@ mod tests {
             ShellIpc::RuntimeSend(RuntimeSend { to: "pop_win_7".into(), edge: AbsorbEdge::Auto, nonce: "n".into(), views: Vec::new(), close_source: false }),
             ShellIpc::RuntimeAbsorbed { nonce: "n".into(), accepted: Vec::new(), reason: None },
             ShellIpc::RuntimeFocus { window_id: MAIN_WINDOW.into() },
+            ShellIpc::RuntimeShowTab { window_id: MAIN_WINDOW.into(), id: "t_1".into() },
             ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },

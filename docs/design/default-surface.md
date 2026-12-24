@@ -31,6 +31,10 @@ lets the Agent do more without asking. Each can be turned off in Settings › La
 7. Notices that wait while you read
 8. What Mini keeps on this device
 9. Try accessibility settings first
+10. No-code view
+
+No-code view is the tenth. Builder opens on Start and an app is made and changed without the developer studio, which stays one
+press away under More › Code; the reasons are in [Builder's no-code view](builder-no-code.md).
 
 ## Adding to the list
 

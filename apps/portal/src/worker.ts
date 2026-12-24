@@ -6,6 +6,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
@@ -56,7 +57,7 @@ const optional = async <T>(p: Promise<T>): Promise<T | null> => { try { return a
 
 /** The org the widget is about, or why there is none (a local workspace has no portal account). */
 function where(ctx: WorkerCtx): { org: string } | "account" | "org" {
-  if (!ctx.context.account || ctx.context.workspace?.startsWith("local:")) return "account";
+  if (!isTeamWorkspace(ctx.context)) return "account";
   const org = bare(ctx.context.org);
   return org ? { org } : "org";
 }

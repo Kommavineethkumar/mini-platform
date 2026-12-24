@@ -1,7 +1,9 @@
-// Workspace form validation and the team workspaces' folder list (pure, unit tested).
+// The rules for a personal workspace's name and folder, shared by every place that makes or edits one, and the team
+// workspaces' folder list (pure, unit tested).
 import type { Context, ContextsTree } from "@mini/types";
 import type { PlatformKind } from "@mini/kit";
 import { fullPathHint, isFullPath, pathPlatform } from "../../state/typedPath";
+import { WORKSPACE_NAME_MAX, workspaceName } from "@mini/types/workspace";
 
 export interface WsForm { name: string; folder: string }
 
@@ -9,7 +11,7 @@ export function validateWorkspace(f: WsForm, existing: string[] = [], editingNam
   const e: Partial<Record<keyof WsForm, string>> = {};
   const n = f.name.trim();
   if (!n) e.name = "Give the workspace a name.";
-  else if (n.length > 60) e.name = "Keep the name under 60 characters.";
+  else if (!workspaceName(n)) e.name = `Keep the name to ${WORKSPACE_NAME_MAX} characters or fewer.`;
   else if (existing.some((x) => x.toLowerCase() === n.toLowerCase() && x !== editingName)) e.name = "You already have a workspace with that name.";
   const folder = folderError(f.folder, platform);
   if (folder) e.folder = folder;

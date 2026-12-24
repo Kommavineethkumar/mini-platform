@@ -38,11 +38,11 @@ function MaterialPreview({ material }: { material: GlassMaterial }) {
     true: { background: "color-mix(in srgb, var(--ground) 35%, transparent)", backdropFilter: "blur(2px) saturate(1.4)", WebkitBackdropFilter: "blur(2px) saturate(1.4)" },
     frosted: { background: "color-mix(in srgb, var(--ground) 60%, transparent)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" },
     mica: { background: "color-mix(in srgb, var(--ground) 80%, var(--accent))" },
-    tinted: { background: "var(--ground)" },
+    tinted: { background: "color-mix(in srgb, var(--accent) 12%, var(--ground))" },
   };
   return (
-    <span aria-hidden="true" data-material-preview={material} style={{ position: "relative", display: "inline-block", width: 56, height: 32, borderRadius: "var(--r-sm)", overflow: "hidden", border: "1px solid var(--hair)", background: "repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--ground) 6px 12px)" }}>
-      <span style={{ position: "absolute", inset: "0 50% 0 0", borderRight: "1px solid var(--hair)", ...panel[material] }} />
+    <span aria-hidden="true" data-material-preview={material} style={{ position: "relative", display: "inline-block", width: 56, height: 32, borderRadius: "var(--r-sm)", overflow: "hidden", boxShadow: "inset 0 0 0 1px var(--hair)", background: "repeating-linear-gradient(135deg, var(--accent) 0 6px, var(--ground) 6px 12px)" }}>
+      <span style={{ position: "absolute", inset: "0 45% 0 0", borderRadius: "inherit", ...panel[material] }} />
     </span>
   );
 }
@@ -139,14 +139,14 @@ export function LiquidGlassGroup() {
           control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
         <Setting id="glass-contrast" title="Text contrast" sub={contrastSub()}
           control={<ContrastMeter ratio={glassContrast.value} />} />
-        <Setting id="glass-tint" title="Tint" sub="Color the glass."
-          control={<Select<GlassTint> ariaLabel="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
+        <Setting id="glass-tint" title="Tint" sub="Colour the glass."
+          control={<Select<GlassTint> ariaLabel="Tint" width={220} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
         <MoreOptions name="glass-more" summary="More options · clarity, fog, tint strength, motion" open={tuned}>
         <Setting id="glass-clarity" title="Clarity" sub="How much of what is behind the glass shows through." help="At 100% the glass is as clear as it can be while every text stays readable over any picture. Lower frosts it further. Increase Contrast in macOS tints the glass more."
           control={<Slider label="Clarity" value={glassClarity.value} max={100} unit="%" onInput={setGlassClarity} />} />
         <Setting id="glass-fog" title="Fog" sub="Thicken by itself when text would get hard to read." help="With a measured wallpaper, Mini clears the glass where the picture is calm and thickens it where text would fall below 4.5:1. Each pane frame fogs over its own patch of the picture. What is inside a pane stays on solid surfaces. Clarity still sets how frosted the glass is."
           control={<Toggle label="Thicken by itself when text would get hard to read" on={glassFog.value === "auto"} onChange={(on) => setGlassFog(on ? "auto" : "off")} />} />
-        {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
+        {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much colour the glass takes."
           control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
         <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."
           control={<Segmented<GlassMotion> label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
