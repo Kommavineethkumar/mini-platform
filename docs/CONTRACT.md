@@ -2020,7 +2020,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `trust.changed` | `{line}`, `{line, leash: true}`, `{ended: [line ids]}` or `{task}` | a trust line changed (a grant, a rule, a request allowed for a while, a guest line); `line` is its id, such as `grant:<id>`, `rule:<id>` or `req:<id>` |
 | `dataProtection.changed` | `{state: ready}`, `{state: locked, reason: user_locked}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or one of its settings changed |
 | `dataProtection.progress` | the migration's own progress object; at the end `{done: true, report}` | while stored data moves to the protected form |
-| `data.restored` | `{report}` | a backup was restored |
+| `data.restored` | `{report}`, `{report, undone: true}` | a backup was restored · the last restore was undone |
 | `app.update.available` · `app.update.stage` · `app.update.failed` | `{version, url, prerelease}` · `{version, state, error}` · `{appId, version, message}` | an update of Mini was found · its download or staging moved on · an app's update failed |
 | `models.usage` | `{provider}` | a provider's usage figures changed |
 | `relay.sessions.changed` | `{}` | the list of relay sessions or paired devices changed |

@@ -90,6 +90,7 @@ pub mod release;
 pub mod channels;
 pub mod relay;
 pub mod remote;
+pub mod restore; // Bringing a backup back: preview, restore, undo (docs/design/data-protection.md § 9)
 pub mod retention;
 pub mod schedule;
 pub mod service;
@@ -612,6 +613,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
             .merge(bgwork::router(state.clone()))
