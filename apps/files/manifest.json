@@ -211,6 +211,13 @@
       "default": false
     },
     {
+      "key": "labsPhotos",
+      "type": "boolean",
+      "title": "Labs: Go through photos",
+      "description": "Adds “Look through photos” to a folder that is mostly photos. They stand in rows in their own shapes, day by day. Press one to see it large, and say Keep, Leave or Not sure with one key each. Shots of the same moment are shown side by side, with a hint about which is sharpest. Your choices stay on this device, so you can stop and go on another day. At the end you copy or move the kept ones to a folder, or move the others to Trash, and one Undo takes it back. No file is touched before that. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",
