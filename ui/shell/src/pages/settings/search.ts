@@ -125,13 +125,16 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
     const own = navTabOf(s.value)?.label;
     const byName = Math.max(0, ...searchNames(s).map((n) => (n === s.label || n === own ? score(n) : Math.round(score(n) * 0.95))));
     let best = { score: byName, match: undefined as string | undefined };
+    // An experiment's name is often an everyday word ("Pair"), so the settings that mean it come before the experiment.
+    const share = s.value === "labs" ? 0.7 : 0.9;
     for (const k of kws) {
-      const sc = Math.round(score(k) * 0.9);
+      const sc = Math.round(score(k) * share);
       if (sc > best.score) best = { score: sc, match: k };
     }
     if (best.score > 0) out.push({ value: s.value, label: s.label, icon: s.icon, match: best.match && (NAME_NOW.get(best.match) ?? best.match), ...(best.match && ROW_IDS[s.value]?.[best.match.toLowerCase()] ? { row: ROW_IDS[s.value]![best.match.toLowerCase()] } : {}), score: best.score });
   }
-  return out.sort((a, b) => b.score - a.score);
+  // As good as each other: the one with the fewest words beyond the typed ones first ("Remote access" before "Remote access button").
+  return out.sort((a, b) => b.score - a.score || (a.match && b.match ? a.match.length - b.match.length : 0));
 }
 
 // ---------------------------------------------------------------- close matches, for when nothing matches
