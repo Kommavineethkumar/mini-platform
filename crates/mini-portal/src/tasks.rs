@@ -14,6 +14,8 @@
 pub mod discussion;
 #[path = "task_given.rs"]
 pub mod given;
+#[path = "task_deleted.rs"]
+pub mod deleted;
 #[path = "task_work.rs"]
 pub mod work;
 #[path = "task_run_control.rs"]
@@ -828,6 +830,8 @@ pub fn get_board(
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                // a deleted task is kept for a while: `GET …/board/deleted`, `POST /tasks/{id}/restore`
+                "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
@@ -3549,6 +3553,7 @@ pub fn delete_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
 fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
+    let kept_until = deleted::keep(tx, user, &t, now_ms())?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
     audit(
@@ -3561,7 +3566,7 @@ fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value
         &t.id,
         json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}),
     )?;
-    Ok(json!({"ok": true}))
+    Ok(json!({"ok": true, "keptUntil": kept_until}))
 }
 
 pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
