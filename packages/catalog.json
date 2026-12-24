@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.42.0",
+    "version": "1.44.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.42.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29298,14 +29298,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43909,14 +43909,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51333,14 +51333,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54752,14 +54752,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.28.0",
-    "sha256": "9d8a91606772306b11f51886a610d35a0c5d52efbad9ce70c72e0d33f0268fd4",
-    "size": 400790,
+    "version": "0.31.0",
+    "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
+    "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.28.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56178,6 +56178,13 @@
           "default": false
         },
         {
+          "key": "labsDateTime",
+          "type": "boolean",
+          "title": "Labs: Time for your dates",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
@@ -56196,6 +56203,13 @@
           "type": "boolean",
           "title": "Labs: Earlier times of a meeting",
           "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAfterwards",
+          "type": "boolean",
+          "title": "Labs: After a meeting",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

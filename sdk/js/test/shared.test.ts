@@ -29,6 +29,8 @@ describe("the checks (shared with the shell)", () => {
   it("reads anything wrong in an answer as none", () => {
     expect(parseSharedInfo({ available: true, comments: 3, unread: 9, resolved: true })).toEqual({ available: true, comments: 3, unread: 3, resolved: true });
     expect(parseSharedInfo({ available: "yes", comments: -1, unread: 1.5 })).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(parseSharedInfo({ available: true, here: 2 }).here).toBe(2);
+    for (const here of [0, -1, 1.5, "2", ["Priya"], undefined]) expect(parseSharedInfo({ available: true, here })).not.toHaveProperty("here");
   });
 });
 
@@ -42,6 +44,15 @@ describe("mini.shared over the bridge", () => {
     mini.shared.show(null);
     await tick(5);
     expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch" }, { key: "b1", title: "Launch plan" }, null]);
+  });
+
+  it("says that the app draws who is there, and when it stops", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: true });
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: true });
+    mini.shared.show({ key: "b1", title: "Launch", ownPresence: "yes" } as never);
+    await tick(5);
+    expect(shows(shell.fromApp)).toEqual([{ key: "b1", title: "Launch", ownPresence: true }, { key: "b1", title: "Launch" }]);
   });
 
   it("says again when only the discussion changed", async () => {
@@ -111,13 +122,17 @@ describe("mini.shared over the bridge", () => {
     shell.send({ type: "shared.info", key: "b1", available: true, comments: 2, unread: 1, resolved: false });
     await tick(5);
     expect(mini.shared.info()).toEqual({ available: true, comments: 2, unread: 1, resolved: false });
+    shell.send({ type: "shared.info", key: "b1", available: true, comments: 2, unread: 1, resolved: false, here: 3 });
+    await tick(5);
+    expect(mini.shared.info().here).toBe(3);
     mini.shared.discuss();
     mini.shared.handOver();
     mini.shared.show({ key: "b2", title: "Budget" });
     mini.shared.discuss();
     await tick(5);
     expect(shell.fromApp.filter((m) => m.type === "shared.ask").map((m) => m.act)).toEqual(["discuss", "handOver"]);
-    expect(heard).toEqual([0, 2, 0]);
+    expect(heard).toEqual([0, 2, 2, 0]);
+    expect(mini.shared.info()).not.toHaveProperty("here");
   });
 
   it("gives a teammate's key to onOpen and to nobody else", async () => {
