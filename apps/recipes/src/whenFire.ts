@@ -13,7 +13,7 @@ const MINUTE = 60_000;
 
 // ---------------------------------------------------------------- what an event may hold
 
-const MAX_FILES = 20;
+export const MAX_FILES = 20;
 const NAME_MAX = 1024;
 const PATH_MAX = 4096;
 /** A name or path exactly as it is on the disk (a step needs it exact), or nothing when it can't be one. */
@@ -65,6 +65,9 @@ export function contextOf(event: string, facts: EventFacts, from: string): Event
   return { event, payload, from };
 }
 export const fileContext = (facts: EventFacts): EventContext => contextOf(FILE_EVENT, facts, "mini");
+
+/** The same event for one of its files alone: a routine that works on "the file that arrived" runs once for each. */
+export const oneFile = (facts: EventFacts, file: EventFile): EventFacts => ({ ...facts, name: file.name, path: file.path, files: [file], count: 1 });
 
 /** Does this routine wait for what an app just said? */
 export const startsOn = (w: When, event: string, facts: EventFacts): boolean =>

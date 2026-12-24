@@ -111,7 +111,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
     const base = { id: r.id, label: r.label };
     if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}` }); }
     if (r.when) events.push({ ...base, what: whenWords(r.when, eventLabel) });
-    const earlier = (r.history ?? []).filter((h) => h.at >= first && h.at <= now);
+    const earlier = (r.history ?? []).filter((h) => !h.missed && h.at >= first && h.at <= now);
     const step = stepOf(r.schedule);
     if (step !== undefined && step > 0 && step <= BAND_STEP) {
       const start = firstOf(r, step, now);

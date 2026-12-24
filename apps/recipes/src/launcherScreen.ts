@@ -1,7 +1,7 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAnswer, LauncherItem } from "@mini/types";
-import { CATEGORIES, describeRoutine, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, describeRoutine, formatWhen, lastRan, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 150;
@@ -38,7 +38,7 @@ export function recipesScreen(recipes: readonly Recipe[]): LauncherAnswer {
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
-  const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
+  const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
   return {
     id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : describeRoutine(r), 300), icon: r.note ? "note" : r.when ? "zap" : "clock",
     tags: [

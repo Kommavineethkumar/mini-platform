@@ -119,7 +119,7 @@ export const fillsFor = (on: When["on"], type: string): EventFill[] =>
 export interface RunWhy { kind: "event" | "schedule" | "you" | "agent" | "app"; text: string; /** What the event was about, to open it again. */ path?: string }
 
 /** A name somebody else chose, for a line on screen: one line, without characters that are invisible or turn the text around. */
-const shown = (name: unknown, fallback: string): string => {
+export const shown = (name: unknown, fallback: string): string => {
   const t = (typeof name === "string" ? name : "").replace(/\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
   const chars = [...t];
   return !t ? fallback : chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : t;
