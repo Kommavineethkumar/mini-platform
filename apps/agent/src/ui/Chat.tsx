@@ -1103,7 +1103,7 @@ export function Chat({ c }: { c: Controller }) {
   const [scrub, setScrub] = useState<{ convId: string; laterFrom?: string; focus?: NonNullable<UiState["replayFocus"]> } | null>(null);
   const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
-  // The palette and ⌘⇧W ask for this dialog through the controller.
+  // The palette and ⌘⇧X ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   // Compare branches (AGT-23) stands in for the thread and composer of the chat it was opened on, until Back.
   const [compare, setCompare] = useState<{ convId: string; initial?: string } | null>(null);

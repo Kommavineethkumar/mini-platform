@@ -61,7 +61,7 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
             <legend class="muted" style={{ fontSize: textPx(12.5), padding: 0 }}>These use {nameOf(m.now.model)} too. Tick the ones to move with it.</legend>
             {m.uses.map((u) => <Checkbox key={u.id} checked={m.also.includes(u.id)} disabled={busy} onChange={(on) => c.modelCheckAct((a) => a.toggle(u.id, on))} label={u.name} sub={u.kind === "bot" ? "Bot. Its earlier version can be brought back in the bot's settings." : u.kind === "setup" ? "Setup. Chats that use it change when you next open them." : "The model a new chat starts with."} />)}
           </fieldset>}
-          <div><Button size="sm" kind={m.rows.length || blocked ? "primary" : undefined} disabled={busy} onClick={() => c.modelCheckAct((a) => a.apply())}>{m.phase === "switching" ? "Switching…" : `Switch to ${label(m.next)}`}</Button></div>
+          <div class="mc-switch"><Button size="sm" kind={m.rows.length || blocked ? "primary" : undefined} disabled={busy} onClick={() => c.modelCheckAct((a) => a.apply())}>{m.phase === "switching" ? "Switching…" : `Switch to ${label(m.next)}`}</Button></div>
         </Step>}
       </ol>
       {m.error && <ErrorNote error={m.error} />}

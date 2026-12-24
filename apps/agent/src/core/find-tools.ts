@@ -131,6 +131,26 @@ export function findTools(offered: readonly ActionInfo[], query: string, limit =
   return ranked.filter((r) => r.score >= best * KEEP_ABOVE).slice(0, most).map((r) => r.a);
 }
 
+/** How many things one search may ask for, and how many tools each then brings. */
+const QUERIES_MAX = 6;
+const EACH_OF_SEVERAL = 3;
+
+/** What a call asks for: `queries`, or one `query`. */
+export function askedFor(input: unknown): string[] {
+  const { queries, query } = (typeof input === "object" && input ? input : {}) as { queries?: unknown; query?: unknown };
+  const all = Array.isArray(queries) ? queries : [queries, query];
+  return [...new Set(all.filter((q): q is string => typeof q === "string").map((q) => q.trim()).filter(Boolean))].slice(0, QUERIES_MAX);
+}
+
+/** The best actions for each query, together at most `FIND_TOOLS_MAX`: the first choice of every query, then every second choice. */
+export function findAll(offered: readonly ActionInfo[], queries: readonly string[], limit?: number): ActionInfo[] {
+  if (queries.length < 2) return findTools(offered, queries[0] ?? "", limit);
+  const lists = queries.map((q) => findTools(offered, q, limit ?? EACH_OF_SEVERAL));
+  const found = new Set<ActionInfo>();
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]!);
+  return [...found];
+}
+
 /** Load exactly these actions into `tools`, leaving the rest of their app out. Returns the names that are new. */
 export function activateActions(wanted: readonly ActionInfo[], allTools: ToolMap, tools: ToolMap, activeActionIds: Set<string>): string[] {
   const loaded: string[] = [];

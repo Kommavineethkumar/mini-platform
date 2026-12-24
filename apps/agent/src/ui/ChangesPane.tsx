@@ -16,6 +16,7 @@ import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
+import { PathName } from "./PathName";
 import { ReviewNotes } from "./ReviewNotesList";
 import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, restoreNotes, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
@@ -73,7 +74,7 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
         <button ref={fileToggle} type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
           <Icon name={open ? "down" : "right"} size={10} />
           <span class={`ag-change-letter k-${LETTER_KIND[f.letter] ?? "neutral"}`} role="img" aria-label={LETTER_WORD[f.letter] ?? f.state}>{f.letter}</span>
-          <span class="p">{path}</span>
+          <PathName class="p" path={path} />
         </button>
         {!f.binary && (f.additions > 0 || f.deletions > 0) && <span class="ag-change-stat"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>}
         {f.binary && <span class="muted ag-change-stat">binary</span>}

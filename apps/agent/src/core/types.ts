@@ -25,7 +25,7 @@ export type ContentBlock =
   | { type: "text"; text: string }
   | ImageContentBlock
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
+  | { type: "tool_result"; toolUseId: string; content: string | ToolResultContentBlock[]; isError?: boolean; /** The tools this result loaded, by name (`laterTools`). */ tools?: string[]; /** For the question under way only (one-question.ts); never sent. */ oneQuestion?: true }
   // Reasoning blocks go back to the provider unchanged (signature included) while thinking stays on (PAR15).
   | { type: "thinking"; thinking: string; signature: string }
   | { type: "redacted_thinking"; data: string };
@@ -53,6 +53,11 @@ export interface CompleteRequest {
   /** Text that changes every turn (goal state, corrections). Sent after the history and its cache breakpoint. */
   tail?: string;
   tools?: ToolSpec[];
+  /**
+   * Every tool the run may load on the way, the ones in `tools` that it has loaded included: always the same list. With it
+   * a provider that takes tools it does not show the model yet keeps its cache when one is loaded; the rest get `tools`.
+   */
+  laterTools?: ToolSpec[];
   maxTokens?: number;
   /** Reasoning effort; the host picks the provider's way (adaptive, budget, `reasoning_effort`). */
   thinking?: Thinking;
@@ -1937,6 +1942,8 @@ export interface Run { easy?: import("./easy-steps").EasyUse }
 export interface RunOptions {
   /** Summaries, the tidy of memory and look-ups may run on a cheaper model: the one named here, else one Mini picks. Absent: off. */
   easySteps?: { model?: string };
+  /** At its step limit a run whose checklist is getting done goes on by itself, up to `GO_ON_TIMES` as far. Absent: it stops there. */
+  goOn?: boolean;
 }
 export interface Step {
   /** The model this step ran on, when it is not the run's own. */
