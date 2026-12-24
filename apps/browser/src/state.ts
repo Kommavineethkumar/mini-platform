@@ -60,7 +60,6 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsXray === "boolean") s.labsXray = raw.labsXray;
   if (typeof raw.labsRewrite === "boolean") s.labsRewrite = raw.labsRewrite;
 
-  if (typeof raw.labsLens === "boolean") s.labsLens = raw.labsLens;
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsPractice === "boolean") s.labsPractice = raw.labsPractice;

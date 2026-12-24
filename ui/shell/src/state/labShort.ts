@@ -31,7 +31,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   askwhere: "Answer a site's permission request right under its address.",
   downloads: "A finished download shows as a card you can drag, open or copy.",
   xray: "Lists the other sites a page contacts, and shows what each one added.",
-  lens: "A coloured ring shows which browser engine a tab uses.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
   practice: "Build and test an action for a website on a safe copy of the page.",
