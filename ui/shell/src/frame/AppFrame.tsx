@@ -41,6 +41,7 @@ import { frameById, markReady, post, registerFrame, type FrameCtx } from "./brid
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
+import { viewForgot, viewSaid } from "../state/viewRows";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -641,6 +642,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && (cur?.title !== msg.title || cur?.subtitle !== msg.subtitle)) titles.value = { ...titles.peek(), [it.id]: { title: msg.title, subtitle: msg.subtitle } };
           break;
         }
+        case "sidebar.shows":
+          viewSaid(it.id, msg.id);
+          break;
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
           break;
@@ -975,6 +979,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       }
       document.removeEventListener("visibilitychange", onVis);
       reg.unregister();
+      viewForgot(item.id);
     };
     // The parent keys the view and its binding. A retry replaces this iframe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
