@@ -25,6 +25,7 @@ import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { homeRequests } from "../state/homeShown";
+import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
@@ -292,6 +293,8 @@ export function Toasts() {
     const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(tall, toWindowRect(f.getBoundingClientRect())));
     return over ? occlude("toast") : undefined;
   }, [n]);
+  // They rest above an app's message box, never on it (state/keepClear.ts).
+  useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
     <div ref={ref} class="toasts">
       <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {

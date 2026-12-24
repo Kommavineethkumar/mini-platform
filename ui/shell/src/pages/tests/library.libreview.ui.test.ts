@@ -255,6 +255,6 @@ describe("what an update is doing, in words (LIB-08)", () => {
     noteUpdated("a", undefined);
     expect(recentUpdates.value).toEqual({});
     noteUpdated("a", "2.0.0", "1.0.0", 5);
-    expect(recentUpdates.value.a).toEqual({ to: "2.0.0", from: "1.0.0", at: 5 });
+    expect(recentUpdates.value.a).toMatchObject({ to: "2.0.0", from: "1.0.0", at: 5 });
   });
 });

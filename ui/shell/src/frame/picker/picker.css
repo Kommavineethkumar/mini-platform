@@ -46,6 +46,11 @@
 .pal-foot button:not(.pal-call-toggle, .pal-retry):hover { background: var(--hover); }
 .pal-foot .pal-foot-main { font-weight: var(--fw-medium); }
 .pal-foot-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The launcher's own width decides what fits, not the window's: over a narrow pane in a wide window it is narrow too. The foot
+   loses its second hint first, then both, so Actions never falls onto a line of its own. */
+.pal-root { container: pal-root / inline-size; }
+@container pal-root (max-width: 54em) { .pal-foot > .pal-tip ~ .pal-tip { display: none; } }
+@container pal-root (max-width: 40em) { .pal-foot > .pal-tip { display: none; } }
 /* The hints are for a keyboard: a narrow window keeps the name and the buttons. */
 @media (max-width: 560px) { .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; } }
 

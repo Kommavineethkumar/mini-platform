@@ -25,6 +25,7 @@ import { cableSelection } from "../state/cablesStore";
 import { noteAppDid } from "../state/recdoStore";
 import { isDesktop, liftsAtRest, occludeApp, postDesktop, type AppHold } from "../state/occlusion";
 import { parseOverlayEvent, type AppOverlay, type FrameBox } from "../state/appOverlay";
+import { keepClearShown, setKeepClear } from "../state/keepClear";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
@@ -288,6 +289,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (shownRef.current === shown) return;
     shownRef.current = shown;
     scheduleGlass(); // a hidden frame's glass goes, a shown one's comes back
+    keepClearShown(item.id);
     const ctx = frameById(item.id);
     if (!shown) releaseHold.current?.(); // a hidden frame has no menu open, ready or not
     if (!ctx?.ready) return;
@@ -563,6 +565,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
+          setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
 
           // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
@@ -823,6 +826,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (msg.on && !hid) { if (!appHold) appHold = occludeApp(a.id, frameBox, liftsAtRest() ? appOverlay : null); }
           else dropHold();
           break;
+        case "keepClear": // kept while hidden too: it counts again when the frame is back on screen
+          setKeepClear(item.id, { rects: msg.rects, frame: iframe, box: frameBox, shown: () => !live.current.hidden });
+          break;
         case "seam.crossed": // Living seams (labs): something arrived in this pane from outside; kinds only, a no-op with the lab off
           if (!hid) recordAppCrossing({ app: a.id, item: it.id }, msg);
           break;
@@ -1006,6 +1012,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       window.removeEventListener("message", onOverlayRects);
       dropHold();
+      setKeepClear(item.id, null);
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
