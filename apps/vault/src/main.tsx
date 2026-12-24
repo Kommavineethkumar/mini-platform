@@ -3,13 +3,15 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
-import { SORTS, changedAgo, changedAt, sortItems, type Sort } from "./age";
+import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { Change, type ChangeHost } from "./changeFlow";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
+import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
+import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
 import { focusFell } from "./focus";
@@ -282,6 +284,7 @@ function PasswordGenerator({ id = "vault-gen", store, hideSignal, onCopy, onMess
       <input type="checkbox" checked={forSites} onChange={() => setForSites(!forSites)} />
       <span>Add capitals and a number <small>For sites that ask for them.</small></span>
     </label>}
+    {mode === "phrase" && onCopy && <CheckPassphrase id={`${id}-check`} hideSignal={hideSignal} />}
   </aside>;
 }
 
@@ -316,10 +319,19 @@ export function App() {
   };
   const savePending = useRef(false);
   const [formError, setFormError] = useState("");
+  const [siteError, setSiteError] = useState(false);
   const [userDetailsOpen, setDetailsOpen] = useState(false);
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  // Said once the person leaves the password or rests, not while its first letters are typed.
+  const [passwordTyped, setPasswordTyped] = useState(false);
+  useEffect(() => {
+    if (!form.password || passwordTyped) return;
+    const timer = setTimeout(() => setPasswordTyped(true), 1000);
+    return () => clearTimeout(timer);
+  }, [form.password, passwordTyped]);
+  const easy = passwordTyped && newKind === "login" ? easyBecause(form.password, form) : null;
   // Escape in a form that holds typed values asks once more before it drops them.
   const [escapeAgain, setEscapeAgain] = useState(false);
   // The import and export cards. One thing is open at a time: a card, or the new item form.
@@ -604,8 +616,10 @@ export function App() {
     if (vault.status !== "unlocked" || savePending.current) return;
     savePending.current = true;
     const typed = currentForm.current;
+    const site = newKind === "login" ? typedSite(typed.site) : "";
+    if (site === null) { savePending.current = false; setSiteError(true); focusOn(".site-field input"); return; }
     const payload = newKind === "login"
-      ? { kind: "login" as const, name: typed.name, site: typed.site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
+      ? { kind: "login" as const, name: typed.name, site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
         ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
         : { kind: "note" as const, name: typed.name, text: typed.text };
@@ -669,7 +683,7 @@ export function App() {
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setPanel(null); setFormOpen(true); }
+  function startCreate() { if (changeStays()) return; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   function openPanel(next: "import" | "export") { if (changeStays()) return; closeForm(); setDetail(null); setPanel(next); }
   // What an import saved: fingerprint the passwords, read the list again, and answer how many of them are reused.
   async function imported(saved: { id: string; password: string }[]): Promise<number> {
@@ -712,10 +726,19 @@ export function App() {
   }, [card]);
   const detailId = detail?.id;
   const wasDetail = useRef(detailId);
+  const wasAway = useRef(false);
   useLayoutEffect(() => {
     const before = wasDetail.current;
     wasDetail.current = detailId;
-    if (before && !detailId && vault.status === "unlocked" && focusFell()) focusOn('[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]');
+    const list = listRef.current;
+    if (before && !detailId && vault.status === "unlocked") {
+      // In a narrow pane the list was away while the item was open: back at the row that was pressed, not at the top. After
+      // a delete the top is right: Undo is there.
+      if (wasAway.current && !leaving.has(before)) list?.querySelector('.item[tabindex="0"]')?.scrollIntoView?.({ block: "center" });
+      if (focusFell()) focusOn('[data-flip-key] .item[tabindex="0"]', ".new-item", '[aria-haspopup="menu"]');
+    }
+    wasAway.current = !!detailId && !!list && getComputedStyle(list).display === "none";
+    if (!before && wasAway.current && (focusFell() || list?.contains(document.activeElement))) focusOn(".detail-close button");
   }, [detailId, vault.status]);
   const isChanging = vault.status === "unlocked" && !!detail && detail.kind === "login" && changing?.login.id === detail.id;
   changeOpen.current = isChanging;
@@ -822,7 +845,7 @@ export function App() {
     <div class="layout">
       <section ref={library} class="library" aria-labelledby="library-title">
         <div class="section-heading">
-          <h2 id="library-title">Items {hasItems && <span class="count">{vault.items.length}</span>}</h2>
+          <h2 id="library-title">Items {hasItems && chips.length < 2 && <span class="count">{vault.items.length}</span>}</h2>
           <div class="heading-actions">
             {embedded && status}
             {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
@@ -875,20 +898,22 @@ export function App() {
           </div>
           <div class="segments kind-picker" role="group" aria-label="Item type">
             {([["login", "Login"], ["api_key", "API key"], ["note", "Secure note"]] as [NewKind, string][]).map(([kind, label]) => (
-              <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); }}>{label}</button>
+              <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); setSiteError(false); }}>{label}</button>
             ))}
           </div>
           <form onSubmit={e => void saveItem(e)}>
             <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>
             {newKind === "login" && <>
-              <label class="field">Site<input required type="url" value={form.site} onInput={e => setForm(current => ({ ...current, site: e.currentTarget.value }))} placeholder="https://example.com" /></label>
+              <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
+              {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
               <label class="field">Password
                 <div class="input-action">
-                  <input required type="password" autoComplete="new-password" value={form.password} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
+                  <input required type="password" autoComplete="new-password" aria-describedby={easy ? "vault-easy" : undefined} value={form.password} onFocusOut={() => setPasswordTyped(!!currentForm.current.password)} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
                   <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
                 </div>
               </label>
+              <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
                 <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
                 <label class="field">Notes<textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
@@ -944,7 +969,7 @@ export function App() {
             {copiesHere.length > 0 && <KeptNote login={detail} copies={copiesHere} openSettings={openVaultSettings} showCopy={showDetail} />}
             {isKept(detail) && <p class="changed-note">The new password from a password change that was not finished. To read it, open Settings, Vault, find this note under Notes and press Show. Delete it once the login has it, or if you never used it on the site.</p>}
             <dl class="fields">
-              {detail.site && <div><dt>Site</dt><dd class="mono copyable"><span class="field-text">{detail.site}</span>
+              {detail.site && <div><dt>{detail.kind === "api_key" ? "Provider" : "Site"}</dt><dd class="mono copyable"><span class="field-text" title={detail.site}>{siteLabel(detail.site)}</span>
                 {detailUrl && <IconButton icon="popout" size={13} label={`Open ${siteLabel(detail.site)}`} title="Open site" onClick={() => void openSite(detailUrl)} />}
               </dd></div>}
               {detail.username && <div><dt>Username</dt><dd class="mono copyable"><span class="field-text">{detail.username}</span>
@@ -960,7 +985,7 @@ export function App() {
               </div>
             </dl>
             {detail.updatedAt !== undefined && <p class="changed-note" title={new Date(detail.updatedAt).toLocaleDateString(undefined, { dateStyle: "long" })}>Last changed {changedAgo(detail.updatedAt)}
-              {detail.kind === "login" && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
+              {isOldLogin(detail) && <small>Any change counts, such as a new name, so the password can be older.</small>}</p>}
             {reused.has(detail.id) && <p class="reuse-note">
               <Icon name="warn" size={13} />
               <span>Uses the same password as {reuseNames(reused.get(detail.id) ?? [], vault.items)}. A different password for each site is safer. <small>Vault compares only passwords added while it is open.</small></span>
@@ -978,7 +1003,6 @@ export function App() {
             </div>}
           </section>}
         </div>
-        {hasItems && items.length > 0 && <p class="key-hint"><Kbd>/</Kbd> to search <span aria-hidden="true">·</span> <Kbd>Esc</Kbd> to clear it</p>}
       </section>
 
       <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>

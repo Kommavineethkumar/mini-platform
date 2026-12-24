@@ -49,7 +49,7 @@ export class NoteRow extends Component<NoteRowProps> {
         </div>
         <div class="second">
           <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>
-          {tasks > 0 && <span class="tasks" title="Unchecked tasks in this note">{tasks === 1 ? "1 open task" : `${tasks} open tasks`}</span>}
+          {tasks > 0 && <span class="tasks" title="To-dos still open in this note">{tasks === 1 ? "1 to-do" : `${tasks} to-dos`}</span>}
         </div>
       </button>
     );
