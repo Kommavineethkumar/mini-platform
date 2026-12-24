@@ -81,7 +81,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 /* Outside the person's own working hours (Labs: labsWorkHours): a breath darker, behind everything, and never in the way of a press. */
-.schedule-app .col > .rest { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ink) 3.5%, transparent); pointer-events: none; }
+.schedule-app .col > .rest { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ink) 3%, transparent); pointer-events: none; }
 .schedule-app .now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 3; }
 .schedule-app .now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); }
 

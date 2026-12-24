@@ -26,7 +26,7 @@ const choose = async (label: string, minutes: number) => {
   const s = need(document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`), label);
   await act(async () => { s.value = String(minutes); s.dispatchEvent(new Event("change", { bubbles: true })); });
 };
-const said = () => text(".wh-said");
+const said = () => text(".wh-said")?.replace(/\u00a0/g, " ");
 const shades = () => [...document.querySelectorAll(".col")].map((c) => [...c.querySelectorAll<HTMLElement>(".rest")].map((r) => `${r.style.top} ${r.style.height}`));
 
 beforeEach(() => { setUp(on(5, 7)); lab.settings = { labsWorkHours: true }; lab.shared.rows = []; });

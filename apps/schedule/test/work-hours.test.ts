@@ -14,7 +14,7 @@ import { openTimesFor } from "../src/openTime";
 import { openTimes, workingDays } from "../src/shareFree";
 import { weekWent } from "../src/weekWent";
 import {
-  COMMON, draftHours, dropGroup, hoursFor, hoursIn, hoursOf, hoursProblem, hoursSaid, joinGroup, lunchIdle, mayReadHours, ownHours, parseHours, pressDay, pressLunch, reachesOn, restOf, sameHours,
+  COMMON, draftHours, dropGroup, hoursFor, hoursIn, hoursOf, hoursProblem, hoursSaid, hoursShort, joinGroup, lunchIdle, mayReadHours, ownHours, parseHours, pressDay, pressLunch, reachesOn, restOf, sameHours,
   setGroup, timesBetween, usualOf, withFrom, withTo, workSpans, worksOn, type Reach, type WorkHours,
 } from "../src/workHours";
 
@@ -101,6 +101,10 @@ describe("in words", () => {
     expect(hoursSaid(noWed, o)).toBe("9 AM to 6 PM, Monday, Tuesday, Thursday and Friday");
     expect(hoursSaid(week(r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17), r(9, 17)), o)).toBe("9 AM to 5 PM, every day");
     expect(hoursSaid(week(null, r(16, 24), null, null, null, null, r(9, 12)), o)).toBe("4 PM to midnight, Monday and Saturday, but 9 AM to 12 PM on Saturday");
+  });
+  it("is short in a menu", () => {
+    expect(hoursShort(noWed, o)).toBe("9 AM to 6 PM, Monday, Tuesday, Thursday and Friday");
+    expect(hoursShort(rosa, o)).toBe("Most days 10 AM to 7 PM");
   });
   it("names the days in the order of the person's week, on their own clock", () => {
     const two = week(r(9, 17), null, null, r(9, 17), null, null, null);

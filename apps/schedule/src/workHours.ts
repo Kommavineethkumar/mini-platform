@@ -140,6 +140,10 @@ export function hoursSaid(h: WorkHours, o: { hour12: boolean; weekStart: WeekSta
   return `${all}${other.length ? `, but ${listed(other)}` : ""}${o.lunch && h.lunch ? `, with lunch ${reachSaid(h.lunch, o.hour12)}` : ""}`;
 }
 
+/** The same in a few words, for a menu: "10 AM to 7 PM, Sunday to Thursday", or "Most days 10 AM to 7 PM" when a day differs. */
+export const hoursShort = (h: WorkHours, o: { hour12: boolean; weekStart: WeekStart }): string =>
+  ownDays(h).length > 0 ? `Most days ${reachSaid(usualOf(h), o.hour12)}` : hoursSaid(h, o);
+
 // ------------------------------------------------------------------ the form
 
 /** Days that share hours of their own. */

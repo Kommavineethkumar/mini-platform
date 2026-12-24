@@ -114,7 +114,7 @@ export function WorkHoursDialog({ hours, hour12, weekStart, onSave, onClose }: W
           })}
         </div>
         {problem ? <p class="wh-said wrong" role="alert">{problem}</p>
-          : <p class="wh-said" role="status">{hoursSaid(now, { hour12, weekStart, lunch: !lunchIdle(draft) })}</p>}
+          : <p class="wh-said" role="status">{hoursSaid(now, { hour12, weekStart, lunch: !lunchIdle(draft) }).replace(/ (?=[AP]M\b)/g, "\u00a0")}</p>}
 
         <div class="wh-row">
           <span class="wh-label">{draft.groups.length > 0 ? "Most days" : "Every working day"}</span>
