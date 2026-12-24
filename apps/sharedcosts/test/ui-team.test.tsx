@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { params: shell.params }; }, get collab() { return shell.collab; },
+      call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: off, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
       shared: { show: (i: unknown) => { shell.shown.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
@@ -139,6 +139,31 @@ describe("a teammate", () => {
     expect((await spending.rows())[0]).toContain("Rent 300");
     expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
   });
+  it("reads that a group is not shared any more, also when their shares were on their way into Spending just then", async () => {
+    await ashaShares();
+    shell.apps = [{ id: "dev.mini.spending" }];
+    await open(team.person("u2", "Ben"), createTestHost({ manifest, actions: spendingBeside().actions }));
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await says("Which one are you?");
+    const call = shell.call;
+    let go: () => void = () => {}, answered = false;
+    const gate = new Promise<void>((done) => { go = done; });
+    shell.call = async (action, input) => {
+      if (action !== "sharedcosts.spending.write.v1") return call?.(action, input);
+      await gate;
+      try { return await call?.(action, input); } finally { answered = true; }
+    };
+    await press("Ben");
+    await act(async () => { await later(900); });
+    await act(async () => { await asha.groups.stop(flat); });
+    await says("“Flat” is no longer shared with Mini HQ.");
+    go();
+    await until("the late answer", () => answered);
+    await settle();
+    expect(text()).toContain("“Flat” is no longer shared with Mini HQ.");
+    expect(text()).not.toContain("There is no group yet.");
+  });
   it("says who they are, sees what they owe, and adds a cost that the others get", async () => {
     await run(asha.host, "group.add", { name: "Secret gift", people: ["Dan"] });
     await ashaShares();
@@ -197,6 +222,16 @@ describe("a teammate", () => {
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
   });
+  it("asked for a trip's costs, gets the group a teammate shared and not a second one", async () => {
+    await run(asha.host, "group.update", { group: flat, trip: "trip1" });
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"), createTestHost({ manifest }), { forTrip: { id: "trip1", name: "Lisbon", people: ["Asha"], cost: { what: "Hotel" } } });
+    await says("Add a cost");
+    await until("the cost filled in", () => [...document.querySelectorAll("input")].some((i) => i.value === "Hotel"));
+    expect(text()).not.toContain("Split what this trip costs");
+    expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
+  });
+
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));

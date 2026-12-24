@@ -71,12 +71,14 @@ export interface CollabEvents<T, A> {
    * Changes made while offline that the portal has now refused: someone changed the entry since, or access was taken away. The
    * promise of such a write resolved long ago (`pending: true`), so nobody else says it. Not for a write whose promise is still
    * awaited (that one rejects), nor for one in `unsent`. They are not kept: `value` is the only copy of what was written, so give
-   * the words back where there are any. `message` can be shown as it is. What was refused before anyone listened comes with the
-   * first `subscribe("refused")`.
+   * the words back where there are any. `message` can be shown as it is, and holds the words of a single short one. What was refused
+   * before anyone listened comes with the first `subscribe("refused")`. An app that listens to neither this nor `conflict` has
+   * Mini show `message` for it.
    */
   refused: { writes: CollabRefusedWrite[]; message: string };
 }
 
+const REFUSED_WAIT_MS = 1500;
 /** A change made offline that was refused later. `code` is conflict, forbidden, too_large or invalid. */
 export type CollabRefusedWrite = CollabUnsentWrite;
 
@@ -1596,13 +1598,24 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
 
   // ---- offline writes refused later: their promise has resolved, so the room says it; held until somebody listens
   let refusedHeld: CollabRefusedWrite[] = [];
-  function tellRefused() {
-    if (!refusedHeld.length || !subs.get("refused")?.size) return;
+  /** The words in a value that is mostly words, short enough for a notice. */
+  const wordsOf = (value: unknown): string => {
+    const said = isRecord(value) ? [value.text, value.title, value.name].find((v): v is string => typeof v === "string" && !!v.trim()) : undefined;
+    const line = said?.replace(/\s+/g, " ").trim() ?? "", chars = [...line];
+    return chars.length > 120 ? `${chars.slice(0, 119).join("").trimEnd()}…` : line;
+  };
+  /** `last`: nobody has listened for a while. An app that listens to `conflict` has its own words for it. */
+  function tellRefused(last = false) {
+    const listened = !!subs.get("refused")?.size;
+    if (!refusedHeld.length || (!listened && (!last || subs.get("conflict")?.size))) return;
     const writes = refusedHeld, n = writes.length, one = n === 1;
     refusedHeld = [];
     const every = (code: RegExp) => writes.every((w) => code.test(w.code));
     const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now." : every(/too_large/) ? `: ${one ? "it is" : "they are"} too large.` : ".";
-    emit("refused", { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}` });
+    const said = one ? wordsOf(writes[0]?.value) : "";
+    const event = { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}${said && ` It said “${said}”.`}` };
+    if (listened) emit("refused", event);
+    else host.post?.("toast", { text: event.message, tone: "error" });
   }
   function refusedLater(ops: WireOp[], res: CollabSendResult) {
     if (scope.kind === "personal") return;
@@ -1615,6 +1628,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       refusedHeld.push({ id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now() });
     }
     tellRefused();
+    // The queue of an earlier session goes out while the app is still starting: give it time to listen.
+    if (refusedHeld.length) setTimeout(() => tellRefused(true), REFUSED_WAIT_MS);
   }
 
   // ---- reads
@@ -2303,7 +2318,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const set = subs.get(type) ?? new Set();
       if (!subs.has(type)) subs.set(type, set);
       set.add(cb);
-      if (type === "refused" && refusedHeld.length) queueMicrotask(tellRefused);
+      if (type === "refused" && refusedHeld.length) queueMicrotask(() => tellRefused());
       return () => { set.delete(cb); };
     },
     close() {

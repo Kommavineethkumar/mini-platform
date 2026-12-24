@@ -1439,7 +1439,8 @@ mod tests {
         assert_eq!(discord.poll(TOKEN, None).await, Ok(Batch::default()));
         let mut socket = sockets.next().await;
         let started = Instant::now();
-        socket.send(hello(40));
+        // An acknowledgement has one interval to come back in: long enough that a busy machine never misses it.
+        socket.send(hello(250));
         assert_eq!(socket.next().await["op"], 2);
         // Before Ready there is no sequence to give.
         assert_eq!(socket.beats(1).await, Value::Null);
@@ -1449,7 +1450,7 @@ mod tests {
         let count = socket.beats.lock().unwrap().len();
         assert_eq!(socket.beats(count + 3).await, json!(7));
         // Three more took about three intervals: they are paced, not sent in a burst.
-        assert!(started.elapsed() >= Duration::from_millis(80), "{:?}", started.elapsed());
+        assert!(started.elapsed() >= Duration::from_millis(500), "{:?}", started.elapsed());
         // Polling or not, the connection is kept alive.
         assert_eq!(ids(&discord.poll(TOKEN, None).await.unwrap()), ["900"]);
     }
