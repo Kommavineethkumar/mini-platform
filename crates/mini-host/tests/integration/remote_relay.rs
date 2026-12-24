@@ -398,10 +398,6 @@ struct MockRelay {
 
 #[tokio::test]
 async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
-    // The real relay takes 8 MB when a session starts (the phone's interface files go with it) and 4 MB per snapshot
-    // (`mini-portal/src/relay.rs`); axum's own 2 MB would refuse what the real one accepts.
-    const START_MAX: usize = 8 * 1024 * 1024;
-    const SNAPSHOT_MAX: usize = 4 * 1024 * 1024;
     let mock = Arc::new(MockRelay::default());
     let m1 = mock.clone();
     let app = Router::new()
@@ -428,7 +424,8 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                     }
                 }
             })
-            .layer(DefaultBodyLimit::max(START_MAX)),
+            // The limits a real portal has; the default is smaller than the phone's own files.
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_CREATE_SESSION_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/state",
@@ -451,7 +448,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                     }
                 }
             })
-            .layer(DefaultBodyLimit::max(SNAPSHOT_MAX)),
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_STATE_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/host/poll",

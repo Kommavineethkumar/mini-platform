@@ -1391,6 +1391,16 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
+/// Takes the `input` and `output` schemas off a catalogue entry's actions. They are over half of the list's bytes and grow with
+/// every app, and only a call needs them: an installed app's are in `GET /apps` and `GET /actions`.
+fn without_action_schemas(entry: &mut Value) {
+    let Some(actions) = entry.get_mut("manifest").and_then(|m| m.get_mut("actions")).and_then(Value::as_array_mut) else { return };
+    for action in actions.iter_mut().filter_map(Value::as_object_mut) {
+        action.remove("input");
+        action.remove("output");
+    }
+}
+
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
@@ -1481,18 +1491,6 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         return Ok(resp);
     }
     Ok(Json(payload).into_response())
-}
-
-/// A catalogue entry lists what an app's actions are called and do, not the shape of what each takes and gives back: those
-/// schemas are over half of the catalogue's bytes, nobody reads them before the app is installed, and an installed app's own
-/// manifest (`/apps`) has them.
-fn without_action_schemas(entry: &mut Value) {
-    for action in entry.pointer_mut("/manifest/actions").and_then(Value::as_array_mut).into_iter().flatten() {
-        if let Some(a) = action.as_object_mut() {
-            a.remove("input");
-            a.remove("output");
-        }
-    }
 }
 
 /// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the

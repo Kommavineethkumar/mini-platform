@@ -3,7 +3,7 @@ import type { Doc, DocOp, SketchedPart } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
+import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
@@ -136,9 +136,10 @@ import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 import {
-  APP_NAME, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen,
+  APP_NAME, APPS_PATH, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen, sentRefusal,
   selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
 } from "./handoff";
+import { isSourceLine } from "./fromLine";
 import { selectionScreen } from "./sketchToApp";
 import { keepSketchSentIn } from "./sketchSent";
 import { boundsOfAll } from "./fit";
@@ -152,6 +153,8 @@ import { clearOnNextTouch, useSketchSince } from "./SketchSinceLine";
 import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
+import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
+import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
@@ -262,7 +265,7 @@ export function App() {
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
-  const [landed, setLanded] = useState<{ text: string; sub: string; from: SenderKey; back?: Back; icon?: string; open?: { label: string; act: () => void }; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void } | null>(null);
+  const [landed, setLanded] = useState<{ text: string; sub: string; from?: SenderKey; back?: Back; icon?: string; open?: { label: string; act: () => void }; at: number; trail?: TrailStop[]; title?: string; undone?: () => void; undo?: () => void; ask?: { label: string; act: () => void; no: () => void } } | null>(null);
   const arriveLanding = useRef(false);
   /** Arrive where you were sent (Labs, Trail; trailArrive.ts): what Trail last put on the board, for its moment. */
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
@@ -329,8 +332,10 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
     inStepHint.current(args);
-    void arrivalActs.current(args);
+    if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
+  const sentActs = useRef<(params: unknown, first: boolean) => boolean>(() => false);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
   const arrivalActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Keeping the board in step (boardInStep.ts): set each render below, once the board helpers exist. */
@@ -340,7 +345,7 @@ export function App() {
   /** Everyone sees the made mark (madeIn.ts): set each render below, once the board helpers exist. */
   const madeActs = useRef<(frame: ShapeId, name: string, board: string | undefined, sketched?: readonly SketchedPart[]) => Promise<boolean> | null>(() => null);
   // A hand-off the Canvas was opened with is in its first view params.
-  useEffect(() => { try { inStepHint.current(mini.view.params); void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
+  useEffect(() => { try { inStepHint.current(mini.view.params); if (!sentActs.current(mini.view.params, true)) void arrivalActs.current(mini.view.params); } catch { /* not hosted yet */ } }, []);
   // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that opened the Canvas says where it came from, around what it opens.
   useEffect(() => { try { const back = backArrived(mini.view.params, trailRef.current); if (back) setBoardArrival(back); } catch { /* not hosted yet */ } }, []);
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
@@ -732,7 +737,7 @@ export function App() {
       changed: (undo, redo) => {
         setHistoryLen({ undo, redo });
         if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
-        if (arriveLanding.current) arriveLanding.current = false; else setLanded(null);
+        if (arriveLanding.current) arriveLanding.current = false; else setLanded((l) => (l?.ask ? l : null));
         const step = travelled.current;
         if (step && step.doc !== store.current.doc) { travelled.current = null; sayEdit(travelWords(step.dir, step.doc, store.current.doc, nameIn)); }
       },
@@ -1695,7 +1700,7 @@ export function App() {
   }, [deleted]);
   // The notice after a hand-off stays a little longer than the delete notice: it has two things to offer.
   useEffect(() => {
-    if (!landed) return;
+    if (!landed || landed.ask) return;
     const t = setTimeout(() => setLanded(null), 2 * DELETE_NOTICE_MS);
     return () => clearTimeout(t);
   }, [landed]);
@@ -2087,17 +2092,89 @@ export function App() {
       void k.get(STUDY_LINKS_KEY).then((stored) => k.set(STUDY_LINKS_KEY, keepStudyLinks(readStudyLinks(stored), { board, at: Date.now(), path: h.path, links })))
         .then(() => studyLinksChanged(), () => { /* the map is on the board; only the way back is missing */ });
     }
-    for (const t of placed.top) arrive(t);
-    setTool("select");
     const root = placed.nodes.get(h.tree.id);
-    setSelection(root ? [root] : placed.top);
-    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    showArrival(placed, root ? [root] : placed.top);
     const excerpts = [...h.sources.values()].filter((x) => x.excerpt).length;
     const text = `From Reader: ${h.title}`, sub = studySentence(excerpts, h.left + placed.losses.folded);
     setDeleted(null);
     setLanded({ text, sub, from: "canvas", icon: "book", open: { label: "Open in Reader", act: () => openInReader({ path: h.path, page: 1 }) }, at: Date.now() });
     say(`${text}. ${sub}`);
+  };
+  // Words and pages from any app (sentBoard.ts): the person picked "Put on a board" in the shell's chooser. An intent carries no id
+  // or time, so a send that comes with the view's first params is checked against the ones this pane already put down (sentId):
+  // a restored layout brings the same params back. One that arrives while the board is open is always a fresh press. On a board
+  // other people see, it is offered and waits for "Put on this board": whoever sent it could not know who would read it there.
+  const sentLast = useRef({ id: "", at: 0 });
+  // One press can reach a pane that is just opening twice; nobody gets through the chooser again this quickly.
+  const SENT_AGAIN_MS = 500;
+  sentActs.current = (params, first) => {
+    const read = readSent(params, parseIntentBack);
+    if (!read) return false;
+    const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
+    if (sentLast.current.id === id && Date.now() - sentLast.current.at < SENT_AGAIN_MS) return true;
+    sentLast.current = { id, at: Date.now() };
+    void (async () => {
+      const k = kvApi();
+      let seen: string[] = [];
+      try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: it lands */ }
+      if (first && seen.includes(id)) return;
+      const from = read.ok ? read.value.from : read.from;
+      const name = sentAppName(from) ?? (from ? sentAppName(from, await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null)) : null);
+      if (!read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      await boardReady();
+      for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
+      const keep = () => { void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, id)).catch(() => { /* a reload may offer it again */ }); };
+      sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
+    })();
+    return true;
+  };
+  /** The way back to what was sent, in the app that sent it. A page needs none here: its card has its own (useShapeSources.tsx). */
+  const openSent = (app: string, back: SentBack) => {
+    try { mini.ui.openView({ app, view: back.view, params: back.params }); } catch (e) { setToast(`It could not be opened: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  const sentPut = useRef<(h: SentIn, b: SentBoard, name: string | null, keep: () => void, sure?: boolean) => void>(() => {});
+  sentPut.current = (h, b, name, keep, sure = false) => {
+    const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
+    const app = name ?? "the other app", text = `From ${name ?? "another app"}: ${b.title}`, icon = sentAppIcon(h.from, h.kind);
+    const no = sentRefusal({
+      status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
+      fits: capacity(store.current.doc.size + sentSize(b) - 1).state !== "full",
+    }, app);
+    if (no || !r) { keep(); setToast(no ?? "The board is not open."); return; }
+    if (r.scope.kind !== "personal" && copyBoard === null && !sure) {
+      const sub = "Everyone on this board will see it.";
+      setDeleted(null);
+      setLanded({ text, sub, icon, at: Date.now(), ask: { label: "Put on this board", act: () => { setLanded(null); sentPut.current(h, b, name, keep, true); }, no: keep } });
+      say(`${text}. ${sub}`);
+      return;
+    }
+    if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+    if (mode.current.kind !== "idle") { setToast(`Finish what you are doing on the board, then try again from ${app}.`); return; }
+    const layout = store.current, { doc, tree } = layout;
+    const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => layout.bounds(id)));
+    const placed = sentBoardOps(b, { doc, tree, beside, anchor: viewMiddle(), nextId }, name ?? "another app", Date.now());
+    if (!commit(placed.ops)) { setToast(`The board did not take what ${app} sent.`); return; }
+    arriveLanding.current = true;
+    keep();
+    showArrival(placed);
+    const sub = sentSentence(b, placed), { back, from } = h;
+    const open = !b.page && back && from ? { label: name ? `Open in ${name}` : "Open it", act: () => openSent(from, back) } : undefined;
+    setDeleted(null);
+    setLanded({ text, sub, icon, ...(open ? { open } : {}), at: Date.now() });
+    say(`${text}. ${sub}`);
+  };
+  /** What just landed settles in, selected and in view. */
+  const showArrival = (placed: { top: ShapeId[]; bounds: Rect }, pick = placed.top) => {
+    for (const t of placed.top) arrive(t);
+    setTool("select");
+    setSelection(pick);
+    // The board's keys (Undo, the arrows, Escape) work on it at once, unless something here is being typed in.
+    // No ring round the whole board for it: what landed is selected, which says where the keys go.
+    const quiet: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: false };
+    if (!document.activeElement || document.activeElement === document.body) canvasRef.current?.focus(quiet);
+    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
+    // Clear of the notice at the foot of the board, which says what landed; a narrow pane keeps less of its width empty.
+    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: Math.max(hh / 2, hh - 56), pad: Math.min(64, w * .06), zoomMin: ZOOM_MIN, zoomMax: 1 }));
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
@@ -2133,11 +2210,7 @@ export function App() {
         void k.get(SESSION_CARDS_KEY).then((stored) => k.set(SESSION_CARDS_KEY, keepSessionCards(readSessionCards(stored), kept))).catch(() => { /* matched by words then */ });
       }
     }
-    for (const t of placed.top) arrive(t);
-    setTool("select");
-    setSelection(placed.top);
-    const s = stageRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
-    if (w && hh) easeTo(fitViewport(placed.bounds, { width: w, height: hh, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
+    showArrival(placed);
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
     const sub = arrivalSentence(placed.frames, placed.notes, placed.parts);
     setDeleted(null);
@@ -2390,6 +2463,17 @@ export function App() {
     if (sent.ok && to === "builder" && reviewed?.board) void keepSketchSentIn(kvApi(), { board: reviewed.board, frame: reviewed.frame, at: Date.now() });
     if (sent.ok && talkAgain) { void talkAgain.keep(); if (talk && roomRef.current === talkRoom) void markTalkInRoom(talkRoom, talk.frame, talkAgain.mark.key); }
   };
+  // Send to… (share.text, or share.url for a link's card): the selection's words as a list, without their source lines (Save to Notes and
+  // Ask the Agent carry those), to an app the person picks in the shell's chooser. The way back is a link to the shapes.
+  const sendShare = async () => {
+    const current = readableCopyTarget(), sel = selRef.current;
+    if (!current?.() || !sel.length) return;
+    const link = linkParams(sel, copyBoard);
+    // "From Notes · 24 December 2026" says where the shapes came from, not what they say.
+    const share = shareOf(readWords(sel.filter((id) => !isSourceLine(store.current.doc.get(id))), WORDS_MAX.note, { plain: true }), link?.go ? { go: link.go, ...(link.board ? { board: link.board } : {}) } : null);
+    if (!share) { setToast("Select a frame or shapes with words on them, then try again."); return; }
+    try { await mini.intents.send({ ...share, choose: true }); } catch (e) { if (current()) setToast(`It could not be sent: ${e instanceof Error ? e.message : String(e)}`); }
+  };
   /** Trail (Labs): the path the selected shapes came by, when they (or a frame they sit in) arrived from another app. */
   const trailOfSelection = async (sel: readonly ShapeId[]): Promise<TrailStop[]> => {
     const k = kvApi();
@@ -2411,16 +2495,18 @@ export function App() {
   };
   // The board's words leave with their sources (boardWords.ts): to Notes' own sheet, where the person presses Save, or to the Agent's
   // panel, where they write the question. The board is only read. With no scope, the selection, else the whole board.
+  const readWords = (ids: readonly ShapeId[], max: number, o: { title?: string; plain?: boolean } = {}) => {
+    const layout = store.current;
+    // The nodes of a map from Reader's Study go back to their pages too (studyArrival.ts).
+    const study = new Map(studyWays(studyBook, boardKey(roomRef.current), layout.doc, [...layout.doc.keys()], Infinity).map((w) => [w.shape, { kind: "document" as const, path: w.path, page: w.page }]));
+    return boardWords({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), sourceOf: (id) => sources.current?.of(id) ?? study.get(id) ?? null, frameName }, ids, { max, ...o });
+  };
   const sendWords = async (to: "notes" | "agent", scope?: ExportScope) => {
     const current = readableCopyTarget();
     if (!current?.()) return;
-    const layout = store.current, sel = selRef.current, whole = scope ? scope.kind === "board" : !sel.length;
-    const ids = whole ? scopeIds(layout.doc, layout.tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
-    // The nodes of a map from Reader's Study go back to their pages too (studyArrival.ts).
-    const study = new Map(studyWays(studyBook, boardKey(roomRef.current), layout.doc, [...layout.doc.keys()], Infinity).map((w) => [w.shape, { kind: "document" as const, path: w.path, page: w.page }]));
-    const words = boardWords({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), sourceOf: (id) => sources.current?.of(id) ?? study.get(id) ?? null, frameName }, ids, {
-      max: to === "notes" ? WORDS_MAX.note : WORDS_MAX.agent, ...(whole ? { title: boards.title || boardPlace(roomRef.current?.scope, copyBoard) } : {}),
-    });
+    const { doc, tree } = store.current, sel = selRef.current, whole = scope ? scope.kind === "board" : !sel.length;
+    const ids = whole ? scopeIds(doc, tree, { kind: "board" }) : scope?.kind === "frame" ? [scope.id] : [...(scope?.kind === "selection" ? scope.ids : sel)];
+    const words = readWords(ids, to === "notes" ? WORDS_MAX.note : WORDS_MAX.agent, whole ? { title: boards.title || boardPlace(roomRef.current?.scope, copyBoard) } : {});
     if (!words) { setToast(whole ? "There are no words on this board yet." : "Select a frame or shapes with words on them, then try again."); return; }
     const sent = await sendTo(to, to === "notes" ? notesParams(words) : agentParams(words), {
       request: (m, path) => mini.request(m, path),
@@ -2432,11 +2518,14 @@ export function App() {
   wordsRef.current = sendWords;
   const sendRef = useRef(sendSelection);
   sendRef.current = sendSelection;
+  const shareRef = useRef(sendShare);
+  shareRef.current = sendShare;
   useEffect(() => {
     const can = (ctx: CommandContext) => !ctx.presenting && ctx.selection.length > 0;
     const undo = [
       commands.register({ id: "handoff.builder", label: "Make an app from this", keywords: ["builder", "app", "build", "make"], enabled: can, run: () => void sendRef.current("builder") }),
       commands.register({ id: "handoff.creative", label: "Start a session about this", keywords: ["creative", "session", "brainstorm", "vote", "workshop"], enabled: can, run: () => void sendRef.current("creative") }),
+      commands.register({ id: "handoff.share", label: "Send to…", keywords: ["share", "send", "note", "task", "agent", "selection"], enabled: can, run: () => void shareRef.current() }),
       commands.register({ id: "handoff.agent", label: "Ask the Agent about this", keywords: ["ai", "question", "explain", "chat", "sources"], enabled: can, run: () => void wordsRef.current("agent") }),
       commands.register({ id: "handoff.notes", label: "Save to Notes", keywords: ["export", "note", "markdown", "sources", "write up"], enabled: (ctx) => !ctx.presenting && ctx.doc.size > 0, run: () => void wordsRef.current("notes") }),
     ];
@@ -2760,7 +2849,7 @@ export function App() {
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
       deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
-        text: landed.text, sub: landed.sub, icon: landed.icon ?? SENDER_ICON[landed.from],
+        text: landed.text, sub: landed.sub, ...(landed.ask ? { ask: landed.ask.label } : {}), icon: landed.icon ?? SENDER_ICON[landed.from ?? "notes"],
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
         back: landed.open ? landed.open.label : landed.back && !(trailOn && landed.trail) ? `Open in ${APP_NAME[landed.back.app]}` : undefined,
         trail: trailOn && landed.trail && <Trail stops={landed.trail.map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(landedHere[i] ? { here: landedHere[i] } : {}), ...(s.back ? { onOpen: () => void openStop(s) } : {}) }))}
@@ -2768,7 +2857,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
+      undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
@@ -2784,7 +2873,7 @@ export function App() {
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
-      sendSelection={(to) => void sendSelection(to)} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
+      sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
