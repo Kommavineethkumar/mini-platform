@@ -49,7 +49,7 @@ it("deletes the only one, and closing the message leaves a first visit", async (
   await mount(App);
   await remove("c");
   expect(saved()).toEqual([]);
-  expect(root.textContent).toContain("No check-ins yet.");
+  expect(root.textContent).toContain("No check-ins yet");
   await click("Close this message");
   expect(line()).toBeNull();
   expect((document.activeElement as HTMLElement | null)?.textContent).toBe("Recent check-ins");
