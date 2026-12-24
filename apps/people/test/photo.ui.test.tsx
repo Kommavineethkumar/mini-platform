@@ -231,7 +231,7 @@ it("writes photos into a contacts file as JPEG, and never into the file beside a
   expect(saved.files.map((f) => f.name)).toEqual(["Asha Rao.vcf"]);
   expect(await text(0)).toContain("\r\nPHOTO;ENCODING=b;TYPE=JPEG:/9j/");
   await more();
-  await press("Show as a code…");
+  await press("Show as a QR code…");
   await press("Save as a file");
   expect(await text(1)).toContain("FN:Asha Rao");
   expect(await text(1)).not.toContain("PHOTO");

@@ -30,6 +30,8 @@ export interface MoreScope {
   suggestTo?: string;
   /** What the app was made from ("note"), when it can be opened again (core/seed.ts). */
   from?: string;
+  /** Labs, Copy to another workspace: the lab is on and the person has another one. */
+  carry?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -41,7 +43,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -57,6 +59,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
       scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : scope.suggestTo ? `Suggest to ${scope.suggestTo}…` : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
+      scope.carry === true && { label: "Copy to another workspace…", to: "carry", icon: "layers" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
       { label: "Export the project", to: "ship", icon: "download", dev: true },
