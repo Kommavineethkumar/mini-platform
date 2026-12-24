@@ -15,6 +15,7 @@ import { InFocusView } from "./InFocusView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { extendProblem, MORE_MIN } from "./moreTime";
+import { PresetList } from "./PresetList";
 import { quietTitle, stepped } from "./quietDial";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
 import { useInFocus } from "./useInFocus";
@@ -339,6 +340,31 @@ export function App() {
         if (message.startsWith("Saved presets changed.")) setPresetStatus("stale");
         else setPresetError(message);
       }
+    } finally {
+      if (savePresetFlight.current === version) savePresetFlight.current = undefined;
+      if (alive.current && version === generation.current) setSavingPresetAt(undefined);
+    }
+  }
+  /** A length taken off or put back in the list under the preset fields. True once it is saved. */
+  async function changePresets(next: Preset[], said: string): Promise<boolean> {
+    const version = generation.current, at = workspace.current;
+    const current = () => alive.current && version === generation.current && at === mini.context?.workspace;
+    if (presetStatus !== "loaded" || savePresetFlight.current === version || draftWorkspace !== at || !current()) return false;
+    savePresetFlight.current = version;
+    setSavingPresetAt(version);
+    try {
+      await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: at });
+      if (!current()) return false;
+      setPresets(next);
+      setPresetError("");
+      setAnnouncement(said);
+      return true;
+    } catch (e) {
+      if (current()) {
+        if (errorText(e).startsWith("Saved presets changed.")) setPresetStatus("stale");
+        else setPresetError(errorText(e));
+      }
+      return false;
     } finally {
       if (savePresetFlight.current === version) savePresetFlight.current = undefined;
       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
@@ -729,6 +755,7 @@ export function App() {
             <p role="alert" class="custom-error">{presetStatus === "stale" ? "Saved presets changed." : "Could not load presets."}{draftClause}</p>
             <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Try again</button>
           </div>)}
+        {presets.length > 0 && <PresetList key={draftWorkspace} presets={presets} disabled={savingPreset || starting || presetStatus !== "loaded"} onSave={changePresets} />}
       </details>}
       {!planning && afterBlock}
     </section>}
