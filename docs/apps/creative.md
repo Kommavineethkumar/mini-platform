@@ -229,6 +229,25 @@ A send is offered once, so a layout put back does not ask again; pressing `Send 
 a send Creative cannot use, is said on the list. While the list is view-only the
 sheet says so and adds nothing.
 
+### Bring in from inside a session
+
+The other way round: without leaving the session, `Bring in from other apps…` in `More` (B, or in the session's commands) opens a sheet of what the
+project's other apps have, for anyone who can write on the board.
+
+- **What there is to pick.** A search on top, then `Tasks` (the Board's open tasks, with who has each and its column; done ones come up
+  in a search, last), `Notes` (the title and when it was edited; a search looks through the text too) and `Pages` (Browser's open
+  pages, then its bookmarks, with their site). Only the apps that are here and may be read are offered, and with one there is nothing
+  to choose. An app is asked only once its tab is looked at, never before the sheet is open, and what it answers is forgotten when the
+  sheet closes. Private pages and bookmarks, and pages the Agent opened, are never in the list. At most 50 rows show; a search finds the rest.
+- **Picking.** Press a row, or go down the list with the arrow keys and tick with Space; a letter typed there goes on in the search.
+  What is picked stays picked in another tab or another search, `Show picked` lists it alone, and the button counts it: `Add 3 cards`,
+  40 at most at a time. A thing that is on the board already says `Already here` and cannot be picked.
+- **Where it goes.** The lane the keyboard was in last, or the one shown on a narrow window, unless you choose another. The cards land
+  as one step with `Undo`, like those another app sends, and each keeps the button to what it came from. A note brings its title and
+  never its text.
+- **In a session other people can open** the sheet says at the top that everyone there will see what is brought in. A page's address and a Board
+  task go on the card for all; where a note is stays on this device (see `Where a card came from` above).
+
 ### Labs: Cards light up with votes
 
 Off by default. Turn it on in Settings › Labs (`Cards light up with votes`) or in Creative's own settings. Cards then glow in the session's colour as they gather votes, in four steps against the most-voted card on the board, which is always the brightest; the count stays in words on the vote button. A vote that lands flicks the card once. The first three people who voted show as small faces on the card's top edge, in the colour they have in the header (a steady colour of their own if they are not here), with `+N` for the rest; the faces are pictures only, since the vote button and the card's menu already say the names. While any card has a vote, `More` adds `Dim cards without votes`: on your screen only, the cards nobody voted for fade back so the lit ones stand out; a dim card comes back under the pointer or the keyboard, and the card on screen is never dimmed. While a session's votes are hidden the lights stay off and the faces are not shown, since either would tell what the counts hide; they come on when the votes are shown. Under reduced motion there is no flick and the faces simply appear; under forced colours a lit card keeps an edge that thickens with its light.
@@ -835,6 +854,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | S | Anywhere outside a field | Go to `Find a card` (only when it shows) |
 | Enter | `Find a card` | Go to the first card found |
 | Escape | `Find a card` | Clear the words, then the label |
+| B | Anywhere outside a field | Bring in tasks, notes and pages from your other apps (also in `More`) |
 | `?` | Anywhere outside a field | Show the keyboard shortcuts (also in `More`) |
 | Enter | Add field or card edit | Add the card, or save the edit |
 | Shift+Enter | Add field or card edit | New line |
@@ -907,6 +927,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
 | Several panes of Creative | `apps/creative/src/panes.ts` (which pane has a session open, and handing it what was sent), `App.tsx` |
 | Into a session from any app | `apps/creative/src/arrivals.ts` (what a send puts on the sheet, which cards are new, words) over the kit's `ui/kit/src/sentIn.ts` (reading words and pages from any app), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
+| Bring in, from inside a session | `apps/creative/src/bringSources.ts` (which apps, what is asked and kept of the answer, words), `BringIn.tsx` (the sheet, B), `bringIn.css`; the cards go on through `cardsSent.ts` |
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |

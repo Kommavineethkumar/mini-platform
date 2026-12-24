@@ -97,6 +97,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
+import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
@@ -1039,7 +1040,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (input.resume && !conv) throw new Error("The interrupted conversation no longer exists.");
   if (!conv) {
     const t = now();
-    conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [] };
+    conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [], ...(!isSub && asked.projectFolder ? { projectFolder: asked.projectFolder } : {}) };
   }
   const chatAdmission = !conv.bot && !input.resume ? input.admission : undefined;
   const before = { runId: conv.lastRunId, status: conv.lastStatus, owner: conv.executionOwner, itemId: conv.items.at(-1)?.id };
@@ -2019,13 +2020,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
   };
   const progress = new NoProgressDetector();
+  /** What the person reads when a coding agent's turn did not end well. */
+  let providerSaid = PROVIDER_LOST;
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
     if (providerLoss.signal.aborted) {
       status = "error";
       reason = "provider_outcome_unknown";
-      error = PROVIDER_LOST;
+      error = providerSaid;
     }
     execution?.stop();
     if (!isSub) offCostLimit(opts);
@@ -4852,6 +4855,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           ? "The lookup succeeded. If the result answers the question, return it now. Repeat only if a fresh reading is needed."
           : "";
         const tail = [todo, botStateText, await jobsText(), broughtText, verifyBlock(), isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? "", handoffNote, lookupNote, planNote(), lastWords ? lastWordsNote(maxSteps) : roomToGoOn() === undefined ? stepsLeftNote(maxSteps - toolSteps(), maxSteps) : ""].filter(Boolean).join("\n\n");
+        // Only the person's own run in their own chat builds in its project folder: not a bot, a sub-agent, a dry run, or a run
+        // another app started.
+        const project = isSub || conv.bot || workRun || opts.roleSpec || opts.dryRun || opts.ephemeral || opts.origin === "worker" ? undefined
+          : projectFor(conv.projectFolder, activeProvider, { mode: guard.mode, interaction });
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
@@ -4864,6 +4871,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
+          ...(project ? { project } : {}),
           stream: true as const,
         };
         // A run at its money limit asks here: nothing has gone out yet, and the clock of a silent stream has not started.
@@ -4874,7 +4882,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         mStep.providerAttemptId = globalThis.crypto.randomUUID();
         await execution?.dispatchProvider(mStep.providerAttemptId, req.provider, req.model);
         assertWorkLease(opts.work);
-        if (providerLoss.signal.aborted) return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
+        if (providerLoss.signal.aborted) return await finish("error", "provider_outcome_unknown", providerSaid);
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
         const idle = new AbortController();
@@ -4899,7 +4907,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           for (;;) {
             // A provider that goes quiet would otherwise hold the run in "working" until the person presses Stop.
             // An agent that has reported work may stay silent for minutes while it runs a build or tests, so it gets the long limit.
-            const waitMs = firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
+            // In a project folder the host keeps the time, so a long build or an unanswered question does not end the run here.
+            const waitMs = project ? opts.modelFirstChunkMs ?? PROJECT_SILENCE_MS : firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
             const next = await reader.next(chunks, waitMs);
             if (next === "aborted") break;
             if (next === "stalled") {
@@ -4951,12 +4960,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // stopped. Never steer, retry or release a bot claim as if the operation had settled.
         if (externalAgent && !(failure instanceof CostLimit) && (failure !== undefined || !asm.done || link.signal.aborted || asm.stopReason === "cancelled")) {
           providerLoss.abort();
+          // In a project folder the reason is worth reading: the folder is gone, or the time is up and what was built is there.
+          if (project && failure !== undefined && !link.signal.aborted) providerSaid = firstChunk ? errMessage(failure) : `${errMessage(failure)} Look through the project before you go on.`;
           mStep.status = "error";
           mStep.endedAt = now();
-          mStep.error = PROVIDER_LOST;
+          mStep.error = providerSaid;
           mStep.unsettled = true;
-          island("needs", PROVIDER_LOST);
-          return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
+          island("needs", providerSaid);
+          return await finish("error", "provider_outcome_unknown", providerSaid);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.

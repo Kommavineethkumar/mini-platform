@@ -16,8 +16,8 @@ export const pickedWords = (rows: readonly { kind: string; size: number }[]) => 
   return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
 };
 
-export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onSend, onClear, onCompare, onReady, onZip, onPapers, onMark, pages, project = [], share }: {
-  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onSend: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; onMark?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; project?: MoreRow[]; share?: { label: string; open: () => void };
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onSend, onClear, onCompare, onReady, onZip, onPapers, onMark, pages, project = [], share, runOn = [] }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onSend: () => void; onClear: () => void; onCompare?: () => void; onReady?: () => void; onZip?: () => void; onPapers?: () => void; onMark?: () => void; /** Their pages in one PDF (pdfpages/). */ pages?: { label: string; open: () => void }; project?: MoreRow[]; share?: { label: string; open: () => void }; /** "Run a recipe on these…" */ runOn?: MoreRow[];
 }) {
   const { count, size } = pickedWords(picks.picked);
   return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
@@ -32,6 +32,7 @@ export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopy
         ...(onMark ? [{ key: "mark", label: "Mark…", icon: "flag", onSelect: onMark }] : []),
         { key: "send-names", label: SEND_TO, sub: "Their names, as a list", icon: "send", onSelect: onSend },
         ...(onZip ? [{ key: "zip", label: "Make a zip", icon: "box", disabled: busy, onSelect: onZip }] : []),
+        ...runOn,
         ...project,
         { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
       ]]} />

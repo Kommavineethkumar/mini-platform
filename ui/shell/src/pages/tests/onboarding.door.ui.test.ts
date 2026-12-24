@@ -63,13 +63,11 @@ function mockHost() {
   vi.spyOn(api, "createLocalWorkspace").mockResolvedValue({ id: "local:ws_2", name: "x" });
 }
 
-/** Welcome, Get started, the workspace name, then the team step: pick "Join my organisation" and Continue. */
+/** Welcome with "Join my organisation" picked, then the workspace name. */
 async function openJoin() {
   await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-  await click(button(/^Choose each step/));
-  await click(button("Continue"));
-  await settle();
-  await click(root.querySelector('[data-mode="org"] button'));
+  await click(root.querySelector('[data-path="org"] [role="radio"]'));
+  await click(root.querySelector('[data-onb-continue="org"]'));
   await click(button("Continue"));
   await settle();
 }

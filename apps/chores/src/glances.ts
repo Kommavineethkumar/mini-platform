@@ -22,7 +22,7 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
   const glance = { text: due ? `${due} due` : "Nothing due", icon: "check" };
   if (!all) {
     const text = rows.length ? summaryText(rows, today) : "No chores yet. Open Chores to add the first one.";
-    return { kind: "empty", title: "Chores", empty: { text }, glance };
+    return { kind: "empty", title: "Chores", empty: { text, icon: rows.length ? "check" : "list" }, glance };
   }
   // A card draws how many rows there are, large, with `subtitle` after it: "3" and "due or soon".
   const subtitle = due === all ? "due" : due ? "due or soon" : "due soon";

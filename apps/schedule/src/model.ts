@@ -63,6 +63,7 @@ export interface ScheduleEvent {
    */
   about?: EventAbout;
   /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
+   *  On a shared one it is there only as `sharedOrigin` allows: a shape on this place's own Canvas board, which everyone can open.
    *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
   from?: Origin;
 }
