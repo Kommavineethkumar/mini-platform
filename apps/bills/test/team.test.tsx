@@ -146,6 +146,27 @@ describe("before it renews", () => {
     expect(text()).toContain("Cancelled (1)");
     expect(text()).toContain("Studio no longer pays ₹18,000 a year");
   });
+  it("shows what is paid in each coming month, one currency at a time", async () => {
+    team.put("me", "s:1", hosting); team.put("me", "s:2", mail); team.put("u1", "s:3", { ...hosting, name: "Fonts", amount: 1200, currency: "USD", unit: "month", owner: asha });
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("The next 12 months" + "January 2027 costs the most, ₹18,499, because of Hosting, in Indian rupee");
+    await press("The next 12 months");
+    expect(text()).toContain("December still to come");
+    await press("January 2027");
+    await press("Hosting10 Jan₹18,000");
+    expect(text()).toContain("₹18,000 every year");
+  });
+  it("counts one that is to be cancelled only until it would renew, and one alone not at all", async () => {
+    team.put("me", "s:1", { ...hosting, plan: { say: "cancel", for: "2027-01-10", name: "Ben" } });
+    await mount();
+    await press("Studio");
+    expect(text()).not.toContain("The next 12 months");
+    await act(async () => { team.put("me", "s:2", mail); }); await settle();
+    expect(text()).toContain("No month costs much more than the others");
+    await press("The next 12 months");
+    expect(text()).toContain("What is to be cancelled counts until the day it would renew.");
+  });
   it("takes a second decision while the first is still on its way", async () => {
     team.put("me", "s:1", hosting);
     await mount();
