@@ -12,7 +12,7 @@ import type { RewindLook } from "../rewindLook";
 import { scrollToTopLine, topLine, type TopLine } from "../placeView";
 import type { StainMark } from "../stainMarks";
 import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, useSettle, SETTLE_SM } from "@mini/kit";
-import type { NotesRoom } from "../collab";
+import { scopeName, type NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
 import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView } from "../core";
@@ -36,11 +36,13 @@ import { RichPaste } from "../insert/RichPaste";
 import { TickKeys } from "../insert/TickKeys";
 import { checklistOf, madeSaid } from "../insert/tickRules";
 import { useLabSwitch } from "../labSwitch";
+import { LiveMarks } from "../livemarks/LiveMarks";
 import { Markdown } from "../markdown";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
+import { useMoveWords } from "../movewords/useMoveWords";
 import { wordsLine } from "../readingTime";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
@@ -107,6 +109,8 @@ export interface NoteEditorProps {
   /** Untick a note's to-dos, or take the ticked ones out (todos/TickedMenu.tsx). */
   changeTicked: ReturnType<typeof useListAgain>["change"];
   actionItems: unknown[]; handOff: () => void; tickTodo: Todos["tick"]; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
+  /** Bring this note back on another day (labs). Absent: not offered. */
+  onBringBack?: () => void;
   /** A note for today (labs): the days either side and what the last one left open. */
   dayStrip?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
@@ -120,7 +124,7 @@ export interface NoteEditorProps {
   openCited: (source: SourceRef) => void;
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   /** Read the notes list again, after notes were made or removed from here. */
-  refresh: () => void;
+  refresh: () => void; upsert: (n: NoteView, keepNewer?: boolean) => void;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** The note was opened from a search: its words, and a count of the presses on a result. */
   found?: { query: string; times: number; /** From an answer (labs): that one line is marked instead. */ line?: { raw: string; shown: string; from: number } }; onFoundOver: () => void;
@@ -171,8 +175,8 @@ export function NoteEditor({
   refs,
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
-  surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, onBringBack, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -224,6 +228,7 @@ export function NoteEditor({
   const noteTables = useLabSwitch("labsNoteTables");
   const format = useLabSwitch("labsFormat");
   const tableCard = useTableCard({ on: useLabSwitch("labsTableAsk") && writable, visit, text: previewDraft, draft, taRef, composition, fixed: locked || readOnly || !!conflict || !!room || (team && !personalCopy), onInput });
+  const liveMarks = useLabSwitch("labsLiveMarks");
   const outline = useOutline({ on: useLabSwitch("labsOutline") && writable && !previewing, text: previewDraft, draft, mode, visit: key, editor, taRef, previewRef });
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   // The note's id while some of its to-dos are ticked and it can be changed here.
@@ -238,6 +243,7 @@ export function NoteEditor({
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
+  const moveWords = useMoveWords({ on: useLabSwitch("labsMoveWords") && !previewing, sel, draft, text: previewDraft, mode, notes, room, shared: team && !personalCopy && room ? `Everyone in ${scopeName(room.scope)} can read these notes.` : null, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, upsert, refresh, announce });
   const folds = useFolds({ on: noteParts, noteId: sel.kind === "note" ? sel.id : null, workspace: workspace.current, text: previewDraft, mode, looking: find?.open ? { key: `find ${find.open}`, words: () => [find.last.query] } : found ? { key: `${found.times} ${found.query}`, words: () => found.query.split(/\s+/) } : null, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, previewing: !!previewing, onInput, onOpen: openCited });
@@ -317,12 +323,13 @@ export function NoteEditor({
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
                 surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
-                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
               {gather.sheet}
               {parts.sheet}
+              {moveWords.sheet}
             </div>
           </div>
           {dayStrip}
@@ -374,6 +381,7 @@ export function NoteEditor({
                   else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
                 }}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+              {showWrite && liveMarks && <LiveMarks key={shown.current.visit} taRef={taRef} notes={notes} hasNote={hasNote} />}
               {showWrite && quickInsert && <QuickInsert taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -400,6 +408,7 @@ export function NoteEditor({
             {templates.blanks}
             {pictures.strip}
             {parts.strip}
+            {moveWords.strip}
             </>
           )}
           {!previewing && backlinks.length > 0 && (

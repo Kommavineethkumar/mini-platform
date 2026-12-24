@@ -20,6 +20,6 @@ describe("what Recent activity lists", () => {
     const apps = [{ appId: "dev.mini.teamboard", appName: "Board" }];
     expect(activityBy(row("board.add"), (id) => appNameOf(id, apps))).toBe("Board");
     expect(activityBy(row("board.add", { appId: "dev.mini.vault" }))).toBe("Vault");
-    expect(activityBy(row("sweep", { actorKind: "system" }))).toBe("Mini");
+    expect(activityBy(row("sweep", { actorKind: "system", appId: undefined }))).toBe("Mini");
   });
 });

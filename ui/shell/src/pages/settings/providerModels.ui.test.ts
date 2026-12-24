@@ -96,7 +96,7 @@ describe("on the page", () => {
     await menu("Anthropic", "Edit models");
     expect(dialog()?.textContent).not.toContain("you took out");
     await press("Remove strong");
-    expect(dialog()?.textContent).toContain("Code and review uses a model you took out. It goes back to the provider default.");
+    expect(dialog()?.textContent).toContain("Code and review uses a model you took out. It goes back to the default model.");
     await press("Save models");
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(routes).toEqual({ chat: "small" });
@@ -140,7 +140,7 @@ describe("on the page", () => {
     expect(routes).toEqual({ chat: "small" });
     // The last one: nothing is left to answer.
     await menu("Ollama", "Remove");
-    expect(dialog()?.textContent).toContain("No other provider is set up, so they stop working until you add one:");
+    expect(dialog()?.textContent).toContain("No other AI service is set up, so they stop working until you connect one:");
   });
   it("says so when no task uses it", async () => {
     routes = {}; await act(async () => { render(null, root); render(h(Models, { navigate: vi.fn(), openApp: vi.fn(), toast }), root); });

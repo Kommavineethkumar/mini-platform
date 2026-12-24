@@ -9,9 +9,9 @@ const QUOTE = /^[ \t]*(?:>[ \t]?)+/;
 /** A line across the page, not a list: "- - -" or "***". */
 const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
-interface Item { indent: string; bullet: string; num: number | null; delim: string; gap: string; box: string; /** Where its words start. */ words: number }
+export interface Item { indent: string; bullet: string; num: number | null; delim: string; gap: string; box: string; /** Where its words start. */ words: number }
 
-function itemOf(line: string): Item | null {
+export function itemOf(line: string): Item | null {
   if (RULE.test(line)) return null;
   const m = ITEM.exec(line);
   if (!m) return null;
@@ -20,7 +20,7 @@ function itemOf(line: string): Item | null {
 }
 
 /** How far in a line starts, a tab as two spaces (as the preview draws it). */
-const depth = (indent: string): number => indent.replace(/\t/g, "  ").length;
+export const depth = (indent: string): number => indent.replace(/\t/g, "  ").length;
 const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
 const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
 
@@ -35,7 +35,7 @@ export function editTo(was: string, now: string, from: number, to = from): Edit 
 }
 
 /** Items after line `i` of the same list, while their numbers ran on from `was`, run on from `next` instead. */
-function renumber(lines: string[], i: number, at: Item, was: number, next: number): void {
+export function renumber(lines: string[], i: number, at: Item, was: number, next: number): void {
   for (let k = i, old = was, now = next; k < lines.length; k++) {
     const line = lines[k] ?? "", it = itemOf(line);
     if (it && depth(it.indent) > depth(at.indent)) continue;
