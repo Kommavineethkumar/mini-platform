@@ -89,6 +89,8 @@ import { useProblems } from "./problems/useProblems";
 import { useScripts } from "./scripts/useScripts";
 import { LastRunStatus } from "./runerrors/LastRunStatus";
 import { useRunErrors } from "./runerrors/useRunErrors";
+import { PlacesStatus } from "./pasted/PlacesStatus";
+import { placesToOpen, usePlaces } from "./pasted/usePlaces";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
 import { backKey, forwardKey, useTrail } from "./trail/useTrail";
 import { useLeftOff } from "./leftoff/useLeftOff";
@@ -106,6 +108,7 @@ import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
 const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
+const LazyPlacesPanel = lazyModule(() => import("./pasted/PlacesPanel").then((m) => m.PlacesPanel));
 const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 /** Changes since your last commit (Labs, ./gitchanges): the panel, and the file against that commit under Diff. */
 const LazyChangedFiles = lazyModule(() => import("./gitchanges/ChangedFiles").then((m) => m.ChangedFiles));
@@ -1238,8 +1241,7 @@ export function App() {
     }
   };
 
-  const openQuick = useCallback(async (retry = false) => {
-    setFind(null); setParts(null); setQuick(true);
+  const loadIndex = useCallback(async (retry = false) => {
     // A folder taken back on the map is not read: the list says so (accessTaken.ts), and the next open after it is put back reads it.
     if (folderTaken() || (retry ? indexed.current !== "failed" : indexed.current)) return;
     indexed.current = true;
@@ -1255,6 +1257,7 @@ export function App() {
       setIndex((i) => ({ ...i, loading: false, error: explain(e) }));
     }
   }, []);
+  const openQuick = useCallback((retry = false) => { setFind(null); setParts(null); setQuick(true); return loadIndex(retry); }, [loadIndex]);
   // Quick Open left open while the folder was taken reads it once it is put back.
   useEffect(() => { if (quick && !folderGone && !indexed.current) void openQuick(); }, [quick, folderGone, openQuick]);
 
@@ -1998,10 +2001,12 @@ export function App() {
   const runErrors = useRunErrors({ view, active: activeRef, front: active, files: tabs, desk: run.desk, saved: (p) => saved.current.get(p), docOf: (p) => stateOf(p)?.doc, open: (p, at) => openFile(p, at) });
   runSaved.current = run.saved;
   runCommand.current = run.pick;
+  /** The places a pasted error or a selection in Terminal names (./pasted). */
+  const places = usePlaces({ index, loadIndex, held: folderGone, other: quick || find !== null || parts !== null || versions !== null || git.shown, taken: runErrors.errors.length > 0 || (problems.on && problems.told.now().count > 0), open: openFile, lines: (p) => stateOf(p)?.doc.lines, clearWay: () => { setQuick(false); setFind(null); setParts(null); setAskMenu(null); setMoreMenu(null); git.close(); } });
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
-  act.current = { openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
+  const act = useRef({ readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename });
+  act.current = { readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2287,6 +2292,7 @@ export function App() {
       if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
       else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
       else if (i.intent === "show.changes") void tabsBack.then(() => act.current.showChanges(i.data));
+      else if (i.intent === "open.places") void tabsBack.then(() => { const p = placesToOpen(i.data); if (p) act.current.readPlaces(p.text, "Terminal", p.cwd); });
       else if (i.intent === "share.text") act.current.openDraft(i.data);
     });
     // A teammate's link to a file that has comments (mini.shared, ./comments).
@@ -2749,6 +2755,7 @@ export function App() {
                 <div class="welcome-a">
                   <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
+                <Button kind="ghost" size="sm" onClick={places.ask}>Paste an error</Button>
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
                 )}
@@ -2814,7 +2821,8 @@ export function App() {
 
           {dryRun && <BarDryRunView run={dryRun} />}
           {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {places.shown && <LazyPlacesPanel key={places.asking ? "ask" : "list"} places={places} error={index.error} onRetry={() => void loadIndex(true)} held={viewsHeld} onLibrary={openLibrary} onClose={() => { places.hide(); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
           {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
@@ -2830,6 +2838,7 @@ export function App() {
           {commits.on && !folderGone && <BranchCount view={commits} />}
           {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : shown === "log" ? <span class="sb">Log · read-only</span> : isText ? <span class="sb">{shown === "diff" ? "Diff" : shown === "outline" ? "Outline" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <LastRunStatus runs={runErrors} onPick={run.on ? run.openPicker : undefined} />
+          <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
