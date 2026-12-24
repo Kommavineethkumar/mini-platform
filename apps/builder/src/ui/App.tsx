@@ -2595,7 +2595,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
-            published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
+            published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
             {...(lineLab && (draft.app || running) ? { lineUp: {
               waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,

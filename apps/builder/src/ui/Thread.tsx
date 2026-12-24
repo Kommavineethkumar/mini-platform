@@ -81,7 +81,7 @@ export interface ThreadProps {
   onShowChanges?: (turn: Turn) => void;
   /** The id of the turn people have, when the app is published (core/published.ts `liveVersion`). */
   published?: string;
-  /** Whether turn `i`'s version can be gone back to (`canGoTo` in core/app/history.ts). */
+  /** Whether turn `i`'s version can be gone back to, or brought back when it is undone (`canGoTo` and `canGoForwardTo` in core/app/history.ts). */
   canGoTo?: (i: number) => boolean;
   /** Go back to turn `i`'s version; the later turns stay, undone. */
   onGoTo?: (i: number) => void;
@@ -334,7 +334,9 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
         )}
         <span class="bd-turn-acts">
           {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
-          {onGoTo && <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions stay, undone.`} onClick={onGoTo} disabled={running}>Go back</button>}
+          {onGoTo && (undone
+            ? <button type="button" class="bd-turn-act" aria-label="Bring back this version" title={`Bring back version ${version}`} onClick={onGoTo} disabled={running}>Bring back</button>
+            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions stay, undone.`} onClick={onGoTo} disabled={running}>Go back</button>)}
           {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
         </span>
       </div>
