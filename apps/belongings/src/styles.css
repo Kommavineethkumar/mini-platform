@@ -103,6 +103,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-ins-sub { grid-column: 1; font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the team's things */
+.bl-main > .mini-seg { align-self: start; }
 .bl-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .bl-note:empty { display: none; }
 .bl-note { margin-top: calc(-1 * var(--sp-2)); }
@@ -122,4 +123,4 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Everyone is asked to look for the team's things: how far they are, and on a thing's page the question itself. */
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 /* Which things need somebody else to look after them: a long list scrolls in the form. */
-.bl-picks { display: grid; gap: var(--sp-1); max-height: 14rem; overflow-y: auto; }
+.bl-picks { display: grid; gap: var(--sp-1); }

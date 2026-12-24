@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { explain, groupOut, summary, toCsv } from "../src/answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom } from "../src/costs";
 import { addDays } from "../src/days";
-import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, splitNames, type Split, worthOf } from "../src/group";
+import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, settleDay, splitNames, type Split, sumsOf, worthOf } from "../src/group";
 import { plainMoney } from "../src/money";
 import { settle } from "../src/split";
-import { beyondWords, costSentence, forWords, otherWords, type Say } from "../src/words";
+import { beyondWords, costSentence, forWords, otherWords, type Say, settleWords } from "../src/words";
 
 const TODAY = "2026-12-20";
 const say: Say = (n, code) => plainMoney(n, code);
@@ -198,6 +198,44 @@ describe("balances", () => {
     expect(out.people.map((p) => p.state)).toEqual(["You owe ₹50", "Ana gets back ₹50", "Ben is even", "Carla is even"]);
     expect(out.payments).toEqual([{ from: "Me", to: "Ana", amount: 50, text: "You pay Ana ₹50" }]);
     expect(out.state).toBe("1 payment to settle");
+  });
+});
+
+describe("a day to settle up by", () => {
+  const by = (day: string, entries: readonly Entry[]): string | undefined => { const g = { ...G, settleBy: day }; return settleDay({ ...g, sums: sumsOf(g, entries) }); };
+  const paid = (date: string, amount = 5000): Entry => ({ id: `p${date}${amount}`, date, at: 0, from: "me", to: "ana", amount });
+  const dinner = cost({ amount: 100, paidBy: "Ana", for: ["Me", "Ana"], date: "2026-12-10" });
+  it("stands until nobody owes anything, also when that is late", () => {
+    expect(by("2026-12-31", [])).toBeUndefined();
+    expect(by("2026-12-31", [dinner])).toBe("2026-12-31");
+    expect(by("2026-12-31", [dinner, paid("2026-12-12", 2000)])).toBe("2026-12-31");
+    expect(by("2026-12-15", [dinner, paid("2026-12-12", 2000)])).toBe("2026-12-15");
+    expect(by("2026-12-31", [dinner, paid("2026-12-12")])).toBeUndefined();
+    expect(settleDay({ sums: sumsOf(G, [dinner]) })).toBeUndefined();
+  });
+  it("does not come back with a cost after it, once it was met", () => {
+    const later = cost({ amount: 60, date: "2027-01-08" });
+    expect(by("2026-12-31", [later, dinner, paid("2026-12-30")])).toBeUndefined();
+    expect(by("2026-12-31", [later, dinner, paid("2027-01-04")])).toBeUndefined();
+    expect(by("2026-12-31", [later, dinner, paid("2027-01-09")])).toBe("2026-12-31");
+    expect(by("2027-01-31", [later, dinner, paid("2026-12-30")])).toBe("2027-01-31");
+    // Settled on the very day or later, and something new was bought before that day was over.
+    const at = (e: Entry, n: number): Entry => ({ ...e, at: n }), tea = (date: string) => cost({ amount: 60, date });
+    expect(by("2026-12-31", [at(tea("2026-12-31"), 3), at(paid("2026-12-31"), 2), dinner])).toBeUndefined();
+    expect(by("2026-12-31", [at(tea("2027-01-04"), 3), at(paid("2027-01-04"), 2), dinner])).toBeUndefined();
+    expect(by("2026-12-31", [at(tea("2026-12-31"), 2), at(paid("2026-12-31"), 3), dinner])).toBe("2026-12-31");
+    // Before the day, a new cost is one more to settle by then.
+    expect(by("2026-12-31", [cost({ amount: 60, date: "2026-12-20" }), dinner, paid("2026-12-12")])).toBe("2026-12-31");
+  });
+  it("is said in words, and in the text to take away while something is owed", () => {
+    expect(["", TODAY, "2026-12-21", "2026-12-31", "2027-01-05", "2026-12-10"].map((d) => settleWords(d, TODAY))).toEqual(["", "Settle up today", "Settle up by 21 December", "Settle up by 31 December", "Settle up by 5 January 2027", "Was to be settled by 10 December"]);
+    const text = (entries: readonly Entry[]): string => { const g = { ...G, settleBy: "2026-12-31" }; return summary({ ...g, sums: sumsOf(g, entries) }, entries, false, "Vin", TODAY); };
+    expect(text([dinner])).toBe("Goa\n\nVin pays Ana ₹50\n\nSettle up by 31 December.");
+    expect(text([dinner, paid("2026-12-12")])).toBe("Goa\n\nEveryone is even.");
+  });
+  it("is read only when it is a day", () => {
+    expect(readGroup({ ...G, settleBy: "2026-12-31", sums: { ...NO_SUMS, met: true } })).toMatchObject({ settleBy: "2026-12-31", sums: { met: true } });
+    for (const settleBy of ["soon", 5, "2026-02-31"]) expect(readGroup({ ...G, settleBy, sums: { ...NO_SUMS, met: 1 } })).toEqual(readGroup(G));
   });
 });
 

@@ -88,3 +88,7 @@
 /* As wide as the avatars above it, so the words line up. */
 .inbox-ask-mark { display: grid; place-items: center; inline-size: 24px; color: var(--muted); }
 .inbox-aside .inbox-say { margin: 0 var(--sp-2) var(--sp-2); }
+
+/* Without a team: the panel's name in place of the tabs, and the way to connect one, quiet under the rows. */
+.inbox-name { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.inbox-offer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); font-size: var(--fs-sm); }

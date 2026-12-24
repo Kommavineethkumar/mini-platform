@@ -407,7 +407,7 @@ impl HostRunner {
     /// would need a decision is not waited for.
     async fn call(&self, action: &str, input: Value) -> Option<Value> {
         let context = self.state.current_context().ok()?;
-        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
         match dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await {
             Ok(InvokeResponse::Ok { output, .. }) => Some(output),
             _ => None,
@@ -469,7 +469,7 @@ impl Runner for HostRunner {
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
-                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
             self.follow("start", conversation_id.as_deref(), Some(&run_id));
             let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
             let (conversation, run) = match &response {
@@ -3369,7 +3369,7 @@ mod tests {
 
         // The same read made by the person from anywhere else is a row, as it always was.
         let context = host.state.current_context().unwrap();
-        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
         assert!(matches!(dispatch::invoke_via(&host.state, Actor::User, request, None, None).await, Ok(InvokeResponse::Ok { .. })));
         assert_eq!(rows(PROGRESS_ACTION), 1, "the person's own read from Mini was not recorded");
     }

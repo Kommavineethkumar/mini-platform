@@ -9,8 +9,8 @@ export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
   | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
-/** A key that is not a command of the Reader's own: it works while presenting, with its lab on (stage/). */
-export type BindingId = CommandId | "blackScreen";
+/** Keys that are not commands of the Reader's own: each works with its lab on, one while presenting (stage/), one on the pages (cutout/). */
+export type BindingId = CommandId | "blackScreen" | "cutOut";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding<Id extends BindingId = CommandId> {
   id: Id;
@@ -59,7 +59,9 @@ export const BINDINGS: readonly KeyBinding[] = [
 
 /** Labs, `labsPhonePresent`. Kept out of the table above, which is always live; the shortcuts sheet lists it while the lab is on. */
 export const BLACK_SCREEN: KeyBinding<"blackScreen"> = { id: "blackScreen", keys: ["b"], label: "Black screen while presenting", group: "View" };
-const keysOf = (id: BindingId): string[] => (id === BLACK_SCREEN.id ? BLACK_SCREEN : BINDINGS.find((x) => x.id === id))?.keys ?? [];
+/** Labs, `labsCutOut`, as the one above. */
+export const CUT_OUT: KeyBinding<"cutOut"> = { id: "cutOut", keys: ["x"], label: "Cut out a figure", group: "Tools", view: "page" };
+const keysOf = (id: BindingId): string[] => (id === CUT_OUT.id ? CUT_OUT : id === BLACK_SCREEN.id ? BLACK_SCREEN : BINDINGS.find((x) => x.id === id))?.keys ?? [];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 

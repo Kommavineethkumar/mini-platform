@@ -11,6 +11,8 @@ vi.mock("./portal", async (original) => ({ ...(await original<typeof import("./p
 vi.mock("./host", async (original) => ({
   ...(await original<typeof import("./host")>()), mini: { context: mocks.workspace, ui: { openView: mocks.openView, toast: vi.fn() } },
 }));
+// What the team is working from is drawn from the session's projects (kept-by-teams.ui.test.tsx); this person has none, so nothing of it is read here.
+vi.mock("./session", async (original) => ({ ...(await original<typeof import("./session")>()), useSession: () => ({ account: "acct", me: { user: { id: "me" } }, org: { id: "org", workspaces: [] } }) }));
 
 beforeEach(() => {
   mocks.workspace.workspace = "fixture-workspace";

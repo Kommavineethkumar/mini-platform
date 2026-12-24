@@ -37,7 +37,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .due-title { font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 
 .rows { display: flex; flex-direction: column; }
-.rows > * + * { border-top: var(--bw) solid var(--hair); }
+.rows > * + * { border-top: var(--bw) solid var(--hair-0); }
 .rows .mini-lr { min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
 .rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 /* Review is what a deck is for: its button does not wait for the pointer. */
@@ -59,16 +59,18 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .said:empty { display: none; }
 .added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
+.unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
 /* Two columns, front and back, with a line between cards. */
-.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; }
+.pairs > li + li { border-top: var(--bw) solid var(--hair-0); }
 
 .unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
 /* Not a mistake: somebody else may know them. */
 .unread[data-ask] { background: var(--field); }
-.unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
-.preview { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.preview { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .preview th { text-align: start; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
-.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; border-bottom: var(--bw) solid var(--hair); }
+.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; }
+.preview td { border-top: var(--bw) solid var(--hair-0); }
 .preview [data-out] .lines { color: var(--muted); text-decoration: line-through; }
 .tag { font-size: var(--fs-sm); color: var(--muted); }
 
@@ -91,7 +93,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .side[data-size="m"] { font-size: calc(var(--fs-head) * 1.15); font-weight: var(--fw-medium); }
 .side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
 .side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
-.answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair2); }
+.answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair); }
 /* What teammates left to remember it by: quieter than the answer, which is what is being learned. */
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
