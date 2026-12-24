@@ -56,6 +56,9 @@ body { overflow: hidden; background: var(--ground); }
 .w > .wg { flex: 1; }
 /* the built-ins' container queries measure the card's body, as they measured the old .wb */
 .w .wg-body { container-type: size; }
+/* A row's hover wash and focus ring reach 6px past its words. The tile's scrolling parts are that much wider on both sides, so
+   they no longer cut the wash square and take the sides off the ring; the words stay where they were. */
+.w .wg-body, .w .wv-main, .w .td { margin-inline: calc(-1 * var(--sp-15)); padding-inline: var(--sp-15); }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
 .w.bare > .wg { background-color: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
 .w.bare > .wg::after { display: none; }
@@ -187,13 +190,14 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 .links { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: var(--sp-15); align-content: flex-start; padding-top: var(--sp-05); }
 .lk { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, 7px); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); transition: background-color var(--dash-hover) ease, box-shadow var(--dash-hover) ease; }
-.lk:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+/* A link rests on --fill, the same tint as --hover, so its hover is the next step. */
+.lk:hover { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--hair2); }
 .lk { max-width: 100%; }
 .lk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .lk-all { display: contents; }
 .lk-add { padding: 0 var(--sp-2); background: transparent; box-shadow: none; color: var(--muted); }
-.lk-add:hover { color: var(--ink); }
+.lk-add:hover { background: var(--hover); color: var(--ink); }
 /* Team links (ui/TeamLinks.tsx): one row each, since a link somebody else named always shows where it goes. */
 .tl { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-05); }
 .tl-all { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--sp-05) var(--sp-2); }
@@ -255,7 +259,11 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .acts button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-2); border: 0; background: transparent; border-radius: var(--c-row-r, var(--r-sm)); text-align: left; }
 .acts button:hover { background: var(--c-row-hov-c, var(--hover)); } .acts button[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .a-tx { display: flex; flex-direction: column; min-width: 0; } .a-t { font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); } .a-d { font-size: var(--fs-meta); color: var(--muted); }
-.raw summary { font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: default; margin-bottom: var(--sp-1); }
+.raw > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); width: fit-content; min-height: var(--row); padding-inline-end: var(--sp-1); border-radius: var(--r-xs); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); cursor: default; }
+.raw > summary::-webkit-details-marker { display: none; }
+.raw > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.raw[open] > summary::before { transform: rotate(45deg); }
+.raw > summary:hover { color: var(--ink); }
 .raw pre { margin: 0; max-height: 170px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-size: calc(11.5px * var(--text-scale)); line-height: 1.45; }
 .map { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pf { position: relative; }
@@ -637,7 +645,30 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(.tt, .tt-line) { animation: none; }
+:root[data-motion="reduced"] :is(.tt, .tt-line, .cu-line) { animation: none; }
 @media (max-width: 400px) { .tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
 @media (prefers-contrast: more) { .tt { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { .tt { border: 1px solid CanvasText; } }
+
+/* Coming up for the team (ui/TeamDates.tsx): a short card beside Team today where there is room, under it where there is not. */
+.tops { max-width: 1400px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 var(--sp-3); }
+.tops > .tt { flex: 3 1 420px; min-width: 0; margin-inline: 0; }
+.tops > .cu { flex: 2 1 300px; }
+.cu-head { display: flex; align-items: center; gap: var(--sp-2); }
+.cu-head > .tt-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cu > .tt-lines { gap: var(--sp-05); }
+/* The day counts stand in a rail of their own, so the names line up; every row is as high as its button, and wraps from the top. */
+.cu-line { display: flex; align-items: baseline; gap: var(--sp-2); }
+.cu-left, .cu-what { padding-block: calc((var(--icon-hit) - var(--lh) * var(--fs-body)) / 2); }
+.cu-left { flex: 0 1 5.8em; min-width: min-content; color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); }
+.cu-near { color: var(--ink); font-weight: var(--fw-semibold); }
+.cu-what { flex: 1 1 9em; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); }
+.cu-what > .tt-text { max-width: 100%; }
+.cu-day { max-width: 100%; font-size: var(--fs-sm); color: var(--muted); }
+.cu-more { flex: none; align-self: flex-start; display: inline-flex; }
+/* With a mouse a row's menu waits until the row is pointed at or has the keyboard; on touch, and with more contrast, it always shows. */
+@media (hover: hover) and (pointer: fine) and (not (prefers-contrast: more)) {
+  :root:not([data-contrast="more"]) .cu-line:not(:hover, :focus-within) > .cu-more:not(:has([aria-expanded="true"])) { opacity: 0; }
+}
+.cu-more { transition: opacity var(--dash-hover) ease; }
+.cu-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

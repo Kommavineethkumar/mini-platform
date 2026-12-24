@@ -6,9 +6,10 @@
 .sc-pad { padding: var(--sp-2) 0; font-size: var(--fs-body); }
 .sc-group { display: flex; flex-direction: column; }
 .sc-gt { margin: 0; padding: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.sc-head { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
+.sc-head { display: flex; gap: var(--sp-15); padding: var(--sp-1) 0; font-size: var(--fs-micro); color: var(--muted); }
 .sc-head > span:first-child { flex: 1; }
-.sc-head .sc-col { margin-right: 150px; /* style-ok: column width for the Hyper column header */ }
+/* An unseen Record button and More's place end the head as they end each row, so Chord and Hyper stand over their own keys. */
+.sc-head .btn.sc-head-rec { visibility: hidden; flex: none; height: 0; min-height: 0; }
 .sc-ctl, .sc-rec { display: flex; align-items: center; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .sc-col { min-width: 96px; display: inline-flex; justify-content: flex-end; }
 .sc-keys { display: inline-flex; gap: var(--sp-05); }
@@ -33,3 +34,5 @@
 .sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 auto; }
 .set-group > .sc-where { border-top: 0; }
 .sc-where > ul { margin: 0; padding: 0 0 var(--sp-2) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+/* In a narrow Settings a row's keys go under its words, at the left: the headings would name nothing. */
+@container (max-width: 620px) { .sc-head { display: none; } }

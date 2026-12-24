@@ -3,16 +3,21 @@
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
 import { enterWord } from "@mini/kit";
-import { KIND_TITLE, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { KIND_TITLE, isOtherWord, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { GLANCE_GROUP_KEY } from "./glance";
 import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { MAKE_GROUP_KEY } from "./make";
+import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
+import { SETTING_GROUP_KEY } from "./settingWords";
+import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -109,7 +114,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
   switch (ctx.groupKey) {
-    case PASTED_GROUP_KEY:
+    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:
       add(...wordsReasons(item, query, app));
@@ -121,7 +126,11 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     case PICK_UP_GROUP_KEY:
       add("You opened it from here lately.", "The list is kept on this device only.");
       return out;
+    case TEXT_GROUP_KEY:
+      add("What you typed names it or is something it works on.", "It is worked out on this device, and nothing is sent.");
+      return out;
     case SELECTION_GROUP_KEY:
+      if (textRowOf(item)) { add("The text you selected looks like something it can help with.", "It is worked out on this device, and nothing is sent."); return out; }
       add(`It works on the text you selected${app ? ` in ${app}` : ""}.`, "It shows only while that text rides along, and runs only when you press it.");
       return out;
     case ANSWERS_GROUP_KEY:
@@ -134,6 +143,16 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (app) add(query ? `${app} offers it and you are in ${app}, so it gets a small lift.` : `${app} offers it, and ${app} is the pane you are in.`);
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
+      return out;
+    case OPEN_NOW_GROUP_KEY:
+      add("It is open already, so going to it comes before opening it again.");
+      return out;
+    case MAKE_GROUP_KEY:
+      add("What you typed asks for something new.", "Nothing is made until you press it.");
+      return out;
+    case SETTING_GROUP_KEY:
+      if (query) add("What you typed names this setting. It changes right here, and nothing changes until you press it.");
+      else add("With nothing typed, the settings you can change from here are listed after the Settings pages.");
       return out;
     case QUICK_GROUP_KEY:
       add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
@@ -172,6 +191,8 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     add(used ? "You used it lately on this device, so it comes early." : `With nothing typed, the bar shows a few of each kind; this is under ${ctx.groupTitle ?? KIND_TITLE[item.kind]}.`);
     return out;
   }
+  // (what would be said of its second line or a keyword is beside the point then)
+  if (isOtherWord(item, query)) { add(`${quote(query)} is another word for it.`, used ? "Your use on this device lifts it a little among close matches." : null); return out; }
   if (ctx.first && leadsByName(item, query)) add(`What you typed spells its name, so it leads and ${enterWord()} opens it.`);
   add(...queryReasons(query, item));
   if (used) add("Your use on this device lifts it a little among close matches.");
