@@ -169,7 +169,7 @@ export function App() {
     const id = mineId(linked), plan = data.plans.find((p) => p.id === id), missing = new Error("That workout is not there any more.");
     const to = (there: Screen): void => { openers.current = []; setTrail([there]); setTab(plan ? "plans" : "workouts"); setToasts([]); top(); };
     setLinked(null);
-    if (typed.current) fail(new Error("Finish or close what is open in Workouts first."));
+    if (typed.current || importing) fail(new Error("Finish or close what is open in Workouts first."));
     else if (plan) to({ at: "plan", plan });
     else if (!id) fail(missing);
     else call("workouts.get.v1", { id }).then(() => to({ at: "workout", id }), (e) => fail(isGone(e) ? missing : e));
