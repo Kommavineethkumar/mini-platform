@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  MARKS_MAX, afterRead, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
+  MARKS_MAX, afterRead, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, resolvedWords, unreadIn, withWords, type DiscussionEntry,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, linkParts, wireBody } from "./itemThreadLogic";
 
@@ -18,7 +18,9 @@ const sara = { id: "usr_s", name: "Sara" }, priya = { id: "usr_p", name: "Priya"
 
 describe("an index entry, written by a teammate", () => {
   it("reads back what was written", () => {
-    const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya });
+    const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya, via: "Claude" });
+    expect(e.resolved).toEqual({ by: priya, at: 60, via: "Claude" });
+    expect([resolvedWords(e.resolved as never, "usr_x"), resolvedWords({ by: priya, at: 1 }, "usr_p")]).toEqual(["Resolved by Priya via Claude", "You resolved this"]);
     expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })).toEqual(e);
   });
 
