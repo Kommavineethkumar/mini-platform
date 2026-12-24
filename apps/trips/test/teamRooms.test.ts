@@ -17,11 +17,13 @@ const going: (() => void)[] = [];
 class Mini {
   readonly host: TestHost;
   readonly told: string[] = [];
+  /** What the team was told that this person did. */
+  readonly did: string[] = [];
   readonly trips: TeamTrips;
   private active: (on: boolean) => void = () => {};
   constructor(readonly person: Person) {
     this.host = createTestHost({ manifest, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
-    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.trips.start());
   }
   look(on: boolean): void { this.active(on); }
@@ -445,5 +447,54 @@ describe("the end of it", () => {
     await until(() => !team.openFor("Asha").length);
     asha.look(true);
     await until(() => team.openFor("Asha").includes("trips"));
+  });
+});
+
+describe("what the team is told of a change", () => {
+  const did = (m: Mini): string[] => m.did.splice(0).map((d) => d.replace(`${lisbon} `, ""));
+  beforeEach(async () => { await bothHave(); expect(did(asha)).toEqual(["shared it"]); ben.trips.show(lisbon); });
+  it("says what was done and never what is in it, and says it only of the person's own changes", async () => {
+    const { undo } = await ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" });
+    await ben.here("trips.plan.update.v1", { trip: lisbon, item: idOf(await ben.full(lisbon), "Tram 28"), note: "Early" });
+    await ben.here("trips.booking.add.v1", { trip: lisbon, type: "other", title: "Dinner" });
+    await ben.here("trips.update.v1", { trip: lisbon, from: "2030-09-13", to: "2030-09-16", movePlan: true });
+    await ben.here("trips.remove.v1", { trip: lisbon, items: [idOf(await ben.full(lisbon), "Dinner")] });
+    await ben.undo(undo);
+    await ben.trips.going(lisbon, true);
+    await ben.trips.want(lisbon, idOf(await ben.full(lisbon), "Tram 28"), true);
+    expect(did(ben)).toEqual(["added to the plan", "changed the plan", "added a booking", "changed the trip’s details", "deleted a booking", "took a change back", "is going", "picked an idea"]);
+    // Not wanting something, or not going, is left for the trip itself to show.
+    await ben.trips.want(lisbon, idOf(await ben.full(lisbon), "Tram 28"), false);
+    await ben.trips.going(lisbon, false);
+    expect(did(ben)).toEqual([]);
+    expect(did(asha)).toEqual([]);
+  });
+  it("says who brings what for everyone, without the thing or the name", async () => {
+    await ben.trips.going(lisbon, true);
+    await addBring(ben.trips.ctx(), lisbon, "First-aid kit");
+    const kit = (await ben.full(lisbon)).bring?.[0]?.id ?? "";
+    await updateBring(ben.trips.ctx(), lisbon, kit, { who: "u2" });
+    await tickBring(ben.trips.ctx(), lisbon, kit, true);
+    await updateBring(ben.trips.ctx(), lisbon, kit, { amount: 2 });
+    await ben.here("trips.remove.v1", { trip: lisbon, items: [kit] });
+    expect(did(ben)).toEqual(["is going", "added something to bring", "changed who brings what", "packed something for everyone", "changed what to bring", "took something off the list to bring"]);
+  });
+  it("tells nothing of what the person keeps to themselves", async () => {
+    asha.trips.show(lisbon);
+    await asha.here("trips.booking.update.v1", { trip: lisbon, item: idOf(await asha.full(lisbon), "Hotel Alma"), code: "NEW222" });
+    await asha.here("trips.packing.add.v1", { trip: lisbon, item: "Letters" });
+    const { packing } = await asha.full(lisbon), letters = packing.groups.flatMap((g) => g.items).find((i) => i.name === "Letters")?.id ?? "";
+    await asha.here("trips.remove.v1", { trip: lisbon, items: [letters] });
+    expect(did(asha)).toEqual([]);
+  });
+  it("tells nothing of a change that was refused, or that waits for a connection", async () => {
+    team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_forbidden" }); };
+    expect(await said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" }))).toContain("not change it");
+    team.before = null;
+    await until(() => team.openFor("Ben").length === 2);
+    ben.person.now({ online: false });
+    await later(5);
+    expect(await said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Castle" }))).toBe("it went through");
+    expect(did(ben)).toEqual([]);
   });
 });

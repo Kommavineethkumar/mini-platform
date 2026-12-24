@@ -1,7 +1,7 @@
 // "Show what's next" in Mini's launcher: the manifest's commands, what a row can do, and who sees an Only me event in full.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherSection } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherSection } from "@mini/types/launcher";
 import worker from "../src/worker";
 import { LAUNCHER_EVENTS, nextScreen } from "../src/launcherScreen";
 import type { ScheduleEvent, Stored } from "../src/model";
@@ -13,7 +13,8 @@ const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Stan
 const stored = (id: string, o: Partial<ScheduleEvent> = {}, isPrivate = false): Stored => ({ id, value: event(o), private: isPrivate, readOnly: true });
 const checked = (answer: unknown) => {
   expect(checkLauncherScreen(answer)).toBeNull();
-  const s = answer as { sections: LauncherSection[]; empty: { title: string } };
+  const s = answer as { sections: LauncherSection[]; refreshEvery?: number; empty: { title: string; action: LauncherAction } };
+  expect(launcherActionAllowed(manifest, s.empty.action)).toBe(true);
   for (const a of s.sections.flatMap((x) => x.items).flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
   return s;
 };
@@ -32,7 +33,8 @@ describe("Schedule in the launcher", () => {
     expect(soon).toMatchObject({ title: "Standup", subtitle: "10:00 to 10:30", tags: [{ text: "In 5 min" }], detail: { text: "Bring numbers" } });
     expect(soon?.actions?.map((a) => a.title)).toEqual(["Join meeting", "Open Schedule", "Copy meeting link", "Copy event"]);
     expect(late?.actions?.map((a) => a.title)).toEqual(["Open Schedule", "Copy meeting link", "Copy event"]);
-    expect(checked(nextScreen([], true, NOW)).empty.title).toBe("Nothing coming up");
+    expect(s.refreshEvery).toBe(60);
+    expect(checked(nextScreen([], true, NOW)).empty).toMatchObject({ title: "Nothing coming up", action: { do: "form", title: "Add an event", action: "schedule.event.type.v1" } });
   });
 
   it("shows an Only me event in full to the person, and as a busy block to anyone else unless they allowed it", async () => {
