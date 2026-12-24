@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.48.0",
+    "version": "1.49.0",
     "sha256": "1352f127320dba5e8e0538ddc8ab6d9ef9250e1caf54024592102c5f12c46539",
     "size": 2117710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14416,14 +14416,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.41.0",
+    "version": "1.42.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.41.0",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19010,6 +19010,13 @@
             "about",
             "item"
           ]
+        }
+      ],
+      "consumes": [
+        {
+          "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
         }
       ]
     }
@@ -30385,14 +30392,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "2039444c39688831f3762c210e6b3e358a420a6e548cfb0fecabd62d08e2ed34",
     "size": 1119199,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30910,6 +30917,11 @@
           "view": "main"
         },
         {
+          "intent": "commit.message",
+          "title": "Use as commit message",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -31418,6 +31430,11 @@
       "consumes": [
         {
           "id": "coding.lastrun",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "coding.site",
           "range": "^1.0.0",
           "optional": true
         }
@@ -70552,14 +70569,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "sha256": "fe8293720275fcd0694aee0ecaff4ce9eb375f420a7a4639740454f29405a521",
     "size": 613320,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -72106,6 +72123,10 @@
         },
         {
           "id": "coding.checks",
+          "version": "1.0.0"
+        },
+        {
+          "id": "coding.site",
           "version": "1.0.0"
         }
       ],
