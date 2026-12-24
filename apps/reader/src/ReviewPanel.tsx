@@ -15,6 +15,7 @@ import { didReview, type Discussion, discussWords } from "./live/useSharedReview
 import { lazyPanel } from "./lazyPanel";
 import { type LineDraft, lineUnsent } from "./looks/line";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
+import type { WorkApi } from "./reviewwork/seam";
 import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
@@ -77,6 +78,8 @@ export interface ReviewPanelProps {
   looks?: boolean;
   /** Tasks made from comments (Labs; tasks/): what stands under each comment. */
   tasks?: Pick<TasksApi, "row" | "stamp"> | null;
+  /** How much of the review is settled, and going over the rest together (Labs; reviewwork/). */
+  work?: Pick<WorkApi, "head" | "more"> | null;
   /** A link led to this comment: its row comes into view and takes the focus, once it is here. */
   reveal?: { id: string; shown(): void };
   /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
@@ -484,7 +487,7 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     }
   };
-  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient) => {
+  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient, checked = false) => {
     if (!receipt || !matchesReply(pending, receipt)) throw new Error("Your organisation didn't confirm this exact reply. Nothing was sent again.");
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
@@ -492,7 +495,7 @@ function ReviewPane(p: ReviewPanelProps) {
     live?.written();
     editReply(pending.commentId, "");
     if (current()) {
-      setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+      setReplyStatus({ key:replyStatusKey(pending.commentId), message: checked ? "Your organisation confirmed this reply. Nothing was sent again." : "Reply added." });
       didReview("replied to a comment");
     }
     await clearConfirmedReply(pending);
@@ -545,7 +548,7 @@ function ReviewPane(p: ReviewPanelProps) {
       throw error;
     }
     if (!scopeCurrent() || visibleKey.current !== key) return;
-    await finishConfirmedReply(pending, receipt, client);
+    await finishConfirmedReply(pending, receipt, client, true);
   });
 
   const availableStored = ready ? stored : [];
@@ -607,13 +610,13 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     }
   };
-  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string) => {
+  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string, checked = false) => {
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
     live?.written();
     if (current()) {
-      setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+      setReceiptNote({ key, message: checked ? "Your organisation confirmed this comment. Nothing was sent again." : "Comment added." });
       didReview("commented on it");
     }
     await clearConfirmedComment(id);
@@ -705,7 +708,7 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
         throw new Error("Your organisation didn't confirm this exact comment. Nothing was sent again.");
       }
-      await finishConfirmedComment(saved.id, p.client, ref.reviewId);
+      await finishConfirmedComment(saved.id, p.client, ref.reviewId, true);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -727,7 +730,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const people = live && active && !commentsDenied() ? live.people : [];
   const fresh = live?.fresh ?? NOTHING_NEW;
   const showsNew = fresh.size > 0 && !commentsDenied();
-  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}`);
+  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}/${!!p.work?.head}`);
   useSeen(body, fresh, live?.seen);
   // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
   const { marks } = p;
@@ -776,8 +779,10 @@ function ReviewPane(p: ReviewPanelProps) {
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
         {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
         <PresenceStack peers={people} max={3} onOverflow={() => body.current?.scrollTo?.({ top: 0 })} />
+        {active && !commentsDenied() && p.work?.more}
         <button type="button" class="tool plain" aria-label="Close review" title="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
+      {active && !commentsDenied() && p.work?.head}
       <div class="side-body" ref={body}>
         {p.live && live && active && !commentsDenied() && <PeopleHere people={people} connection={live.connection} revision={active.revision} pages={p.live.pages}
           follow={p.live.follow} go={p.live.go} />}
@@ -972,7 +977,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
-        {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
+        {draft && away && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}. Return there before sending.</p>}
         {away && <LinkButton size="inline" disabled={p.busy} onClick={e => {
           const button = e.currentTarget;
           const accepted = p.onDraftPage(draft.ref, p.meta.sha256) === true;
@@ -1022,7 +1027,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
-              {mark && <span class="note-marker" aria-hidden="true">{mark.n}</span>}{n.cites.text}</button>
+              {mark && <span class="note-marker" data-done={mark.done ? "" : undefined} aria-hidden="true">{mark.done && <Icon name="check" size={10} />}{mark.n}</span>}{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
               View matching page {matchingPage} in this revision

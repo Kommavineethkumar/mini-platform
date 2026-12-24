@@ -269,17 +269,17 @@ describe("what is new, all of it", () => {
   /** Says one sentence, and gives it back. */
   const hear = async () => { const s = voice.now; await act(async () => { await voice.end(); }); await settled(); return s; };
 
-  it("reads messages, then a handoff in a few sentences, and marks each as heard only at its end", async () => {
+  it("reads what is for this person first, here a handoff with their task, then the messages, and marks each as heard only at its end", async () => {
     const kim = await teammate(); await kim.send("a", { text: "Lunch is here.", to: "" }); await shares();
     await show(); await press("Debrief");
     expect(player().textContent).toContain("1 message and 1 handoff"); expect(voice.now).toBe(""); expect(root.querySelectorAll(".ho-new")).toHaveLength(2);
     await press("Listen to what is new");
-    expect(player().textContent).toContain("Message from Kim"); expect(player().textContent).toContain("1 more after this"); expect(messages().querySelector("[data-reading]")).not.toBeNull();
-    expect(await hear()).toBe("From Kim. Lunch is here.");
-    expect(root.querySelectorAll(".ho-new")).toHaveLength(1); expect(root.querySelector('[aria-labelledby="ho-home-title"] [data-reading]')?.textContent).toContain("Friday notes");
+    expect(player().textContent).toContain("Handoff from Kim"); expect(player().textContent).toContain("1 more after this"); expect(root.querySelector('[aria-labelledby="ho-home-title"] [data-reading]')?.textContent).toContain("Friday notes");
     const heard: string[] = [];
-    while (voice.now) { expect(root.querySelectorAll(".ho-new")).toHaveLength(1); heard.push(await hear()); }
+    while (!voice.now.startsWith("From Kim")) { expect(root.querySelectorAll(".ho-new")).toHaveLength(2); heard.push(await hear()); }
     expect(heard).toEqual(["Kim shared a handoff: Friday notes.", "The export runs.", "See a link to example.com for some code.", "One question is still open.", "Who owns the rota?", "Nobody has taken these 2 tasks yet.", "For you: Write the runbook.", "Call the vendor."]);
+    expect(root.querySelectorAll(".ho-new")).toHaveLength(1); expect(player().textContent).toContain("Message from Kim"); expect(messages().querySelector("[data-reading]")).not.toBeNull();
+    expect(await hear()).toBe("From Kim. Lunch is here.");
     expect(root.querySelectorAll(".ho-new")).toHaveLength(0);
     // The session is told who has the voice and nothing of what is said, so none of it can reach the Agent or Recent.
     expect(JSON.stringify(h.calls)).not.toMatch(/Lunch|export|rota|runbook/); expect(new Set(h.calls.map(([n]) => n))).toEqual(new Set(["reading"]));

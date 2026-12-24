@@ -13,6 +13,7 @@ import { More, type MoreItem, Words } from "./parts";
 import { weekNote } from "./note";
 import type { NotFor } from "./notEaten";
 import { PlanDialog } from "./PlanDialog";
+import { ReadyDialog } from "./ReadyDialog";
 import { counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
 import type { NeededMeal } from "./worker";
@@ -21,8 +22,8 @@ import type { NeededMeal } from "./worker";
 const FACES = 3;
 
 export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList, notFor }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra; notFor?: NotFor }) {
-  const { week, mayWrite, takeOn, eat, bring } = plan;
-  const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [bringing, setBringing] = useState<Planned | null>(null), [shopping, setShopping] = useState(false);
+  const { week, mayWrite, takeOn, readyAt, eat, bring } = plan;
+  const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [bringing, setBringing] = useState<Planned | null>(null), [timing, setTiming] = useState<Planned | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
   // A dish given another day travels there, and the days between make room. Other days are another view.
   useListMotion(box, week.days.flatMap((d) => d.meals.map((m) => m.id)), { view: week.from, layout: week.days.map((d) => d.meals.length).join(" ") });
@@ -64,6 +65,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
     ...(m.dish ? [{ label: "Cook", icon: "play" as const, onSelect: () => plan.cook(m) }] : []),
     ...(!mayWrite ? [] : [
       ...(takeOn && m.date >= desk.today && (m.cooks?.mine || m.cooks?.people.length) ? [m.cooks.mine ? { label: "Let someone else cook", icon: "undo" as const, onSelect: () => void say(m, false) } : { label: "Cook together", icon: "users" as const, onSelect: () => void say(m, true) }] : []),
+      ...(readyAt && ahead(m) && m.cooks?.mine ? [{ label: m.cooks.ready ? "Change when it is ready" : "Say when it is ready", icon: "clock" as const, onSelect: () => setTiming(m) }] : []),
       ...(eat && ahead(m) && !m.cooks?.mine ? [...(asksCook(m) && !m.eats?.mine ? [{ label: "I’m in", icon: "check" as const, onSelect: () => void eats(m, true) }] : []), ...(m.eats?.mine !== false ? [{ label: "Not this time", icon: "minus" as const, onSelect: () => void eats(m, false) }] : [])] : []),
       ...(bring && ahead(m) && !isEatingOut(m.name) ? [{ label: m.brings?.mine ? "Change what you bring" : "Bring something", icon: "bag" as const, onSelect: () => setBringing(m) }] : []),
       ...(m.dish ? [{ label: "Change servings", icon: "sliders" as const, sub: `${m.servings ?? ""}`, onSelect: () => setServing(m) }] : []),
@@ -120,6 +122,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       </div>
       {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} notFor={notFor} onClose={() => setAdding(null)} />}
       {bringing && bring && <BringDialog meal={bringing} place={place ?? ""} onClose={() => setBringing(null)} onSave={async (what) => { const m = bringing, r = await bring(m, what); setBringing(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
+      {timing && readyAt && <ReadyDialog meal={timing} place={place ?? ""} onClose={() => setTiming(null)} onSave={async (at) => { const m = timing, r = await readyAt(m, at); setTiming(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {serving && <ServingsDialog meal={serving} onClose={() => setServing(null)} onSave={(n) => { const m = serving; setServing(null); void run(() => plan.change(m, { servings: n }), m.id); }} />}
       {shopping && <ShopDialog plan={plan} list={place === undefined ? "your list" : "the shared list"} title={shown === "This week" ? "Add this week to shopping" : `Add ${rangeWords(week.from, week.to, desk.today)} to shopping`} desk={desk} showList={showList} onClose={() => setShopping(false)} />}
     </>

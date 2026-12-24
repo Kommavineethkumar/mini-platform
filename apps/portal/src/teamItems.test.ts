@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import type { Place } from "./itemDiscussions";
-import { TEAM_DAYS, appChips, inTurn, itemAt, itemWords, lately, placesOf, teamItems, type TeamItem } from "./teamItems";
+import { TEAM_DAYS, appChips, findRows, foundChips, inTurn, itemAt, itemText, itemWords, lately, placesOf, teamItems, type TeamItem } from "./teamItems";
 
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes", PORTAL = "dev.mini.portal";
 const NOW = 1_800_000_000_000, HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -104,4 +104,21 @@ it("offers a chip for each app only on a long list with several, and never more 
   const many = appChips(rows(6, 5, 4, 3, 2, 1, 1));
   expect(many.map((c) => [c.name, c.count])).toEqual([["App 0", 6], ["App 1", 5], ["App 2", 4], ["App 3", 3], ["Other apps", 4]]);
   expect(many[4]?.apps).toEqual(["a4", "a5", "a6"]);
+});
+
+describe("finding in the list", () => {
+  it("needs every word typed, in the title or the note, in any order and case", () => {
+    const all = list([shelf(CANVAS, "a", { title: "Launch plan", note: "Dates and owners", pos: 1 }), shelf(NOTES, "b", { title: "Launch brief", pos: 2 })], []);
+    const find = (q: string) => keys(findRows(all, q, itemText));
+    expect([find(""), find("  "), find("launch"), find("OWNERS launch"), find("launch missing")]).toEqual([["a", "b"], ["a", "b"], ["a", "b"], ["a"], []]);
+  });
+  it("keeps the chips in their order while one types, counts what was found, and drops the empty ones but not the picked one", () => {
+    const rows = (n: Record<string, number>) => Object.entries(n).flatMap(([app, count]) => Array.from({ length: count }, () => ({ app, name: app })));
+    const all = rows({ x: 4, y: 3, z: 1 }), chips = (found: Record<string, number>, pick = "") => foundChips(all, rows(found), pick).map((c) => [c.name, c.count]);
+    expect(chips({ x: 4, y: 3, z: 1 })).toEqual([["x", 4], ["y", 3], ["z", 1]]);
+    expect(chips({ x: 1, y: 2 })).toEqual([["x", 1], ["y", 2]]);
+    expect(chips({ y: 2 })).toEqual([]);
+    expect(chips({ y: 2 }, "z")).toEqual([["y", 2], ["z", 0]]);
+    expect(foundChips(rows({ x: 2 }), rows({ x: 2 }), "")).toEqual([]);
+  });
 });

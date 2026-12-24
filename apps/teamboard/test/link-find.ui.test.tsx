@@ -83,14 +83,14 @@ const open = async () => {
   await act(async () => render(<Board ctx={CTX} />, root));
   await until(() => expect(root.querySelector("[data-task]")).toBeTruthy());
   await press(root.querySelector('[data-task="t1"]') as HTMLElement);
-  await until(() => expect(section()).toBeTruthy());
+  await until(() => expect(button("Link something…")).toBeTruthy());
   await press(button("Link something…"));
   await until(() => expect(dialog()).toBeTruthy());
 };
 
 it("shows one quiet button on a task with nothing linked, and what is recent before anything is typed", async () => {
   await open();
-  expect(section()?.textContent).toBe("Link something…");
+  expect(section()).toBeFalsy();
   await until(() => expect(rows().length).toBe(2));
   expect(dialog()?.querySelector("h3")?.textContent).toBe("Recent");
   expect(row("My own thoughts").textContent).toContain("Notes · 1 min ago");
@@ -137,7 +137,8 @@ it("finds by words in the apps that answer, four of each with the rest behind Mo
   expect(document.activeElement?.textContent).toContain("Plan 5");
   await key("Escape");
   await until(() => expect(dialog()).toBeFalsy());
-  expect(section()).toBeTruthy();
+  expect(root.querySelector(".sheet-title")).toBeTruthy();
+  expect(document.activeElement).toBe(button("Link something…"));
 });
 
 it("adds a pasted address with Enter, cleaned, called as Browser knows it", async () => {
