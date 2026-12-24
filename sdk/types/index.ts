@@ -29,6 +29,7 @@ export * from "./topbar";
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
 export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
