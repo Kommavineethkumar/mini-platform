@@ -1,6 +1,7 @@
 // The days of an imported series are the days the file means, also when it was written in another time zone, and a series that is
 // moved lands on the day it was moved to.
 import { describe, expect, it } from "vitest";
+import { parseCalendarCsv } from "../src/calendarCsv";
 import { parseIcs, toIcs, type IcsEvent } from "../src/ics";
 import { expandEvents, indexOfDay, nthDay, shiftSeries, startOfDay, type Person, type ScheduleEvent } from "../src/model";
 
@@ -84,6 +85,14 @@ describe("awkward events come back as they were", () => {
       expect(back.events).toEqual(events);
     }));
   }
+});
+
+describe("a calendar as a table", () => {
+  it("reads two digits of a year as the years there have been", () => {
+    const out = parseCalendarCsv("Subject,Start Date,Start Time,End Date,End Time\nParty,12/31/99,9:00 PM,1/1/00,1:00 AM\nToday,12/24/26,9:00 AM,12/24/26,10:00 AM\n", { host: me });
+    if ("problem" in out) throw new Error(out.problem);
+    expect(out.read.events.map((e) => [e.value.start, e.value.end])).toEqual([[on(1999, 12, 31, 21), on(2000, 1, 1, 1)], [on(2026, 12, 24, 9), on(2026, 12, 24, 10)]]);
+  });
 });
 
 describe("moving one time of a monthly or yearly series", () => {

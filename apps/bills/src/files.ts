@@ -236,7 +236,8 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
   for (const k of Object.keys(extra) as (keyof typeof extra)[]) if (Object.values(used).includes(extra[k])) extra[k] = -1;
   const own = app.empty ? currencyIn(table, extra.currency, used.amount) : null, cash = own && own !== app.cash.code ? digitsOf(own) : app.cash;
   const at = (cells: readonly string[], i: number): string => (i < 0 ? "" : unguard((cells[i] ?? "").trim()));
-  const days = readDays(table.rows.map((r) => at(r.cells, used.due)), choices.dayFirst, !["USD", "PHP"].includes(cash.code));
+  // The last day of a bill is read with them: it can say for both columns which number is the month.
+  const days = readDays([used.due, extra.ends].flatMap((c) => table.rows.map((r) => at(r.cells, c))), choices.dayFirst, !["USD", "PHP"].includes(cash.code));
   const out: FileRead = {
     columns: table.columns, used, cash, bills: [], left: [], undated: 0, unsaid: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}),
     unused: table.columns.filter((c, i) => c && !Object.values(used).includes(i) && !Object.values(extra).includes(i)),
@@ -265,7 +266,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (hasCardNumber(paidWith, true) || hasCardNumber(note)) { leave("card"); continue; }
     const kind = KINDS.find((k) => k.toLowerCase() === low(at(cells, extra.kind)));
     const cancelDays = /^\d{1,3}$/.test(at(cells, extra.cancelDays)) ? Math.min(365, Number(at(cells, extra.cancelDays))) : undefined;
-    const [ends] = readDays([at(cells, extra.ends)], days.dayFirst).days;
+    const ends = days.days[table.rows.length + i];
     const words = { ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}), ...(kind ? { kind } : {}) };
     const flags = { varies: isYes(at(cells, extra.varies)), manual: isYes(at(cells, extra.manual)), trial: isYes(at(cells, extra.trial)), last: isYes(at(cells, extra.last)) };
 

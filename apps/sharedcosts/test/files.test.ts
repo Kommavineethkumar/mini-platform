@@ -57,6 +57,13 @@ describe("a Splitwise export", () => {
     // Ben owes all of it, and two paid: each of them exactly what came back to them.
     expect(entries[4]).toMatchObject({ what: "Tickets for Ben", paid: [{ person: "Me", amount: 15 }, { person: "Ana", amount: 25 }] });
   });
+  it("says how it reads days that fit two ways, by where its money is used", async () => {
+    const file = (code: string) => `${HEAD}02/03/2026,Dinner,Dining out,100.00,${code},50.00,-50.00,0.00\n`;
+    const eur = await look(file("EUR"), { me: 0 }), usd = await look(file("USD"), { me: 0 });
+    expect([eur.sample[0]?.[1], usd.sample[0]?.[1]]).toEqual(["2 March", "3 February"]);
+    expect([eur.notes.at(-1), usd.notes.at(-1)]).toEqual(["The day 02/03/2026 is read as 2 March. If that is wrong, write the days in the file like 2026-12-24 first.", "The day 02/03/2026 is read as 3 February. If that is wrong, write the days in the file like 2026-12-24 first."]);
+    expect((await look(SPLITWISE, { me: 0 })).notes.join()).not.toContain("is read as");
+  });
   it("leaves out what the file does not settle, says why, and that the balances differ", async () => {
     const p = await look(`${HEAD}2026-12-01,Shared dinner,Dining out,90.00,EUR,10.00,20.00,-30.00
 2026-12-02,Own lunch,Dining out,12.00,EUR,0.00,0.00,0.00

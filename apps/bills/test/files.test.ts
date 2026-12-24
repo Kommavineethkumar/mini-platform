@@ -80,6 +80,11 @@ describe("lists from elsewhere", () => {
     expect(await look("Name,Price (USD)\nFilms,15\n")).toMatchObject({ adds: 0, leftRows: [{ text: "Films", reason: "is in another currency" }] });
     expect(await look("Name,Price (INR)\nFilms,15\n")).toMatchObject({ adds: 1, sample: [["Films", "24 Jan", "every month", "₹15"]] });
   });
+  it("goes by the last day of a bill too to see which number is the month", async () => {
+    await run("bills.currency.set.v1", { currency: "INR" });
+    const p = await look("Name,Amount,Next payment,Ends\nGym,30,1/2/2027,6/30/2027\n");
+    expect([p.sample[0]?.[1], p.dayExample, p.dayFirst]).toEqual(["2 Jan", undefined, false]);
+  });
   it("reads a cell in quotes that stands a space after the comma", async () => {
     expect((await look('Name, Price, Next payment\n"Rent", "1,200.00", 2027-01-05\n')).sample).toEqual([["Rent", "5 Jan", "every month", "$1,200"]]);
   });
