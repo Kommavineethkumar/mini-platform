@@ -102,6 +102,7 @@ it("the first goal, by keyboard: words, a number to reach that is read back, a d
   expect(document.activeElement).toBe(field("target"));
   await type("target", "20"); await type("unit", "customers");
   expect(sheet()?.textContent).toContain("Reads “0 of 20 customers”.");
+  await type("at", "32"); expect(sheet()?.textContent).toContain("Reads “32 customers, goal 20”.");
   await type("at", "20"); await press("Add");
   expect(alert()).toBe("It is there already. Choose another number to reach.");
   await type("at", "11"); await type("day", "2026-01-13"); await press("Add");
@@ -285,9 +286,9 @@ it("reached, and past it: marked, in sight for its day, then folded away; kept i
 it("fewer is better when it starts above: One less, and no number runs below what was typed", async () => {
   goal("a", { title: "Open bugs", target: 0, at: 2_000 });
   await mount();
-  await one("Open bugs", "One less"); expect(where("Open bugs")).toBe("1 of 0");
+  await one("Open bugs", "One less"); expect(where("Open bugs")).toBe("1 now, goal 0");
   await one("Open bugs", "One less"); await one("Open bugs", "One less");
-  expect(where("Open bugs")).toBe("-1 of 0 Reached, and 1 past it");
+  expect(where("Open bugs")).toBe("-1 now, goal 0 Reached, and 1 past it");
 });
 
 it("changing the words says who had them last; what somebody made of it meanwhile is not written over unseen", async () => {

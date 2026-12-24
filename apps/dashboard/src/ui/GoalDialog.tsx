@@ -71,6 +71,8 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
   );
   const err = (what: Bad) => (problem?.what === what ? problem.why : undefined), left = daysLeft(form.day, now);
   const target = counts ? parseAmount(form.target) : null, unit = plain(form.unit, UNIT_MAX);
+  // The hint reads as the card will: from where it is now, and the other way round when that is above the number to reach.
+  const typed = starts && form.at.trim() ? parseAmount(form.at) : null, from = starts ? (typed && "value" in typed ? typed.value : 0) : was.total;
   return (
     <Dialog title={title} width={440} onClose={() => close(true)}
       sub={`${was ? `${whoDid(was, team.me(), now)}. ` : ""}Everyone in ${team.place()} sees it on their Dashboard, and members can move it on and change it.`}
@@ -78,7 +80,7 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
       <div class="nd" ref={box}>
         <Field label="Goal" name="goal-title" value={form.title} placeholder="Customers interviewed" error={err("title")} onInput={(v) => set({ title: v })} onEnter={() => void save()} />
         <Field label="Number to reach (optional)" name="goal-target" value={form.target} error={err("target")} onInput={(v) => set({ target: v })} onEnter={() => void save()}
-          hint={target ? ("value" in target ? `Reads “${typedAs(0)} ${ofWords({ target: target.value, unit })}”.` : undefined) : "Without one, the goal is simply done or not done."} />
+          hint={target ? ("value" in target ? `Reads “${typedAs(from)} ${ofWords({ target: target.value, unit, down: target.value < (starts ? from : was.start) })}”.` : undefined) : "Without one, the goal is simply done or not done."} />
         {counts && (
           <div class="nd-until gd-pair">
             <Field label="What is counted (optional)" name="goal-unit" value={form.unit} placeholder="interviews" error={err("unit")} onInput={(v) => set({ unit: v })} onEnter={() => void save()} />
