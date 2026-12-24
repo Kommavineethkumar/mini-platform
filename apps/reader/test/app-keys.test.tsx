@@ -1099,6 +1099,25 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
   } finally { reader.state = before; }
 });
 
+it("leaves what needs words out of More for a scan, and keeps what works on its pages", async () => {
+  const reader = session(), before = reader.state;
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const row = (words: string) => rows().find((b) => b.textContent === words);
+  try {
+    // Still reading: they are there and wait, since the words may come.
+    await act(() => { reader.state = { ...before, path: "scan.pdf", model: null, preview: null, textless: false }; reader.observe(151); });
+    await act(() => more().click());
+    expect(row("Save page to Notes")?.disabled).toBe(true);
+    await act(() => { reader.state = { ...reader.state, textless: true, extracted: before.pages }; reader.observe(152); });
+    expect(row("Save page to Notes")).toBeUndefined();
+    expect(row("Ask the Agent about this page")).toBeUndefined();
+    expect(row("Copy citation")?.disabled).toBe(false);
+    await act(() => row("More…")?.click());
+    expect(row("Save PDF to Notes")).toBeDefined();
+    expect(rows().filter((b) => b.disabled)).toEqual([]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
 describe("switching views keeps the page", () => {
   it("leaving the reading view lands on the page it was on, not where the pane was scrolled", async () => {
     await pressAll("r");
