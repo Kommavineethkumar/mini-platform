@@ -70,6 +70,19 @@ export function dropRepeats(text: string): TextResult {
   return yes(kept.join(between ?? breakOf(text)), gone ? `Took out ${many(gone, `repeated ${what}`)}.` : `No ${what} is repeated.`);
 }
 
+/** Every line that holds something, exactly as it is. */
+export function dropEmptyLines(text: string): TextResult {
+  const all = linesOf(text), kept = all.filter((l) => l.trim()), gone = all.length - kept.length;
+  return yes(kept.join(breakOf(text)), gone ? `Took out ${many(gone, "empty line")}.` : "No line is empty.");
+}
+
+/** The last line first. */
+export function reverseLines(text: string): TextResult {
+  const { parts, between } = partsOf(text);
+  if (parts.length < 2) return no("There is only one line, so there is nothing to turn round.");
+  return yes([...parts].reverse().join(between ?? breakOf(text)));
+}
+
 const MARK = /^(\s*)(?:[-*+•‣◦–]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
 const unmarked = (line: string): string => line.replace(MARK, "$1");
 

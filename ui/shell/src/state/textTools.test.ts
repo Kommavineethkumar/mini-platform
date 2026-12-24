@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { looksSecret } from "./clipKeep";
 import {
-  LOREM_MOST, PASSWORD_LENGTH, QR_MAX, TEXT_MAX, bulletList, cannotUse, countSaid, countText, decodeBase64, decodeUrl, dropRepeats, encodeBase64, encodeUrl, escapeHtml, formatJson,
+  LOREM_MOST, PASSWORD_LENGTH, QR_MAX, TEXT_MAX, bulletList, cannotUse, countSaid, countText, decodeBase64, decodeUrl, dropEmptyLines, dropRepeats, encodeBase64, encodeUrl, escapeHtml, formatJson,
   joinLines, looksLikeBase64, looksLikeJson, looksLikeStamp, lorem, lowerCase, momentSaid, newPassword, newUuid, numberedList, qrWords, quoteLines, randomNumber,
-  readColour, readLorem, readMoment, readRange, readingSaid, sentenceCase, shrinkJson, slug, sortLines, tidySpaces, titleCase, upperCase, withoutMarks, writeColour, type TextResult,
+  readColour, readLorem, readMoment, readRange, readingSaid, reverseLines, sentenceCase, shrinkJson, slug, sortLines, tidySpaces, titleCase, upperCase, withoutMarks, writeColour, type TextResult,
 } from "./textTools";
 import { wordsOf } from "../frame/palette/peekText";
 
@@ -74,6 +74,17 @@ describe("spaces and lines", () => {
     expect(note(r)).toBe("Took out 2 repeated lines.");
     expect(note(dropRepeats("a\nb"))).toBe("No line is repeated.");
     expect(ok(dropRepeats("a, b, a"))).toBe("a, b");
+  });
+  it("takes out empty lines and keeps the others as they are", () => {
+    const r = dropEmptyLines("a\r\n\r\n  b\r\n \t\r\nc");
+    expect(ok(r)).toBe("a\r\n  b\r\nc");
+    expect(note(r)).toBe("Took out 2 empty lines.");
+    expect(note(dropEmptyLines("a\nb"))).toBe("No line is empty.");
+  });
+  it("puts the last line first", () => {
+    expect(ok(reverseLines("one\ntwo\nthree\n"))).toBe("three\ntwo\none");
+    expect(ok(reverseLines("a, b, c"))).toBe("c, b, a");
+    expect(why(reverseLines("only one"))).toMatch(/only one line/);
   });
   it("makes lists out of lines, and does not mark a line twice", () => {
     expect(ok(bulletList("milk\n\n* bread\n  2. eggs"))).toBe("- milk\n- bread\n  - eggs");
