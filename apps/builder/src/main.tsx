@@ -16,6 +16,7 @@ import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
 import { liveCardWord } from "./core/liveCard";
 import { Store, type KvLike } from "./core/persist";
+import type { SentTo } from "./core/types";
 import type { SharePackage } from "./ui/ShareButton";
 import { App, paneFrom, type Host } from "./ui/App";
 import type { FanOutStart } from "./ui/FanOut";
@@ -200,11 +201,22 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string, how?: { naming: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
+      install: (name: string, base64: string, how?: { appId?: string; naming?: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
       installed: installedApps,
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },
+      // Where a version went once the person pressed there (Mini's Share window): that it went, never to whom.
+      onSent: (f: (appId: string, version: string, to: SentTo) => void) => {
+        const heard = (e: MessageEvent) => {
+          const m: unknown = e.source === parent ? e.data : null;
+          if (!m || typeof m !== "object" || !("type" in m) || m.type !== "mini.builder.sent") return;
+          const { appId, version, to } = m as { appId?: unknown; version?: unknown; to?: unknown };
+          if (typeof appId === "string" && typeof version === "string" && (to === "shared" || to === "file")) f(appId, version, to);
+        };
+        addEventListener("message", heard);
+        return () => removeEventListener("message", heard);
+      },
       inProject: scope?.kind === "project",
     } : {}),
     model: inside ? hostModel(mini.model) : null,
