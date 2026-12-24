@@ -5,7 +5,7 @@ import { MAKE_APP_LABEL } from "@mini/sdk";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
-import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddToNote } from "../readingNote";
+import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddTo } from "../readingNote";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { READ_PAGE_LABEL, readPageAloud } from "../readAloud";
 import { tabs } from "../state";
@@ -81,8 +81,11 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
   const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
   // The note taken beside this page (readingNote.ts) is where its words most likely go: at rest, once one is chosen.
-  const addTo = useAddToNote(tabId, part === "rest" ? undefined : selection);
-  const addRow = addTo && !!selection && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo}</MenuItem>;
+  const addTo = useAddTo(tabId, part === "rest" ? undefined : selection);
+  const addRow = !!selection && <>
+    {addTo.note && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo.note}</MenuItem>}
+    {addTo.table && <MenuItem icon="grid" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed, true); }}>{addTo.table}</MenuItem>}
+  </>;
   const canTake = !!readingOfTab(tabs.value.tabs.find((t) => t.id === tabId));
   if (part === "daily") return <>{addRow}{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
