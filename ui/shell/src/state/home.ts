@@ -120,7 +120,7 @@ export function entryDoing(e: SbEntry, clock: { readonly value: number } = { val
 export const entryTitle = (e: SbEntry): string => (e.kind === "run" && e.subtitle?.trim()) || e.title.trim();
 
 export type RecentRow =
-  | { kind: "entry"; key: string; title: string; where: string; at?: number; entry: SbEntry }
+  | { kind: "entry"; key: string; title: string; where: string; /** What it came to, in its app's words (`about.line`): "3 decided, 5 actions". */ came?: string; at?: number; entry: SbEntry }
   | { kind: "view"; key: string; title: string; view: EmptyRecent };
 
 /** Rows of "Pick up where you left off": three pairs. */
@@ -154,7 +154,7 @@ export function recentRows(
   const picked = [...first.slice(0, max), ...rest.slice(0, Math.max(0, max - first.length - views.length))];
   return [
     ...picked.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).map((e): RecentRow => ({
-      kind: "entry", key: keyOf(e), title: e.title.trim(), where: (e.kind === "tab" && domainOf(e.url)) || appName(e.appId), at: timeOf(e), entry: e,
+      kind: "entry", key: keyOf(e), title: e.title.trim(), where: (e.kind === "tab" && domainOf(e.url)) || appName(e.appId), ...(e.about?.line?.trim() ? { came: e.about.line.trim() } : {}), at: timeOf(e), entry: e,
     })),
     ...views.map((v): RecentRow => ({ kind: "view", key: `${v.appId}/${v.viewId}`, title: v.name, view: v })),
   ];
