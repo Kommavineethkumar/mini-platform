@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
+
 const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), settings: {} as Record<string, unknown>, toasts: [] as string[] }));
 
 vi.mock("@mini/sdk", async (original) => {
@@ -106,12 +108,12 @@ const enter = async (b: HTMLButtonElement | undefined) => {
 describe("comment pins by keyboard", () => {
   it("Comment leads to the cards, and Enter opens the comment on the one chosen", async () => {
     await open({ labsPins: true });
-    await enter(button("Comment", dock()!));
+    await enter(button("Comment", must(dock())));
     expect(dock()?.textContent).toContain("Choose a card, then press Enter");
     const first = at();
     expect(first?.matches(".card[data-card]")).toBe(true);
-    await act(async () => { press("ArrowDown", first!); });
-    const chosen = at()!;
+    await act(async () => { press("ArrowDown", must(first)); });
+    const chosen = must(at());
     expect(chosen.dataset.card).not.toBe(first?.dataset.card);
     await act(async () => { press("Enter", chosen); });
     await settle();
@@ -121,15 +123,15 @@ describe("comment pins by keyboard", () => {
 
   it("stopping goes back to Comment", async () => {
     await open({ labsPins: true });
-    await enter(button("Comment", dock()!));
-    await enter(button("Stop placing a comment", dock()!));
-    expect(at()).toBe(button("Comment", dock()!));
+    await enter(button("Comment", must(dock())));
+    await enter(button("Stop placing a comment", must(dock())));
+    expect(at()).toBe(button("Comment", must(dock())));
   });
 
   it("Enter on a card does nothing while no comment is being placed", async () => {
     await open({ labsPins: true });
     card("c1")?.focus();
-    await act(async () => { press("Enter", card("c1")!); });
+    await act(async () => { press("Enter", must(card("c1"))); });
     await settle();
     expect(dialog()).toBeNull();
   });
@@ -137,7 +139,7 @@ describe("comment pins by keyboard", () => {
   it.each([["Resolve", ana], ["Delete", by]])("%s keeps the keyboard with the card its pin was on", async (name, who) => {
     await open({ labsPins: true }, [{ id: "p:a", value: { t: "pin", on: { card: "c2" }, text: "Who owns this?", by: who, at: 5 } }]);
     await enter(pins()[0]);
-    await enter(button(name, dialog()!));
+    await enter(button(name, must(dialog())));
     expect(pins()).toHaveLength(0);
     expect(at()).toBe(card("c2"));
   });

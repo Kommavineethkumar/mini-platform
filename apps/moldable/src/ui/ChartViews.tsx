@@ -99,7 +99,8 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
   return (
     <>
       {/* A graph wider than the pane scrolls: with the keyboard on it, the arrows do that. */}
-      <div class="mo-scroll" role="region" aria-label="Graph" tabIndex={0}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it */}
+      <section class="mo-scroll" aria-label="Graph" tabIndex={0}>
         <svg class="mo-chart mo-graph" role="img" width={W} height={H} viewBox={`${-pad} ${-pad} ${W} ${H}`}
           aria-label={`Graph, ${nodes.length} nodes and ${edges.length} edges.`}>
           <defs>
@@ -121,7 +122,7 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
             );
           })}
         </svg>
-      </div>
+      </section>
       {nodes.length > MAX_NODES && <p class="mo-note">Showing the first {MAX_NODES} of {nodes.length} nodes. The table lists them all.</p>}
       {kinds.length > 1 && (
         <ul class="mo-legend" aria-label="Edge kinds">

@@ -11,6 +11,8 @@ import type { BoardData, Task } from "../src/core";
 import { SHORTCUTS } from "../src/keys";
 import { boardApi } from "../src/portal";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
+
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, kv: { get: async () => undefined, set: async () => {} }, ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
@@ -68,10 +70,10 @@ describe("the keyboard keeps its place on the board", () => {
   it("goes to the moved card when Undo leaves with its bar", async () => {
     await mount([mk("a", 0), mk("b", 1)]);
     card("a")?.focus();
-    await act(async () => { key(card("a")!, "ArrowRight", { altKey: true }); });
+    await act(async () => { key(must(card("a")), "ArrowRight", { altKey: true }); });
     await settle();
     expect(card("a")?.closest(".col")?.getAttribute("aria-label")).toContain("Doing");
-    await press(root.querySelector<HTMLElement>(".tb-undo-btn")!);
+    await press(must(root.querySelector<HTMLElement>(".tb-undo-btn")));
     await settle();
     expect(card("a")?.closest(".col")?.getAttribute("aria-label")).toContain("To do");
     expect(at()).toBe("a");
@@ -91,7 +93,7 @@ describe("the keyboard keeps its place on the board", () => {
     await mount([mk("a", 0), mk("b", 1)]);
     card("b")?.focus();
     const was = card("b");
-    await act(async () => { key(was!, "v"); });
+    await act(async () => { key(must(was), "v"); });
     await vi.waitFor(() => expect(root.querySelector("table.tv")).toBeTruthy(), { timeout: 20_000 });
     expect(card("b")).not.toBe(was);
     await vi.waitFor(() => expect(at()).toBe("b"));
@@ -99,9 +101,9 @@ describe("the keyboard keeps its place on the board", () => {
 
   it("goes back to the task when its sheet closes after moving it to another column", async () => {
     await mount([mk("a", 0), mk("b", 1)]);
-    await press(card("a")!);
+    await press(must(card("a")));
     await vi.waitFor(() => expect(document.querySelector("#ts-col")).toBeTruthy(), { timeout: 20_000 });
-    const status = document.querySelector<HTMLSelectElement>("#ts-col")!;
+    const status = must(document.querySelector<HTMLSelectElement>("#ts-col"));
     status.focus();
     await act(async () => { status.value = "done"; status.dispatchEvent(new Event("change", { bubbles: true })); });
     await press(button("Save"));
@@ -114,7 +116,7 @@ describe("the keyboard keeps its place on the board", () => {
   it("leaves focus alone when it is somewhere", async () => {
     await mount([mk("a", 0), mk("b", 1)]);
     card("a")?.focus();
-    const search = root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
     search.focus();
     await act(async () => { search.value = "Task b"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
@@ -132,7 +134,7 @@ describe("the timeline", () => {
     await show(tasks, moved);
     card("a")?.focus();
     for (const [k, due] of [["ArrowRight", "2026-12-12"], ["ArrowRight", "2026-12-13"], ["ArrowLeft", "2026-12-12"]] as const) {
-      expect(key(card("a")!, k, { altKey: true }).defaultPrevented).toBe(true);
+      expect(key(must(card("a")), k, { altKey: true }).defaultPrevented).toBe(true);
       expect(moved.mock.lastCall?.[1]).toBe(due);
       await show(tasks, moved);
       expect(at()).toBe("a");
@@ -141,16 +143,16 @@ describe("the timeline", () => {
   });
   it("does nothing on a board that is view only, or without Alt", async () => {
     await show([mk("a", 0, { due: "2026-12-11" })]);
-    expect(key(card("a")!, "ArrowRight", { altKey: true }).defaultPrevented).toBe(false);
+    expect(key(must(card("a")), "ArrowRight", { altKey: true }).defaultPrevented).toBe(false);
     const moved = vi.fn();
     await show([mk("a", 0, { due: "2026-12-11" })], moved);
-    key(card("a")!, "ArrowRight");
+    key(must(card("a")), "ArrowRight");
     expect(moved).not.toHaveBeenCalled();
   });
 });
 
 describe("board settings", () => {
-  const field = { id: "size", name: "Size", type: "select" as const, options: ["S", "M", "L"].map((label, i) => ({ id: label, label, color: ["blue", "green", "red"][i]! })) };
+  const field = { id: "size", name: "Size", type: "select" as const, options: ["S", "M", "L"].map((label, i) => ({ id: label, label, color: must(["blue", "green", "red"][i]) })) };
   const mountSettings = async () => {
     const data: BoardData = {
       board: { id: "b", orgId: "org", workspace: { id: "work", name: "Workshop" }, project: { id: "proj", name: "Release" }, columns, fields: [field, { id: "team", name: "Team", type: "text" }], cardFields: [] },
@@ -166,7 +168,7 @@ describe("board settings", () => {
   it("keeps the keyboard on a choice while it is moved, and hands over when it is removed", async () => {
     await mountSettings();
     await press(button("Edit Size"));
-    const up = (i: number, label: string) => [...document.querySelectorAll<HTMLElement>(".opts li")][i]!.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
+    const up = (i: number, label: string) => must(must([...document.querySelectorAll<HTMLElement>(".opts li")][i]).querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`));
     await press(up(2, "Move up"));
     expect(options()).toEqual(["S", "L", "M"]);
     expect([rowOf(), at()]).toEqual([1, "Move up"]);

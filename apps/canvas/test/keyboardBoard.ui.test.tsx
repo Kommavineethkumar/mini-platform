@@ -25,6 +25,8 @@ import { PAN_FAR, PAN_STEP, panned, resizeStepOps } from "../src/keyMoves";
 import { validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import { localMatrix } from "../src/transform";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the board"); return v; };
+
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
   const store = new Map<string, unknown>();
@@ -94,7 +96,7 @@ describe("the board without a pointer", () => {
     const first = [...(await shapes()).entries()].filter(([id]) => !id.startsWith("me1:"));
     expect(first).toHaveLength(1);
     // The stage is 800 by 600 and starts at -40, -40: its middle is 360, 260.
-    expect(first[0]![1]).toMatchObject({ kind: "rect", x: 300, y: 215, w: 120, h: 90 });
+    expect(first[0]?.[1]).toMatchObject({ kind: "rect", x: 300, y: 215, w: 120, h: 90 });
     await key("r");
     await key("Enter");
     const both = [...(await shapes()).entries()].filter(([id]) => !id.startsWith("me1:")).map(([, s]) => [s.x, s.y]);
@@ -123,7 +125,7 @@ describe("the board without a pointer", () => {
     await mount();
     await key("s");
     await key("Enter");
-    const size = async () => { const s = [...(await shapes()).entries()].find(([id]) => !id.startsWith("me1:"))![1]; return [s.x, s.y, s.w, s.h]; };
+    const size = async () => { const s = must([...(await shapes()).entries()].find(([id]) => !id.startsWith("me1:")))[1]; return [s.x, s.y, s.w, s.h]; };
     const [x, y] = await size();
     await key("ArrowRight", { ctrlKey: true, shiftKey: true });
     await key("ArrowRight", { ctrlKey: true, shiftKey: true });
@@ -151,7 +153,7 @@ describe("the arrows on the board", () => {
     // Placed in the middle of the view, the shape says where the view is now.
     await key("r");
     await key("Enter");
-    const mine = async () => [...(await shapes()).entries()].find(([id]) => !id.startsWith("me1:"))![1];
+    const mine = async () => must([...(await shapes()).entries()].find(([id]) => !id.startsWith("me1:")))[1];
     expect(await mine()).toMatchObject({ x: 300 + PAN_STEP, y: 215 + PAN_FAR });
     await key("ArrowRight");
     expect(await mine()).toMatchObject({ x: 301 + PAN_STEP, y: 215 + PAN_FAR });
