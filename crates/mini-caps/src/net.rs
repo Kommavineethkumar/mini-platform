@@ -596,7 +596,7 @@ fn seconds(d: Duration) -> String {
 }
 
 /// Resolve a `Location` header against the URL it came from.
-fn join_location(base: &http::Uri, loc: &str) -> Option<String> {
+pub(crate) fn join_location(base: &http::Uri, loc: &str) -> Option<String> {
     if loc.starts_with("http://") || loc.starts_with("https://") {
         return Some(loc.to_string());
     }
