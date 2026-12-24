@@ -261,8 +261,8 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .sf-still-indent { padding-left: calc(var(--level, 0) * 14px); } /* style-ok: the tree view's own indent step */
 
-/* Search for the Examples table, drawn as the app's other fields: press / to focus, Escape to clear. */
-.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2)); color: var(--muted); }
+/* Search for the Examples table, in the shape of the app's other fields: press / to focus, Escape to clear. Its edge is --faint, which is 3:1 on the page in both themes. */
+.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border-radius: var(--c-field-r, var(--r-md)); border: 1px solid var(--faint); background: var(--field); color: var(--muted); }
 .sf-search:focus-within { outline: 2px solid var(--focus-ring); }
 .sf-search input { all: unset; flex: 1; min-width: 0; width: 11.5em; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .sf-search input::placeholder { color: var(--muted); opacity: 1; }
