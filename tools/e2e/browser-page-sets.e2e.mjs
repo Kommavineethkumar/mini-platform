@@ -92,7 +92,8 @@ try {
   await page.getByRole("menuitem", { name: /^Morning/ }).click();
   const at = minute(75);
   await dialog.getByLabel("Time", { exact: true }).fill(hm(at));
-  await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
+  await dialog.getByLabel("Repeat").click();
+  await app().getByRole("option", { name: "Every day", exact: true }).click();
   await dialog.getByLabel("Starts").fill(day(at));
   await page.screenshot({ path: join(SHOTS, "page-sets-3-change.png") });
   await dialog.getByRole("button", { name: "Save changes" }).click();
