@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEALTH_FROM_LABEL, addDays, boardContext, canDeleteUpdate, canEditProject, canPostUpdate, deriveHealth, dueText, filterRows, isDay, isoDay, milestoneErrors, milestonePct, myWork, nextDate, projectPatch, rollupProjects, scopeCounts, sortMilestones, sortRows, summaryMap, tasksOf, totals, updateErrors } from "./projects";
+import { HEALTH_FROM_LABEL, addDays, boardContext, canDeleteUpdate, canEditProject, canPostUpdate, deriveHealth, dueText, filterRows, isDay, isoDay, milestoneErrors, milestonePct, myWork, nextDate, projectPatch, projectStanding, rollupProjects, scopeCounts, sortMilestones, sortRows, summaryMap, tasksOf, totals, updateErrors } from "./projects";
 import type { MeWorkspace, OrgTask, Project, ProjectSummary } from "./types";
 
 const TODAY = "2026-11-11";
@@ -106,6 +106,18 @@ describe("filter and sort", () => {
     expect(filterRows(rows, { scope: "attention" }).map((r) => r.key)).toEqual(["p_14"]);
     expect(filterRows(rows, { workspace: "acct/ws_sup" }).map((r) => r.key)).toEqual(["p_desk"]);
     expect(filterRows(rows, { q: "engin" }).length).toBe(2);
+  });
+});
+
+describe("where a project stands, in a line", () => {
+  it("says the status and the target date, and only a project still going on can be late", () => {
+    const say = (status: string | null, targetDate?: string) => projectStanding({ status, targetDate }, "2026-06-10");
+    expect(say("active", "2030-02-01")).toEqual({ text: expect.stringMatching(/^Active · Target .*2030/), late: false });
+    expect(say("at_risk", "2026-06-01")).toEqual({ text: expect.stringMatching(/^At risk · Target .*, passed$/), late: true });
+    expect(say("completed", "2026-06-01")).toEqual({ text: "Completed", late: false });
+    expect(say(null, "2030-02-01").text).toMatch(/^Target /);
+    // Neither known: nothing is made up.
+    for (const status of [null, "someday"]) expect(say(status)).toEqual({ text: "", late: false });
   });
 });
 

@@ -13,6 +13,13 @@ it("sizes Portal buttons to the vision with named properties, not bare literals"
   expect(rule).toContain("font-weight: var(--pt-btn-weight)");
 });
 
+it("marks the chosen card and the open page with the neutral wash and ink, not with the accent", () => {
+  const card = css.match(/\.portal-cardbtn\[aria-current="true"\], [^{]*\{([^}]*)\}/)?.[1] ?? "";
+  expect(card).toContain("var(--sel)");
+  expect(card).not.toContain("--accent");
+  expect(css.match(/\.portal-shell > nav \.row\[aria-current="page"\] \{([^}]*)\}/)?.[1]).toContain("--accent-text: var(--ink)");
+});
+
 it("keeps primary and danger buttons borderless-looking", () => {
   expect(css).toMatch(/\.portal-page \.btn\.primary:not\(\.sm\):not\(\.lg\)[^{]*\{\s*border-color:\s*transparent/);
 });
