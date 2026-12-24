@@ -2,6 +2,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { Occurrence, ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -84,6 +86,8 @@ const host = { id: "me", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: at(10), end: at(11), host, attendees: [], ...o });
 
 let root: HTMLDivElement;
+/** Minutes later, the other apps are asked again. */
+const poll = async () => { askAgain(mini); await act(async () => need(mock.refreshOverlays, "overlay interval")()); };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(at(9, 30));
@@ -94,6 +98,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   vi.useRealTimers();
+  askAgain(mini);
   mock.room.mockReset();
   mock.call.mockReset();
   mock.setTitle.mockClear();
@@ -172,7 +177,7 @@ describe("the River in Schedule", () => {
     expect(mock.call).not.toHaveBeenCalled();
 
     mock.inventoryError = undefined;
-    await act(async () => need(mock.refreshOverlays, "overlay interval")());
+    await poll();
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await openMore();
     expect(menuRow("Tasks due")).toBeTruthy();
@@ -205,7 +210,7 @@ describe("the River in Schedule", () => {
       : action === "focus.digest.list.v1" ? focus("Refined focus notes") : {});
     const trigger = async (kind: "poll" | "chip") => {
       if (kind === "poll") {
-        await act(async () => need(mock.refreshOverlays, "overlay interval")());
+        await poll();
       } else {
         // Hide then show: a new Tasks due read should not disturb installed Focus.
         await pressRow("Tasks due");
@@ -333,7 +338,7 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(moreButton()).toBeTruthy());
       await act(() => need(button(view), view).click());
       await vi.waitFor(() => expect(root.textContent).toContain("First project's task"));
-      if (lane === "poll") await act(async () => need(mock.refreshOverlays, "overlay interval")());
+      if (lane === "poll") await poll();
       else {
         await pressRow("Tasks due");
         await pressRow("Tasks due");

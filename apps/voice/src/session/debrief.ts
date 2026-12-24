@@ -3,7 +3,8 @@
 //
 // This is deliberately not the voice controller. It never listens on its own, never hands text to the Agent, never writes the
 // history (`voice.recent`) and never sends audio anywhere: the only transcriber it accepts is one the host says runs on this device.
-// Everything it holds (clip, transcript, draft) is in memory, private to this view, and gone on cancel, publish or dispose. What was
+// Everything it holds (clip, transcript, draft) is in memory, private to this view, and gone on cancel, publish or dispose. The view keeps
+// the words of an unfinished one on this device (core/unfinished.ts) and gives them back with `restore`; the clip is never kept. What was
 // shared with a workspace is the team's from then on, and lives in its room (handoffTeam.ts).
 import { DEBRIEF_TAKEN, HELD_LINE, MIC_CAP, nextTaken, type AccessWord, type MicTaken } from "../accessTaken";
 import { explainMic } from "../core/errors";
@@ -397,6 +398,30 @@ export class DebriefSession {
     this.drop();
     this.set({ ...initial(this.s.canTranscribeHere, this.s.taken), phase: "draft", draft: thrown });
     this.place();
+  }
+
+  /** A draft that was kept when Voice was closed, as it was left. False while something else is here. */
+  restore(draft: Draft): boolean {
+    if (this.s.phase !== "idle" || this.opening) return false;
+    ++this.token;
+    // Lines the person added have numbers of their own: the next one goes on from the last.
+    this.ids = Math.max(this.ids, ...[...draft.summary, ...draft.questions, ...draft.tasks].map((l) => Number(/^u(\d+)$/.exec(l.id)?.[1] ?? 0)));
+    this.set({ ...initial(this.s.canTranscribeHere, this.s.taken), phase: "draft", draft });
+    // A workspace that is not open yet is heard of in `setTeam`: until then its names stay on the tasks.
+    if (this.team) this.place();
+    // Its people were still being read when it was closed.
+    const { project } = draft;
+    if (project && !project.team && !draft.members.length) void this.chooseProject(project);
+    return true;
+  }
+
+  /** Somebody else is signed in now: nothing of the last person stays, and there is nothing to undo. */
+  leave(): void {
+    ++this.token;
+    this.opening = false;
+    this.drop();
+    this.ledger.clear();
+    this.set(initial(this.s.canTranscribeHere, this.s.taken));
   }
 
   dispose(): void { this.cancel(); this.drop(); this.listeners.clear(); }

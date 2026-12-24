@@ -4,9 +4,10 @@
 //
 // No Schedule here, an older one, or one that does not answer: the links show as other linked work does, and no line.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { NO_TIMES, WHEN_ACTION, dueSaid, meetingIds, readMeetings, type MeetingTimes } from "./meetingTimes";
+import { onBack } from "./onBack";
 import { ask, place } from "./PlanTime";
 import type { AnyLink } from "./privateWork";
 
@@ -27,7 +28,7 @@ export function useMeetings(task: string | undefined, links: readonly AnyLink[])
       const current = () => mine === turn && was === place();
       let here = false;
       try {
-        const { actions } = await mini.cap<{ actions?: unknown }>("actions.invoke", "list", {});
+        const { actions } = await actionsHere<{ actions?: unknown }>(mini);
         here = Array.isArray(actions) && actions.some((a: { id?: unknown } | null) => a?.id === WHEN_ACTION);
       } catch { /* cannot tell: nothing is said */ }
       const out = here && current() ? await ask(WHEN_ACTION, { ids }) : null;
@@ -35,9 +36,8 @@ export function useMeetings(task: string | undefined, links: readonly AnyLink[])
     };
     const again = () => { void look(); };
     again();
-    window.addEventListener("focus", again);
-    const off = mini.on("visibility", (visible) => { if (visible) again(); });
-    return () => { turn++; window.removeEventListener("focus", again); off?.(); };
+    const off = onBack(again);
+    return () => { turn++; off(); };
   }, [at]);
   return at && read.task === task ? read.times : NO_TIMES;
 }
