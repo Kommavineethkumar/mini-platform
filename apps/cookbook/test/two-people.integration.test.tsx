@@ -244,7 +244,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a change or an Undo never takes away wh
     const fill = async (label: string, value: string) => { const f = await until(label, () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input")].find((i) => i.labels?.[0]?.textContent === label)); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); };
     const quiet = () => until("no dialog", () => !document.querySelector("[role=dialog]"));
 
-    const week = async (p: typeof ben) => { await p.press("This week"); await until("the shared week", () => p.control("Plan something for today") ?? (p.control("Studio")?.click(), false)); };
+    const week = async (p: typeof ben) => { await p.press("This week"); await until("the shared week", () => { const there = p.control("Plan something for today"); if (!there) p.control("Studio")?.click(); return there; }); };
     for (const p of pages) { await p.press("Shopping"); await p.press("Studio"); }
     await asha.add("leeks, limes"); await ben.says("Limes");
     for (const p of pages) await week(p);
