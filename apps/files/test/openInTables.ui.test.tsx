@@ -59,6 +59,17 @@ it.each(["a.csv", "a.tsv"])("sends %s so that Tables fits and the Editor does no
   expect([tables, editor].map(takes)).toEqual([true, false]);
 });
 
+it("offers it on a right-click too, in a menu of about ten rows", async () => {
+  h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });
+  await show("a.csv", "x,y\n1,2\n");
+  await act(async () => { document.querySelector('[data-flip-key="a.csv"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })); });
+  const rows = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent?.trim());
+  expect(rows.slice(0, 3)).toEqual(["Open", "Open in Tables", "Open in Editor"]);
+  expect(rows.length).toBeLessThanOrEqual(10);
+  await press("Open in Tables");
+  expect(h.send).toHaveBeenCalledOnce();
+});
+
 it("does not offer it for other files", async () => {
   await show("photo.bin", "a\0b");
   await press("More for photo.bin");
