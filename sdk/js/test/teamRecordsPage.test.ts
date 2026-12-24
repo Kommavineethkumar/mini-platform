@@ -72,17 +72,17 @@ describe("the page's store", () => {
 
   it("a change on request waits for its answer, and is only for shared records", async () => {
     const s = setup([{ id: "t", value: { name: "Team", createdAt: 1 }, at: 7 }]);
-    await expect(s.page.shared?.("leads", "a", lead("a", "Acme"))).rejects.toThrow("not shared");
+    await expect(s.page.changeShared?.("leads", "a", lead("a", "Acme"))).rejects.toThrow("not shared");
     s.use("team");
-    await s.page.shared?.("leads", "a", lead("a", "Acme"));
+    await s.page.changeShared?.("leads", "a", lead("a", "Acme"));
     expect(s.calls).toMatchObject([{ op: "set", id: "a", value: { addedBy: "Sam" } }]);
-    await s.page.shared?.("leads", "t", null);
+    await s.page.changeShared?.("leads", "t", null);
     expect(s.shared.has("t")).toBe(false);
     s.refuse("You can look at these records but not change them.");
-    await expect(s.page.shared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow("You can look at these records");
+    await expect(s.page.changeShared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow("You can look at these records");
     expect(s.say).not.toHaveBeenCalled();
     s.use("team", true);
-    await expect(s.page.shared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow(/cannot be reached/);
+    await expect(s.page.changeShared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow(/cannot be reached/);
     expect(s.kept.size).toBe(1);
   });
 

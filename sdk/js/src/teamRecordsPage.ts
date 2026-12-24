@@ -74,7 +74,7 @@ export interface PageStore {
   drop(table: string, id: string): void;
   flush(): Promise<void>;
   /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
-  shared?(table: string, id: string, record: PageRecord | null): Promise<void>;
+  changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
@@ -133,7 +133,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch(undo);
     },
     flush: () => own.flush(),
-    async shared(t, id, record) {
+    async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.
       await team.checked;
       if (!shared()) throw new Error("These records are not shared.");

@@ -382,7 +382,7 @@ export interface RecordStore {
   /** Saves what is waiting. Called when the page goes away. */
   flush(): Promise<void>;
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
-  shared?(table: string, id: string, record: AppRecord | null): Promise<void>;
+  changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
@@ -398,7 +398,7 @@ type CapHost = {
 } | null;
 
 /** Records in the app's own storage, one key each. Serialised into the page. */
-export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { sharedCopy(): Promise<((table: string) => Promise<unknown[]>) | null> } {
+export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
   const puts = new Map<string, unknown>();
   const drops = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -455,7 +455,7 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
      * While shared records are what this person uses: how to read the copy of them on this device. Null otherwise. For what
      * runs with no page and so has no way to the workspace itself. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
      */
-    sharedCopy: async () => {
+    shared: async () => {
       const at = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       if (typeof at !== "string" || !at) return null;
       return async (table) => {
@@ -760,20 +760,20 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       host?.onCommand?.(async (name, args) => {
         const [, table, what] = /\.([a-z0-9_]+)\.(change|remove)-shared\.v1$/.exec(name) ?? [];
         const t = cfg.tables.find((x) => x.name === table);
-        if (!t || !store?.shared) throw new Error("These records are not shared.");
+        if (!t || !store?.changeShared) throw new Error("These records are not shared.");
         const rowsOf = (n: string): Iterable<AppRecord> => rows.get(n)?.values() ?? [];
         const own = Array.from(rowsOf(t.name));
         const { id, ...given } = (args && typeof args === "object" && !Array.isArray(args) ? args : {}) as Record<string, unknown>;
         const now = Date.now();
         if (what === "remove") {
           const gone = tools.pick(t, own, id);
-          await store.shared(t.name, gone.id, null);
+          await store.changeShared(t.name, gone.id, null);
           return { removed: gone };
         }
         const from = id === undefined || id === "" ? null : tools.pick(t, own, id);
         const made = tools.make(cfg.tables, t, given, from, rowsOf);
         const item = (from ? { ...from, ...made, updatedAt: now } : { ...made, id: tools.id(), createdAt: now, updatedAt: now }) as AppRecord;
-        await store.shared(t.name, item.id, item);
+        await store.changeShared(t.name, item.id, item);
         return { item };
       });
     },
@@ -983,7 +983,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
   const table: Record<string, Handler> = {};
   const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
   const mayChange = async (ctx: WorkerCtx, t: TableSpec, verb: "change" | "remove") => {
-    if (await storeOf(ctx).sharedCopy()) throw new Error(`These ${t.many} are shared with the workspace. Change them in ${cfg.app}, or with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
+    if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Change them in ${cfg.app}, or with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
   };
   /** Every table's records, read once per call and only when needed. */
   const reader = (ctx: WorkerCtx, load: (table: string) => Promise<unknown[]> = storeOf(ctx).load) => {
@@ -1030,7 +1030,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
 
     table[ids.list] = async (input, ctx) => {
       const q = given(input);
-      const shared = await storeOf(ctx).sharedCopy();
+      const shared = await storeOf(ctx).shared();
       const rows = reader(ctx, shared ?? undefined);
       const fresh = shared ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
       const linked = await links(rows);

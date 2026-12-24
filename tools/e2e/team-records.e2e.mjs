@@ -1,4 +1,4 @@
-// Records an app made in Builder shares with its workspace, for real (docs/design/builder-team-data.md): one `mini portal`, two
+// Records an app made in Builder shares with its workspace, for real (docs/design/builder-team-data.md): one `mini portal`, three
 // `mini serve` hosts as three people in one workspace (Lee may only look), and a package made by Builder's own code, open in the real shell in
 // Chromium on both. Then the Portal goes away and comes back, one person is taken out of the workspace, and sharing stops.
 //   CHROME=/path/to/chromium node tools/e2e/team-records.e2e.mjs [--binary target/debug/mini] [--out DIR]
