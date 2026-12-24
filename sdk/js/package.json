@@ -110,6 +110,18 @@
     "./runs": {
       "types": "./src/runs.ts",
       "default": "./src/runs.ts"
+    },
+    "./stain-number": {
+      "types": "./src/stainNumber.ts",
+      "default": "./src/stainNumber.ts"
+    },
+    "./stain-amount": {
+      "types": "./src/stainAmount.ts",
+      "default": "./src/stainAmount.ts"
+    },
+    "./stain-marks": {
+      "types": "./src/stainMarks.ts",
+      "default": "./src/stainMarks.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

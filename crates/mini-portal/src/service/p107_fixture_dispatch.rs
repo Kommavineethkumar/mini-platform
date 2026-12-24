@@ -34,7 +34,7 @@ fn valid_id(s: &str) -> bool {
 }
 
 fn receiving_lead(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
 ) -> MiniResult<super::boundary_release::Scene> {
@@ -45,7 +45,7 @@ fn receiving_lead(
     Ok(scene)
 }
 
-pub fn choices(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn choices(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     if scene.order.status != WorkOrderStatus::Accepted
         || tx.fixture_dispatch_for_order(order)?.is_some()
@@ -72,7 +72,7 @@ pub fn choices(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
     Ok(json!({"workOrderId":order,"fixtureId":FIXTURE,"pools":items,"more":choices.len()>LIMIT}))
 }
 
-pub fn preview(tx: &mut dyn Tx, user: &User, order: &str, draft: Draft) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, order: &str, draft: Draft) -> MiniResult<Value> {
     let (view, _, _) = contract(tx, user, order, &draft)?;
     if tx.fixture_dispatch_for_order(order)?.is_some() {
         return Err(conflict(
@@ -83,7 +83,7 @@ pub fn preview(tx: &mut dyn Tx, user: &User, order: &str, draft: Draft) -> MiniR
 }
 
 fn contract(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     draft: &Draft,
@@ -217,7 +217,7 @@ impl Dispatch {
 }
 
 pub fn confirm(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     input: Confirm,
@@ -278,7 +278,7 @@ pub fn confirm(
     Ok(saved.receipt())
 }
 
-pub fn receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, order: &str, request: &str) -> MiniResult<Value> {
     receiving_lead(tx, user, order)?;
     let dispatch = tx
         .fixture_dispatch_for_order(order)?
@@ -291,7 +291,7 @@ pub fn receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> Mini
 /// ineligible fixture does not block another queued job. No new grant or
 /// synthetic substitute is inferred when the original binding is stale.
 pub(crate) fn claim_allowed(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     d: &Dispatch,
     job: &compute_pool::store::JobRow,
 ) -> MiniResult<bool> {
@@ -299,7 +299,7 @@ pub(crate) fn claim_allowed(
 }
 
 /// Pool-only re-reviews don't erase a previously selected goal. The admission stays immutable.
-fn effective_draft(tx: &mut dyn Tx, d: &Dispatch) -> MiniResult<Draft> {
+fn effective_draft(tx: &mut Tx<'_>, d: &Dispatch) -> MiniResult<Draft> {
     let mut draft: Draft = serde_json::from_str(&d.draft).map_err(|e| MiniError::internal(e.to_string()))?;
     if let Some(goal) = tx.latest_fixture_replacement_goal(&d.job)? {
         draft.goal_review_id = Some(goal);
@@ -308,7 +308,7 @@ fn effective_draft(tx: &mut dyn Tx, d: &Dispatch) -> MiniResult<Draft> {
 }
 
 fn current_approval_matches(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     d: &Dispatch,
     job: &compute_pool::store::JobRow,
 ) -> MiniResult<bool> {
@@ -345,7 +345,7 @@ fn current_approval_matches(
 /// Safe for both teams after the caller has authorized the exact work order.
 /// This is the pool's observation, not a disclosed result or a general Agent run.
 pub(crate) fn shared_status(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     order: &WorkOrderRow,
     now: i64,
 ) -> MiniResult<Option<Value>> {
@@ -404,7 +404,7 @@ impl Control {
 }
 
 fn control_contract(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &WorkOrderRow,
     d: &Dispatch,
@@ -466,13 +466,13 @@ fn control_contract(
     Ok((job, version, binding))
 }
 
-fn dispatch_for_order(tx: &mut dyn Tx, order: &str) -> MiniResult<Dispatch> {
+fn dispatch_for_order(tx: &mut Tx<'_>, order: &str) -> MiniResult<Dispatch> {
     tx.fixture_dispatch_for_order(order)?
         .ok_or_else(|| MiniError::not_found("Fixture dispatch not found."))
 }
 
 pub fn preview_control(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     action: &str,
@@ -487,7 +487,7 @@ pub fn preview_control(
 }
 
 pub fn confirm_control(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     action: &str,
@@ -539,7 +539,7 @@ pub fn confirm_control(
 }
 
 pub fn control_receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     request: &str,
@@ -588,7 +588,7 @@ struct FreshReview {
 }
 
 fn renewal_contract(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &WorkOrderRow,
     d: &Dispatch,
@@ -678,7 +678,7 @@ fn renewal_contract(
     })
 }
 
-pub fn preview_renewal(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn preview_renewal(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
     Ok(renewal_contract(tx, user, &scene.order, &d, None)?.snapshot)
@@ -690,7 +690,7 @@ pub struct ReplacementGoalPreview {
     goal_review_id: String,
 }
 
-pub fn replacement_goal_choice(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn replacement_goal_choice(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
     let draft = effective_draft(tx, &d)?;
@@ -705,7 +705,7 @@ pub fn replacement_goal_choice(tx: &mut dyn Tx, user: &User, order: &str) -> Min
 }
 
 pub fn preview_replacement_goal(
-    tx: &mut dyn Tx, user: &User, order: &str, input: ReplacementGoalPreview,
+    tx: &mut Tx<'_>, user: &User, order: &str, input: ReplacementGoalPreview,
 ) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
@@ -725,7 +725,7 @@ pub struct ConfirmReplacementGoal {
 }
 
 pub fn confirm_replacement_goal(
-    tx: &mut dyn Tx, user: &User, order: &str, input: ConfirmReplacementGoal, now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &str, input: ConfirmReplacementGoal, now: i64,
 ) -> MiniResult<Value> {
     if !valid_id(&input.goal_review_id) {
         return Err(MiniError::invalid("Choose an exact goal review."));
@@ -735,13 +735,13 @@ pub fn confirm_replacement_goal(
 }
 
 pub fn confirm_renewal(
-    tx: &mut dyn Tx, user: &User, order: &str, input: ConfirmControl, now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &str, input: ConfirmControl, now: i64,
 ) -> MiniResult<Value> {
     confirm_review(tx, user, order, input, None, now)
 }
 
 fn confirm_review(
-    tx: &mut dyn Tx, user: &User, order: &str, input: ConfirmControl, goal: Option<String>, now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &str, input: ConfirmControl, goal: Option<String>, now: i64,
 ) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
@@ -794,7 +794,7 @@ fn confirm_review(
 }
 
 pub fn renewal_receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     request: &str,
