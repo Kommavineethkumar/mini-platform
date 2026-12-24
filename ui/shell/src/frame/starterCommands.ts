@@ -45,7 +45,7 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
 }, {
   name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",
-  keywords: ["what", "can", "do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
+  keywords: ["what can my team do", "what can we do", "team", "help", "guide", "how", "together", "collaborate", "collaboration", "features", "learn", "start", "new"], icon: "users", available: () => sharedPlace.value != null,
 }, {
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,

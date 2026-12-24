@@ -11,8 +11,8 @@ import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { samePart } from "./core/part";
-import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
-import { isShopRule, readChoice, readPoints, shopNow } from "./core/shop";
+import { goesOn, judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { isShopRule, judgeShop, readChoice, readPoints, readShopText, sells, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
 import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
@@ -180,6 +180,9 @@ const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, t
 /** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
 const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
 
+/** A page that sells something and shows no price: its own script may still draw it. */
+const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
+
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
   const policy = parsePolicy({ policy: ctx.policy });
@@ -311,16 +314,23 @@ export const watchActions = {
    * person's own form gets the page's lines too, so that it can answer as they type without asking the site again.
    */
   async "browser.watch.try.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask);
+    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask), choice = choiceOf(input), blocked = blockedFor(ctx, who);
     needYes({ rule, ask, allowModel });
-    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed }); return { out: page, bytes: page.bytes }; });
+    if (blocked(url)) return { means: ruleWords(rule, ask), title: "", met: null, problem: { code: "blocked" as const, says: problemWords("blocked"), lasting: true } };
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
     const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
     if (!r.out.ok) return trouble(r.out.problem);
-    const page = r.out.reading, seen = readingProblem(page, url);
+    const page = r.out.reading, seen = blocked(page.url) ? "blocked" : readingProblem(page, url);
     if (seen) return trouble(seen);
     let verdict: Verdict;
+    if (isShopRule(rule)) {
+      // With several prices an agent or an app gets them too, and says with `shop` which one it means.
+      const now = shopNow(page, rule, choice), { name, price, why, choices, sizes, stock } = readShopText(page, choice?.pick), cost = now.price ?? price;
+      const shop = { name, ...(cost ? { price: cost } : {}), ...(why ? { why } : {}), choices, stock: now.stock, sizes, ...(stock.left ? { left: stock.left } : {}) };
+      return { ...(now.problem ? trouble(now.problem) : { ...answer, met: judgeShop(rule, now, choice).met }), title: page.title || hostName(url), shop };
+    }
     if (rule.kind !== "meaning") verdict = judge(rule, page, undefined);
     else {
       if (!(await modelReady(ctx))) return trouble("no_model");
@@ -343,7 +353,7 @@ export const watchActions = {
     }
     const watch: Watch = {
       id: newId(), url, title: given.title ?? "", ask, rule, ...(part ? { part } : {}), every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
-      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
+      once: given.once ?? !goesOn(rule), tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
       ...(isShopRule(rule) && choice ? { shop: choice } : {}),
@@ -363,7 +373,7 @@ export const watchActions = {
     const ran = first && "ran" in first ? first.ran : null;
     const latest = ran?.watch ?? made.watch;
     await follow(ctx);
-    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: latest.rule.kind !== "change" && latest.met === true };
+    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: !goesOn(latest.rule) && latest.met === true };
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
@@ -390,7 +400,7 @@ export const watchActions = {
         const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other || parted ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
         // How the page has to be read was found out for the part it had.
         next = { ...plain, ...(isShopRule(rule) && (size || pick) ? { shop } : {}), rule, fails: 0, ...(via && !parted ? { via } : {}), ...(other && rest.title === undefined ? { title: "" } : {}) };
-        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
+        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = !goesOn(rule);
       }
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
@@ -452,6 +462,18 @@ export const watchActions = {
     const { waits } = await troubleState(ctx);
     const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
+  },
+
+  /**
+   * How watches stand, with no word of a page, no name and no address. `browser.watch.list.v1` holds what the person looks at, so Mini asks
+   * them before another app gets it (`reads: "sealed"`): an app that follows its own watches in the background uses this and its `call`.
+   */
+  async "browser.watch.state.v1"(input: { ref?: unknown } | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx);
+    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || (!!w.ref && w.ref === input?.ref)) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
+      id: w.id, ...(w.ref ? { ref: w.ref } : {}), status: w.status, every: w.every, ...(w.lastAt ? { lastAt: w.lastAt } : {}), ...(w.lastOkAt ? { lastOkAt: w.lastOkAt } : {}),
+      ...(w.lastMatch ? { matchedAt: w.lastMatch.at } : {}), ...(w.problem ? { problem: w.problem.code } : {}),
+    })) };
   },
 
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */
