@@ -15,7 +15,7 @@ import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 import { moreRows } from "../src/ui/Header";
 import { shelfLine } from "../src/ui/TeamShelf";
-import { newComments, teamNews } from "../src/ui/useTeamApps";
+import { newComments, sinceSeen, teamNews } from "../src/ui/useTeamApps";
 import { fakeTeam } from "./fakeTeam";
 
 const header: AppHeader = { name: "Habits", description: "Tick what you did.", icon: "check", permissions: [] };
@@ -86,6 +86,11 @@ describe("showing an app to the team", () => {
     expect(shelfLine({ ...card, by: "You", mine: true }, { all: 3, fresh: 1, good: 0, versions: 0 })).toBe("You · Just now · 1 new comment");
     expect(shelfLine(card, { all: 1, fresh: 0, good: 2, versions: 0 })).toBe("Asha · Just now · 1 comment · 2 say it looks good");
     expect(shelfLine(card, { all: 0, fresh: 0, good: 0, versions: 1 })).toBe("Asha · Just now · 1 suggested version");
+    const mine = { ...c, id: "say~a~ub", mine: true }, back = { ...c, id: "say~b~ua", to: mine.id, at: 9 };
+    expect(sinceSeen({ at: 5, mine: false }, [mine, back], 6)).toEqual({ replies: 1, version: false });
+    expect(sinceSeen({ at: 9, mine: false }, [{ ...mine, mine: false }, back], 6)).toEqual({ replies: 0, version: true });
+    expect(sinceSeen({ at: 9, mine: false }, [mine, back], undefined)).toEqual({ replies: 0, version: false });
+    expect(shelfLine(card, { all: 2, fresh: 0, good: 0, versions: 0, since: { replies: 1, version: true } })).toBe("Asha · new version just now · 1 new reply");
     const idea: TeamApp = { key: "k2", name: "Habits", about: "", by: "Ben", mine: false, at: 9, number: 2, version: "w", question: "" };
     expect(teamNews([c], [good], 5, [idea])).toBe("Ben suggests a version of this app.");
     expect(teamNews([], [], 5, [idea, { ...idea, by: "Chen" }])).toBe("Your team suggests 2 versions of this app.");
@@ -141,6 +146,42 @@ describe("showing an app to the team", () => {
     const kept = await ben.store.project(copy.id);
     expect(kept.app?.turns.map((t) => t.ask)).toEqual(["Start from Habits, which Asha showed."]);
     expect(kept.app?.html).toContain("<h1>Two</h1>");
+  });
+  it("lets the maker reply, and says so on the teammate's first screen until it is read", async () => {
+    const { team, asha } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    await type(ben.root.querySelector("textarea"), "Make the title bigger");
+    await press(ben.button("Comment"));
+    await press(ben.button("Apps"));
+    const line = () => ben.root.querySelector(".bd-team-shelf")?.textContent ?? "";
+    await until("the shelf again", () => line().includes("1 comment"));
+    expect(line()).not.toContain("new");
+
+    await until("the comment", () => dialog()?.textContent?.includes("Make the title bigger"));
+    await press(asha.button("Reply", document));
+    const box = dialog()?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to Ben"]');
+    expect(document.activeElement).toBe(box);
+    await type(box, "How much bigger?");
+    team.state.refuse = "collab_forbidden";
+    await press(asha.button("Send reply", document));
+    expect(box?.value).toBe("How much bigger?");
+    team.state.refuse = undefined;
+    await press(asha.button("Send reply", document));
+    await until("the reply", () => dialog()?.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
+    expect(dialog()?.querySelector("textarea")).toBeNull();
+
+    await until("the new reply on Ben's first screen", () => line().includes("1 new reply"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the reply under the comment", () => ben.root.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
+    await press(ben.button("Apps"));
+    await until("the shelf again", () => line().includes("2 comments"));
+    expect(line()).not.toContain("new");
   });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
