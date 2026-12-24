@@ -8,6 +8,7 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import { HOME } from "./ready/home";
+import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
 import { EVERYDAY } from "./ready/everyday";
@@ -332,6 +333,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.checkin": { name: "Check-ins", icon: "check" },
   "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
+  "dev.mini.articles": { name: "Articles", icon: "reader" },
   "dev.mini.belongings": { name: "Belongings", icon: "tag" },
   "dev.mini.bills": { name: "Bills", icon: "bell" },
   "dev.mini.chores": { name: "Chores", icon: "check" },
@@ -491,6 +493,7 @@ export const BUILTIN: Recipe[] = [
   ...TIDY,
   ...WORK,
   ...HOME,
+  ...READING,
   ...EVERYDAY,
   ...PLAN,
   ...AHEAD,

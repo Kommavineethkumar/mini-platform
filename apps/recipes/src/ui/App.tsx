@@ -58,6 +58,7 @@ import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
 import { RoutineOffers, StartsFold } from "./RoutineOffers";
+import { openSwitch } from "./AskToRead";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
 import { SetUpRow, SetUpWeek } from "./SetUpWeek";
@@ -670,7 +671,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
     const on = last?.again ? last : undefined;
     // it takes an answer from what happens, so there is nothing to run it with by hand
     const waits = !on && !!recipe && needsEvent(eventOf(r), recipe.inputs, r.inputs, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) !== null;
-    const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix) onEdit(r); };
+    const doFix = () => { if (fix?.kind === "open") mini.ui.openView({ app: fix.app, view: "main" }); else if (fix?.kind === "library") openLibrary(fix.q); else if (fix?.kind === "switch") openSwitch(fix); else if (fix) onEdit(r); };
     return { recipe, editable, failed, fix, on, waits, doFix };
   };
   /** The same one step as in the routine's own row, which leaves it out while the section on top has it. */
@@ -835,7 +836,7 @@ function lastLine(run: RunRecord): string {
   return `Last run ${/^(Just now|Yesterday)$/.test(when) ? when.toLowerCase() : when}${how ? `, ${how}` : ""}`;
 }
 
-const FIX_ICON = { open: "popout", library: "search", edit: "edit" } as const;
+const FIX_ICON = { open: "popout", library: "search", edit: "edit", switch: "gear" } as const;
 
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;

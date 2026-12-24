@@ -17,6 +17,7 @@ import { AfterPick, firstRecipe, handsOn } from "./After";
 import type { RoutineRow } from "./api";
 import { InputsForm, initialValues } from "./Detail";
 import { BurstLine, EventInputs, type WhenKind } from "./EventWhen";
+import { AskToRead } from "./AskToRead";
 import { OnlyMe } from "./OnlyMe";
 import { EventTrigger } from "./parts";
 import { ScheduleFields, useScheduleFields } from "./scheduleFields";
@@ -181,6 +182,7 @@ export function WhenGiven({ f, title }: { f: RoutineForm; title: string }) {
           : <InputsForm recipe={recipe} values={f.values} onChange={f.setValues} onComposition={composition} />}
       </div>}
       <OnlyMe recipe={recipe} event={f.onEvent ? f.event : f.trigger} />
+      <AskToRead recipe={recipe} />
       {asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
       {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
       {f.onEvent ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (

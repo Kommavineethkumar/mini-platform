@@ -142,6 +142,7 @@ import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
 import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, checkAgainCaller, eventAgain, keepAgain, ranAgain, thingOf } from "./whenAgain";
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
+import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from "./privateReads";
 import { fromTeamIn, teamNote } from "./teamAsks";
 import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
@@ -801,7 +802,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
         if (itself ?? command) throw new Error(itself ?? command ?? "");
         const answers = event && eventAnswers(recipe, routine, event);
         used = answers?.values ?? resolveInputs(recipe, routine.inputs);
-        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
+        const { handoff: _h, ...r } = await execute(ctx, recipe, used, { headless: true, tz, allow: routine.allow ?? [], via, routineId: id, mine: personsRoutine(by, !!f.alone || !!runNow?.alone, !!routine.note), ...(f.again ? { again: true } : {}), ...(manual ? {} : { slot }), ...(by !== "you" || event ? { untrusted: true } : {}), ...(routine.notify === "island" || routine.notify === WHEN_NEEDED ? { saysDone: true } : {}), digest: runDigest(found as Recipe), ...(then ? { then } : {}), ...(event && answers ? { event: { ...event, answers } } : {}) });
         rec = r;
       } catch (e) {
         rec = { ...skip(errText(e)), status: "error", error: errText(e) };
@@ -1102,6 +1103,8 @@ interface ExecOpts {
   again?: boolean;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** The person started it, themselves or by a routine of their own: only then may it read what an app keeps for that (privateReads.ts). */
+  mine?: boolean;
   /** The inputs that hold what teammates answered (teamAsks.ts). */
   fromTeam?: readonly RecipeInput[];
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
@@ -1244,6 +1247,8 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
   let waiting: Asked | undefined; // it stops here for the person's answer (waitingRuns.ts)
   /** What a step would have changed something with, had there been anything to do; and whether any step did change something. */
   let idle = from?.idle, changed = from?.changed ?? false;
+  /** Whether it may read what an app keeps for the person's own runs, once a step asks; and whether a step did. */
+  let mine: boolean | undefined, hides = from?.steps.some((s) => isPrivateRead(s.action)) ?? false;
   const reasons = new Map<number, string>(from?.reasons);
   const passOver = (index: number, r: StepResult) => {
     steps.push({ ...r, status: "error", passedOver: true, note: failNote({ tries: 1, carried: true }) });
@@ -1353,8 +1358,13 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       continue;
     }
     const rule = failRule(step, own ? { side: own.side, app: "dev.mini.recipes" } : host, failLab);
+    const closed = isPrivateRead(step.action);
+    if (closed) mine ??= o.mine === true && (await kv.get(ctx, KEY.team + recipe.id)) === null;
+    if (closed) hides = true;
+    /** What is kept of what it gave (privateReads.ts): the steps after it still get all of it. */
+    const keeps = (output: unknown) => (closed || (hides && own) ? countOnly(output) : output);
     const doOnce = (vars: Record<string, unknown>) => {
-      const filled = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>;
+      const given = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>, filled = closed ? saidWho(given, mine === true) : given;
       const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars });
       // a run that a step asks for starts nothing that waits for it: this recipe could be one of those (chain.ts)
       if (RUNS_ONE.has(step.action)) (input as Record<string, unknown>).alone = true;
@@ -1381,7 +1391,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
         refused: (x) => refused(errCode(x), errDetail(x)), explain: errText,
       });
       if (e.done && side !== "none") changed = true;
-      const r = { ...base, ...e.result, ms: Date.now() - t0 };
+      const r = { ...base, ...e.result, output: keeps(e.result.output), ms: Date.now() - t0 };
       if (e.stopped) stopped = true;
       if (e.stopped && !e.done && e.error === undefined) steps.push({ ...base, status: "skipped", error: STOPPED, ms: r.ms });
       else if (e.error !== undefined) {
@@ -1414,7 +1424,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     if (t.ok) {
       const short = side !== "none" ? missedOf(t.output) : undefined;
       const note = [short?.note, failNote({ tries: t.tries, worked: true })].filter(Boolean).join(" ");
-      steps.push({ ...base, status: "ok", output: t.output, ...(note ? { note } : {}), ...(short ? { missed: short.missed } : {}), ...again, ms: Date.now() - t0 });
+      steps.push({ ...base, status: "ok", output: keeps(t.output), ...(note ? { note } : {}), ...(short ? { missed: short.missed } : {}), ...again, ms: Date.now() - t0 });
       done.push({ output: t.output });
       if (side !== "none") changed = true;
       continue;
@@ -1434,7 +1444,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const w = {
       v: 1 as const, runId, recipe, digest: digest ?? runDigest(recipe), values, asked: waiting, started, worked: (from?.worked ?? 0) + Date.now() - began, steps,
       passed: [...passed], quiet: [...quiet], reasons: [...reasons], changed, ...(idle !== undefined ? { idle } : {}),
-      gave: Object.fromEntries(done.flatMap((r, i) => (r.output !== undefined && steps[i]?.status !== "ok" ? [[i, { output: r.output }]] : []))),
+      gave: Object.fromEntries(done.flatMap((r, i) => (r.output !== undefined && (steps[i]?.status !== "ok" || hides) ? [[i, { output: r.output }]] : []))),
       opts: { ...opts, ...(confirmed ? { confirmed: [...confirmed] } : {}), ...(fromTeam?.length ? { fromTeam: fromTeam.map((i) => i.name) } : {}) },
     };
     const why = await keepWaiting(store(ctx), w);
@@ -1655,7 +1665,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const fromTeam = fromTeamIn(recipe, input?.fromTeam, values);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     try {
-      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
       const part = mayConfirm ? readListPart(input?.list) : undefined;

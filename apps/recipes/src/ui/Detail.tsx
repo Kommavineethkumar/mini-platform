@@ -11,6 +11,7 @@ import { needsModel } from "../needs";
 import { MAX_EACH } from "../stepEach";
 import { restOf } from "../eachRest";
 import { doesWithout } from "../stepFail";
+import { useSwitchesOff } from "./AskToRead";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { isQuestion } from "../question";
@@ -173,7 +174,9 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a) && !doesWithout(recipe, a));
-  const noModel = needsModel(recipe, model);
+  const noModel = needsModel(recipe, model), switches = useSwitchesOff(recipe);
+  /** One whose app is not here has its own row. */
+  const off = switches.filter((a) => !missing.includes(a.app));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
@@ -312,7 +315,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
     <div>
       {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
       {!byHand && <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>}
-      <Button kind={review === null && !asksNow && !noModel ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
+      <Button kind={review === null && !asksNow && !noModel && !off.length ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
     </div>
     {menu && (
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
@@ -366,7 +369,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
       )}
 
       {before && <RunQuestion key={`${before.run.id} ${before.run.waiting?.step}`} run={before.run} caption={waitingCaption(before.run, before.routine)} onTyped={setAnswering} onRun={(out) => { setResult(out); void onRunsChanged?.(); }} />}
-      {!list.on && !before && <BeforeRun recipe={recipe} noModel={noModel} actions={actions} installed={installed} />}
+      {!list.on && !before && <BeforeRun recipe={recipe} noModel={noModel} off={off} actions={actions} installed={installed} />}
 
       {/* A list that runs needs the room. */}
       {!list.rows && <div ref={body}>

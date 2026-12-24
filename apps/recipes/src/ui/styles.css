@@ -780,6 +780,9 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
+/* A switch to turn on in another app (ui/AskToRead.tsx): its name is long, so on a narrow sheet the button stands under it. */
+.rc-switch { flex-wrap: wrap; }
+.rc-switch .grow { min-width: 200px; }
 .rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
 /* What a run made, shared with the team (ui/Results.tsx). */
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
