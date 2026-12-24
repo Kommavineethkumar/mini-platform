@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Checkout · Fernhill Tea</title>
+<style>body { font: 15px/1.5 system-ui, "Noto Sans CJK JP", sans-serif; margin: 0; color: #1d1d1f; background: #f6f4ef; } header { padding: 18px 32px; background: #fff; border-bottom: 1px solid #e4e0d6; font-weight: 650; } main { max-width: 720px; margin: 24px auto; padding: 24px 32px; background: #fff; border: 1px solid #e4e0d6; border-radius: 12px; } h1 { font-size: 22px; margin: 0 0 4px; } h2, legend { font-size: 16px; font-weight: 650; margin: 0; padding: 0; } p { margin: 0 0 16px; color: #66635c; } form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; } fieldset { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; border: 0; padding: 12px 0 0; margin: 0; } label { display: block; font-size: 13px; color: #55524b; } .wide { grid-column: 1 / -1; } input, select, textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid #cfcabd; border-radius: 8px; font: inherit; font-size: 15px; background: #fff; color: inherit; } input[type=checkbox] { display: inline-block; width: auto; margin: 0 6px 0 0; } .row { display: flex; gap: 8px; } .row input { width: 80px; } button { grid-column: 1 / -1; padding: 11px; border: 0; border-radius: 8px; background: #2b6b4f; color: #fff; font: inherit; font-weight: 600; } th { text-align: left; font-weight: 500; padding: 8px 16px 8px 0; white-space: nowrap; vertical-align: top; } table { grid-column: 1 / -1; width: 100%; }</style>
+<header>Fernhill Tea</header><main><h1>Checkout</h1><p>2 items · 34.00</p>
+<form action="/ordered">
+  <label class="wide">Email address<input type="email" name="email" autocomplete="email"></label>
+  <fieldset><legend>Delivery address</legend>
+    <label>First name<input name="s_first" autocomplete="shipping given-name"></label>
+    <label>Last name<input name="s_last" autocomplete="shipping family-name"></label>
+    <label>Country<select name="s_country" id="country" autocomplete="shipping country"><option value="">Choose…</option><option value="CA">Canada</option><option value="GB">United Kingdom</option><option value="US">United States</option><option value="UM">United States Minor Outlying Islands</option></select></label>
+    <label>State<select name="s_state" id="state" autocomplete="shipping address-level1" disabled><option value="">Choose a country first</option></select></label>
+    <label class="wide">Address<input name="s_addr1" autocomplete="shipping address-line1"></label>
+    <label class="wide">Apartment, suite (optional)<input name="s_addr2" autocomplete="shipping address-line2"></label>
+    <label>City<input name="s_city" autocomplete="shipping address-level2"></label>
+    <label>ZIP code<input name="s_zip" autocomplete="shipping postal-code" maxlength="10"></label>
+    <label class="wide">Phone, for the courier<input type="tel" name="s_phone" autocomplete="shipping tel"></label>
+  </fieldset>
+  <fieldset><legend>Billing address</legend>
+    <label class="wide">Full name<input name="b_name" autocomplete="billing name"></label>
+    <label class="wide">Street address<input name="b_addr1" autocomplete="billing street-address"></label>
+    <label>City<input name="b_city" autocomplete="billing address-level2"></label>
+    <label>ZIP code<input name="b_zip" autocomplete="billing postal-code"></label>
+  </fieldset>
+  <fieldset><legend>Payment</legend>
+    <label class="wide">Card number<input name="card" autocomplete="cc-number" inputmode="numeric"></label>
+    <label>Expiry<input name="exp" autocomplete="cc-exp"></label><label>Name on card<input name="cardname"></label>
+  </fieldset>
+  <label class="wide">Gift message<textarea name="gift"></textarea></label>
+  <button type="submit">Place order</button>
+</form></main>
+<script>
+// The states come only after the country, a moment later, as shops do.
+const states = { US: [["CA","California"],["NY","New York"],["OR","Oregon"]], CA: [["BC","British Columbia"],["ON","Ontario"]] };
+country.onchange = () => setTimeout(() => {
+  const list = states[country.value] || [], choice = ([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; };
+  state.replaceChildren(...[["", list.length ? "Choose…" : "Not needed"], ...list].map(choice)); state.disabled = !list.length;
+}, 250);
+</script></html>

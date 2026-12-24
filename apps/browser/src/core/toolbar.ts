@@ -18,6 +18,10 @@ export const EXT_HOLE_ITEM = "exthole";
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
 export const LOGIN_SAVE_ITEM = "vaultSave";
+/** The `toolbar.item` id of Fill in your details (Labs): shown while a field that asks for one has focus; a press lists what goes in. */
+export const DETAILS_ITEM = "details";
+/** The same, and the details themselves, from the menu. */
+export const DETAILS_ROW = "menu:details";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -73,6 +77,9 @@ export interface ToolbarInput {
   practice?: boolean;
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
+  /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
+  detailsRow?: string;
+  detailsOffer?: { host: string };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
@@ -215,6 +222,9 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
   }
+  if (i.detailsOffer && !i.loginOffer) {
+    list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
+  }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
     const text = i.loginSave.update ? "Update login" : "Save login";
@@ -255,6 +265,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (i.comparePages) m.push(MENU_COMPARE);
+  if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && i.tables) m.push(MENU_TABLES);

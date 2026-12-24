@@ -386,6 +386,17 @@ describe("labs", () => {
     expect(creative && labNeeds(creative, new Set([AGENT_APP]))).toBe("Creative");
   });
 
+  it("Fill in your details lives in the Browser, off by default, and found in Settings by the words people use", () => {
+    const lab = LABS.find((l) => l.id === "filldetails");
+    if (!lab) throw new Error("no filldetails lab");
+    expect(lab).toMatchObject({ name: "Fill in your details", switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" } });
+    expect(lab.defaultOn).toBeUndefined();
+    for (const w of ["Fill in your details", "Autofill", "Fill forms", "Address in forms"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("filldetails"));
+    }
+  });
+
   it("Compare pages lives in the Browser, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "comparepages");
     if (!lab) throw new Error("no comparepages lab");

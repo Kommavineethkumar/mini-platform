@@ -172,6 +172,8 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
+  /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
+  labsDetails: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -209,6 +211,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsTranslate: false,
   translateTo: "",
   labsComparePages: false,
+  labsDetails: false,
 };
 
 export const KV = {
@@ -287,6 +290,8 @@ export const KV = {
   cardOffers: "browser.cardOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
+  /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
+  details: "browser.details",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**
