@@ -49,15 +49,16 @@ pub fn router(state: S) -> Router {
 }
 
 /// Rows the host keeps about this computer and the copies of apps installed on it. They mean nothing on another one, or later
-/// on this one, so a backup does not hold them and a restore skips them in a file that does. The rows of a data move are here
-/// because each app's data version is this computer's own (`apps::migrate`, ruling 29), and the way back of a restore because
+/// on this one, so a backup does not hold them and a restore skips them in a file that does. The key of the automatic backups
+/// must not be in a file it opens. The rows of a data move are here because each app's data version is this computer's own (`apps::migrate`, ruling 29), and the way back of a restore because
 /// it holds values the person has replaced since.
-const THIS_COMPUTER: [&str; 15] = [
+const THIS_COMPUTER: [&str; 16] = [
     crate::apps::migrate::JOURNAL_NS,
     crate::stain_origins::NS,
     mini_store::UNDO_NS,
     mini_store::PROBATION_NS,
     crate::receipts::NS,
+    crate::autobackup::NS,
     crate::trust::VOUCH_NS,
     crate::trust::FROM_NS,
     crate::apps::additions::MARKER_NS,
@@ -149,19 +150,50 @@ struct Made {
 /// Build the document, seal it. Blocking (JSON of everything, Argon2id for a passphrase).
 fn create(s: &S, secret: &Secret, include_vault: bool) -> MiniResult<Made> {
     if let Secret::Recovery(k) = secret {
-        // A backup sealed with a recovery key that is not this computer's would be unreadable by the person later.
-        if !s.protection.is_my_recovery_key(k) {
-            return Err(MiniError::new(ErrorCode::InvalidInput, "That is not this computer's recovery key. Check the key check on your saved sheet, or use a passphrase.").with_detail(json!({ "reason": "not_my_recovery_key" })));
-        }
+        must_be_mine(s, k)?;
     }
-    let (doc, counts, older_left_out) = {
-        let (doc, older) = collect(s, include_vault)?;
-        (Zeroizing::new(serde_json::to_vec(&doc).map_err(|e| MiniError::internal(e.to_string()))?), doc["counts"].clone(), older)
-    };
-    let producer = format!("mini {}", env!("CARGO_PKG_VERSION"));
-    let bytes = backup::seal(&doc, &as_backup_secret(secret), &SealOptions::new(&producer)).map_err(map)?;
+    let Document { plain, counts, older_left_out, .. } = document(s, if include_vault { Vault::Include } else { Vault::LeaveOut })?;
+    let bytes = seal(&plain, &as_backup_secret(secret))?;
     let info = serde_json::to_value(backup::inspect(&bytes).map_err(map)?).unwrap_or(Value::Null);
     Ok(Made { bytes, counts, older_left_out, info })
+}
+
+/// A backup sealed with a recovery key that is not this computer's would be unreadable by the person later.
+pub(crate) fn must_be_mine(s: &S, key: &RecoveryKey) -> MiniResult<()> {
+    if s.protection.is_my_recovery_key(key) {
+        return Ok(());
+    }
+    Err(MiniError::new(ErrorCode::InvalidInput, "That is not this computer's recovery key. Check the key check on your saved sheet, or use a passphrase.").with_detail(json!({ "reason": "not_my_recovery_key" })))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Vault {
+    /// Refuse when it is locked: the person is there to unlock it.
+    Include,
+    /// Leave it out when it is locked.
+    IfOpen,
+    LeaveOut,
+}
+
+/// What goes into the file, before it is sealed.
+pub(crate) struct Document {
+    pub plain: Zeroizing<Vec<u8>>,
+    pub counts: Value,
+    pub older_left_out: Vec<&'static str>,
+    /// Whether the vault is in it.
+    pub vault: bool,
+}
+
+pub(crate) fn document(s: &S, vault: Vault) -> MiniResult<Document> {
+    let (doc, older_left_out) = match collect(s, vault != Vault::LeaveOut) {
+        Err(e) if vault == Vault::IfOpen && e.detail.as_ref().is_some_and(|d| d["reason"] == "vault_locked") => collect(s, false)?,
+        other => other?,
+    };
+    Ok(Document { plain: Zeroizing::new(serde_json::to_vec(&doc).map_err(|e| MiniError::internal(e.to_string()))?), counts: doc["counts"].clone(), older_left_out, vault: doc.get("vault").is_some() })
+}
+
+pub(crate) fn seal(plain: &[u8], secret: &BackupSecret<'_>) -> MiniResult<Vec<u8>> {
+    backup::seal(plain, secret, &SealOptions::new(&format!("mini {}", env!("CARGO_PKG_VERSION")))).map_err(map)
 }
 
 pub(crate) fn section_digest(v: &Value) -> String {
