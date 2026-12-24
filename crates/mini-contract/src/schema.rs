@@ -44,6 +44,7 @@ fn widget_options() -> Value {
                 "type": "object", "required": ["value", "label"], "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }
             } },
             "from": { "type": "string", "description": "A choice: one of the app's own actions with side effect none that answers more choices." },
+            "title": { "type": "boolean", "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own." },
             "default": { "description": "What counts when nothing is chosen. Required for a number." },
             "min": { "type": "number" },
             "max": { "type": "number" }

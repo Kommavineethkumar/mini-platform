@@ -1,5 +1,5 @@
 // Shapes shared by the Dashboard's logic and views. WidgetData is CONTRACT § 3.7; the rest is the Dashboard's own.
-import type { WidgetStyle } from "@mini/types";
+import type { WidgetChosen, WidgetOption, WidgetStyle } from "@mini/types";
 
 export type Size = "s" | "m" | "l" | "xl";
 export const SIZES: Size[] = ["s", "m", "l", "xl"];
@@ -38,6 +38,8 @@ export interface WidgetData {
   /** AK9: marks and glance, kept as the app sent them; `redactWidgetOutput` decides what is drawn. */
   private?: boolean;
   glance?: { text?: string; icon?: string; tint?: Tint };
+  /** What the person chose it to show (`WidgetDecl.options`), or that it is gone or still to choose. */
+  chosen?: WidgetChosen;
 }
 
 export interface JsonSchema {
@@ -56,6 +58,8 @@ export interface WidgetDecl {
   placements?: string[];
   /** AK9: `public`, `private` (the default) or `secret`. */
   privacy?: string;
+  /** What a person may choose about it ("Choose what it shows…"). The answers are the tile's `input`. */
+  options?: WidgetOption[];
   /** Static sample data for the catalog (normalized; never fetched). */
   preview?: WidgetData;
   /** A widget of a Library app that is not installed here (sent by the shell): shown in the catalog, not placed until installed. */

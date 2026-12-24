@@ -18,6 +18,17 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A list with a box to type in, for a widget with many choices (choicePick.css).
+  ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
+  ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
+  ".mini-find-rows{max-height: min(calc(300px * var(--text-scale)), 46vh);overflow-y: auto;}",
+  ".mini-find-row{display: flex;align-items: center;gap: var(--sp-2);width: 100%;box-sizing: border-box;min-height: var(--menu-row);padding: var(--sp-1) var(--sp-2);border: 0;border-radius: var(--r-sm);background: transparent;color: var(--ink);font: inherit;text-align: start;}",
+  ".mini-find-row .t{overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-find-row > svg{flex: none;}",
+  ".mini-find-row[data-lit]{background: var(--accent-fill);color: var(--on-accent);}",
+  ".mini-find-row[data-lit] .mini-opt-sub{color: inherit;}",
+  ".mini-find-said{margin: 0;padding: 0 var(--sp-2);color: var(--muted);font-size: var(--fs-sm);}",
+  "@media (forced-colors: active){.mini-find-row[data-lit]{background: Highlight;color: HighlightText;forced-color-adjust: none;}}",
   // What a widget's box made of the words in it, and a widget that text is dragged over (widgets.css, widgetAddBox.tsx).
   ".wv-addbox{display: flex;flex-direction: column;min-width: 0;}",
   ".wv-add:is([data-day], [data-many]){flex-wrap: wrap;row-gap: 0;padding-block: var(--sp-05);border-radius: var(--r-lg);}",

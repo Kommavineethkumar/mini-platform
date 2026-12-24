@@ -15,6 +15,8 @@ pub const CHOICES_MAX: usize = 100;
 pub const CHOICE_VALUE_MAX: usize = 200;
 pub const CHOICE_LABEL_MAX: usize = 80;
 pub const OPTION_LABEL_MAX: usize = 40;
+/// The key under which `from` gets what was typed to find a choice. No option may have it as its id.
+pub const FIND_KEY: &str = "find";
 
 fn words(v: Option<&Value>, max: usize) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= max)
@@ -80,9 +82,13 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
         _ => return Err(format!("options must be a list of at most {OPTIONS_MAX}")),
     };
     let mut seen: HashSet<&str> = HashSet::new();
+    let mut titled = false;
     for v in list {
         let o = v.as_object().ok_or("each option must be an object")?;
         let id = o.get("id").and_then(Value::as_str).filter(|i| good_id(i)).ok_or("an option's id must be 1-40 letters, digits or _, starting with a letter")?;
+        if id == FIND_KEY {
+            return Err(format!("an option's id cannot be {FIND_KEY}: from gets the typed words there"));
+        }
         if !seen.insert(id) {
             return Err(format!("option {id} is listed twice"));
         }
@@ -95,6 +101,18 @@ pub fn check_options(options: &Value, is_none: &dyn Fn(&str) -> Option<bool>) ->
         }
         if kind != "number" && (o.contains_key("min") || o.contains_key("max")) {
             return Err(format!("option {id}: min and max only go with a number"));
+        }
+        if o.get("title").is_some_and(|t| !t.is_boolean()) {
+            return Err(format!("option {id}: title must be true or false"));
+        }
+        if o.get("title").and_then(Value::as_bool) == Some(true) {
+            if kind != "choice" {
+                return Err(format!("option {id}: title only goes with a choice"));
+            }
+            if titled {
+                return Err(format!("option {id}: only one option can be the title"));
+            }
+            titled = true;
         }
         match kind {
             "choice" => check_choice(id, o, is_none)?,

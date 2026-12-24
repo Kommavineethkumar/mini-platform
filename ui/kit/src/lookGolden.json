@@ -1,4 +1,5 @@
 {
+ "choicePick.css": [],
  "controls.css": [
   ":where(input[type=\"checkbox\"], input[type=\"radio\"], input[type=\"range\"], progress, meter){accent-color: var(--accent);}",
   "@property --select-chev{syntax: \"<color>\";inherits: false;initial-value: transparent;}",

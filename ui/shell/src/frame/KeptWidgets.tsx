@@ -30,6 +30,7 @@ import { fixWidget, widgetLine } from "../state/widgetLine";
 import { canChoose, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, topbarChip } from "../state/widgetsModel";
+import { ChoiceName } from "./ChoiceName";
 import { frontPane, giveFocus } from "./focusKeeper";
 import { trafficRoom } from "./frames/actions";
 import { restingToasts } from "./toastLift";
@@ -321,8 +322,8 @@ function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behin
       <header class="kw-h">
         {/* The top is what the card is held by. Enter opens the menu, which has the corners for anyone who cannot drag. */}
         <button type="button" class="kw-move" aria-label={`${title}. Move with the arrow keys, Enter for more`} title="Drag to move it" aria-haspopup="menu" {...mover.on as object}
-          onClick={(e) => { if (!mover.wasDrag() && e.detail === 0) openMenu(e.currentTarget); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
-          {icon}<span class="t">{title}</span>
+          onClick={(e) => { if (mover.wasDrag()) return; if (e.detail === 0) openMenu(e.currentTarget); else if ((e.target as Element).closest("[data-choose]")) openChoices("screen", w.id); }} onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget); }}>
+          {icon}<span class="t"><ChoiceName w={w} title={def.title} place="screen" drag /></span>
         </button>
         <span class="kw-tools">
           <button type="button" class="ib mini-ib" aria-label={`${title} options`} title="Options" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => openMenu(e.currentTarget)}><Icon name="more" size={14} /></button>

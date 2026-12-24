@@ -24,6 +24,7 @@ import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
+import { ChoiceName } from "../ChoiceName";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
@@ -89,7 +90,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
     <>
       <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" /></span>
       <span class="sw-text">
-        <span class="t" data-cut-tip="">{title}</span>
+        <span class="t" data-cut-tip=""><ChoiceName w={w} title={def?.title ?? w.widget} place="sidebar" still={!expanded} /></span>
         {(detailText || lineText) && (
           <span class="sw-subtitle" data-cut-tip="">
             {detailText}{detailText && lineText && <span aria-hidden="true"> · </span>}
@@ -100,13 +101,21 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
       </span>
     </>
   );
+  const fold = () => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); };
   return (
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
       data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
       <header class="sw-h">
         <div class="sw-main">
-          {one ? <div class="sw-title sw-title-one">{heading}</div> : (
-            <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); setAll(false); }} aria-expanded={expanded}>
+          {one ? <div class="sw-title sw-title-one">{heading}</div> : canChoose(w) ? (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the arrow in it is the button for the keys; the name in an open one is a button of its own
+            // biome-ignore lint/a11y/noStaticElementInteractions: as above, the press on the rest of the heading is a larger target for the same button
+            <div class="sw-title" onClick={fold}>
+              {heading}
+              <button type="button" class="sw-fold" aria-expanded={expanded} aria-label={title}><Icon name={expanded ? "up" : "down"} size={12} /></button>
+            </div>
+          ) : (
+            <button type="button" class="sw-title" onClick={fold} aria-expanded={expanded}>
               {heading}
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>

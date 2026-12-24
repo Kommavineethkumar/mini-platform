@@ -1429,7 +1429,7 @@ export type RecipesActions = {
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
-  "recipes.widget.recipes.v1": { input: { recipe?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };

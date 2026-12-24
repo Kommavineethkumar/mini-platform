@@ -1538,6 +1538,10 @@
                 },
                 "min": {
                   "type": "number"
+                },
+                "title": {
+                  "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own.",
+                  "type": "boolean"
                 }
               },
               "required": [

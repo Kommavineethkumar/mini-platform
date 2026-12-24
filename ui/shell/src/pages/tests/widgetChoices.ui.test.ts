@@ -9,13 +9,14 @@ import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
 import { MenubarCustomizeBody } from "../../frame/MenubarCustomize";
+import { TopbarPeek } from "../../frame/TopbarPeek";
 import { WidgetChoices } from "../../frame/WidgetChoices";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { presenting } from "../../state/audience";
 import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
 import { apps, toasts } from "../../state/store";
 import { choiceAsk } from "../../state/widgetOptions";
-import { sidebarWidgets, widgetStates } from "../../state/widgets";
+import { sidebarWidgets, topbarWidgets, widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { must } from "../../testSupport";
 import { WidgetsPage } from "../widgets";
@@ -202,6 +203,74 @@ describe("choosing what a sidebar widget shows", () => {
     await settle();
     expect(row("project")?.textContent).toContain("Could not read the list: Not allowed here.");
     expect(row("days")).not.toBeNull();
+  });
+});
+
+describe("the choice in the heading", () => {
+  const TITLED = [{ id: "project", label: "Board", kind: "choice", choices: [{ value: "", label: "None yet" }], from: "board.list.v1", title: true }];
+  const titled = () => { apps.value = [{ ...BOARD, manifest: { ...BOARD.manifest, widgets: [widget("open", "One board", TITLED)] } } as InstalledApp]; };
+  const fold = () => root.querySelector<HTMLElement>(".sw-fold");
+
+  it("an open card's choice is a button that opens the sheet; a folded one's is not, and the arrow folds", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", input: { project: "web" } }, { id: "b", app: ID, widget: "open" }];
+    await sidebar();
+    expect(root.querySelector(".cn-b")).toBeNull();
+    await click(fold());
+    expect([fold()?.getAttribute("aria-expanded"), titles()[0]]).toEqual(["true", "My open tasks · Website"]);
+    const name = must(root.querySelector<HTMLElement>("button.cn-b"));
+    expect([name.textContent, name.getAttribute("aria-label")]).toEqual(["Website", "Website, choose what it shows"]);
+    await click(name);
+    expect(choiceAsk.value).toEqual({ kind: "placed", place: "sidebar", id: "a" });
+    expect(row("project")).not.toBeNull();
+    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => { choiceAsk.value = null; });
+    // A press anywhere else on the heading folds it, as before.
+    await click(root.querySelector<HTMLElement>(".sw-title"));
+    expect([fold()?.getAttribute("aria-expanded"), root.querySelector(".cn-b")]).toEqual(["false", null]);
+  });
+
+  it("a widget that is what was chosen is called by it everywhere, and by its own name while Presenting", async () => {
+    titled();
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", input: { project: "web" } }];
+    await sidebar();
+    expect([titles(), root.querySelector("section.sw")?.getAttribute("aria-label"), root.querySelector(".sw-more")?.getAttribute("aria-label")]).toEqual([["Website"], "Website", "Website options"]);
+    await click(fold());
+    expect(root.querySelector("button.cn-b")?.textContent).toBe("Website");
+    await act(async () => { presenting.value = true; });
+    expect([titles(), root.innerHTML.includes("Website")]).toEqual([["One board"], false]);
+  });
+
+  it("in the top bar's card it opens the sheet of the chip's widget, and the card goes", async () => {
+    titled();
+    const w = { id: "t", app: ID, widget: "open", input: { project: "web" } };
+    topbarWidgets.value = [w];
+    widgetStates.value = { [instanceKey(ID, "open", w.input)]: { key: "", appId: ID, widget: "open", status: "ok", updatedAt: Date.now(), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true, data: { kind: "metric", value: 3, chosen: { text: "Website" } } } as WidgetState };
+    const onClose = vi.fn();
+    await act(async () => { render(h(TopbarPeek, { w, at: { x: 0, y: 0 }, onClose }), root); });
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Website");
+    await click(document.querySelector<HTMLElement>(".tb-peek-t button"));
+    expect([choiceAsk.value, onClose.mock.calls.length]).toEqual([{ kind: "placed", place: "topbar", id: "t" }, 1]);
+    topbarWidgets.value = [];
+  });
+
+  it("with many choices they are found by typing, and the app is asked for the words when it has more", async () => {
+    titled();
+    invoke.mockImplementation(async ({ input }: { input: { find?: string } }) => ({ status: "ok", output: input.find ? { choices: [{ value: "old", label: "Website 2019" }] } : { more: true, choices: [{ value: "web", label: "Website" }, { value: "app", label: "Phone app" }] } }));
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }];
+    await sidebar();
+    await act(async () => { choiceAsk.value = { kind: "placed", place: "sidebar", id: "a" }; });
+    await settle();
+    await click(row("project")?.querySelector<HTMLElement>("button.mini-listbox"));
+    const box = must(document.querySelector<HTMLInputElement>('input[role="combobox"]'));
+    await act(async () => { box.value = "website"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 260)); });
+    expect(invoke).toHaveBeenLastCalledWith({ action: "board.list.v1", input: { find: "website" } });
+    expect([...document.querySelectorAll('[role="option"] .t')].map((t) => t.textContent)).toEqual(["Website", "Website 2019"]);
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].at(-1));
+    expect(inputs()).toEqual([{ project: "old" }]);
+    // The words are never saved, and the name stands until the app lists it.
+    expect(row("project")?.querySelector("button")?.getAttribute("aria-label")).toBe("Board: Website 2019");
   });
 });
 
