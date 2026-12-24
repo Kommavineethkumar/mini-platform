@@ -753,7 +753,7 @@ describe("a page that is out of date", () => {
     await press("Team");
     expect([...root.querySelectorAll("h2")].map((x) => x.textContent)).toContain("Out of date");
     expect(root.querySelectorAll(".tp-old")).toHaveLength(1);
-    expect(root.textContent).toContain("Use Story b");
+    expect(root.textContent).toContain("Use “Story b” instead");
     await press("Story a is up to date");
     expect(need(dialog()).textContent).toContain("Ben said “Story a” is out of date.");
     await press("It’s up to date", need(dialog()));

@@ -47,7 +47,7 @@ export function TeamOldPages({ heading, onOpen, rows, words }: { heading: RefObj
               <button type="button" class="lnk" title={x.url} onClick={() => onOpen(x.url)}>
                 <span class="ti" dir="auto"><Found text={name} words={words} /></span>
                 {x.why && <span class="tp-why" dir="auto"><Found text={x.why} words={words} /></span>}
-                {to && <span class="tp-why" dir="auto">{"Use "}<Found text={teamPageName(to)} words={words} /></span>}
+                {to && <span class="tp-why" dir="auto">{"Use “"}<Found text={teamPageName(to)} words={words} />{"” instead"}</span>}
                 <span class="ho">{[addedWords(x, now), placeOf(x.url, name), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
               </button>
               {to && <span class="row-acts rl-done"><Button size="sm" label={`Open ${teamPageName(to)}, to use instead of ${name}`} title={to.url} onClick={() => void openNewer(x)}>Open newer</Button></span>}
