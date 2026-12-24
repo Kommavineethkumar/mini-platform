@@ -141,7 +141,7 @@ export function taskPlace(about: EventAbout, here: TaskPlace | null | undefined)
 }
 
 /** One thing an event is for, as it is stored. */
-export interface Ref { app: string; task: string; title: string }
+export interface Ref { app: string; task: string; title: string; /** For a Board task, the project it is in, where that is known. */ project?: string }
 /** The same with the name it goes by here: a Board task's own id, or a to-do's note and words. */
 export interface Thing extends Ref { key: string }
 
