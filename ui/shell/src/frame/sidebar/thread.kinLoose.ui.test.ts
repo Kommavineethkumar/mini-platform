@@ -130,7 +130,7 @@ describe("Kin beside Tidy, lab on", () => {
     act(() => btn(must(offers()[0]), ".kin-loose-not").click());
     await flush();
     expect(offers()).toEqual([]);
-    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay ungrouped.");
     draw();
     expect(offers()).toEqual([]);
   });
@@ -140,10 +140,10 @@ describe("Kin beside Tidy, lab on", () => {
     act(() => btn(must(offers()[0]), ".kin-loose-not").click());
     await flush();
     const t = must(toasts.value.at(-1), "toast");
-    expect([t.text, t.action, t.ttl]).toEqual(["Not now. These 3 tabs stay loose.", "Undo", 10_000]);
+    expect([t.text, t.action, t.ttl]).toEqual(["Not now. These 3 tabs stay ungrouped.", "Undo", 10_000]);
     expect(t.undo).toBe(true);
     expect(t.text).not.toMatch(/Ring|Durable|Back pressure|Lunch|Grouped|Page /);
-    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay ungrouped.");
   });
 
   it("Undo on Not now's toast brings the line back and says so, sending nothing to the Browser", async () => {
@@ -182,7 +182,7 @@ describe("Kin beside Tidy, lab on", () => {
     act(() => undo());
     await flush();
     expect(looseNotNow.value).toBe(hidden);
-    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay ungrouped.");
     labKin.value = true;
     act(() => undo());
     await flush();

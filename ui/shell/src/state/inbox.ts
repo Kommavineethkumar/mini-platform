@@ -11,7 +11,7 @@ import { keepBack } from "./inboxMuteLogic";
 import { mutes, wireMutes } from "./inboxMutes";
 import { noteWords, openDiscussed } from "./itemDiscussions";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { appById, contexts, eventTaps, openView, failToast, toast } from "./store";
+import { appById, contexts, eventTaps, openView, failToast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
 
@@ -65,8 +65,9 @@ export async function refreshInbox(): Promise<void> {
     inboxItems.value = merged;
     inboxError.value = null;
     const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = fresh.filter((i) => heard.has(i.key));
+    // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
-    if (aloud.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
+    if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
