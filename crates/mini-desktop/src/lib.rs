@@ -45,6 +45,7 @@ pub mod satellite; // Fledge: one Mini app in a process of its own (docs/design/
 pub mod screen_picture; // a picture of the screen for the menu bar window's box, only on a press
 pub mod scripts;
 pub mod shortcuts;
+pub mod sysapp_icons;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;

@@ -26,11 +26,19 @@ const schedule = async (file: string) => (await import(/* @vite-ignore */ join(A
 export const VIEWS: Record<string, View> = {
   "schedule.event.create.v1": async (kv, input, actor) => {
     const [asked, { ONLY_ME_ROOM }] = await Promise.all([schedule("askedEvent.ts"), schedule("widgets.ts")]);
-    const message = asked.aboutRefused(input, actor);
+    const message = asked.aboutRefused(input, actor) ?? asked.fromRefused(input, actor);
     if (message) return { created: false, message };
     return asked.createAsked(input, {
       me: { id: "me", name: "You" }, now: Date.now(), remindersOn: true, newId: () => crypto.randomUUID(), inScope: () => true, roomFor: () => room(kv, ONLY_ME_ROOM),
       plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "workspace", roomReadOnly: false },
     });
   },
+  "schedule.event.change.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).changeAsked(input, { app: asking(actor), reads: actor.kind === "user" }, room(kv, await onlyMe()), before(kv), Date.now()),
+  "schedule.event.remove.v1": async (kv, input, actor) => (await schedule("askedChange.ts")).removeAsked(input, asking(actor), room(kv, await onlyMe()), before(kv)),
 };
+
+const onlyMe = async (): Promise<string> => (await schedule("widgets.ts")).ONLY_ME_ROOM;
+/** The app that asks for itself; null for the person and for the agent at work for them. */
+const asking = (actor: Actor): string | null => (actor.kind === "app" ? actor.appId ?? "" : null);
+/** How events were before an ask changed them, for the way back. */
+const before = (kv: Kv) => ({ read: async () => (kv.get("schedule.asked.before.v1") ?? []) as unknown[], write: async (all: unknown[]) => { kv.set("schedule.asked.before.v1", all); } });

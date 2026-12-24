@@ -17,7 +17,7 @@ export const howMany = (marked: readonly MarkedArticle[]): string => `${plural(m
 export function HighlightsLink({ marked, onOpen }: { marked: readonly MarkedArticle[]; onOpen: () => void }) {
   if (!marked.length) return null;
   return (
-    <div class="to-marks">
+    <div class="to-marks" data-to="marks">
       <Button kind="ghost" icon="edit" onClick={onOpen}>Highlights</Button>
       <span>{`${marked.reduce((n, a) => n + a.items.length, 0)} in ${plural(marked.length, "article")}`}</span>
     </div>
