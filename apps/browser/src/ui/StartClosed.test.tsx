@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Recently closed on the new tab page: today's closed pages as chips, newest first, at most five; a press brings one back
-// through the same reopen as the sidebar. Nothing in a private tab, nothing when nothing was closed today.
+// Recently closed on the new tab page: today's closed pages as rows, newest first, at most five; a press brings one back
+// through the same reopen as the sidebar. When the page shows it, and in which tabs never: StartPage.lists.test.tsx.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -14,37 +14,32 @@ vi.mock("../tabActions", () => ({ closedList, reopenClosed: (ids: string[]) => r
 vi.mock("../mini", () => ({ mini: { ui: { toast: (...a: unknown[]) => toast(...a), toastError: (...a: unknown[]) => toastError(...a) } } }));
 vi.mock("./common", () => ({ SiteBadge: () => null }));
 
-const { StartClosed, closedAgo, START_CLOSED_MAX } = await import("./StartClosed");
+const { StartClosed, StartClosedAll, closedAgo, closedRows, START_CLOSED_MAX } = await import("./StartClosed");
 const { closedIds } = await import("../core/closed");
 
 let root: HTMLElement;
-const mount = (privateTab = false) => act(() => { render(<StartClosed privateTab={privateTab} />, root); });
-const chips = () => [...root.querySelectorAll<HTMLButtonElement>("button.start-closed-chip")];
+const mount = () => act(() => { render(<><StartClosedAll /><StartClosed /></>, root); });
+const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.start-closed-row")];
+const names = () => rows().map((b) => b.querySelector(".n")?.textContent);
 const page = (n: number, minsAgo: number) => ({ url: `https://s${n}.example/p`, title: `Page ${n}`, closedAt: Date.now() - minsAgo * 60_000 });
 
 beforeEach(() => { closedList.value = []; reopenClosed.mockClear(); toast.mockClear(); toastError.mockClear(); root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); });
 
 describe("StartClosed", () => {
-  it("draws nothing when nothing was closed", () => {
+  it("has nothing to show when nothing was closed", () => {
+    expect(closedRows()).toEqual([]);
     mount();
-    expect(root.innerHTML).toBe("");
+    expect(rows()).toEqual([]);
+    expect(root.querySelector("button")).toBeNull();
   });
 
   it("lists today's closed pages newest first, at most five", () => {
     closedList.value = [0, 1, 2, 3, 4, 5, 6].map((i) => page(i, i));
     mount();
-    expect(root.querySelector("section")?.getAttribute("aria-labelledby")).toBe("start-closed-title");
-    expect(root.textContent).toContain("Recently closed");
-    expect(chips().map((b) => b.textContent?.trim())).toEqual(["Page 0", "Page 1", "Page 2", "Page 3", "Page 4"]);
-    expect(chips()).toHaveLength(START_CLOSED_MAX);
-    for (const b of chips()) expect(b.getAttribute("type")).toBe("button");
-  });
-
-  it("is never shown in a private tab", () => {
-    closedList.value = [page(1, 1)];
-    mount(true);
-    expect(root.innerHTML).toBe("");
+    expect(names()).toEqual(["Page 0", "Page 1", "Page 2", "Page 3", "Page 4"]);
+    expect(rows()).toHaveLength(START_CLOSED_MAX);
+    for (const b of rows()) expect(b.getAttribute("type")).toBe("button");
   });
 
   it("uses the person's tab names to distinguish recently closed pages with the same title", async () => {
@@ -54,8 +49,8 @@ describe("StartClosed", () => {
       { url: "https://docs.example/b", title: "Document", name: "Team notes", closedAt: time },
     ];
     mount();
-    expect(chips().map(b => b.textContent?.trim())).toEqual(["Release checklist", "Team notes"]);
-    const notes = chips().find(b => b.getAttribute("aria-label") === "Reopen Team notes, closed just now");
+    expect(names()).toEqual(["Release checklist", "Team notes"]);
+    const notes = rows().find(b => b.getAttribute("aria-label") === "Reopen Team notes, closed just now");
     expect(notes?.title).toContain("Team notes");
     await act(async () => notes?.click());
     expect(reopenClosed).toHaveBeenCalledExactlyOnceWith([closedIds(closedList.value)[1]]);
@@ -64,7 +59,7 @@ describe("StartClosed", () => {
   it("reopens the pressed page by its ring id", async () => {
     closedList.value = [page(1, 1), page(2, 3)];
     mount();
-    await act(async () => { chips()[1]?.click(); await Promise.resolve(); });
+    await act(async () => { rows()[1]?.click(); await Promise.resolve(); });
     expect(reopenClosed).toHaveBeenCalledWith([closedIds(closedList.value)[1]]);
     expect(toastError).not.toHaveBeenCalled();
   });
@@ -100,19 +95,17 @@ describe("StartClosed", () => {
     reopenClosed.mockResolvedValueOnce([]);
     closedList.value = [page(1, 1)];
     mount();
-    await act(async () => { chips()[0]?.click(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { rows()[0]?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(toastError).toHaveBeenCalledWith("That page is no longer kept. Find it in History.");
   });
 });
 
 describe("StartClosed details", () => {
-  it("says when each page was closed in its tooltip, and adds the site only beside a long title", () => {
-    closedList.value = [page(1, 5), { url: "https://news.example/a", title: "A very long article title that keeps on going", closedAt: Date.now() - 125 * 60_000 }];
+  it("says beside each page its site and when it was closed, and the time alone for a page with no title", () => {
+    closedList.value = [page(1, 5), { url: "https://news.example/a", title: "", closedAt: Date.now() - 125 * 60_000 }];
     mount();
-    expect(chips()[0]?.getAttribute("title")).toBe("Page 1\ns1.example · closed 5 min ago");
-    expect(chips()[0]?.querySelector(".start-closed-host")).toBeNull();
-    expect(chips()[1]?.getAttribute("title")).toContain("closed 2 hr ago");
-    expect(chips()[1]?.querySelector(".start-closed-host")?.textContent).toBe("news.example");
+    expect(rows().map((b) => b.querySelector(".d")?.textContent)).toEqual(["s1.example · 5 min ago", "2 hr ago"]);
+    expect(rows()[0]?.title).toBe("Page 1\nhttps://s1.example/p");
   });
 });
 

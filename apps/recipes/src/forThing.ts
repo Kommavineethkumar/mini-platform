@@ -17,7 +17,7 @@ const PLACE_MAX = 4000; // as much as a recipe's input holds (core.ts `resolveIn
 /** What a thing is called when it came without a name, and in sentences about it. */
 export const THING_WORD: Record<ThingKind, string> = { note: "note", page: "page", file: "file", folder: "folder", event: "event", task: "task" };
 /** The input a recipe needs to take a thing. */
-const INPUT_FOR: Record<ThingKind, InputType> = { note: "note", page: "url", file: "path", folder: "folder", event: "event", task: "task" };
+export const INPUT_FOR: Record<ThingKind, InputType> = { note: "note", page: "url", file: "path", folder: "folder", event: "event", task: "task" };
 
 const cut = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\p{Cc}\u200b\u202a-\u202e\u2066-\u2069\ufeff]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
 const place = (v: unknown): string => (typeof v === "string" && v.length <= PLACE_MAX ? v.trim() : "");
@@ -41,9 +41,9 @@ function pathOf(v: unknown, kind: "file" | "folder"): string {
   return p === null || (kind === "file" && p === ".") ? "" : p; // Files names the workspace itself ""
 }
 
-/** The input of `recipe` this thing goes into: a required one before an optional one. */
+/** The input of `recipe` this thing goes into: a required one before an optional one. One for several is not for one (forThings.ts). */
 export function inputFor(recipe: Recipe, thing: ForThing): RecipeInput | undefined {
-  const fits = recipe.inputs.filter((i) => i.type === INPUT_FOR[thing.kind]);
+  const fits = recipe.inputs.filter((i) => i.type === INPUT_FOR[thing.kind] && !i.multiline);
   return fits.find((i) => i.required) ?? fits[0];
 }
 

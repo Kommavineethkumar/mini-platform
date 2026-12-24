@@ -1,4 +1,4 @@
-import { watchContactPick } from "@mini/kit";
+import { watchContactPick, watchMakeApp } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -19,6 +19,8 @@ const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not
 // missed, for telling it what the events on now or soon link to (gravitySoon.ts).
 watchGravity();
+// Whether to offer "Make an app from this…" on an event (useMakeAppThis.ts), heard before the first render for the same reason.
+watchMakeApp(mini);
 // Your events from other workspaces (labs): the switch and what the shell found, heard as early (useOtherPlaces.ts).
 watchOthers();
 // "Choose from People" beside a box for names: whether Mini offers it, heard as early.

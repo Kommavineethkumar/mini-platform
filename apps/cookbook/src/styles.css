@@ -57,7 +57,7 @@ body { background: var(--ground); color: var(--ink); }
 .serves > :first-child { width: calc(112px * var(--text-scale)); }
 .serves .mini-linkbtn { padding-bottom: var(--sp-15); }
 .ingredients li { padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair-0); }
-.ingredients li:first-child { border-top: 0; }
+.ingredients :is(li:first-child, .ingredient-head) { border-top: 0; }
 .ingredients .ingredient-head:not(:first-child), .ticks .ingredient-head:not(:first-child) { padding-top: var(--sp-4); }
 .steps { list-style: none; counter-reset: step; display: grid; gap: var(--sp-4); }
 .steps li { counter-increment: step; display: grid; grid-template-columns: calc(24px * var(--text-scale)) minmax(0, 1fr); font-size: var(--fs-title); line-height: var(--lh); }
@@ -90,7 +90,7 @@ body { background: var(--ground); color: var(--ink); }
 .offered { margin-top: var(--sp-2); }
 .read-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .sticky { position: sticky; bottom: 0; padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
-.understood { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.understood { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .understood :is(th, td) { padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; text-align: start; vertical-align: top; border-top: var(--bw) solid var(--hair-0); }
 .understood thead th { border-top: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .understood td:first-child { width: 35%; }

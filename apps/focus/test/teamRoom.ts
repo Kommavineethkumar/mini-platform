@@ -5,9 +5,9 @@ import { capabilitiesFor } from "@mini/types";
 // biome-ignore lint/suspicious/noExplicitAny: what is in a room is its own page code's to check
 type Value = any;
 type Entry = { id: string; value: Value; seq: number; by: string; at: number };
-type Op = { op: "set"; id: string; value: Value } | { op: "del"; id: string };
-/** Focus's rooms, each apart: who is in focus, the notes, and the plans. */
-type Name = "in-focus" | "focus-notes" | "focus-plans";
+type Op = { op: "set"; id: string; value: Value; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
+/** Focus's rooms, each apart: who is in focus, the notes, the plans, and what people want to finish. */
+type Name = "in-focus" | "focus-notes" | "focus-plans" | "focus-promises";
 const roomKey = (key: string, name: string) => (name === "in-focus" ? key : `${key}#${name}`);
 
 export function createTeam() {
@@ -43,7 +43,13 @@ export function createTeam() {
           if (closed) throw new Error("closed");
           if (state.refuse) throw state.refuse;
           if (state.gate) await state.gate;
-          for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
+          // As the Portal does: one that is about another entry than the one there now is refused, and the others are done.
+          let first: Error | undefined;
+          for (const { ifSeq, ...op } of ops) {
+            if (ifSeq !== undefined && (at(key).get(op.id)?.seq ?? 0) !== ifSeq) { first ??= new Error("conflict"); continue; }
+            state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me);
+          }
+          if (first) throw first;
         },
         // One write on top of exactly the entry it names. Somebody else's that came first is there by the time it is refused.
         writeNow: async (op: Op & { ifSeq: number }) => {
@@ -71,11 +77,18 @@ export function createTeam() {
     entries: (key = "w:acc/org/ws", name: Name = "in-focus") => [...at(roomKey(key, name)).values()].map((e) => ({ id: e.id, by: e.by, ...e.value })),
     /** Someone else's entry, or a wrong one: `id` defaults to its writer. */
     put: (by: string, value: unknown, id = by, key = "w:acc/org/ws") => apply(key, { op: "set", id, value }, by),
-    note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number } = {}) =>
-      apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text } }, by, undefined, o.at),
+    /** `by` has read the note `id` that `to` left. */
+    read: (by: string, to: string, id: string, name: string, o: { at?: number } = {}) => apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: `read:${id}`, value: { read: to, name } }, by, undefined, o.at),
+    note: (by: string, to: string, text: string, o: { id?: string; name?: string; toName?: string; at?: number; now?: true } = {}) =>
+      apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: o.id ?? `${by}:${++seq}`, value: { to, toName: o.toName ?? "", name: o.name ?? "", text, ...(o.now ? { now: true } : {}) } }, by, undefined, o.at),
+    /** What `by` answered to the note `id` that `to` left. */
+    answer: (by: string, to: string, id: string, answer: string, name = "") => apply(roomKey("w:acc/org/ws", "focus-notes"), { op: "set", id: `now:${id}`, value: { answer, to, name } }, by),
     /** `who` is in the plan `tag`. */
     plan: (who: string, tag: string, v: { start: number; minutes?: number; words?: string; name?: string }, o: { id?: string; at?: number } = {}) =>
       apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id: o.id ?? `${tag}:${who}`, value: { minutes: 45, words: "", name: "", ...v } }, who, undefined, o.at),
+    /** What `by` wants to finish in the block `key`. */
+    promise: (by: string, key: string, words: string, o: { name?: string; how?: string; id?: string } = {}) =>
+      apply(roomKey("w:acc/org/ws", "focus-promises"), { op: "set", id: o.id ?? `${key}:${by}`, value: { name: o.name ?? "", words, ...(o.how ? { how: o.how } : {}) } }, by),
     /** Any entry of the plans' room, as `by` wrote it: a plan that repeats, or what someone says of one. */
     entry: (by: string, id: string, value: unknown, at?: number) => apply(roomKey("w:acc/org/ws", "focus-plans"), { op: "set", id, value }, by, undefined, at),
     drop: (id: string, key = "w:acc/org/ws", name: Name = "in-focus") => apply(roomKey(key, name), { op: "del", id }, id),
