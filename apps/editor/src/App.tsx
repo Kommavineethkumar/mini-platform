@@ -222,7 +222,7 @@ type CheckpointDiff = { path: string } & ({ loading: true } | { error: string } 
 
 /** host.fs times as milliseconds, whichever unit the host reports. */
 const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
-const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
 const WALK_TTL_MS = 30_000;
 /** The button on the line that says a file was closed without saving; the shell sends it back as `toast.action`. */
