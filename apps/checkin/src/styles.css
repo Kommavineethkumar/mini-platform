@@ -209,5 +209,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 @media (hover: none) { .talk-delete { opacity: 1; } .talk-hint { display: none; } }
 @media (forced-colors: active) { .talk-delete { opacity: 1; } .talk-thread { border-color: CanvasText; } }
 
+/* One of your own check-ins open for a change, in its own card (EditCheckin.tsx). */
+.entry-edit { margin-top: var(--sp-3); }
 /* What just happened to the form, with its one way back. */
 .kept-draft { margin: 0; font-size: var(--fs-sm); }
