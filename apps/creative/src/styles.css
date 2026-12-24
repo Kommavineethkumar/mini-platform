@@ -273,7 +273,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .stage { box-sizing: border-box; min-height: 0; }
 .creative-app .stage.swapping, .creative-app .stage[data-settling] { overflow: hidden; }
 .creative-app .stage[data-settling] { transition: height var(--dur-enter) var(--ease); }
-.creative-app .stage-swap { flex: 1 1 100%; display: grid; min-width: 0; }
+.creative-app .stage-swap { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .creative-app .stage-swap > .stage-text { grid-area: 1 / 1; }
 .creative-app .stage-text.from { pointer-events: none; }
 /* At a large text size the two buttons may not fit beside each other: the row takes the stage's width at most and its

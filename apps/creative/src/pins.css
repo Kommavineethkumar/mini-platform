@@ -108,13 +108,14 @@
 .creative-app .pin-error { position: fixed; inset-block-end: var(--sp-4); inset-inline-start: var(--sp-4); margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); }
 
 /* -------------------------------------------------------------- a thread (inside a kit Popover, so not under .creative-app) */
+/* Each stack here is one column no wider than the popover (minmax(0, 1fr)): a long card name or comment is cut or wraps, and never pushes the rest past the edge. */
 .pin-on { margin: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pin-thread { display: grid; gap: var(--sp-2); padding: var(--sp-25); }
+.pin-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-25); }
 .pin-thread-head { display: flex; align-items: center; gap: var(--sp-2); }
 .pin-thread-head > .pin-on { flex: 1; min-width: 0; }
 .pin-done { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
 .pin-resolve { color: var(--ok, var(--ink)); }
-.pin-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.pin-msgs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
 .pin-msg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; animation: creative-pin-msg var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 2); }
 .pin-msg-who { margin: 0; font-size: var(--fs-sm); }
 .pin-msg-who > .muted { font-size: var(--fs-meta); }
@@ -132,19 +133,19 @@
 .pin-problem { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 .pin-delete { color: var(--muted); }
 .pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--menu-shadow); }
-.pin-people > [role="option"] { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
+.pin-people > [role="option"] { display: flex; align-items: center; min-height: var(--menu-row); padding: 0 var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
 .pin-people > [role="option"][aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
 
 /* -------------------------------------------------------------- the list of every comment */
-.pin-list { display: grid; gap: var(--sp-1); padding: var(--sp-15); }
+.pin-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); padding: var(--sp-15); }
 .pin-list-head { margin: 0; padding: var(--sp-05) var(--sp-1); display: flex; align-items: baseline; justify-content: space-between; font-size: var(--fs-body); }
 .pin-list-head > .muted { font-size: var(--fs-sm); }
 .pin-list-empty { margin: 0; padding: var(--sp-1); font-size: var(--fs-sm); }
-.pin-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); max-height: 320px; overflow-y: auto; }
+.pin-list ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); max-height: 320px; overflow-y: auto; }
 .pin-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-15); align-items: start; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .pin-row:hover { background: var(--hover); }
 .pin-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.pin-row-text { display: grid; gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
+.pin-row-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); min-width: 0; font-size: var(--fs-sm); }
 .pin-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin-row-first { color: var(--ink); font-size: var(--fs-body); }
 .pin-row.done .pin-row-first { color: var(--muted); }
