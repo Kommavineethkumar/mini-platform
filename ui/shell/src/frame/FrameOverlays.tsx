@@ -29,6 +29,7 @@ import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
+import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
@@ -131,6 +132,7 @@ const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.Week
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
+const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
 /** Start a place with a set of first items. */
@@ -158,7 +160,7 @@ function ItemPickMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves and what time it is for them. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); wireAsked(); wirePolls(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); wireAsked(); wirePolls(); wireLooks(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
@@ -217,6 +219,7 @@ export function Overlays() {
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
       {pollsSheet.value && <PollsDialog />}
+      {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {missingSheet.value && <MissingStepDialog />}
