@@ -197,6 +197,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (m.kind === "resizing" && m.group) {
       for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
     } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+    // A line's label slid along it: the line with its label where the hand has it.
+    if (m.kind === "labelling" && m.moved) { const s = doc.get(m.id); if (isConnector(s)) changes.set(m.id, { ...s, labelAt: m.spot }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
     // Borrow a look (Labs): the selection wearing the look of the shape under the pointer, before the click keeps it.
