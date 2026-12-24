@@ -50,8 +50,8 @@
 /* What a row is doing, in words beside a dot, so it never rests on colour alone. */
 .home-state { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .home-state::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
-.home-row[data-state="needs"] .home-state { color: var(--warn-ink); }
-.home-row[data-state="needs"] .home-state::before { background: var(--warn); }
+.home-row:is([data-state="needs"], [data-state="stopped"]) .home-state { color: var(--warn-ink); }
+.home-row:is([data-state="needs"], [data-state="stopped"]) .home-state::before { background: var(--warn); }
 .home-row[data-state="done"] .home-state { color: var(--ok-ink); }
 .home-row[data-state="done"] .home-state::before { background: var(--ok); }
 .home-row[data-state="working"] .home-state::before { animation: home-breathe var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }

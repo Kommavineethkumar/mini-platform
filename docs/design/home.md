@@ -8,8 +8,8 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Part | Shows | Comes from | Not shown when |
 | --- | --- | --- | --- |
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
-| The question | One line that asks the Agent, sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
-| Right now | Requests waiting for an answer, rows that wait on the person, chats and sessions that finished and were not looked at since, then runs and sessions at work. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
+| The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
+| Right now | Requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |

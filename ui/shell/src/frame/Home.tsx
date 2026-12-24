@@ -15,7 +15,7 @@ import { audienceContext, lockedNow } from "../state/audience";
 import { deskHourOn } from "../state/deskHourStore";
 import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
-import { entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
+import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
 import { columns, CORE } from "../state/layout";
 import { pageIcon, resolvePage } from "../state/pages";
@@ -102,7 +102,7 @@ function menuProps(e: SbEntry, onMenu: OnMenu) {
   };
 }
 
-const STATE_WORDS = { needs: "Waiting on you", done: "Finished", working: "Working" } as const;
+const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
 
 function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
   if (row.kind === "request") {
@@ -130,7 +130,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{row.kind === "done" && row.at ? `${appName(e.appId)} · ${ago(row.at, now.value)}` : appName(e.appId)}</span>
+          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e)].filter(Boolean).join(" · ")}</span>
         </span>
         <span class="home-state">{STATE_WORDS[row.kind]}</span>
       </button>

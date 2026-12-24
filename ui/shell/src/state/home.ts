@@ -1,7 +1,7 @@
 // The home page's model: what the first empty pane (frame/Home.tsx) shows besides the apps. Pure: no signals, no DOM, no
 // storage. Everything on the page is something Mini already lists elsewhere, so nothing here is made up or fetched for it:
-//   Right now     requests waiting for an answer, rows that wait on the person, chats and sessions that finished and were
-//                 not looked at since, then runs and sessions at work
+//   Right now     requests waiting for an answer, rows that wait on the person, runs that stopped early, chats and sessions
+//                 that finished and were not looked at since, then runs, sessions and items at work
 //   Pick up …     the tabs, chats, notes and sessions the sidebar lists, most recent first, then views closed lately
 // Private and redacted rows are never read. A section with nothing in it is not drawn.
 import type { ApprovalRequest } from "@mini/types";
@@ -23,9 +23,11 @@ export function greetingLine(t: number, name?: string | null): string {
   return n && n.length <= NAME_MAX && !n.includes("@") ? `${greeting(t)}, ${n}` : greeting(t);
 }
 
+/** `stopped`: a run that ended before it was done, which its app keeps to be resumed or dropped. */
+export type EntryRowKind = "needs" | "stopped" | "done" | "working";
 export type NowRow =
   | { kind: "request"; key: string; request: ApprovalRequest; at: number }
-  | { kind: "needs" | "done" | "working"; key: string; entry: SbEntry; at: number };
+  | { kind: EntryRowKind; key: string; entry: SbEntry; at: number };
 
 /** Rows of "Right now" in sight before "Show more". */
 export const NOW_SHOWN = 4;
@@ -36,39 +38,53 @@ export interface NowList {
   covers: ReadonlySet<string>;
 }
 
-/** Rows whose unread mark says "this finished while nobody looked"; on a tab it can be anything the site counts. */
-const FINISHES: ReadonlySet<SbEntry["kind"]> = new Set<SbEntry["kind"]>(["chat", "session", "run", "task"]);
+/**
+ * Which part of "Right now" a row belongs to, or null. `attentionOf` says what waits and what works; the rest is read from the
+ * marks the apps publish: `unread` on a run means it stopped early (the Agent's "Interrupted"), and on a chat or a session that
+ * it finished while nobody looked. On a tab or an item `unread` can be anything, so it says nothing here. An item that loads is
+ * its app at work on it (an app being built).
+ */
+function rowKind(e: SbEntry, asked: ReadonlySet<string>): EntryRowKind | null {
+  const cls = attentionOf(e, EMPTY_LEDGER, asked).cls;
+  if (cls === "needs" || cls === "working") return cls;
+  if (e.kind === "item" && e.state?.loading) return "working";
+  if (!e.state?.unread) return null;
+  return e.kind === "run" ? "stopped" : e.kind === "chat" || e.kind === "session" ? "done" : null;
+}
 
 /**
  * What is going on: every request still waiting (longest first), then the rows that wait on the person without a request of
- * their own, then what finished unseen, then what is at work, newest first. A run stands for the chat it belongs to, so one piece of work is one row.
+ * their own, what stopped early, what finished unseen and what is at work, each newest first. A run stands for the chat it belongs to, so one piece of work is one row.
  */
 export function nowRows(entries: readonly SbEntry[], requests: readonly ApprovalRequest[], now: number): NowList {
   const open = requests.filter((r) => r.status === "pending" && !(r.expiresAt && r.expiresAt <= now));
   const asked = requestRowKeys(open, entries, now);
-  const needs: NowRow[] = [], done: NowRow[] = [], working: NowRow[] = [];
+  const part: Record<EntryRowKind, NowRow[]> = { needs: [], stopped: [], done: [], working: [] };
   const parents = new Set<string>(), covers = new Set<string>();
   for (const e of entries) {
     if (e.private || e.redacted) continue;
-    const cls = attentionOf(e, EMPTY_LEDGER, asked).cls;
-    const kind = cls === "needs" || cls === "working" ? cls : e.state?.unread && FINISHES.has(e.kind) ? "done" : null;
+    const kind = rowKind(e, asked);
     if (!kind) continue;
     if (e.parentId) parents.add(keyOf({ appId: e.appId, id: e.parentId }));
     const key = keyOf(e);
     covers.add(key);
     if (asked.has(key)) continue; // its request is already a row, and says what is asked
-    ({ needs, done, working })[kind].push({ kind, key, entry: e, at: timeOf(e) ?? 0 });
+    part[kind].push({ kind, key, entry: e, at: timeOf(e) ?? 0 });
   }
   const own = (r: NowRow) => !parents.has(r.key);
   const newest = (a: NowRow, b: NowRow) => b.at - a.at;
   const rows = [
     ...open.map((r): NowRow => ({ kind: "request", key: `request/${r.id}`, request: r, at: r.createdAt })).sort((a, b) => a.at - b.at),
-    ...needs.filter(own).sort(newest),
-    ...done.filter(own).sort(newest),
-    ...working.filter(own).sort(newest),
+    ...[part.needs, part.stopped, part.done, part.working].flatMap((rows) => rows.filter(own).sort(newest)),
   ];
   for (const p of parents) covers.add(p);
   return { rows, covers };
+}
+
+/** What a row says it is doing, when it says more than its state already does: a run's step ("Reading 3 pages"), "Building". */
+export function entryDoing(e: SbEntry): string {
+  const words = (e.kind === "run" ? e.title : e.subtitle ?? "").trim();
+  return e.kind === "run" && !e.subtitle?.trim() ? "" : words.replace(/(…|\.\.\.)$/, "") === "Working" ? "" : words;
 }
 
 /** What a row is about. A run's title says its state ("Working…"); what it was asked is its second line. */

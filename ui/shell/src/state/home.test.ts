@@ -1,6 +1,6 @@
 import type { ApprovalRequest } from "@mini/types";
 import { describe, expect, it } from "vitest";
-import { entryTitle, greeting, greetingLine, NAME_MAX, nextStop, nowRows, RECENT_MAX, recentRows } from "./home";
+import { entryDoing, entryTitle, greeting, greetingLine, NAME_MAX, nextStop, nowRows, RECENT_MAX, recentRows } from "./home";
 import type { EmptyRecent } from "./resumeModel";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
@@ -103,6 +103,26 @@ describe("what finished while nobody looked", () => {
   it("a chat with a run still at work is that run's row, not a finished one", () => {
     const list = nowRows([run("a", true, { parentId: "c1" }), row({ id: "c1", appId: AGENT, kind: "chat", state: { unread: true } })], [], NOW);
     expect(list.rows.map((r) => r.kind)).toEqual(["working"]);
+  });
+});
+
+describe("what a row says it is doing", () => {
+  it("a run that was cut short stopped, whatever its unread mark, and stands for its chat", () => {
+    const chat = row({ id: "c1", appId: AGENT, kind: "chat", state: { unread: true } });
+    const cut = run("a", false, { title: "Interrupted", parentId: "c1", state: { unread: true } });
+    const list = nowRows([chat, cut], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["stopped"]);
+    expect(entryDoing(cut)).toBe("Interrupted");
+  });
+  it("an item its app is at work on is work; one with news of its own is not", () => {
+    const list = nowRows([row({ id: "app", appId: NOTES, kind: "item", subtitle: "Building", state: { loading: true } }), row({ id: "b", appId: NOTES, kind: "item", state: { unread: true } })], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["working"]);
+  });
+  it("names the step, and does not repeat the state or the title", () => {
+    expect(entryDoing(run("a", true, { title: "Reading 3 pages" }))).toBe("Reading 3 pages");
+    expect(entryDoing(run("a", true))).toBe("");
+    expect(entryDoing(run("a", true, { subtitle: "" }))).toBe("");
+    expect(entryDoing(row({ id: "s", kind: "session" }))).toBe("");
   });
 });
 
