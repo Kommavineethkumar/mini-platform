@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.64.1",
-    "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
-    "size": 2265745,
+    "version": "1.66.0",
+    "sha256": "e634968dea781ba882acedde161f0ae72bc5e26027368c9131fd5854c01d5626",
+    "size": 2409543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.64.1",
+      "version": "1.66.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18329,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.59.0",
-    "sha256": "f27363846040ec9a496989940813f4fe8f2128e6feccb3792a37db114052a58e",
-    "size": 1582996,
+    "version": "1.61.0",
+    "sha256": "0ed8198db2b59334dd49bfff48106414264b765051b73befe76a4678e407de44",
+    "size": 1407478,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.59.0",
+      "version": "1.61.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48823,14 +48823,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "sha256": "7b3015abbcccbb7de9f66852323dd0bc503037de947e699917068f1390120bde",
     "size": 198088,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52712,14 +52712,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.55.0",
+    "version": "1.56.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.55.0",
+      "version": "1.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -69442,14 +69442,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
     "size": 386102,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

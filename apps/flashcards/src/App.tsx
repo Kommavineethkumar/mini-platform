@@ -1,5 +1,7 @@
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { Button, Dialog, ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
@@ -51,7 +53,7 @@ export function App() {
   const [limit, setLimit] = useState(() => perDay(mini.settings));
   const [askingLimit, setAskingLimit] = useState(false);
   /** A file coming in or going out; `deck`: the one that is open. */
-  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string } | null>(null);
+  const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string; brought?: BroughtFile[] } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
   const draft = useRef<Draft>(EMPTY_DRAFT);
@@ -59,6 +61,12 @@ export function App() {
   const [sent, setSent] = useState<Sent | null>(null);
   /** "Start something" elsewhere in Mini asked for the first step. With decks here there is nothing to start. */
   const [startAsked, setStartAsked] = useState(false);
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => {
+    // Which cards are here already is part of the preview, and something half done stays.
+    if (!library) return false;
+    if (files?.way === "export" || askingLimit || sent) return "Finish or close what is open in Flashcards first.";
+    setFiles({ way: "import", brought });
+  });
   const asked = useRef(0);
   const workspace = useRef(mini.context?.workspace);
 
@@ -252,7 +260,7 @@ export function App() {
           onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
-      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
+      {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
       {files?.way === "export" && <ExportDialog decks={library?.decks ?? []} deck={files.deck} tell={tell} onClose={() => setFiles(null)} />}
       {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
         setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
