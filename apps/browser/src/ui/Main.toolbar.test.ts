@@ -1210,7 +1210,7 @@ it("closes the old search when the same tab reloads at the same address", async 
     await act(() => {
       const current = pages.peek();
       const page = current[id];
-      pages.value = { ...current, [id]: { loading: false, ...page, loadCompletion: (page?.loadCompletion ?? 0) + 1 } };
+      pages.value = { ...current, [id]: { ...page, loading: false, loadCompletion: (page?.loadCompletion ?? 0) + 1 } };
     });
     expect(tabs.value.activeId).toBe(id);
     expect(tabs.value.tabs.find(t => t.id === id)?.url).toBe(url);
