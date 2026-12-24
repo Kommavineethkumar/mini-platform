@@ -1,0 +1,18 @@
+/* "Ask in another project…" (AskElsewhere.tsx): the panel a message's ⋯ menu turns into, in the same place. */
+.ag-ask { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ag-ask-head { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; padding-bottom: var(--sp-05); font-size: var(--fs-sm); }
+.ag-ask-head > h3 { margin: 0; min-width: 0; font-size: inherit; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-ask-rows { display: flex; flex-direction: column; gap: var(--sp-05); }
+/* One calm list: its icon, its name in normal weight, and the quiet line in line with the words. */
+.ag-ask-row { flex-direction: row; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.ag-ask-row > .t { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ag-ask-row > svg, .ag-ask-row > img { flex: none; }
+/* The list scrolls by itself, under the field that finds a place. */
+.ag-ask-places { max-height: min(410px, 55vh); overflow: auto; overscroll-behavior: contain; }
+.ag-ask-places > .ag-ask-row { flex: none; }
+.ag-ask-find { width: 100%; box-sizing: border-box; min-height: var(--hit); margin-bottom: var(--sp-05); }
+.ag-ask-say { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+/* Where a chat with nothing in it yet is, over its message box. */
+.ag-asked-here { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); }
+.ag-asked-here > svg { flex: none; }
+.ag-asked-here > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

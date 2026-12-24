@@ -33,17 +33,17 @@ export function questionOf(conv: Pick<Conversation, "items"> | undefined, itemId
 export const chatBack = (conversationId: string, item?: string): SendBack =>
   ({ view: "main", params: { conversationId, ...(item ? { seamItem: item, seam: true } : {}) } });
 
-export function answerRequest(chat: { id: string; title: string }, itemId: string, text: string, picked = "", question?: string, sources: readonly Source[] = [], named = true) {
+export function answerRequest(chat: { id: string; title: string }, itemId: string, text: string, picked = "", question?: string, sources: readonly Source[] = []) {
   return sendTextRequest({
     text: withSources(closeOpenFence(picked ? selectedMarkdown(text, picked) : text).trim(), sources),
-    title: named ? sendTitle(answerTitle(text), question, chat.title) : sendTitle(answerTitle(text), "Answer"), ...(named ? { back: chatBack(chat.id, itemId) } : {}),
+    title: sendTitle(answerTitle(text), question, chat.title), back: chatBack(chat.id, itemId),
   });
 }
 
 /** An answer, or the part of it that was selected, to an app the person picks. */
-export async function sendAnswer(c: Pick<Controller, "mini" | "state">, chat: { id: string; title: string }, itemId: string, text: string, of: { picked?: string; sources?: readonly Source[]; /** Whether the chat may be named there; false after a private tab or in a Room. */ named?: boolean }, stay?: () => void): Promise<void> {
+export async function sendAnswer(c: Pick<Controller, "mini" | "state">, chat: { id: string; title: string }, itemId: string, text: string, of: { picked?: string; sources?: readonly Source[] }, stay?: () => void): Promise<void> {
   const conv = c.state.conv?.id === chat.id ? c.state.conv : undefined;
-  const req = answerRequest(chat, itemId, text, of.picked, questionOf(conv, itemId), of.sources, of.named);
+  const req = answerRequest(chat, itemId, text, of.picked, questionOf(conv, itemId), of.sources);
   if (req) await sendTo(c.mini, req, stay);
 }
 

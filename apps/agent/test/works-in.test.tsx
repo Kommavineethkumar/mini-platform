@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { goesToLine, fileElsewhere, worksElsewhere } from "../src/core/worksIn";
+import { fileElsewhere, worksElsewhere } from "../src/core/worksIn";
 import { copyChatLink } from "../src/ui/export";
 import { openMade } from "../src/ui/MadeRow";
 import { Markdown } from "../src/ui/markdown";
@@ -13,7 +13,7 @@ import { StepRow } from "../src/ui/parts";
 import { openFoundNote } from "../src/ui/sidebar";
 import { installToTerminal } from "../src/ui/toTerminal";
 import { WhereFrom } from "../src/ui/WhereFrom";
-import { GoesTo, WorksIn } from "../src/ui/WorksIn";
+import { WorksIn } from "../src/ui/WorksIn";
 
 const HOME = "acct_1/ws_home", WORK = "acct_1/ws_work";
 /** The window is in Home's project Kitchen; the chat is tied to Work's project Launch. */
@@ -45,14 +45,6 @@ describe("where a chat works", () => {
     expect(fileElsewhere({ context: here, skillsContext: there }, {}, here)).toEqual(there);
     expect(fileElsewhere({ context: here }, tied, here)).toBeUndefined();
     expect(fileElsewhere({}, tied, here)).toEqual(there);
-  });
-  it("is said in words where something goes to the window's project instead", () => {
-    expect(goesToLine(tied, here, known)).toBe("Goes to Kitchen, the project you have open");
-    expect(goesToLine(tied, { workspace: HOME }, known)).toBe("Goes to Home, the workspace you have open");
-    expect(goesToLine(tied, here, null)).toBe("Goes to the project you have open, not to Launch");
-    expect(goesToLine({ ...tied, project: undefined }, { workspace: "local:me" }, known)).toBe("Goes to the workspace you have open, not to this chat's project");
-    expect(goesToLine(tied, there, known)).toBe("");
-    expect(goesToLine({}, here, known)).toBe("");
   });
 });
 
@@ -191,23 +183,6 @@ describe("in view", () => {
     context = there;
     await act(() => render(<WorksIn c={c} chat={{ ...tied }} />, root));
     expect(root.textContent).toBe("");
-  });
-  it("Send to… says where it goes, by name once the names are known", async () => {
-    const loadContexts = vi.fn(async () => { state = { ...state, contexts: known }; for (const b of [...bumps]) b(); });
-    const host = Object.defineProperties({ loadContexts }, Object.getOwnPropertyDescriptors(c));
-    const onResize = vi.fn();
-    await act(() => render(<GoesTo c={host as never} chatId="c1" onResize={onResize} />, root));
-    await settle();
-    expect(loadContexts).toHaveBeenCalledTimes(1);
-    expect(root.textContent).toBe("Goes to Kitchen, the project you have open");
-    expect(onResize.mock.calls.length).toBeGreaterThan(1);
-  });
-  it("Send to… says nothing, and asks for no names, when the chat works here", async () => {
-    const loadContexts = vi.fn();
-    context = there;
-    await act(() => render(<GoesTo c={Object.defineProperties({ loadContexts }, Object.getOwnPropertyDescriptors(c)) as never} chatId="c1" onResize={() => {}} />, root));
-    expect(root.textContent).toBe("");
-    expect(loadContexts).not.toHaveBeenCalled();
   });
 });
 

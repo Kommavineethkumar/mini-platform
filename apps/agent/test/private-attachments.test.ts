@@ -11,7 +11,7 @@ import { chatKinOfRun } from "../src/core/kinFound";
 import { MAX_ATTACHMENTS, mergeAttachments, parseLaunch } from "../src/core/launch";
 import { compactChat, runTurn } from "../src/core/loop";
 import { runCard, runMayShare, runWasPrivate } from "../src/core/run-card";
-import { chatMayBeNamed } from "../src/core/sendTo";
+import { chatMayBeNamed } from "../src/core/askElsewhere";
 import { keptSources } from "../src/core/sources";
 import { AgentStore } from "../src/core/store";
 import type { ContextAttachment, ConvItem, Run } from "../src/core/types";

@@ -1,11 +1,13 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Send to… (SendPanel.tsx: Notes, a board, tasks, slides or another app), Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Make this a routine (routineFromChat.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
+// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
+// Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
@@ -15,13 +17,13 @@ import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
+import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
+import { answerTitle, saveAsSlides } from "./slides";
 import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
-import { selectionIn, withSources } from "./notesFromChat";
-import { plainTextOf } from "./plainText";
+import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { SendPanel, moveInMenu, sendNames, sendRows } from "./SendPanel";
-import { answerRequest, questionOf, readAnswer, replySelection } from "./sendTo";
+import { answerRequest, questionOf, readAnswer, replySelection, sendAnswer } from "./sendTo";
 import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
@@ -102,20 +104,20 @@ function ForkCard({ c, itemId, onClose, current }: { c: Controller; itemId: stri
 export interface MessageMenuProps {
   c: Controller;
   itemId: string;
-  /** What Copy puts on the clipboard (a message's menu; Copy is left out when there is none), and what "Send to…" sends. */
+  /** What Copy puts on the clipboard (a message's menu; Copy is left out when there is none), and what Save to Notes takes. */
   text: string;
   /** "message" for yours, "answer" for the agent's. */
   what: "message" | "answer";
   /** Why Fork is not offered right now (a run is going), or undefined when it is. */
   forkBlocked?: string;
   /**
-   * The chat a finished answer belongs to: "Send to…" is offered, and sends the answer (or the part of it selected when the menu
-   * opened). Left out for a message, and while the answer is still being written.
+   * The chat a finished answer belongs to: "Save to Notes" is offered, and opens Notes' sheet with the answer (or the part of
+   * it selected when the menu opened), citing this chat. Left out for a message, and while the answer is still being written.
    */
   notes?: { id: string; title: string };
   /** What an answer rests on (core/sources.ts `keptSources`): saved with it, and copied with it by "Copy with sources", which shows only when there are any. */
   sources?: readonly Source[];
-  /** Whether the answer may go on a board, and name its chat in another app: false for a run that used a private tab, ran Incognito or is walled in a Room. */
+  /** Whether the answer may go on a board: false for a run that used a private tab, ran Incognito or is walled in a Room. */
   board?: boolean;
   /**
    * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
@@ -129,7 +131,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "send" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -137,6 +139,24 @@ const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"
 const OWN_MENU = "a[href], input, textarea, img, [contenteditable='true']";
 
 let latestMenuCopy = 0;
+
+/** An answer as plain text, for pasting where Markdown shows as symbols: no #, **, `, > or list marks; a link keeps its words and address. */
+export function plainTextOf(md: string): string {
+  return md
+    .replace(/^```[^\n]*\n?/gm, "")
+    .replace(/^ {0,3}#{1,6}\s+/gm, "")
+    .replace(/^ {0,3}>\s?/gm, "")
+    .replace(/^(\s*)[-*+]\s+\[[ xX]\]\s+/gm, "$1")
+    .replace(/^(\s*)[-*+]\s+/gm, "$1• ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, t: string, u: string) => (t === u ? u : `${t} (${u})`))
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/~~(.+?)~~/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
 export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, run }: MessageMenuProps) {
@@ -215,14 +235,10 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   useLayoutEffect(place, [open, elsewhere?.label]);
   useEffect(() => {
     if (!open) return;
-    // The panels of "Send to…" and "Ask in another project…" keep their own focus and keys: Escape there comes back here.
-    const panel = open.kind === "send" || open.kind === "elsewhere";
+    // "Ask in another project…" keeps its own focus and keys: Escape there comes back here.
+    const panel = open.kind === "elsewhere";
     if (!panel) ref.current?.querySelector<HTMLElement>(open.back ?? "button:not([disabled])")?.focus();
-    const key = (e: KeyboardEvent) => {
-      if (panel) return;
-      if (e.key === "Escape") { e.preventDefault(); close(); }
-      else if (open.kind === "menu" && moveInMenu(e, ref.current)) e.preventDefault();
-    };
+    const key = (e: KeyboardEvent) => { if (!panel && e.key === "Escape") { e.preventDefault(); close(); } };
     // A press anywhere outside the menu (its own button toggles it) closes it, the way a click on the page would.
     const away = (e: PointerEvent) => {
       const t = e.target as Node | null;
@@ -243,6 +259,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     if (!current()) return;
     if (ok) toast(c, as === "plain" ? "Copied as plain text" : as === "sources" ? "Copied with sources" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
+  };
+  const toNotes = () => {
+    const picked = open?.picked;
+    close();
+    if (!notes) return;
+    const problem = openSaveToNotes(c, notes, text, picked, sources);
+    if (problem) toastError(c, problem);
+  };
+  const toApp = () => {
+    const back = open?.anchor, part = open?.part;
+    close();
+    if (notes) void sendAnswer(c, notes, itemId, text, { picked: part, sources }, () => { if (back?.isConnected) back.focus({ preventScroll: true }); });
   };
   const door = useContext(TeamDoor);
   // A message of yours, kept to send again: "/" in the message box lists it.
@@ -279,16 +307,21 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
       toastError(c, e instanceof Error ? e.message : String(e));
     }
   };
-  // Where the answer can go: read when the menu opens, not on every redraw. With nothing but another app there is no panel.
-  const ask = open && open.kind !== "fork" && what === "answer" && notes && text.trim() ? { c, chat: notes, itemId, text, sources, share: board, ...(open.part ? { picked: open.part } : {}), stay: () => { if (open.anchor.isConnected) open.anchor.focus({ preventScroll: true }); }, ...(door ? { team: door.team } : {}) } : null;
-  const places = useMemo(() => (ask ? sendRows(ask) : []), [!!ask, open?.part, board, notes?.id, text]);
+  // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
+  const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
+  const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
+  const toSlides = async () => {
+    const chat = c.state.conv;
+    close();
+    await saveAsSlides(c, answerTitle(text) ?? notes?.title ?? chat?.title ?? "Answer", text);
+  };
   const label = `More actions for this ${what}`;
   return (
     <>
       <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={14} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
-        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "menu" ? "" : " wide"}`} data-seam-item={open.kind === "fork" ? undefined : itemId} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": open.kind === "send" ? "Send to" : open.kind === "elsewhere" ? "Ask in" : "Fork from here" })}>
+        <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "menu" ? "" : " wide"}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": open.kind === "elsewhere" ? "Ask in" : "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
               {text && (what === "message" || !!open.at) && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={14} />Copy</span></button>}
@@ -324,7 +357,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               )}
               {elsewhere && (
                 <button type="button" role="menuitem" class="mrow" data-ask-elsewhere="" aria-haspopup="dialog" onClick={() => setOpen({ ...open, kind: "elsewhere" })}>
-                  <span class="l"><Icon name="folder" size={13} />{elsewhere.label}</span>
+                  <span class="l"><Icon name="folder" size={14} />{elsewhere.label}</span>
                   <span class="s">Your words, in a new chat there</span>
                 </button>
               )}
@@ -334,20 +367,21 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
                 </button>
               )}
-              {places.length === 1 ? (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); places[0]?.run(); }}>
-                  <span class="l"><Icon name="send" size={14} />{SEND_TO}</span>
-                  {open.part ? <span class="s">Just the part you selected</span> : null}
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
+                  <span class="l"><Icon name="note" size={14} />{SAVE_TO_NOTES_LABEL}</span>
+                  {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
                 </button>
-              ) : places.length > 0 && (
-                <button type="button" role="menuitem" class="mrow" data-send-to="" aria-haspopup="dialog" onClick={() => setOpen({ ...open, kind: "send" })}>
+              )}
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toApp}>
                   <span class="l"><Icon name="send" size={14} />{SEND_TO}</span>
-                  <span class="s">{sendNames(places)}</span>
+                  {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
                 </button>
               )}
               {notes && what === "answer" && text.trim() && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.part; close(); readAnswer(c, notes, itemId, text, part); }}>
-                  <span class="l"><Icon name="speaker" size={14} />Read aloud</span>
+                  <span class="l"><Icon name="speaker" size={13} />Read aloud</span>
                   {open.part ? <span class="s">Only the part you selected</span> : null}
                 </button>
               )}
@@ -361,6 +395,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => lookFor({ kind: "answer" })}>
                   <span class="l"><Icon name="book" size={14} />Check against its sources</span>
                   <span class="s">Looks for each sentence in what it read</span>
+                </button>
+              )}
+              {slides && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
+                  <span class="l"><Icon name="present" size={14} />Save as slides</span>
+                  <span class="s">A PowerPoint file you can edit</span>
+                </button>
+              )}
+              {stickies && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
+                  <span class="l"><Icon name="grid" size={14} />Put on a board</span>
+                  <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
                 </button>
               )}
               {onRoutine && (
@@ -386,8 +432,6 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
               </button>
             </>
-          ) : open.kind === "send" && ask ? (
-            <SendPanel ask={ask} rows={places} onBack={() => setOpen({ ...open, kind: "menu", back: "[data-send-to]" })} onClose={close} onResize={place} />
           ) : open.kind === "elsewhere" ? elsewhere && (
             <AskElsewhere c={c} {...elsewhere} onBack={() => setOpen({ ...open, kind: "menu", back: ASK_ELSEWHERE_ROW })} onClose={close} onResize={place} />
           ) : (

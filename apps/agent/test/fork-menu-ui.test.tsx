@@ -75,9 +75,6 @@ function must<T>(v: T | null | undefined, what = "element"): T {
   if (v === null || v === undefined) throw new Error(`missing ${what}`);
   return v;
 }
-/** Opens "Send to…" in the open menu; what its rows say. */
-const sendTo = async () => { await click(document.querySelector("[data-send-to]")); return [...document.querySelectorAll("[data-send] .t > span:first-child")].map((x) => x.textContent); };
-const sendRow = (id: string) => document.querySelector<HTMLButtonElement>(`[data-send="${id}"]`);
 const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((x) => x.textContent?.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
@@ -128,7 +125,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     await click(ansMenus[1]);
     // The answer's copy icon is always in view under it, so its menu does not offer Copy a second time: it offers Copy as plain text.
     // (The chat's last answer also has Regenerate: test/regenerate.test.tsx.)
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
     expect(root.querySelectorAll('[aria-label="Copy reply"]')).toHaveLength(2);
     expect([...document.querySelectorAll('[role="menu"] .s')].at(-1)?.textContent).toBe("New chat with the history up to this answer");
   });
@@ -144,13 +141,11 @@ describe("The ⋯ menu on a message and an answer", () => {
     await show(c);
     const answers = root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(answers[0]);
-    expect(await sendTo()).toEqual(["Save to Notes", "Another app…"]);
-    await key("Escape");
+    expect(menuItems()).not.toContain("Save as slides");
     await key("Escape");
     await click(answers[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
-    expect(await sendTo()).toContain("Save as slides");
-    await click(sendRow("slides"));
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as slides", "Regenerate", "Fork from here"]);
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Save as slides"));
     await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));
     await vi.waitFor(() => expect(said).toContain("Saved as Q3 review.pptx"));
     vi.restoreAllMocks();
@@ -163,12 +158,11 @@ describe("The ⋯ menu on a message and an answer", () => {
     await seed(c, chat());
     await show(c);
     await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
-    await sendTo();
-    await click(sendRow("notes"));
+    await click(btn("Save to Notes"));
     expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Q3 invoices vs budget", text: "3 vendors over budget.", app: "Agent", prefer: "page" }, kinFrom: "conv_1" } }]);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
-    expect(document.querySelector("[data-send-to]")).toBeNull();
+    expect(btn("Save to Notes")).toBeUndefined();
   });
 
   it("keeps an oversized answer selection in Agent until a shorter passage is chosen", async () => {
@@ -183,7 +177,8 @@ describe("The ⋯ menu on a message and an answer", () => {
     const text = must(paragraph.firstChild);
     const selected = must(document.getSelection());
     const menu = must(byLabel("More actions for this answer", item));
-    const save = () => sendRow("notes");
+    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')]
+      .find(button => button.querySelector(".l")?.textContent?.trim() === "Save to Notes");
     const select = (start: number, end: number) => {
       const range = document.createRange();
       range.setStart(text, start);
@@ -195,7 +190,6 @@ describe("The ⋯ menu on a message and an answer", () => {
       select(0, long.length);
       expect(selected.toString()).toBe(long);
       await click(menu);
-      await sendTo();
       await click(save());
       expect(views).not.toHaveBeenCalled();
       expect(failures).toEqual(["Select a shorter passage to save to Notes."]);
@@ -203,7 +197,6 @@ describe("The ⋯ menu on a message and an answer", () => {
 
       select(SAVE_SELECTION_MAX + 1, long.length);
       await click(menu);
-      await sendTo();
       await click(save());
       expect(views).toHaveBeenCalledExactlyOnceWith({
         app: "dev.mini.notes", view: "capture", slot: "pane",

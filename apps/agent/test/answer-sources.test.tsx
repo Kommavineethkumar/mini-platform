@@ -111,7 +111,6 @@ describe("an answer kept with its sources", () => {
       expect(writeText).toHaveBeenCalledExactlyOnceWith(withSources("Use a ring.", read));
       expect(writeText.mock.calls[0]?.[0]).toBe(`Use a ring.\n\n${list}`);
       await show(read);
-      await act(async () => must(item("Send to…")).click());
       await act(async () => must(item("Save to Notes")).click());
       expect(openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.notes", view: "capture", params: { kinFrom: "c1", capture: { text: `Use a ring.\n\n${list}` } } });
     } finally {
@@ -138,15 +137,14 @@ describe("Put on a board", () => {
     expect(answerBoard(chat, "Use a ring.\n\nIt is quick.", read)).toBeNull();
   });
 
-  it("is under Send to… in the answer's menu, not for a short one, a message or a private run, and says when Canvas is not here", async () => {
+  it("is in the answer's menu, not for a short one, a message or a private run, and says when Canvas is not here", async () => {
     const openView = vi.fn(), toastError = vi.fn(), request = vi.fn(async () => [] as unknown[]);
     const c = { state: { conv: { id: "c1" } }, set: vi.fn(), mini: { request, ui: { openView, toast: vi.fn(), toastError } } } as never;
     const show = async (p: { text?: string; what?: "message" | "answer"; board?: boolean }) => {
       await act(() => render(null, root));
       await act(() => render(<div data-item="i"><MessageMenu c={c} itemId="i" text={md} what="answer" notes={chat} sources={read} board {...p} /></div>, root));
       await act(() => must(root.querySelector<HTMLButtonElement>(".ag-msg-more button")).click());
-      await act(async () => document.querySelector<HTMLButtonElement>("[data-send-to]")?.click());
-      return document.querySelector<HTMLButtonElement>('[data-send="canvas"]') ?? undefined;
+      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Put on a board"));
     };
     expect(await show({ text: "Use a ring." })).toBeUndefined();
     expect(await show({ what: "message" })).toBeUndefined();

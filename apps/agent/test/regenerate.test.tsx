@@ -262,10 +262,10 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     await show(c);
     const menus = () => root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(menus()[0]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Fork from here"]);
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
     expect(menuRow("Regenerate")?.querySelector(".s")?.textContent).toBe("Ask again for a new answer. This one is kept.");
     await click(menuRow("Regenerate"));
     await idle(c);

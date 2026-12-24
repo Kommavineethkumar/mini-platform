@@ -7,8 +7,7 @@
 import { sourceUrl } from "@mini/sdk";
 import { MAX_ATTACHMENTS, MAX_PREFILL, type Elsewhere } from "./launch";
 import { roomFromShell, writeRoom } from "./memory/rooms";
-import { cardLine } from "./run-card";
-import { chatMayBeNamed } from "./sendTo";
+import { cardLine, runMayShare } from "./run-card";
 import { kindRefusal } from "./team/shared";
 import type { Conversation, ConvItem, Run } from "./types";
 import { bareId as bare, lacksAccount, workspaceIn } from "./workspaceId";
@@ -84,6 +83,11 @@ export function wholeWorkspace(places: readonly AskPlace[], chat: Pick<Conversat
 /** Where a chat works: its project, or else where the window is. */
 export const chatIsAt = (conv: Pick<Conversation, "projectId" | "projectWorkspace">, context: Here | undefined): Here =>
   conv.projectId ? { workspace: conv.projectWorkspace ?? context?.workspace, project: conv.projectId } : { workspace: context?.workspace, project: context?.project };
+
+/** Whether words of this chat may go elsewhere: every run in it is on record and may share (no private tab, no Room). */
+export function chatMayBeNamed(conv: Pick<Conversation, "items"> | undefined, runs: Readonly<Record<string, Run | undefined>> | undefined): boolean {
+  return !!conv && (conv.items ?? []).every((i) => { const r = i.kind === "run" ? runs?.[i.runId] : undefined; return i.kind !== "run" || (!!r && runMayShare(r)); });
+}
 
 type UserItem = Extract<ConvItem, { kind: "user" }>;
 

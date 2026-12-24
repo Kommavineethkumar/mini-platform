@@ -25,7 +25,7 @@ They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail
 Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as chips. A page opens in the Browser; a PDF chip says its page (`Ring buffers, p. 12`) and opens the Reader there. `+N more` opens the whole list in place, with `Read` apart from `Also came up`: pages the run opened without reading, found in a search, or that a page it read only linked to. When nothing was read the chips say `Looked at` instead. A run saved before this shows its sources as it did, with links sorted out where its steps can tell.
 
 - **What you attach counts.** A tab, a tab group, `This page`, a PDF from the Reader, a note, and anything another app hands over keep the way back to where they came from (`from`, a `SourceRef`, [sources.md](../design/sources.md)). The address goes to the model with the text, as data, so it can cite it; the attachment is the run's source, and its chip in your message opens the place again. A page picked from history is only its title and address, so it is no source until it is read. The Browser refuses a private tab as before, and `This page` keeps its address only when the Browser's own tab list, which never holds a private tab, names that tab.
-- **Keeping an answer.** `Save to Notes` (`Send to…` in an answer's `⋯` menu, a report, all of it or the part you selected) writes the answer and then `## Sources`, a numbered list of what was read, at most 20. The `⋯` menu offers `Copy with sources` when there are any. A run that used a private tab sends none.
+- **Keeping an answer.** `Save to Notes` (an answer's `⋯` menu, a report, all of it or the part you selected) writes the answer and then `## Sources`, a numbered list of what was read, at most 20. The `⋯` menu offers `Copy with sources` when there are any. A run that used a private tab sends none.
 - **Long pages in a report.** A report says `Saved page text` only when the step still holds the whole text. A page too long to keep says `Read, too long to save in full`; it used to say it was not confirmed, though it had been read.
 - **A tab dropped on the chat.** Drag a Browser tab over the chat and let go on `Attach to this chat`, or choose `Attach to the open chat` in the tab's menu in the sidebar. It is what picking the tab in the `@` list does: the page is read once and waits as a chip, and nothing is sent. A sleeping or snoozed tab is not woken: its chip holds the title and address only. A private tab offers neither (`src/ui/pageDrop.ts`, `test/page-drop.test.tsx`).
 - **A note by its title.** Type `@` and two letters of a note's title, or `@note:` for the recent ones; `Add › Add context › A note…` starts it for you. Only titles are listed. The note is read when you pick it, by the same Notes action as the note beside the chat, under your rules; when Notes does not answer, it is not asked again until you open the list anew.
@@ -84,21 +84,6 @@ The code is `apps/agent/src/core/worksIn.ts`, `src/ui/openPlace.ts` and `src/ui/
 - **A place that is gone** by the time you press: Mini says so for a workspace and nothing opens; for a project it opens the project's workspace, and the chat says that the project is not there any more.
 
 The code is `apps/agent/src/core/askElsewhere.ts` and `src/ui/AskElsewhere.tsx`; the tests are `test/ask-elsewhere.test.ts` and `test/ask-elsewhere.ui.test.tsx`.
-
-## Sending an answer on
-
-`Send to…` in an answer's `⋯` menu turns the menu into a small panel with every place the answer can go. With words selected in the answer, the panel says `The part you selected` and the rows send just that part. When nothing but another app is left, the menu has `Send to…` instead of the panel.
-
-- **Save to Notes** opens Notes' own sheet, with the selected part first and the whole answer beside it. **Put on a board** makes stickies in Canvas, for an answer with three points or more. **Save as slides** writes a PowerPoint file, for an answer in sections or with a table.
-- **Make a task**, or **Make 5 tasks** when the answer lists things to do (tick boxes, or a list under words like `Next steps`, `To do` or `Action items`; in a selected part, any list), opens Board's own `Add as tasks` filled in, without the ones already done. You check them there, and nothing is made before you press its button.
-- **Plan it** opens Schedule's form filled in, with the answer in its notes. A day and time are there only when the answer is plainly about one; you make the event yourself.
-- **From a chat tied to another project** the panel says where it goes in one line, such as `Goes to Kitchen, the project you have open`: what you send goes to the project on screen, not to the chat's.
-- **On a team's board** the panel says who can see it (`Everyone in Website can see it`).
-- **Another app…** opens Mini's chooser every time, for any app that takes text (People, Trips, Cookbook, Flashcards, the Editor, Creative). The sources go under the answer, as with Save to Notes.
-- **What stays here.** An app that is not installed or is switched off has no row. A run that used a private tab, ran Incognito or is walled in a Room goes on no board, and sends no sources, no name of the chat and no way back to it. The way back is also left out when any other run of the chat was one of those.
-- **Keyboard.** Up, Down, Home and End move, Escape goes back one step, and the focus returns to the `⋯` button.
-
-The code is `apps/agent/src/core/sendTo.ts`, `src/ui/SendPanel.tsx` and, for Another app, `src/ui/sendTo.ts`; the tests are `test/send-to.test.ts`, `test/send-to.ui.test.tsx` and `test/sendTo.ui.test.tsx`.
 
 ## Adding a skill from a file
 

@@ -107,16 +107,13 @@ async function open(result: () => Promise<Sent> = async () => ({ ok: true, handl
 }
 const more = () => root.querySelector<HTMLElement>('[aria-label="More actions for this answer"]');
 
-/** The row is the panel's last one: "Another app…". */
-const another = async () => { await press(document.querySelector("[data-send-to]")); await press(document.querySelector('[data-send="other"]')); };
-
 describe("Send to… in the Agent", () => {
-  it("is in an answer's menu, with any other app last in its panel, and not on the person's own message", async () => {
+  it("follows Save to Notes in an answer's menu, and not on the person's own message", async () => {
     const { mini, calls } = await open();
     await press(more());
     const names = [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((l) => l.textContent);
-    expect(names[names.indexOf("Send to…") - 1]).toBe("Keep this answer");
-    await another();
+    expect(names[names.indexOf("Send to…") - 1]).toBe("Save to Notes");
+    await press(row());
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith(answerRequest({ id: "conv_1", title: "Offsite" }, "i1", ANSWER, "", "What is left?"));
     expect(JSON.stringify(mini.intents.send.mock.calls)).not.toContain("PRIVATE");
@@ -142,12 +139,14 @@ describe("Send to… in the Agent", () => {
     const pick = (el: Element) => { sel.removeAllRanges(); const r = document.createRange(); r.selectNodeContents(el); sel.addRange(r); };
     pick(root.querySelector(".msg-agent p") as Element);
     await press(more());
-    await another();
+    expect(row()?.querySelector(".s")?.textContent).toBe("Only the part you selected");
+    await press(row());
     expect(mini.intents.send.mock.calls[0]?.[0]).toMatchObject({ data: { text: "Three things are left:", title: "Before the offsite" } });
     // The whole turn, its steps too, is selected: that is not the answer's own words, so the answer goes.
     pick(root.querySelector('[data-item="i1"]') as Element);
     await press(more());
-    await another();
+    expect(row()?.querySelector(".s")).toBeNull();
+    await press(row());
     expect(mini.intents.send.mock.calls[1]?.[0]).toMatchObject({ data: { text: ANSWER } });
   });
 
@@ -173,12 +172,12 @@ describe("Send to… in the Agent", () => {
     let status = "cancelled";
     const { failures } = await open(async () => ({ ok: false, handler: null, status }));
     await press(more());
-    await another();
+    await press(row());
     expect(failures).toEqual([]);
     expect(document.activeElement).toBe(more());
     status = "error";
     await press(more());
-    await another();
+    await press(row());
     expect(failures).toEqual(["Could not send this. Try again."]);
   });
 

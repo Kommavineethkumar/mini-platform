@@ -10,7 +10,7 @@ import { runMayShare } from "../core/run-card";
 import type { Conversation, Run, Source } from "../core/types";
 import { openView } from "./common";
 import type { Controller } from "./controller";
-import { plainTextOf } from "./plainText";
+import { plainTextOf } from "./MessageMenu";
 import { chatBack, sendAnswer } from "./sendTo";
 import { answerTitle } from "./slides";
 

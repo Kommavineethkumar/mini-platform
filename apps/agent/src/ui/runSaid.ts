@@ -5,7 +5,7 @@ import type { Run, Step } from "../core/types";
 import { childAskLine, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 import { haltedSummary } from "./halted";
-import { plainTextOf } from "./plainText";
+import { plainTextOf } from "./MessageMenu";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { numbersMasked } from "../core/stain-number";
 import { askedOf } from "./waitingCard";

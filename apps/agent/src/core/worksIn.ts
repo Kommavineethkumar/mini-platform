@@ -24,17 +24,3 @@ export function fileElsewhere(run: PlacedRun | null | undefined, chat: PlacedCha
   const place = (run ? sourcePlace(runPlace(run)) : undefined) ?? tiedTo(chat, here);
   return place && placeElsewhere({ kind: "file", place }, here);
 }
-
-/** A project by its own id, whichever of its spellings names it ("acct_1/prj_2" and "prj_2"). */
-const bare = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
-
-/** Said where something leaves a chat for the window's own project and the chat works in another; "" when they are the same. */
-export function goesToLine(
-  chat: PlacedChat | null | undefined, here: Here,
-  known: readonly { workspace: string; workspaceName: string; projects: readonly { id: string; name: string }[] }[] | null | undefined,
-): string {
-  if (!worksElsewhere(chat, here)) return "";
-  const project = here?.project, at = known?.find((w) => w.workspace === here?.workspace);
-  const name = project ? at?.projects.find((p) => bare(p.id) === bare(project))?.name : at?.workspaceName, kind = project ? "project" : "workspace";
-  return name ? `Goes to ${name}, the ${kind} you have open` : `Goes to the ${kind} you have open, not to ${chat?.project || "this chat's project"}`;
-}

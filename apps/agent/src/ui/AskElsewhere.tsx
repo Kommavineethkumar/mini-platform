@@ -8,8 +8,7 @@ import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { placesKept, placesOf } from "./places";
-import { moveInMenu } from "./SendPanel";
-import "./send-to.css";
+import "./ask-elsewhere.css";
 
 export const ASK_ELSEWHERE_ROW = "[data-ask-elsewhere]";
 /** With more places than this there is a field to find one. */
@@ -37,6 +36,15 @@ export function useAskElsewhere(c: Controller, itemId: string, open: boolean): E
   }, [item, conv, all]);
 }
 
+/** Up, Down, Home and End in a menu. Whether the key was one of them. */
+function moveInMenu(e: KeyboardEvent, menu: Element | null | undefined): boolean {
+  const items = [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])], i = items.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : e.key === "ArrowUp" ? (i <= 0 ? items.length : i) - 1 : -1;
+  if (to < 0 || !items.length) return false;
+  items[to]?.focus();
+  return true;
+}
+
 /** The panel. */
 export function AskElsewhere({ c, places, carried, onBack, onClose, onResize }: ElsewhereAsk & { c: Controller; onBack: () => void; onClose: () => void; onResize: () => void }) {
   const box = useRef<HTMLDivElement>(null), now = useRef(onBack), [typed, setTyped] = useState("");
@@ -62,19 +70,19 @@ export function AskElsewhere({ c, places, carried, onBack, onClose, onResize }: 
     try { c.mini.ui.openView(askThere(p, carried)); } catch { toastError(c, "Could not open it there. Your message is still here."); }
   };
   return (
-    <div ref={box} class="ag-send">
-      <div class="ag-send-head"><IconButton icon="left" size={13} label="Back" onClick={onBack} /><h3>Ask in</h3></div>
-      {find && <input class="inp ag-send-find" type="search" aria-label="Find a project or workspace" placeholder="Find a project or workspace" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} />}
-      <div class="ag-send-rows ag-send-places" role="menu" aria-label="Ask in">
+    <div ref={box} class="ag-ask">
+      <div class="ag-ask-head"><IconButton icon="left" size={13} label="Back" onClick={onBack} /><h3>Ask in</h3></div>
+      {find && <input class="inp ag-ask-find" type="search" aria-label="Find a project or workspace" placeholder="Find a project or workspace" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} />}
+      <div class="ag-ask-rows ag-ask-places" role="menu" aria-label="Ask in">
         {shown.map((p) => (
-          <button key={p.key} type="button" role="menuitem" class="mrow ag-send-row" data-place={p.key} onClick={() => press(p)}>
+          <button key={p.key} type="button" role="menuitem" class="mrow ag-ask-row" data-place={p.key} onClick={() => press(p)}>
             <Icon name={ICON[p.kind]} size={16} />
             <span class="t"><span>{p.name}</span><span class="s">{p.line}</span></span>
           </button>
         ))}
       </div>
-      {!shown.length && <p class="ag-send-say muted" role="status">Nothing has that name.</p>}
-      {line && <p class="ag-send-say muted">{line}</p>}
+      {!shown.length && <p class="ag-ask-say muted" role="status">Nothing has that name.</p>}
+      {line && <p class="ag-ask-say muted">{line}</p>}
     </div>
   );
 }
