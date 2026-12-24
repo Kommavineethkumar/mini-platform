@@ -6,6 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
@@ -751,6 +752,10 @@ export function App() {
     bindCreator((input) => (creator.current ? creator.current(input) : Promise.resolve(null)));
     return () => bindCreator(null);
   }, []);
+  // A calendar file the person brought into Mini and chose Schedule for: the same review as "Import a calendar file".
+  const takeBrought = useRef<(file: File) => unknown>(() => false);
+  takeBrought.current = () => false;
+  useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
   // An app takes back the event it just added (askedEvent.ts): bound the same way.
   const undoer = useRef<((input: unknown, app: string) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
@@ -1356,6 +1361,12 @@ export function App() {
     const read = parseIcs(text, { host: me });
     if ("problem" in read) { setNotice(read.problem); return; }
     setImportReview({ fileName: file.name.slice(0, 120), read, target, private: importTo === "private", plan: planImport(read.events, (id) => target.get(id)?.value) });
+  };
+  takeBrought.current = (file) => {
+    // Not while the schedule is still being read: what is in it already is left out of the review.
+    if ((privateRoom !== null ? ps : rs).status === "loading") return false;
+    if (importTo === null) return "You can look at this schedule, not add to it.";
+    void readCalendarFile(file);
   };
   const runImport = async (review: ImportReview) => {
     const total = review.plan.add.length;

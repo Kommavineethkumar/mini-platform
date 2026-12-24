@@ -17,6 +17,7 @@ const mock = vi.hoisted(() => ({
   cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
   installed: [] as { id: string }[],
   shared: [] as { id: string; value: unknown; seq: number }[],
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
@@ -26,6 +27,7 @@ vi.mock("@mini/sdk", async (load) => ({
     onActive: (fn: (active: boolean) => void) => { fn(true); return () => {}; },
     get settings() { return mock.settings; },
     on: () => () => {},
+    handle: (name: string, fn: (input: unknown) => unknown) => { mock.handled[name] = fn; return () => {}; },
     collab: { room: mock.room, onScope: () => () => {} },
     ui: { setTitle: () => {}, openView: vi.fn() },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
@@ -153,6 +155,20 @@ it("offers no export while there is nothing to export, and no import where this 
   await start();
   await openMore();
   expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
+});
+
+it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
+  mock.kind = "personal";
+  const shared = fakeRoom("first", "personal");
+  useRooms(shared, fakeRoom("private", "personal"));
+  await start();
+  await vi.waitFor(async () => {
+    let answer: unknown;
+    await act(async () => { answer = mock.handled["file.bring"]?.({ id: "1", file: file("family.ics", sample()) }); });
+    expect(answer).toEqual({ taken: true });
+  });
+  await vi.waitFor(() => expect(said()).toContain("2 events can be added to your schedule on this device."));
+  expect(shared.batch).not.toHaveBeenCalled();
 });
 
 it("imports a calendar file into a personal schedule after showing what it would add", async () => {

@@ -1,6 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
 import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
@@ -398,6 +399,9 @@ export function App() {
   // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
   // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
   // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  // A PDF the person brought into Mini and chose Reader for (the shell's "Bring something in"): the same as picking it here.
+  const takeBrought = useRef<(file: File) => void>(() => {});
+  useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
   useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     let live = true;
@@ -1137,6 +1141,7 @@ export function App() {
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
+  takeBrought.current = (file) => { void openFromInput(file); };
   const pathContext = activeContext();
   const openByPath = async (path: string, typed = false) => {
     if (!sameWorkspace(pathContext, activeContext())) return;
