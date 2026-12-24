@@ -7,7 +7,7 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import type { CollabRoomState } from "@mini/kit";
 import { explain } from "../api";
-import { COPY_ROOM, NOTES_ROOM, modeSentence, type NotesArrangement, type NotesRoom } from "../collab";
+import { COPY_ROOM, NOTES_ROOM, copyRoom, modeSentence, type NotesArrangement, type NotesRoom } from "../collab";
 import { conflictSentence } from "../conflict";
 import type { Note, NoteView } from "../core";
 import type { NoteSync } from "../noteSync";
@@ -131,8 +131,12 @@ export function useCopyActions(
   },
 ) {
   const [switching, setSwitching] = useState(false);
-  /** Work in my personal copy of the team's notes: the one kept from last time, or (`fresh`) a new copy of what the team has now. */
-  const openCopy = async (fresh: boolean) => {
+  /** How many notes I changed in the copy that a new one would replace, while I am asked about it. */
+  const [askFork, setAskFork] = useState(0);
+  /** Work in my personal copy of the team's notes: the one kept from last time, or (`fresh`) a new copy of what the team has now.
+   *  A copy with changes of mine is replaced only when I said so (`sure`). */
+  const openCopy = async (fresh: boolean, sure = false) => {
+    setAskFork(0);
     const c = collabApi(), from = teamRoom.current, s = scopeRef.current;
     if (!c || !from || !s || switching) return;
     const gen = connectGen.current, ws = workspace.current, account = mini.context?.account;
@@ -142,12 +146,19 @@ export function useCopyActions(
     try {
       if (!await flush() || !sameWorkspace() || scopeRef.current?.key !== s.key) return;
       let copy: NotesRoom | null = null;
-      if (!fresh) {
-        const kept = await c.room<Note, NotesArrangement>(COPY_ROOM, { ...ROOM_OPTS, scope: "personal" });
+      // Copies of a project were once kept under the workspace's name.
+      for (const name of new Set(sure ? [] : [copyRoom(s), COPY_ROOM])) {
+        const kept: NotesRoom = await c.room<Note, NotesArrangement>(name, { ...ROOM_OPTS, scope: "personal" });
         if (!sameWorkspace() || scopeRef.current?.key !== s.key) { kept.close(); return; }
-        if (kept.origin?.scopeKey === s.key && kept.origin.room === NOTES_ROOM) copy = kept; else kept.close();
+        if (kept.origin?.scopeKey === s.key && kept.origin.room === NOTES_ROOM) { copy = kept; break; }
+        kept.close();
       }
-      copy ??= await from.fork(COPY_ROOM);
+      if (fresh && copy) {
+        const mine = copy.diffFromOrigin().length;
+        copy.close(); copy = null;
+        if (mine) { setAskFork(mine); return; }
+      }
+      copy ??= await from.fork(copyRoom(s));
       if (!sameWorkspace() || scopeRef.current?.key !== s.key) { copy.close(); return; }
       copyRef.current = true; setPersonalCopy(true);
       resetView(); use(copy);
@@ -189,7 +200,7 @@ export function useCopyActions(
     const next = sortBy() === "title" ? "recent" : "title";
     try { await r.personal.arrange({ sort: next }); announce(next === "title" ? "Sorted by title, for you only." : "Sorted by most recent, for you only."); } catch (e) { setError(explain(e)); }
   };
-  return { openCopy, backToTeam, toggleSort };
+  return { openCopy, backToTeam, toggleSort, askFork, setAskFork };
 }
 
 type Peers = CollabRoomState<Note, NotesArrangement, NotesRoom>["peers"];
