@@ -1,11 +1,11 @@
 // The letter to a model for words the rules could not read, and the check on what comes back. The model only picks words for a
 // question; it never sees the rows and never works out a figure. The file is not trusted: its names and values are data, and a
 // reply counts for nothing unless it is a question this very sheet can be asked.
-import type { Filter, Measure, Question, Sheet } from "../types";
+import type { Filter, Measure, Period, Question, Sheet } from "../types";
 import { codeOf, fold, keysOf, NUMBER, wordsOf } from "./cells";
 import { canAdd, fits } from "./fits";
 import { isId, spread } from "./names";
-import { DAY, monthStart } from "./show";
+import { DAY, monthStart, WEEKDAYS, weekdayOf } from "./show";
 import { todayOf } from "./time";
 
 const MOST_COLUMNS = 60, MOST_VALUES = 30, LONGEST_VALUE = 40, LONGEST_NAME = 80, MOST_LISTED = 4_000;
@@ -29,18 +29,29 @@ const SYSTEM = `You turn a person's question about a table into one JSON object.
 
 Reply with the JSON object and nothing else:
 {"measure":{"of":"rows"} or {"of":"sum"|"average"|"middle"|"lowest"|"highest"|"different","column":NAME},
- "by":{"column":NAME,"every":"day"|"week"|"month"|"quarter"|"year"},
+ "by":{"column":NAME,"every":"day"|"week"|"month"|"quarter"|"year"|"weekday"},
  "only":[CONDITION, ...],
- "order":"most"|"least"|"own",
- "top":NUMBER}
+ "order":"most"|"least"|"own"|"latest",
+ "top":NUMBER,
+ "share":true, "mark":[TEXT, ...],
+ "groupsWhere":{"from":NUMBER,"to":NUMBER},
+ "mean":true,
+ "pick":{"column":NAME,"down":true|false,"top":NUMBER},
+ "compare":{"column":NAME,"of":[{"from":"YYYY-MM-DD","to":"YYYY-MM-DD"},{"from":"YYYY-MM-DD","to":"YYYY-MM-DD"}]}}
 A CONDITION is one of
 {"column":NAME,"is":"any"|"none","values":[TEXT, ...]}
 {"column":NAME,"is":"has","text":TEXT}
-{"column":NAME,"is":"between","from":NUMBER or "YYYY-MM-DD","to":NUMBER or "YYYY-MM-DD"}
+{"column":NAME,"is":"between"|"outside","from":NUMBER or "YYYY-MM-DD","to":NUMBER or "YYYY-MM-DD"}
+{"column":NAME,"is":"weekday","days":["Monday", ...]}
 {"column":NAME,"is":"empty"|"filled"}
 
 - "measure" is the figure: "rows" counts rows, "middle" is the median, "different" counts different values. "sum" only for columns with "adds": true.
-- "by" gives one answer for each value of a column; "every" only for dates. Leave "by", "only", "order" and "top" out when the question does not ask for them. "order" and "top" need "by".
+- "by" gives one answer for each value of a column; "every" only for dates. "weekday" puts all Mondays together. Leave out everything but "measure" when the question does not ask for it. "order", "top", "share", "mark", "groupsWhere" and "mean" need "by". "latest" is for dates.
+- "share" also gives each group's part of the whole, for "rows" and "sum". "What percentage is lunch" is a share by the column that has lunch, with "mark":["Lunch"], and no condition on lunch.
+- "pick" is for single rows: "the 5 biggest orders" is {"of":"rows"} with "pick". "top" is for groups.
+- "groupsWhere" limits the groups by their own figure ("people who spent over 100 in total"); a condition limits rows.
+- "compare" sets two periods side by side. It goes without "by", "order" and "top".
+- "mean" averages the groups' figures: "average spend per month" is a "sum" by month with "mean". It goes without "top", "share", "groupsWhere" and "pick".
 - All conditions must hold together. "between" includes both ends; leave out "from" or "to" for an open end.
 - NAME is a column's name exactly as given. Use a value only if it is listed or the person typed it.
 - If the question cannot be put this way, or you are not sure what is meant, reply {"unsure":true}.
@@ -70,7 +81,7 @@ export function modelRequest(sheet: Sheet, words: string, now: number = Date.now
     }
     return out;
   });
-  const today = todayOf(now), day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date(today).getUTCDay()];
+  const today = todayOf(now), day = WEEKDAYS[weekdayOf(today)];
   return { system: SYSTEM, user: JSON.stringify({ today: `${day} ${iso(today)}`, rows: sheet.rows, columns, question: words.trim().slice(0, 500) }) };
 }
 
@@ -84,16 +95,34 @@ export function modelAnswer(sheet: Sheet, reply: string): Question | null {
   if (text.length > 20_000 || !text.startsWith("{")) return null;
   let given: unknown;
   try { given = JSON.parse(text); } catch { return null; }
-  if (!isObject(given) || !only(given, ["measure", "by", "only", "order", "top"]) || !isObject(given.measure)) return null;
+  if (!isObject(given) || !only(given, ["measure", "by", "only", "order", "top", "share", "mark", "groupsWhere", "mean", "pick", "compare"]) || !isObject(given.measure)) return null;
 
   const names = new Map(handles(sheet).map((n, i) => [fold(n), i]));
   const column = (v: unknown): number => typeof v === "string" ? names.get(fold(v)) ?? -1 : -1;
   if (!only(given.measure, ["of", "column"])) return null;
   const measure = given.measure.of === "rows" ? { of: "rows" } : { of: given.measure.of, column: column(given.measure.column) };
-  const out: Record<string, unknown> = { measure: measure as Measure, only: [], order: given.order, top: given.top };
+  const out: Record<string, unknown> = { measure: measure as Measure, only: [], order: given.order, top: given.top, share: given.share, mean: given.mean, groupsWhere: given.groupsWhere };
+  if (isObject(given.groupsWhere) && !only(given.groupsWhere, ["from", "to"])) return null;
   if (given.by !== undefined && given.by !== null) {
     if (!isObject(given.by) || !only(given.by, ["column", "every"])) return null;
     out.by = { column: column(given.by.column), every: given.by.every };
+  }
+  if (given.mark !== undefined && given.mark !== null) {
+    const marks = isObject(given.by) ? known(sheet, column(given.by.column), given.mark) : null;
+    if (!marks) return null;
+    out.mark = marks;
+  }
+  if (given.pick !== undefined && given.pick !== null) {
+    if (!isObject(given.pick) || !only(given.pick, ["column", "down", "top"])) return null;
+    out.pick = { ...given.pick, column: column(given.pick.column) };
+  }
+  if (given.compare !== undefined && given.compare !== null) {
+    const { compare } = given;
+    if (!isObject(compare) || !only(compare, ["column", "of"]) || !Array.isArray(compare.of)) return null;
+    out.compare = { column: column(compare.column), of: compare.of.map((p): Period | null => {
+      const from = isObject(p) && only(p, ["from", "to"]) ? dayEdge(p.from, false) : null, to = isObject(p) ? dayEdge(p.to, true) : null;
+      return from !== null && to !== null ? { from, to } : null;
+    }) };
   }
   if (given.only !== undefined && given.only !== null) {
     if (!Array.isArray(given.only)) return null;
@@ -104,33 +133,47 @@ export function modelAnswer(sheet: Sheet, reply: string): Question | null {
   return fits(sheet, out);
 }
 
+/** Values as the cells write them, or null when one of them is in no cell: it was made up, and would answer nought. */
+function known(sheet: Sheet, at: number, given: unknown): string[] | null {
+  if (!sheet.columns[at] || !Array.isArray(given) || !given.length) return null;
+  const { labels, counts } = wordsOf(sheet, at), out: string[] = [];
+  for (const v of given) {
+    const code = typeof v === "string" ? codeOf(sheet, at, v) : -1;
+    if (code < 0 || (code > 0 && !counts[code])) return null;
+    out.push(labels[code]);
+  }
+  return out;
+}
+/** The first or the last moment of a day written "2026-03-31", or null for anything else. */
+function dayEdge(v: unknown, end: boolean): number | null {
+  const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  if (!m) return null;
+  const ms = monthStart(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return iso(ms) !== v ? null : end ? ms + DAY - 1 : ms;
+}
+
 function condition(sheet: Sheet, f: unknown, column: (v: unknown) => number): Filter | null {
   if (!isObject(f)) return null;
   const at = column(f.column), c = sheet.columns[at];
   if (!c) return null;
   if (f.is === "any" || f.is === "none") {
-    if (!only(f, ["column", "is", "values"]) || !Array.isArray(f.values) || !f.values.length) return null;
-    const { labels } = wordsOf(sheet, at), values: string[] = [];
-    for (const v of f.values) {
-      // A value that is in no cell was made up, and would answer nought.
-      const code = typeof v === "string" ? codeOf(sheet, at, v) : -1;
-      if (typeof v !== "string" || code < 0 || (code > 0 && !wordsOf(sheet, at).counts[code])) return null;
-      values.push(labels[code]);
-    }
-    return { column: at, is: f.is, values };
+    const values = only(f, ["column", "is", "values"]) ? known(sheet, at, f.values) : null;
+    return values && { column: at, is: f.is, values };
   }
   if (f.is === "has") return only(f, ["column", "is", "text"]) && typeof f.text === "string" && f.text.trim() ? { column: at, is: "has", text: f.text } : null;
   if (f.is === "empty" || f.is === "filled") return only(f, ["column", "is"]) ? { column: at, is: f.is } : null;
-  if (f.is !== "between" || !only(f, ["column", "is", "from", "to"])) return null;
+  if (f.is === "weekday") {
+    if (!only(f, ["column", "is", "days"]) || !Array.isArray(f.days)) return null;
+    // A day that is none of the seven comes out as -1, and is refused.
+    return { column: at, is: "weekday", days: f.days.map((d) => WEEKDAYS.indexOf(d as string)) };
+  }
+  if ((f.is !== "between" && f.is !== "outside") || !only(f, ["column", "is", "from", "to"])) return null;
   const edge = (v: unknown, end: boolean): number | undefined | null => {
     if (v === undefined || v === null) return undefined;
     if (c.kind === "number") return typeof v === "number" && Number.isFinite(v) ? v : null;
-    const m = c.kind === "date" && typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
-    if (!m) return null;
-    const ms = monthStart(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    return iso(ms) !== v ? null : end ? ms + DAY - 1 : ms;
+    return c.kind === "date" ? dayEdge(v, end) : null;
   };
   const from = edge(f.from, false), to = edge(f.to, true);
   if (from === null || to === null) return null;
-  return { column: at, is: "between", ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) };
+  return { column: at, is: f.is, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) };
 }

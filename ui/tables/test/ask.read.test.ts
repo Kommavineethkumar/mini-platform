@@ -1,30 +1,11 @@
 // Plain words to questions, over tables like the ones people have. What is sure has to be right; what is not has to say so.
 import { describe, expect, it } from "vitest";
 import { answer, fits, read, say } from "../src/ask";
-import type { Every, Filter, Question, Sheet } from "../src/types";
+import type { Question, Sheet } from "../src/types";
+import { d, NOW, on } from "./askOn";
 import { attendance, bank, budget, contacts, date, household, money, number, orders, sheetOf, staff, survey, tasks, yesno } from "./askSheet";
 
-/** Monday 20 April 2026, at noon. */
-const NOW = Date.UTC(2026, 3, 20, 12), DAY = 86_400_000;
-const d = (iso: string): number => Date.parse(`${iso}T00:00:00Z`);
-
-/** Short ways to write a question down, by the names of the columns. */
-function on(sheet: Sheet) {
-  const at = (name: string): number => { const i = sheet.columns.findIndex((c) => c.name === name); if (i < 0) throw new Error(`no column ${name}`); return i; };
-  const q = (measure: Question["measure"]) => (rest: { by?: string; every?: Every; only?: Filter[]; order?: Question["order"]; top?: number } = {}): Question => ({
-    measure, ...(rest.by ? { by: { column: at(rest.by), ...(rest.every ? { every: rest.every } : {}) } } : {}), only: rest.only ?? [],
-    ...(rest.order ? { order: rest.order } : {}), ...(rest.top ? { top: rest.top } : {}),
-  });
-  return {
-    rows: q({ of: "rows" }), sum: (c: string) => q({ of: "sum", column: at(c) }), average: (c: string) => q({ of: "average", column: at(c) }), middle: (c: string) => q({ of: "middle", column: at(c) }),
-    highest: (c: string) => q({ of: "highest", column: at(c) }), lowest: (c: string) => q({ of: "lowest", column: at(c) }), different: (c: string) => q({ of: "different", column: at(c) }),
-    any: (c: string, ...values: string[]): Filter => ({ column: at(c), is: "any", values }), none: (c: string, ...values: string[]): Filter => ({ column: at(c), is: "none", values }),
-    has: (c: string, text: string): Filter => ({ column: at(c), is: "has", text }), empty: (c: string): Filter => ({ column: at(c), is: "empty" }), filled: (c: string): Filter => ({ column: at(c), is: "filled" }),
-    from: (c: string, from: number): Filter => ({ column: at(c), is: "between", from }), to: (c: string, to: number): Filter => ({ column: at(c), is: "between", to }), span: (c: string, from: number, to: number): Filter => ({ column: at(c), is: "between", from, to }),
-    /** Whole days, both included. */
-    days: (c: string, from: string, to = from): Filter => ({ column: at(c), is: "between", from: d(from), to: d(to) + DAY - 1 }),
-  };
-}
+const DAY = 86_400_000;
 type Case = [words: string, question: Question];
 
 const b = on(budget()), o = on(orders()), a = on(attendance()), s = on(survey()), k = on(bank()), p = on(contacts()), h = on(household()), f = on(staff()), t = on(tasks());

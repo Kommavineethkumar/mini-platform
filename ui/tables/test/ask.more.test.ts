@@ -1,7 +1,7 @@
 // Shares, the biggest few, limits on groups, newest first, days of the week, two periods side by side and the average of a month:
 // the figures, and the sentences that say them.
 import { describe, expect, it } from "vitest";
-import { answer, fits, keep, mended, say, showPart, showPeriod } from "../src/ask";
+import { answer, fits, keep, mended, modelAnswer, modelRequest, say, showPart, showPeriod } from "../src/ask";
 import type { Answer, Filter, Question, Sheet } from "../src/types";
 import { attendance, budget, contacts, date, money, number, orders, sheetOf, staff, survey } from "./askSheet";
 
@@ -256,4 +256,24 @@ describe("a question from outside that asks too much", () => {
     expect(fits(survey(), { measure: rows, pick: { column: 3, down: true, top: 2 } })).not.toBeNull();
     expect(answer(staff(), { measure: rows, only: [], pick: { column: 6, down: false, top: 1 } }).rows).toEqual([2]);
   });
+});
+
+describe("the model", () => {
+  const reply = (o: unknown): Question | null => modelAnswer(budget(), JSON.stringify(o)), sum = { of: "sum", column: "Amount" };
+  it("is told of everything a question can hold", () => {
+    const { system } = modelRequest(budget(), "x");
+    for (const word of ["share", "mark", "pick", "groupsWhere", "compare", "mean", "latest", "outside", "weekday"]) expect(system).toContain(`"${word}"`);
+  });
+  it("may answer with any of it, by names, values and dates of the sheet", () => {
+    expect(reply({ measure: sum, by: { column: "What" }, share: true, mark: ["lunch"] })).toEqual({ measure: amount, by: { column: 2 }, only: [], share: true, mark: ["Lunch"] });
+    expect(reply({ measure: { of: "rows" }, pick: { column: "Amount", down: true, top: 5 } })).toEqual({ measure: rows, only: [], pick: { column: 4, down: true, top: 5 } });
+    expect(reply({ measure: sum, by: { column: "Person" }, groupsWhere: { from: 100 } })).toEqual({ measure: amount, by: { column: 1 }, only: [], groupsWhere: { from: 100 } });
+    expect(reply({ measure: sum, compare: { column: "Date", of: [{ from: "2026-04-01", to: "2026-04-30" }, { from: "2026-03-01", to: "2026-03-31" }] } })).toEqual({ measure: amount, only: [], compare: { column: 0, of: [days("2026-03-01", "2026-03-31"), days("2026-04-01", "2026-04-30")] } });
+    expect(reply({ measure: sum, by: { column: "Date", every: "month" }, mean: true, only: [{ column: "Date", is: "weekday", days: ["Saturday", "Sunday"] }, { column: "Date", is: "outside", from: "2026-03-01", to: "2026-03-31" }] }))
+      .toEqual({ measure: amount, by: { column: 0, every: "month" }, only: [{ column: 0, is: "weekday", days: [5, 6] }, { column: 0, is: "outside", ...days("2026-03-01", "2026-03-31") }], mean: true });
+  });
+  it.each<[string, unknown]>([
+    ["a mark in no cell", { measure: sum, by: { column: "What" }, share: true, mark: ["Yacht"] }], ["a mark without groups", { measure: sum, mark: ["Lunch"] }], ["a day that is none", { measure: sum, only: [{ column: "Date", is: "weekday", days: ["Caturday"] }] }], ["one more key in a pick", { measure: { of: "rows" }, pick: { column: "Amount", down: true, top: 5, by: "x" } }],
+    ["one more key in a limit", { measure: sum, by: { column: "Person" }, groupsWhere: { from: 1, over: 2 } }], ["a period that does not exist", { measure: sum, compare: { column: "Date", of: [{ from: "2026-02-01", to: "2026-02-31" }, { from: "2026-03-01", to: "2026-03-31" }] } }], ["one period", { measure: sum, compare: { column: "Date", of: [{ from: "2026-02-01", to: "2026-02-28" }] } }],
+  ])("is refused: %s", (_, o) => { expect(reply(o)).toBeNull(); });
 });
