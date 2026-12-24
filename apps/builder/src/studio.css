@@ -95,7 +95,7 @@
 .studio-inspector > h3 + h4 { margin-top: 0; padding-top: 0; border-top: 0; }
 .block-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
 }
 .block-grid button,
@@ -117,6 +117,7 @@
 .block-grid button {
   border-radius: var(--c-btn-r, 7px);
 }
+.block-grid > button { padding-inline: var(--sp-1); }
 .studio-layer,
 .layer-tree button {
   border-radius: var(--c-row-r, 7px);
@@ -146,6 +147,9 @@
   flex-wrap: wrap;
   font-size: var(--fs-sm);
 }
+/* The zoom's three buttons stay together, and what wraps under them in a narrow canvas ends where they end. */
+.canvas-zoom { display: inline-flex; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.canvas-toolbar > .btn:last-child { margin-left: auto; }
 .canvas-viewport {
   height: 560px;
   overflow: auto;
@@ -201,6 +205,8 @@
   font-size: calc(36px * var(--text-scale));
   font-weight: var(--fw-bold);
 }
+/* The words typed into a block: the canvas block already shows which one is open, so the ring stands off the letters. */
+.canvas-block [contenteditable] { border-radius: var(--r-xs); outline-offset: var(--sp-05); }
 .canvas-block small {
   display: block;
   color: var(--muted);
@@ -288,7 +294,7 @@
 }
 @media (max-width: 1000px) {
   .studio-panes {
-    grid-template-columns: 150px minmax(280px, 1fr);
+    grid-template-columns: 164px minmax(280px, 1fr);
   }
   /* Under the canvas the inspector lays its fields in columns that fill the width; headings, notes and the remove button
      take a full row, so none of them lands in a field column (a wrapping flex row put "Appearance" beside "Content"). */
