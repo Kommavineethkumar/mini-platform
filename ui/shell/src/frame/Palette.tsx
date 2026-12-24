@@ -2464,7 +2464,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
-              {now && again && <Button size="sm" icon="history" onClick={() => { if (!answerOfItem(cur)) return; close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
+              {now && again && <Button size="sm" icon="refresh" onClick={() => { if (!answerOfItem(cur)) return; close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
           </div>
@@ -2491,7 +2491,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               </fieldset>
             ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
-                <Button kind="primary" size="sm" icon="history" onClick={() => runUndo(cur)}>Undo</Button>
+                <Button kind="primary" size="sm" icon="undo" onClick={() => runUndo(cur)}>Undo</Button>
                 <Button size="sm" label={`Keep what ${u.undo.from} changed and forget this undo`} onClick={() => { forgetBarUndo(u.undo.id); setSaid("Forgot that undo."); input.current?.focus(); }}>Forget</Button>
                 <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{isRisky(a) ? "Runs as you, after you confirm." : "Runs as you."}</span>
               </div>
@@ -2591,7 +2591,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <span class="pal-seed" id="pal-seed" title={seedSel.text}>
               <Icon name="doc" size={12} />
               <span class="pal-seed-text">Selected in {seedSel.from}: "{shortSelection(seedSel.text)}"</span>
-              <button type="button" class="pal-seed-x" aria-label="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={11} /></button>
+              <button type="button" class="pal-seed-x" aria-label="Remove the selected text" title="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={12} /></button>
             </span>
           )}
           {placeFilter.place && <PlaceChip place={placeFilter.place} onOff={() => { placeFilter.off(q); input.current?.focus(); }} />}

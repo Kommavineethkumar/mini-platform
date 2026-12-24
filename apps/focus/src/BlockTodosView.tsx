@@ -83,8 +83,8 @@ export function BlockTodosView({ todos, workspace, disabled, onTicked }: { todos
     {todos.length === 1 && one ? <>
       {one.ticked && !problem && <p><span role="status">Ticked in its note.</span> <LinkButton size="inline" disabled={off} label={`Undo, and open ${one.text} again`} onClick={() => void press(0)}>Undo</LinkButton></p>}
       <div class="actions">
-        {!one.ticked && lines[0] && <button type="button" class="sec-btn" disabled={off} title={`Tick ${one.text} in its note`} onClick={() => void press(0)}><Icon name="check" size={13} />Tick it off</button>}
-        <button type="button" class="sec-btn quiet" title="Open this to-do in Notes" onClick={() => openNote(0)}><Icon name="note" size={13} />Open note</button>
+        {!one.ticked && lines[0] && <button type="button" class="sec-btn" disabled={off} title={`Tick ${one.text} in its note`} onClick={() => void press(0)}><Icon name="check" size={14} />Tick it off</button>}
+        <button type="button" class="sec-btn quiet" title="Open this to-do in Notes" onClick={() => openNote(0)}><Icon name="note" size={14} />Open note</button>
       </div>
     </> : <ul class="planned-list block-todos" aria-label="What this block is for">
       {todos.map((t, i) => <li key={`${t.noteId} ${t.text}`} class={t.ticked ? "planned-row ticked" : "planned-row"}>
