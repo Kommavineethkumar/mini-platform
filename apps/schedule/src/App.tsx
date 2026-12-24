@@ -2541,7 +2541,7 @@ export function App() {
     const use = notesUse(s, day), value = onDay(s.value, day);
     const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
-      use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
+      use, own, shared: !s.private && team, me, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
       agent: own || others.length === 0 ? null : { when: whenWords(value, hour12), end: value.end },
