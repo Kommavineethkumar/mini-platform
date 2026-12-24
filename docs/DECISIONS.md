@@ -8,6 +8,12 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | --- | --- | --- | --- |
 | D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
 
+## 2026-12-24: Which apps agents may use
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D173 | Which apps agents may use | (Builder's call; the owner asked to see what the agent did across apps and to keep it in hand.) (1) For each app the person chooses: agents can use it, only read it, or not use it. Everything starts as "can use", so nothing changes until they choose. (2) The host decides, before rules, modes and cards: a limit only takes away, and nothing but the person's own change in Settings gives it back. (3) It holds for every agent, helpers, schedules and outside agents too, never for the person's own presses. (4) An agent cannot leave a closed step in a recipe or routine that runs later. | `crates/mini-host/src/app_limits.rs`, `docs/design/agent-apps.md`. The line under a reply is worked out from the run's own steps; there is no second log |
+
 ## 2026-12-24: Many small steps in one go (see [agent-scripts.md](design/agent-scripts.md))
 
 | # | Topic | Decision | Consequence |
