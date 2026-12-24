@@ -11,7 +11,7 @@ A few words used throughout. A **session** is one board with its own room. Its *
 The first screen is headed `Creative`, with `Live sessions in <project or workspace>` under it (`Live sessions on this device` in a personal workspace).
 
 - **Sections.** `On now` (sessions from the Schedule whose time is now), `Coming up` (soonest first) and `Earlier` (most recent first). A session started here has no times and counts from when it was made.
-- **Rows.** Each row shows the title, the kind with its icon, and when: a planned session says `In 12 min` with its times once it starts within the hour, before that `Today`, `Tomorrow` or its date (the exact date is in the tooltip). A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. A session where you left a card half written, new or being edited, says `Unfinished card` (kept on this device, see Adding). The `x` at the end of a row removes it from the list; view-only members have no `x`.
+- **Rows.** Each row shows the title, the kind with its icon, and when: a planned session says `In 12 min` with its times once it starts within the hour, before that `Today`, `Tomorrow` or its date (the exact date is in the tooltip). A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. A session where you left a card half written, new or being edited, says `Unfinished card` (kept on this device, see Adding). At the end of a row, the pencil renames the session in place (F2 on the row does too; Enter or `Save` keeps the title, Escape or `Cancel` does not) and the `x` removes it from the list. If someone else renames it meanwhile, your words stay and Save waits. View-only members have neither.
 - **Long lists.** A section shows 8 rows, then `Show N more`. Once the list holds more than 8 sessions a `Search sessions` field appears. It matches every word of the query in a title, in any order, ignoring case and accents; a search that leaves 16 rows or fewer shows them all. Escape clears it.
 - **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`; pressing `Open session` with the field empty uses it. The kind last chosen is remembered on this device. N outside a field goes to the title, which shows a small `N` while it is empty.
 - **Keyboard shortcuts.** The keyboard button in the header, or `?` outside a field, opens a sheet listing this screen's keys.
@@ -307,7 +307,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | F | Anywhere outside a field, while a card is on screen | Open or close Full view |
 | Escape | Full view | Close it |
 | C | On a card, or anywhere outside a field (Comment pins, Labs) | Comment on the card, or start placing a comment pin |
-| F2 | On the title | Rename |
+| F2 | On the title, or on a session's row in the list | Rename |
 | Escape | Renaming | Cancel |
 | Left, Right, Home, End | Lane tabs | Show another lane |
 | Escape | While dragging a card | Put it back |
