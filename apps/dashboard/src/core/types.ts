@@ -31,7 +31,7 @@ export interface WidgetData {
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: OpenTarget };
-  empty?: { text: string; action?: ActionRef };
+  empty?: { text: string; icon?: string; action?: ActionRef };
   actions?: ActionRef[]; add?: AddRef;
   /** AK9: marks and glance, kept as the app sent them; `redactWidgetOutput` decides what is drawn. */
   private?: boolean;

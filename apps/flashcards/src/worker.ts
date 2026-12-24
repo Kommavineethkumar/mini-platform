@@ -403,7 +403,7 @@ export default defineWorker<Actions>({
     const next = nextText(nextUp(decks, t, limit));
     if (!rows.length) {
       const words = !decks.length ? "No cards yet. Make your first deck in Flashcards." : next ? `Nothing to review now. ${capital(next)}.` : "Nothing to review now.";
-      return { kind: "empty", title: "Flashcards", empty: { text: words }, glance: { text: "Nothing to review", icon: "check" } };
+      return { kind: "empty", title: "Flashcards", empty: { text: words, icon: decks.length ? "check" : "layers" }, glance: { text: "Nothing to review", icon: "check" } };
     }
     const count = rows.reduce((n, d) => n + d.ready, 0), ready = counted(count, "card");
     return {

@@ -160,7 +160,7 @@ export interface PinnedWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
   items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
-  empty?: { text: string };
+  empty?: { text: string; icon?: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
   glance?: { text: string; icon: string };
@@ -175,7 +175,7 @@ export const APP_ID = "dev.mini.notes";
  */
 export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
-  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
+  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here.", icon: "pin" } };
   const items = pinned.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -191,7 +191,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
 export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
   const add = { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" };
-  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here." } };
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here.", icon: "note" } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
