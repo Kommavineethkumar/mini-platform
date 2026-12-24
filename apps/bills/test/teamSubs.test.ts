@@ -73,11 +73,11 @@ describe("what is asked", () => {
 describe("who uses it", () => {
   it("counts only what somebody said about themselves", () => {
     const entries = [entry("s:1", sub()), entry("u:1~u2", { kind: "use", name: "Ben", uses: true }, "u2"), entry("u:1~u3", { kind: "use", name: "Cleo", uses: true }, "u2"), entry("u:9~u2", { kind: "use", name: "Ben", uses: true }, "u2")];
-    expect(rowsOf(entries, TODAY)[0]?.users).toEqual([{ id: "u2", name: "Ben", uses: true }]);
+    expect(rowsOf(entries, TODAY)[0]?.users).toMatchObject([{ id: "u2", name: "Ben", uses: true }]);
     expect(leftOver(entries, "u2")).toEqual(["u:9~u2"]);
   });
   it("says it in a few words", () => {
-    const u = (uses: boolean) => ({ id: "x", name: "X", uses });
+    const u = (uses: boolean) => ({ id: "x", name: "X", uses, seq: 1, at: 1 });
     expect([usersText([]), usersText([u(true), u(false)]), usersText([u(true), u(true)]), usersText([u(false)])]).toEqual(["", "1 uses it", "2 use it", "1 does not need it"]);
   });
 });
