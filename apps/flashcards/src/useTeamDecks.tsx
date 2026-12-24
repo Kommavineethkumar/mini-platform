@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { call } from "./api";
 import { grouped } from "./days";
 import type { DeckRow } from "./decks";
-import { type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
-import { cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, listEntry, type Listed, type Live, liveEntry, type Outgoing, TEAM_CARDS_MAX, type TeamCard } from "./team";
+import { LATE_MS, type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
+import { cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, listEntry, type Listed, type Live, liveEntry, type Outgoing, planEntry, TEAM_CARDS_MAX, type TeamCard } from "./team";
 import { useTeam, useTeamRoom } from "./teamRoom";
 import { wayProblem, waysRoom, type WayValue } from "./ways";
 
@@ -48,6 +48,10 @@ export interface TeamDecks {
   deckOf: (id: string) => DeckRow | undefined;
   /** Live rounds that are on here. */
   rounds: (Live & { id: string })[];
+  /** Live rounds that have a time, the next one first. Some may be past: whoever draws them knows what time it is. */
+  plans: (Live & { id: string })[];
+  /** Sets, changes or, with null, takes back the time of a round. Answers with the time it had. */
+  planRound: (id: string, name: string, at: number | null) => Promise<number | null>;
   /** Starts a round of a shared deck, in place of one that was there. */
   startRound: (deck: DeckRow, cards: Question[]) => Promise<void>;
   /** Takes a round off the list. `clear`: its tag, when nobody needs what is in its room any more. */
@@ -96,7 +100,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
   const mayWrite = !!me && (index ? !rs.readOnly : team.capabilities.canWrite);
   const here = decks.filter((d) => d.team?.place === key), mine = new Set(here.map((d) => d.team?.id));
   /** Takes a deck off the list. One that stays there by mistake is taken off by whoever finds that it is gone. */
-  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
+  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id), planEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
   const listed = rs.entries.filter((e): e is typeof e & { value: Listed } => e.id.startsWith("d:"));
   return {
     key, place, me: me ?? "", who, mayWrite,
@@ -105,6 +109,13 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
     of: (d) => (d.team?.place === key ? standing[d.id] : undefined),
     deckOf: (id) => here.find((d) => d.team?.id === id),
     rounds: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("r:") && Date.now() - (e.value as Live).at < ROUND_MS).map((e) => ({ id: e.id.slice(2), ...e.value })),
+    plans: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("t:")).map((e) => ({ id: e.id.slice(2), ...e.value, name: index?.get(listEntry(e.id.slice(2)))?.value.name ?? e.value.name })).sort((a, b) => a.at - b.at),
+    planRound: async (id, name, at) => {
+      if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
+      const was = (index.get(planEntry(id))?.value as Live | undefined)?.at ?? null;
+      await (at === null ? index.remove(planEntry(id)) : index.update(planEntry(id), { name: index.get(listEntry(id))?.value.name ?? name, from: me ?? "", who, at }));
+      return was;
+    },
     startRound: async (deck, cards) => {
       const id = deck.team?.id, tag = cards[0]?.tag;
       if (!id || !tag || !index) return;
@@ -115,6 +126,9 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await room.batch([...cards.map((q, n) => ({ op: "set" as const, id: questionEntry(n), value: q })), { op: "set", id: ROUND, value: { tag, ...by, cards: cards.length, n: -1, shown: false, over: false } }]);
       }, roundRoom(id), roundProblem);
       await index.update(liveEntry(id), { ...by, at: Date.now() });
+      // The round that was planned for about now is this one.
+      const plan = index.get(planEntry(id))?.value as Live | undefined;
+      if (plan && plan.at - Date.now() < LATE_MS) await index.remove(planEntry(id)).catch(() => {});
     },
     endRound: async (id, clear) => {
       if (index?.get(liveEntry(id))) await index.remove(liveEntry(id)).catch(() => {});
