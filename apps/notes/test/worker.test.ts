@@ -11,13 +11,13 @@ describe("manifest and worker agree", () => {
   it("declares its capabilities and the right side effects", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "storage.kv", "storage.docs", "shell.sidebar", "actions.invoke"]);
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
-    // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), and publishing a note as a page (orgPage.test.ts).
+    // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), and publishing a note as a page (orgPage.test.ts).
     expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1",
       "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1",
-      "recipes.note.schedule.v1", "portal.page.publish.v1", "portal.page.takeDown.v1"] });
+      "recipes.note.schedule.v1", "teamboard.tasks.list.v1", "teamboard.project.people.v1", "teamboard.fields.list.v1", "teamboard.task.create.v1", "portal.page.publish.v1", "portal.page.takeDown.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
-    expect(se).toEqual({ "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.get.v1": "none", "notes.todos.dated.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.restore.v1": "local", "notes.trash.list.v1": "none", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none", "notes.launcher.search.v1": "none", "notes.about.v1": "none", "notes.export.v1": "none", "notes.import.v1": "local" });
+    expect(se).toEqual({ "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.get.v1": "none", "notes.todos.dated.v1": "none", "notes.todos.ticked.v1": "none", "notes.meeting.find.v1": "none", "notes.meeting.start.v1": "local", "notes.todos.open.v1": "none", "notes.append.v1": "local", "notes.backup.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.restore.v1": "local", "notes.trash.list.v1": "none", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none", "notes.launcher.search.v1": "none", "notes.about.v1": "none", "notes.export.v1": "none", "notes.import.v1": "local" });
   });
 });
 

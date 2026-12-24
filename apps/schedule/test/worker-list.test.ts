@@ -2,6 +2,7 @@
 // schedule. The shaping itself is in agent-events.test.ts.
 import { describe, expect, it } from "vitest";
 import { collabScopeKey } from "@mini/types";
+import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
 import { dayKey, type Person, type ScheduleEvent } from "../src/model";
 import { replyId, type Reply } from "../src/replies";
@@ -54,6 +55,19 @@ describe("the list action in the worker", () => {
     expect(h.reads.some((k) => k.startsWith(teamPrefix("other")))).toBe(false);
     expect(h.reads.some((k) => k.startsWith(`${PERSONAL}/`))).toBe(false);
     expect(JSON.stringify(out)).not.toMatch(/Therapy|Other workspace|Personal schedule/);
+  });
+
+  it("gives the person their own Only me events, marked, and never an agent or a task of theirs", async () => {
+    const kv = { [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy" }) };
+    const as = (more: Record<string, unknown>) => { const h = harness({ kv }); Object.assign(h.ctx as object, more); return run(h); };
+    expect((await as({ actor: { kind: "user" } })).events[0]).toMatchObject({ title: "Therapy", private: true });
+    for (const more of [{ actor: { kind: "agent" } }, { actor: { kind: "app", id: "x" } }, { actor: { kind: "user" }, task: { id: "t" } }]) expect(JSON.stringify(await as(more))).not.toContain("Therapy");
+  });
+
+  it("says which team events are the person's from who the reminders remember them to be", async () => {
+    const kv = { [`${teamPrefix()}/e/t1`]: saved(), [`${teamPrefix()}/e/t2`]: saved({ start: at(5, 12), end: at(5, 13), host: { id: "u2", name: "Sam" } }) };
+    expect((await run(harness({ context: teamContext, kv }))).events.map((e) => e.yours)).toEqual([undefined, undefined]);
+    expect((await run(harness({ context: teamContext, kv: { ...kv, [ME_KEY]: ["u1"] } }))).events.map((e) => e.yours)).toEqual([true, false]);
   });
 
   it("answers with nothing, not an error, when the person has no schedule yet", async () => {

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
-import { NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
+import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { EarlierRuns } from "./EarlierRuns";
@@ -66,8 +66,9 @@ function reportText(run: RunOutput, recipeId: string) {
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
 const NO_ROUTINES: RoutineRow[] = [];
+const NO_ACTIONS: ActionInfo[] = [];
 
-export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -281,7 +282,7 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, installed
         </details>
       )}
 
-      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} />
+      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} />
 
       {review !== null && (
         <fieldset ref={ask} tabIndex={-1} class="rc-ask">
@@ -297,7 +298,7 @@ export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, installed
       )}
       {!list.on && <PracticePanel p={practice} />}
       {!list.on && error && <div class="rc-err" role="alert">{error}</div>}
-      {!list.on && result && <RunResult run={result} />}
+      {!list.on && result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>

@@ -72,6 +72,7 @@ import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
+import { madeNotice, readQuickMade, type QuickMade } from "./palette/quickAddMade";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
@@ -666,11 +667,16 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     askAgent(payload.text);
     return;
   }
+  // Something done with a found thing from its Actions menu there (palette/hitActions.ts).
+  if (kind === "hit") {
+    void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
+    return;
+  }
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
     // `asked`: the standalone bar's confirm step ran it (its second press). It can only make a recorded step ask more, never less.
-    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true });
+    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true, made: readQuickMade(payload.quick) });
   }
 }
 
@@ -680,12 +686,14 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
  * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
  * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
  */
-export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean } = {}): Promise<InvokeResponse | null> {
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean; made?: QuickMade | null } = {}): Promise<InvokeResponse | null> {
   let r: InvokeResponse;
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
-  if (r.status === "ok") {
+  const made = r.status === "ok" && opts.made ? madeNotice(opts.made, r.output) : null;
+  if (made) toast(made.text, made.more);
+  else if (r.status === "ok") {
     const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
       ? (r.output as { message: string }).message
       : `${title} done.`;
