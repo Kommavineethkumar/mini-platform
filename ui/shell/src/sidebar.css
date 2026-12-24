@@ -205,6 +205,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-run[data-run="stopped"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .sb-run .mini-spin { border-top-color: var(--sb-label) !important; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-run .mini-spin { border-top-color: var(--sb-label) !important; } }
+@media (forced-colors: active) { .sb-run .mini-spin { border-color: GrayText; border-top-color: Highlight !important; } }
 /* On an app's icon the mark stands in the lower corner, on the sidebar's own colour, clear of the update badge above it. */
 .app-run { position: absolute; right: 0; bottom: 0; display: flex; border-radius: var(--r-round); background: var(--sb-ring, var(--bg)); pointer-events: none; }
 .sb-item.dim .sb-fw { opacity: .8; }
@@ -381,6 +382,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .sidebar.rail[data-covered] > * { visibility: hidden; }
+@media (forced-colors: active) { .sidebar.sheet, .sb-curtab, .upd-tip { border: 1px solid CanvasText; } }
 /* The sheet takes focus itself when it opens; nothing on it is pressed there, so it wears no ring (as the kit's sheets and dialogs). */
 .sidebar.sheet:focus-visible { outline: none; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
@@ -434,6 +436,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar.rail .app-btn .cnt { right: 1px; bottom: -1px; background: linear-gradient(var(--sb-fill2), var(--sb-fill2)), var(--sb-ring); }
 .sidebar.rail .app-btn > .sb-meta { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* Forced colours drop the fill and the keyline, which is all that says where you are in the sidebar. */
+@media (forced-colors: active) {
+  .sb-item.sel, .sb-pin:is(.sel, [aria-pressed="true"], [aria-current="true"]), .app-btn:is([aria-pressed="true"], [aria-current="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
 .sidebar.rail .sb-scroll { padding: var(--sp-2); display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }

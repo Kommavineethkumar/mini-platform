@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3594,7 +3594,10 @@
             ]
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -4287,8 +4290,8 @@
     },
     {
       "id": "trips.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: runs once a day while the person has the morning reminder on. The day before a trip it says how much is not packed or done yet, on its days how much is planned, and what is due before it. Only Trips itself can run it. To remind the person each morning, use trips.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -5070,6 +5073,76 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "trips.reminder.set.v1",
+      "title": "Turn the morning reminder for trips on or off",
+      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "True turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, on a 24-hour clock"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns Trips' morning reminder on or off, or changes its time"
+      }
     }
   ],
   "capabilities": [

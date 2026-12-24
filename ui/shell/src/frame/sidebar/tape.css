@@ -46,3 +46,4 @@
 .tp-when { position: sticky; top: var(--sp-1); display: flex; justify-content: center; height: 0; overflow: visible; pointer-events: none; }
 .tp-when b { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--sb-label); color: var(--side, Canvas); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-sm, none); }
 @media (forced-colors: active) { .tp-when b { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } }
+@media (forced-colors: active) { .tp-frame[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

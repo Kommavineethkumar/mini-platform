@@ -3,7 +3,7 @@
 // in one undo step and other text is left alone; "Import Mermaid" in the command menu opens a dialog that says what the
 // text would add and what it could not read; and "Copy as Mermaid" writes the board, or the selection, to the clipboard.
 // The rooms are the SDK's real personal ones over a fake kv, so every shape written has passed the room's validation.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -27,6 +27,10 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {

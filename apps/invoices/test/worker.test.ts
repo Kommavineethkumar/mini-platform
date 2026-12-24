@@ -40,6 +40,19 @@ it("declares exactly the actions it has, and none that looks may change somethin
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 
+describe("what is kept but cannot be read", () => {
+  it.each([
+    ["clients", { v: 2, byId: { a: { name: "Tern Films" } } }, "Your clients"],
+    ["book", { v: 2, sender: { name: "Ana" } }, "Your details"],
+    ["year:2026", { v: 2, byId: { a: { number: "2026-001" } } }, "Your list of invoices for 2026"],
+  ])("leaves %s as it is, and says so", async (key, value, what) => {
+    host.kv.set(key, value);
+    expect(await refusal("invoices.create.v1", { client: "Lindgren", lines: LINE })).toBe(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Invoices, or a backup, may bring it back.`);
+    expect(await refusal("invoices.setup.v1", {})).toContain("could not be read");
+    expect(host.kv.get(key)).toEqual(value);
+  });
+});
+
 describe("writing an invoice", () => {
   it("makes a draft with a number, a due day and exact sums before anything is set up", async () => {
     host.kv.clear();

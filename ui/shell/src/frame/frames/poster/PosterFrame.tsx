@@ -21,7 +21,7 @@ import { useIndicator } from "../indicator";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
+import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, RowRun, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
 import { pairOf, positionOf, twoDigit } from "./pairs";
 import { InboxButton } from "../../Inbox";
 
@@ -66,6 +66,7 @@ function Row({ e, n, current, onPick }: { e: SbEntry; n: number; current: boolea
       <button type="button" class="po-pick" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <b aria-hidden="true">{twoDigit(n)}</b>
         <span>{e.title}</span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="po-x" size={14} stroke={2.4} />
     </li>

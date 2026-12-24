@@ -6,10 +6,10 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
+import { addDays, dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
-import { costDates } from "./forSchedule";
+import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
 import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
@@ -56,6 +56,7 @@ export type Actions = FileActions & {
   "sharedcosts.spending.write.v1": { input: InGroup; output: { written: number; message: string; more: boolean } };
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
+  "sharedcosts.coming.v1": { input: { to?: string }; output: { today: string; coming: Ahead[] } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -65,6 +66,8 @@ const APP = "dev.mini.sharedcosts";
 const LIST_USUAL = 50;
 /** The most days of one\'s own costs asked for at once. */
 const MINE_DAYS = 400;
+/** What is coming up, when no last day is named. */
+const COMING_DAYS = 31;
 const SCREEN_GROUPS = 20;
 
 const today = (): string => dayOf(new Date());
@@ -511,6 +514,14 @@ export default defineWorker<Actions>({
     const range = parseDatesInput(input), groups: Draft[] = [];
     for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
     return { icon: "users", dates: datesInRange(costDates(groups, range, today()), range) };
+  },
+
+  async "sharedcosts.coming.v1"(input, ctx) {
+    const day = today(), to = input?.to === undefined ? addDays(day, COMING_DAYS) : input.to, groups: Draft[] = [];
+    if (!isDay(to)) throw refuse("to is a day written like 2026-12-31.");
+    if (dayCount(to) - dayCount(day) > MINE_DAYS) throw refuse(`Ask for at most ${MINE_DAYS} days ahead.`);
+    for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
+    return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

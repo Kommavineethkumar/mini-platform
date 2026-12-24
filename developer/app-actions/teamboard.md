@@ -11,14 +11,12 @@ Your organisation's shared task board. Tasks belong to a workspace or project an
 | [Write a board update](#write-a-board-update) | The state of the board as lists, counts and a short update to paste into a message: tasks finished in the last days, tasks past their date, tasks due soon and started tasks nobody has changed for seven days. | Reads |
 | [Find the tasks linked to an item](#find-the-tasks-linked-to-an-item) | Lists the tasks on the board that were made from one note, canvas, Creative session or card of a session, or linked to it: open ones first, at most 20 (or as many as you name in tasks), and how many there are and are done. | Reads |
 | [Find what on a canvas is linked to tasks](#find-what-on-a-canvas-is-linked-to-tasks) | Every frame or group of shapes of one canvas board that was added to a task on the current board with Add to a task, and the task it is on, in one read: open tasks first, at most 500, and how many there are in all. | Reads |
-| [Count the tasks that name a web page](#count-the-tasks-that-name-a-web-page) | For Mini itself: the tasks on the board that name a web page, and which pages, for the count the Browser shows. | Reads |
 | [List a board’s columns, fields and milestones](#list-a-boards-columns-fields-and-milestones) | Lists the columns, custom fields (id, name, type, options, required) and open milestones of the board that is open, or of the project you name. | Reads |
 | [List projects](#list-projects) | Lists the projects of the current workspace (id, name), so a task can be added to a named one. | Reads |
 | [List the people on a project](#list-the-people-on-a-project) | Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email). | Reads |
 | [Check a file of tasks before importing](#check-a-file-of-tasks-before-importing) | Says what importing a file from another task tool would add to your personal board, which tasks are already here, which are left out and why, and what does not come along. | Reads |
 | [Export a board's tasks](#export-a-boards-tasks) | Gives every task of a board as CSV text that a spreadsheet opens and Board reads back: title, status, due date, labels, notes with their checklist, fields, milestone and who has it. | Reads |
 | [List today's tasks](#list-todays-tasks) | Lists the tasks the person picked for today with Plan today, in their order, each with how many minutes they gave it and whether it is done. | Reads |
-| [Run the next task given to a bot](#run-the-next-task-given-to-a-bot) | For Mini itself: runs the next task that is waiting for one of the person’s bots on their personal board, one at a time and asking first, and writes on the task how it went. | Changes |
 | [Import a file of tasks](#import-a-file-of-tasks) | Adds the tasks of a file from another task tool to your personal board. | Changes |
 | [Create a team board task](#create-a-team-board-task) | Adds a task to the board of the current workspace (or project). | Sends |
 | [Update a team board task](#update-a-team-board-task) | Changes a task: title, notes, column (moving it), assignee, due date, labels, custom fields, milestone or risk. | Sends |
@@ -235,27 +233,6 @@ const out = await ctx.invoke("teamboard.work.linked.v1", { from: "canvas" });
 | `links` | list of objects | {back, task}: back is the view params that open the item in Canvas, {go?, board?}, without go for the whole board; task is {id, title, column, done, assignee?, due?}, as Tasks an item is linked to answers them. |
 | `total` | number | How many links there are, also when fewer are listed. |
 
-## Count the tasks that name a web page
-
-`teamboard.page.links.v1`
-
-For Mini itself: the tasks on the board that name a web page, and which pages, for the count the Browser shows. It answers only the Browser acting for the person; everyone else gets an empty list, which does not mean that there are none. To find such tasks, use teamboard.tasks.list.v1 with the address in query.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("teamboard.page.links.v1", {});
-```
-
-It takes nothing.
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `more` | boolean |  |
-
 ## List a board’s columns, fields and milestones
 
 `teamboard.fields.list.v1`
@@ -424,26 +401,6 @@ It takes nothing.
 | `tasks[].columnId` | string |  |
 | `tasks[].due` | string or null | YYYY-MM-DD. |
 | `tasks[].done` | boolean |  |
-
-## Run the next task given to a bot
-
-`teamboard.personal.work.v1`
-
-For Mini itself: runs the next task that is waiting for one of the person’s bots on their personal board, one at a time and asking first, and writes on the task how it went. Mini calls this in the background when the board changes; do not call it to do a task. A task that an app or an agent wrote waits for the person’s Start, unless their bot’s rules let it begin.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("teamboard.personal.work.v1", {});
-```
-
-It takes nothing.
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `ran` | integer |  |
 
 ## Import a file of tasks
 

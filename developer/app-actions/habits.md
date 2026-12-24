@@ -19,6 +19,7 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [Skip a habit for a day](#skip-a-habit-for-a-day) | Use this when a day should not count, such as a rest day, being ill or travelling. | Changes |
 | [Change the order of habits](#change-the-order-of-habits) | Puts the habits in the order given. | Changes |
 | [Bring back a deleted habit](#bring-back-a-deleted-habit) | Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered. | Changes |
+| [Turn the evening reminder for habits on or off](#turn-the-evening-reminder-for-habits-on-or-off) | Turns Habits' own evening reminder on or off, and sets its time. | Changes |
 | [Tick what was done in other apps](#tick-what-was-done-in-other-apps) | Ticks the habits the person lets tick themselves, for what they reviewed in Flashcards or finished in Focus in the last 7 days and was not counted yet. | Changes |
 | [Import habits](#import-habits) | Adds the habits and days of a CSV file. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the habits and days one import added. | Changes |
@@ -749,6 +750,34 @@ const out = await ctx.invoke("habits.restore.v1", { id: "<its id>" });
 | `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
+
+## Turn the evening reminder for habits on or off
+
+`habits.reminder.set.v1`
+
+Turns Habits' own evening reminder on or off, and sets its time. It says how many habits are left today. Use this when the person asks to be told about their habits each evening. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("habits.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 20:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 20:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input, with what it does. Null when it was so already. |
 
 ## Tick what was done in other apps
 
