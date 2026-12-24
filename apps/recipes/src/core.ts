@@ -24,6 +24,7 @@ import type { Missed, RunAgain } from "./whenAgain";
 import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
+import { TEXT_FIND, type TextFindInput, type TextFindOutput, saysOfDocument } from "./readInside";
 import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
@@ -298,6 +299,8 @@ export const TEXT_LINES = "recipes.text.lines.v1";
 export const TEXT_JOIN = "recipes.text.join.v1";
 /** Does this action do without a result it was to use? One that puts parts together leaves the missing ones out. */
 export const takesGaps = (action: string): boolean => action === TEXT_JOIN;
+/** What `recipes.text.find.v1` answers, as the editor offers it. Its manifest says the same. */
+const FOUND = { type: "object", properties: Object.fromEntries(["line", "date", "sender", "total", "amount", "currency", "number", "after", "name", "folder", "missing", "note"].map((k) => [k, { type: "string" }]).concat([["complete", { type: "boolean" }]])) };
 /** This app's own step actions, which a run does itself (worker.ts `OWN`), and what the editor calls them. */
 export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; sideEffect: SideEffect; output: unknown }[] = [
   { id: "recipes.activity.v1", appId: APP_ID, title: "Summarise a day of activity", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
@@ -305,6 +308,7 @@ export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; s
   { id: QUESTION, appId: APP_ID, title: "Ask me a question", sideEffect: "none", output: { type: "object", properties: { answer: { type: "string" } } } },
   { id: TEXT_LINES, appId: APP_ID, title: "Split text into lines", sideEffect: "none", output: { type: "object", properties: { items: { type: "array", items: { type: "string" } }, count: { type: "integer" }, note: { type: "string" } } } },
   { id: TEXT_JOIN, appId: APP_ID, title: "Put texts together under headings", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
+  { id: TEXT_FIND, appId: APP_ID, title: "Find the date, amount and sender", sideEffect: "none", output: FOUND },
 ];
 const isOwn = (action: string): boolean => OWN_ACTIONS.some((a) => a.id === action);
 export const BOT_TRIGGER = "agent.bot.trigger.v1";
@@ -1459,6 +1463,7 @@ export type RecipesActions = {
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
   "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
+  "recipes.text.find.v1": { input: TextFindInput; output: TextFindOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
   /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
   "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
@@ -1510,7 +1515,7 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
 }
 
 /** Actions that work on many things at once and say in one line what came of it: "Moved 12 files in “Downloads” into 4 folders." */
-const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1"]);
+const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1", "files.move.v1"]);
 /** What an action that works on many things could not do, as it says itself (`skippedCount`, `skipped`): how many and the first one's reason. */
 export function missedOf(output: unknown): { missed: number; note: string } | undefined {
   if (!isRecord(output) || typeof output.skippedCount !== "number" || !(output.skippedCount > 0)) return undefined;
@@ -1545,7 +1550,7 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
       const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
+    default: { const notes = [...listed(false), ...again], said = steps.map((s) => saidOf(s) || saysOfDocument(s, steps)).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
   }
 }
 

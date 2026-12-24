@@ -138,7 +138,7 @@ const dayKey = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 /** The local day `n` days from the one `now` is in; calendar days, so a clock change does not shift it. */
 const dayFrom = (now: number, n: number): string => { const d = new Date(now); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
 /** `YYYY-MM-DD`, with or without `THH:mm`, local, in ms. */
-function localTime(v: unknown): number | undefined {
+export function localTime(v: unknown): number | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(str(v));
   if (!m) return undefined;
   const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map((x) => Number(x ?? 0));

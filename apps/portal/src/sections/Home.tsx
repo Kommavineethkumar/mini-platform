@@ -2,7 +2,7 @@ import { useEffect, useRef, useMemo, useState } from "preact/hooks";
 import { Button, Card, LinkButton, Pill, Section, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
-import { Async, EmptyState, Page, Who, useResource } from "../kitx";
+import { Async, Avatar, EmptyState, Page, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { readWaiting, waitingLines, waitingTotal } from "../waitingApprovals";
@@ -375,7 +375,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
             {news.map((n) => (
               <li key={n.id}>
                 <Card style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
-                  <Who name={n.who ?? "Your organisation"} size={30} />
+                  <Avatar name={n.who ?? "Your organisation"} size={30} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: "var(--pt-fs-body)" }}>{n.title}</b><Pill kind="progress">{n.kind}</Pill></div>
                     {n.body && <div style={{ fontSize: "var(--fs-body)", marginTop: 3 }}>{n.body}</div>}
