@@ -41,7 +41,7 @@ import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
   KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
   monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
-  type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
+  type Occurrence, type Person, type ScheduleEvent, type Span, type Stored,
 } from "./model";
 import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
@@ -53,6 +53,7 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
+import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
@@ -100,19 +101,6 @@ const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
   e instanceof CollabConflictError ? "Someone else changed this event a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
-
-/** Whether this person's clock reads 1–12 with AM and PM. */
-function localeHour12(): boolean {
-  try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; }
-}
-
-/** Sunday where this person's week starts on Sunday, Monday everywhere else (and where the browser cannot say). */
-function localeWeekStart(): WeekStart {
-  try {
-    const locale = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay === 7 ? 0 : 1;
-  } catch { return 1; }
-}
 
 function dayWord(ts: number, now: number): string {
   const days = Math.round((startOfDay(ts) - startOfDay(now)) / DAY_MS);

@@ -241,7 +241,24 @@ describe("worker actions in a local workspace", () => {
       expect(checkWidgetData(w)).toBeNull();
       expect(w.kind).toBe("list");
       expect(w.items!.map((i) => i.title)).toEqual(["Pay the invoice"]);
+      expect(w.items?.[0]?.action).toMatchObject({ icon: "check", input: { column: "done" }, undo: { input: { column: "todo" } } });
     }
+  });
+
+  it("My open tasks on a personal board: a task that names nobody is mine, a bot's is not, and a new board's own cards wait until they are touched", async () => {
+    const { ctx } = localCtx();
+    const mine = async () => (await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.map((i) => i.title) ?? [];
+    expect(await worker["teamboard.widget.mine.v1"](undefined, ctx)).toMatchObject({ kind: "empty", add: { input: { assignee: "me" } } });
+    await create({ title: "Water the plants" }, ctx);
+    await create({ title: "Sort the photos", assignee: "agent:Helper" }, ctx);
+    expect(await mine()).toEqual(["Water the plants"]);
+    const [starter] = (await list({ query: "Explore the files" }, ctx)).tasks;
+    await new Promise((r) => setTimeout(r, 2));
+    await update({ id: starter?.id ?? "", column: "doing" }, ctx);
+    expect(await mine()).toEqual(["Explore the files in this workspace", "Water the plants"]);
+    // "Show my open tasks" in the launcher goes by the same rule
+    const screen = await worker["teamboard.launcher.tasks.v1"]({ mine: true }, ctx);
+    expect((screen as { items: { title: string }[] }).items.map((i) => i.title)).toEqual(["Explore the files in this workspace", "Water the plants"]);
   });
 
   it("org boards are untouched: the portal is used, storage.kv never is, and deletes stay in the view", async () => {

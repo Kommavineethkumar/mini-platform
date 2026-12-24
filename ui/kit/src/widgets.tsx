@@ -558,9 +558,9 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
 export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   const d = p.data;
   const now = p.now ?? Date.now();
-  // A medium card is one row tall: two rows when they have a second line, three when they do not.
+  // A medium card is one row tall: two rows when they have a second line, three when they do not. Buttons and a box share it with them.
   const twoLine = (d.items ?? []).some((it) => it.subtitle || (d.kind === "timeline" && typeof it.time === "number"));
-  const max = p.rows ?? (p.size === "m" ? (d.add || d.actions?.length ? (d.footer ? 1 : 2) : twoLine || d.footer ? 2 : 3) : 6);
+  const max = p.rows ?? (p.size === "m" ? (d.add || d.actions?.length ? (d.footer || (d.add && d.actions?.length) ? 1 : 2) : twoLine || d.footer ? 2 : 3) : 6);
   let body: ComponentChildren;
   switch (d.kind) {
     case "list": case "timeline": body = <ListView d={d} act={p.act} max={max} now={now} />; break;
