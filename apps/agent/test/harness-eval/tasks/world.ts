@@ -11,6 +11,11 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import { receiptReview } from "../../../src/core/receipt-apps";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
+import { KV } from "../../../../browser/src/core/types";
+import { watchActionsForAll } from "../../../../browser/src/watch/agents";
+import { ruleOf } from "../../../../browser/src/watch/core/rule";
+import type { Watch } from "../../../../browser/src/watch/core/types";
+import { WATCH_KV } from "../../../../browser/src/watch/store";
 import { cutAt, EACH, endingOf, grouped, notOpened, PART, placeText, readPlace, sharesOf } from "../../../../files/src/readfolder/plan";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
@@ -52,6 +57,8 @@ export interface Suggested extends Card { source: Record<string, unknown>; quote
 /** Someone in Keep in touch, and on a card in People. `date` is the next birthday; `free` is what Schedule and their clock allow for a call. */
 export interface Known { id: string; name: string; company?: string; date?: string; gifts?: string[]; promises?: { id: string; text: string; by?: string; done?: string }[]; free?: string[] }
 export interface Page { url: string; title: string; text: string }
+/** A page Mini watches for the person, and what it said when it told them. */
+export interface Watched { id: string; url: string; title: string; ask: string; said?: string }
 
 export interface Home {
   notes?: { id: string; text: string }[];
@@ -65,6 +72,8 @@ export interface Home {
   spending?: Entry[];
   board?: Task[];
   pages?: Page[];
+  /** Pages Mini watches for the person. */
+  watches?: Watched[];
   people?: Known[];
   /** Dishes in Cookbook, and what is planned: a day to a dish's name. Cookbook's own worker runs, on data in memory. */
   cookbook?: { dishes: { name: string; minutes: number | null; ingredients: string[] }[]; week?: Record<string, string> };
@@ -91,6 +100,8 @@ export class World extends FakePlatform {
   spending: Entry[];
   board: Task[];
   pages: Page[];
+  /** What the Browser keeps about page watches. */
+  private kept = new Map<string, unknown>();
   people: Known[];
   reminders: { id: string; text: string; at: string }[] = [];
   notified: string[] = [];
@@ -128,6 +139,9 @@ export class World extends FakePlatform {
     this.spending = structuredClone(home.spending ?? []);
     this.board = structuredClone(home.board ?? []);
     this.pages = home.pages ?? [];
+    const made = (home.watches ?? []).map((w): Watch => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, rule: ruleOf(w.ask), every: 60, once: false, tell: "notice", allowModel: true, owner: { kind: "person" }, status: "on", createdAt: NOW - 86_400_000, updatedAt: NOW - 86_400_000, until: NOW + 60 * 86_400_000, nextAt: NOW + 3_600_000, fails: 0, matches: w.said ? 1 : 0 }));
+    const events = (home.watches ?? []).flatMap((w, i) => (w.said ? [{ seq: i + 1, kind: "match", at: NOW - 5_400_000, watch: { id: w.id, url: w.url, title: w.title, ask: w.ask }, quote: w.said }] : []));
+    this.kept.set(WATCH_KV.list, { v: 1, watches: made }).set(WATCH_KV.events, { v: 1, next: made.length + 1, events });
     this.people = structuredClone(home.people ?? []);
     this.kitchen = createTestHost({ now: new Date(`${TODAY}T09:00`) });
     this.shelf = home.cookbook;
@@ -208,6 +222,30 @@ export class World extends FakePlatform {
     return this.ran.filter((r) => this.actions.find((a) => a.id === r.action)?.sideEffect !== "none" && !r.action.startsWith("browser.navigate"));
   }
 
+  /** The pages watched now. */
+  get watches(): Watch[] { return (this.kept.get(WATCH_KV.list) as { watches: Watch[] }).watches; }
+  /** What the Browser's worker asks of the host for a page watch: its storage, a page, the schedule, a notice. */
+  private browserHost = async (capability: string, op: string, args: Obj = {}): Promise<unknown> => {
+    const held = (k: string) => structuredClone(this.kept.get(k));
+    switch (`${capability}/${op}`) {
+      case "storage.kv/get": return { value: held(str(args.key)) ?? null };
+      case "storage.kv/set": this.kept.set(str(args.key), structuredClone(args.value)); return {};
+      case "storage.kv/compareExchangeMany":
+        for (const [k, v] of Object.entries(args.entries as Obj)) this.kept.set(k, structuredClone(v));
+        for (const k of (args.deleteKeys as string[] | undefined) ?? []) this.kept.delete(k);
+        return { swapped: true };
+      case "net.fetch/request": {
+        const page = this.pages.find((p) => p.url === str(args.url));
+        const text = page && `<p>${page.text}</p><p>${"The rest of the page tells about the place, the people and how to get there. ".repeat(8)}</p>`;
+        return { status: page ? 200 : 404, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, body: `<html><head><title>${page?.title ?? ""}</title></head><body><main>${text ?? ""}</main></body></html>` };
+      }
+      case "model/models": return { models: [{ id: "m" }] };
+      case "model/complete": return { text: '{"answer":"no"}' };
+      case "schedule/list": return { schedules: [] };
+      case "host.webview/create": return refuse("unsupported_role", "There is no window.");
+      default: return {};
+    }
+  };
   /** The clock of the day as the person reads it: 09:00, wherever the test runs. */
   local = new Date(`${TODAY}T09:00`).getTime();
   /** The blocks of the plan by time: "09:15 Fix the tap". */
@@ -529,10 +567,19 @@ export class World extends FakePlatform {
       case "browser.navigate.v1":
       case "browser.open.v1":
         this.page = this.pages.find((p) => p.url === str(input.url).replace(/\/$/, "")) ?? refuse("not_found", "The page could not be loaded.");
+        this.kept.set(KV.tabs, { tabs: [{ id: "tab_1", url: this.page.url, agent: true, private: false }] });
         return { ok: true, tabId: "tab_1", url: this.page.url, title: this.page.title };
       case "browser.read.v1":
         if (!this.page) refuse("not_found", "There is no agent tab open.");
         return { ...this.page, links: [] };
+      case "browser.watch.plan.v1":
+      case "browser.watch.create.v1":
+      case "browser.watch.edit.v1":
+      case "browser.watch.pause.v1":
+      case "browser.watch.remove.v1":
+      case "browser.watch.list.v1":
+        // The Browser's own handlers, called the way the host calls them for the Agent.
+        return watchActionsForAll[action](input as never, { actor: { kind: "agent", appId: "dev.mini.agent", runId: "run" } as { kind: string }, task: "run", cap: this.browserHost });
       case COMING_UP:
         // The real one (src/worker.ts), asking the apps played here as the same caller. Chores is down, so the answer has one app to name.
         return comingUp(input, { now: NOW, catalog: { actions: this.actions }, call: (id, asked) => Promise.resolve(id === "chores.list.v1" ? refuse("unavailable", "Chores is not available right now.") : this.app(id, asked)) });
