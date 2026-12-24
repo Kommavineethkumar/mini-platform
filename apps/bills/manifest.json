@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -58,7 +58,7 @@
       "key": "remind",
       "type": "boolean",
       "title": "Remind me in the morning",
-      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near. Nothing on other days. Only while Mini is open.",
+      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near, also for a team subscription you look after. Nothing on other days. Only while Mini is open.",
       "default": false
     },
     {
@@ -2873,7 +2873,7 @@
     {
       "id": "bills.remind.v1",
       "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, at most once a day. Only Bills itself can run it.",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
       "input": {
         "type": "object",
         "properties": {}
