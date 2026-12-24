@@ -42,8 +42,13 @@
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { width: auto; height: auto; border-radius: 0; background: transparent; box-shadow: none; color: var(--faint); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] > svg { width: var(--sp-35); height: var(--sp-35); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-text { flex: auto; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); max-width: none; }
+/* The icon keeps its place before the first line when the words wrap; without a limit the whole text dropped under it. */
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { align-self: flex-start; height: calc(var(--fs-sm) * var(--lh-tight)); }
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text { max-width: calc(100% - var(--sp-35) - var(--sp-2)); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: var(--track-body); color: var(--muted); margin-top: 0; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-body { font-size: var(--fs-sm); color: var(--faint); }
+/* A sentence to read: --faint is under 4.5:1 in several theme packs. The title above it is told apart by its weight. */
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-body { color: var(--muted); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-actions { justify-content: flex-start; gap: var(--sp-1); margin-top: 0; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-extra { flex-basis: 100%; margin-top: 0; }
 

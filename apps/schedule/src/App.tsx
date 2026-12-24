@@ -40,6 +40,8 @@ import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDia
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { findSaid } from "./saidFound";
+import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
@@ -93,6 +95,8 @@ import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, wit
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
+import { PastePlan } from "./PastePlan";
+import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
@@ -150,7 +154,7 @@ const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -1075,14 +1079,25 @@ export function App() {
     } catch { return undefined; }
   }, []);
   const settleArrival = (key: string) => {
+    if (key.startsWith("paste/")) return; // no view params to come back
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
       .then((r) => mini.cap("storage.kv", "set", { key: DONE_KEY, value: withDone(readDone(r?.value), key) }))
       .catch(() => { /* not remembered: a reload shows it once more, and nothing is saved by that */ });
   };
   const toldWaiting = useRef(new WeakSet<Arrival>());
+  const paste = useRef<((text: string) => boolean) | null>(null);
+  paste.current = null;
+  useEffect(() => {
+    const listen = (e: ClipboardEvent) => {
+      const text = e.defaultPrevented || !pasteIsOurs(e.target) ? "" : e.clipboardData?.getData("text/plain") ?? "";
+      if (text.trim() && paste.current?.(text)) e.preventDefault();
+    };
+    document.addEventListener("paste", listen);
+    return () => document.removeEventListener("paste", listen);
+  }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!open || !!moving || sharing || repeating || wentOpen;
+  const waiting = !!open || !!moving || sharing || repeating || wentOpen || stepsOpen;
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1147,6 +1162,12 @@ export function App() {
     else if (s === "today") goToday();
     else if (s === "undo") undoLast.current?.();
     else stepBy(s === "previous" ? -1 : 1);
+  };
+  /** The event of something written down in a meeting, on the day it was. */
+  const openMeeting = (s: { event: string; day: string }) => {
+    const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event);
+    const at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
+    if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
   };
   const goToFound = (o: Occurrence) => {
     portfolio.close();
@@ -1251,6 +1272,22 @@ export function App() {
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
+  };
+  /** What was pasted here (pasted.ts): several events as the list, one as the filled form. */
+  const openPasted = ({ sent, many }: Pasted) => {
+    const key = `paste/${crypto.randomUUID()}`;
+    setNotice(null);
+    if (!isMany(many)) { openSent(key, sent, many); return; }
+    setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(Date.now()));
+    setOpen({ mode: "many", key, sent, many, pasted: true });
+  };
+  /** Pasted on the schedule itself, with no form or menu up. False where it is not taken. */
+  paste.current = (text) => {
+    if (waiting || moreAt || rs.status === "loading") return false;
+    if (!canCreate) { setNotice("Your role cannot add events to this schedule, so nothing was added."); return true; }
+    const found = readPasted(text, { now: Date.now(), weekStart, stored });
+    if (found.count === 0) toast("No day still ahead was found in what you pasted.", true); else openPasted(found);
+    return true;
   };
   /** "Have it ready there" (Labs, readyFor.ts): what was sent goes beside a meeting that is there already, and no event is made. */
   const readyThere = (request: NewEvent) => {
@@ -2037,9 +2074,11 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
+  // "Find what was said" (Labs, saidFound.ts): only read through once something is typed.
+  const saidLines = labs.findSaid && q ? findSaid(talk.said(), q) : [];
   // "Your next steps" (Labs, nextSteps.ts): from the agendas of this schedule, so there is none without them.
   const stepsShown = labs.nextSteps && talk.state !== "off";
-  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown;
+  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2272,7 +2311,7 @@ export function App() {
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined}
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
         typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
@@ -2330,13 +2369,14 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
-          {(canExport || importTo !== null) && <>
+          {(canExport || importTo !== null || canCreate) && <>
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
+            {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
           {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
@@ -2366,6 +2406,8 @@ export function App() {
       {elsewhereFound.length > 0 && (
         <ElsewhereLine found={elsewhereFound} query={q} none={shown.length === 0} now={now} onGo={goToFound} />
       )}
+
+      {saidLines.length > 0 && <SaidFound found={saidLines} query={q} onOpen={openMeeting} />}
 
       <WhichTimeLine which={which} onOpen={openQuestion} />
 
@@ -2577,10 +2619,7 @@ export function App() {
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {stepsOpen && stepsShown && (
         <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
-          onOpenEvent={(s) => { setStepsOpen(false);
-            const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event), at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
-            if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
-          }} />
+          onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />
       )}
       {wentOpen && wentShown && (
         <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
@@ -2613,8 +2652,9 @@ export function App() {
           onClose={() => closeNew(open)}
         />
       )}
+      {open?.mode === "paste" && <PastePlan stored={stored} now={now} weekStart={weekStart} onOpen={openPasted} onClose={() => setOpen(null)} />}
       {open?.mode === "many" && (
-        <SeveralEvents key={open.key} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
+        <SeveralEvents key={open.key} pasted={open.pasted} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
           visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
           onOne={() => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}

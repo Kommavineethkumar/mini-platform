@@ -14,14 +14,14 @@ import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMe
 import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, BRING_UPDATE, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
+  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
   ...BOARD_TOOLS,
 ]);
 /**
@@ -411,7 +411,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     });
   }
   if (o.activate) {
-    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing; one search per kind of thing.", inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load. Default 5." } }, required: ["query"] } });
+    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing. Ask for all the kinds of tools the task needs in one call, one entry each.", inputSchema: { type: "object", properties: { queries: { type: "array", items: { type: "string", minLength: 2, maxLength: 200 }, minItems: 1, maxItems: 6, description: "For example [\"list the files in a folder\", \"read a file\", \"make a note\"]" }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load for each. Default 5, or 3 when you ask for several." } }, required: ["queries"] } });
     specs.push({ name: ACTIVATE_TOOLS, description: "Load every tool of whole namespaces. That is a lot of text sent with each later step, so use find_tools unless you need most of an app's tools. Use names from the list of tool namespaces.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
   }
   if (o.escalate) {

@@ -120,8 +120,8 @@ export function BandDock() {
   return (
     <section class={`band-dock${v.folded ? " is-folded" : ""}`} aria-label={`${name}, docked under the top bar`} data-mini-region="shell.banddock">
       <header class="band-dock-bar">
-        <span class="app">{name}</span>
-        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{live}</span></>}
+        <span class="app" dir="auto">{name}</span>
+        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto">{live}</span></>}
         <span style={{ flex: 1 }} />
         <IconButton icon="minus" label={v.folded ? "Show docked view" : "Fold docked view"} pressed={!!v.folded} onClick={() => foldBandDock(!v.folded)} />
         <IconButton icon="columns" label="Move to workspace" onClick={toWorkspace} />
