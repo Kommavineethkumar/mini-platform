@@ -86,7 +86,7 @@ it("with the switch off a database is a binary file, and nothing is asked of it"
   mocks.settings = {};
   await start(); await open("shop.db");
   await until(() => expect(root.textContent).toContain("This looks like a binary file"));
-  expect(root.querySelector(".db")).toBeNull();
+  expect(root.querySelector(".db-view")).toBeNull();
   expect(mocks.db.tables).not.toHaveBeenCalled();
 });
 
