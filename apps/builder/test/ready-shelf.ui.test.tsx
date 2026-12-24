@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readyParam } from "../src/core/handoff";
 import { findReady, READY, READY_GROUPS } from "../src/core/ready";
-import { makeScreen } from "../src/core/ready/launcher";
+import type { LauncherAnswer } from "@mini/types/launcher";
+import { makeScreen, readyFound } from "../src/core/ready/launcher";
 import { ReadyShelf, type ReadyShelfProps } from "../src/ui/ReadyShelf";
 import { pictureTaker } from "../src/ui/readyPictures";
 import { drawFrame, leavesFramesBlank } from "../src/ui/repaint";
@@ -138,16 +139,19 @@ describe("Make an app in the launcher", () => {
   const items = (a: ReturnType<typeof makeScreen>) => ("items" in a ? a.items : []);
   const titles = (a: ReturnType<typeof makeScreen>) => items(a).map((i) => i.title);
   it("offers to describe one first, then every ready-made app", () => {
-    expect(titles(makeScreen({ command: true }))).toEqual(["Describe your own app", ...READY.map((r) => r.name)]);
-    expect(titles(makeScreen({ command: true, query: "stock list" }))).toEqual(["Shop stock"]);
-  });
-  it("puts only what was typed among Mini's own results", () => {
+    expect(titles(makeScreen())).toEqual(["Describe your own app", ...READY.map((r) => r.name)]);
     expect(titles(makeScreen({ query: "stock list" }))).toEqual(["Shop stock"]);
-    expect(titles(makeScreen({ query: "" }))).toEqual([]);
-    expect(titles(makeScreen())).toEqual([]);
+  });
+  it("puts what fits after the person's own apps in Mini's results, with the words typed", () => {
+    const mine: LauncherAnswer = { screen: "list", items: [{ id: "a", title: "Stock of the shed" }] };
+    expect(titles(readyFound(mine, "stock list"))).toEqual(["Stock of the shed", "Shop stock"]);
+    expect(items(readyFound(mine, "stock list"))[1].keywords).toEqual(["stock", "list"]);
+    expect(readyFound(mine, " ")).toBe(mine);
+    expect(readyFound(mine)).toBe(mine);
+    expect(items(readyFound(mine, "work"))).toHaveLength(4);
   });
   it("only ever opens a view: nothing is made from a press in passing", () => {
-    for (const i of items(makeScreen({ command: true }))) for (const act of i.actions ?? []) expect(act.do).toBe("open");
+    for (const i of items(makeScreen())) for (const act of i.actions ?? []) expect(act.do).toBe("open");
     expect(readyParam({ ready: "stock" })).toBe("stock");
     expect(readyParam({ ready: true })).toBe(true);
     for (const odd of [null, {}, { ready: 3 }, { ready: "../x" }, { ready: "" }, { ready: { id: "stock" } }]) expect(readyParam(odd)).toBeNull();

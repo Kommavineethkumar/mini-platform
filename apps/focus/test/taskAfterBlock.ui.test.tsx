@@ -11,7 +11,7 @@ const { App } = await import("../src/App");
 const LIST = "teamboard.tasks.list.v1", MOVE = "teamboard.task.update.v1";
 const TASK = { id: "tsk_1", title: "Write the launch post" };
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
-let at = "doing";
+let at = "doing", onBoard = false;
 let root: HTMLDivElement;
 const flush = async () => { for (let r = 0; r < 6; r++) await act(async () => { for (let i = 0; i < 25; i++) await Promise.resolve(); }); };
 const mount = async () => { await act(async () => { render(<App />, root); }); await flush(); };
@@ -21,12 +21,12 @@ const intention = () => root.querySelector<HTMLInputElement>(".intention input")
 const says = () => root.querySelector(".task-after")?.textContent ?? "";
 const hand = async (params: Record<string, unknown>, h?: { initial: boolean; resume: boolean }) => { await act(async () => host.hand(params, h)); await flush(); };
 const board = () => {
-  host.state.actions.set(LIST, () => ({ board: { columns }, tasks: [{ ...TASK, columnId: at }] }));
+  host.state.actions.set(LIST, () => ({ board: { columns, ...(onBoard ? { finishOnBoard: true } : {}) }, tasks: [{ ...TASK, columnId: at }] }));
   host.state.actions.set(MOVE, (i) => { at = String(i.column); return { task: { ...TASK, columnId: at } }; });
 };
 const finished = async () => { host.state.params = { task: TASK }; await mount(); await press("Start 25m"); await press("Finish early"); };
 
-beforeEach(() => { host.reset(); at = "doing"; board(); root = document.createElement("div"); document.body.append(root); });
+beforeEach(() => { host.reset(); at = "doing"; onBoard = false; board(); root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
 
 describe("handed over from a task", () => {
@@ -140,11 +140,11 @@ describe("once the block ends", () => {
     expect(says()).toContain("Moved to Done on Board.");
   });
 
-  it("on a team board says others see the move, before and after", async () => {
+  it("only opens a team's task, which a person finishes on the board itself", async () => {
     host.state.context = { workspace: "ws", account: "a", org: "o", project: "p1" };
+    onBoard = true;
     await finished();
-    expect(says()).toContain("Others on this board will see the move.");
-    await press("Mark done on Board");
-    expect(says()).toContain("Moved to Done on Board, where others can see it.");
+    expect(button("Mark done")).toBeUndefined();
+    expect(button("Open task")).toBeTruthy();
   });
 });

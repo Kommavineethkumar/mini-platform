@@ -76,7 +76,8 @@ export interface PdfDocument {
   getOutline(): Promise<PdfOutlineEntry[] | null>;
   getDestination(id: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
-  getMetadata(): Promise<{ info?: Record<string, unknown> }>;
+  /** `metadata`: the file's XMP, by the name of each field in lower case ("dc:creator"); untrusted. */
+  getMetadata(): Promise<{ info?: Record<string, unknown>; metadata?: { get(name: string): unknown } | null }>;
   destroy(): Promise<void>;
 }
 /** `textDivs`: one span per text item whose `str` is not undefined, in item order (a span for "" is never shown). */

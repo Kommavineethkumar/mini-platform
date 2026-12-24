@@ -1,6 +1,7 @@
 // Pictures ready to send (Labs): pictures read whole and copies written, through Mini and in pieces, because one call carries 10 MB.
 import { mini } from "@mini/sdk";
 import { formatBytes } from "../core";
+import { wrote } from "../newhere/own";
 import { pathSafety, requireSafePath, WORKSPACE } from "../policy";
 import { ReadyProblem } from "./make";
 
@@ -37,4 +38,5 @@ export async function writeNew(path: string, bytes: Uint8Array, undo: (path: str
   await mini.cap("host.fs", "create", { path: target, content: encode(bytes.subarray(0, PIECE)), encoding: "base64" });
   try { for (let at = PIECE; at < bytes.length; at += PIECE) await mini.cap("host.fs", "write", { path: target, content: encode(bytes.subarray(at, at + PIECE)), encoding: "base64", append: true }); }
   catch (error) { await undo(path).catch(() => {}); throw error; }
+  wrote(path);
 }

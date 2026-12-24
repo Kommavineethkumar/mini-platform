@@ -51,7 +51,7 @@ it("shows the level and end, and a press opens the line in the ledger", async ()
   const glyph = root.querySelector<HTMLButtonElement>(".pl-glyph")!;
   expect(glyph).not.toBeNull();
   expect(glyph.dataset.level).toBe("2");
-  expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in the Trust ledger$/);
+  expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in What you've allowed$/);
   expect(glyph.querySelectorAll(".lp-beads i.on")).toHaveLength(2);
   expect(glyph.querySelector(".pl-end")!.textContent).toMatch(/^Ends /);
   act(() => glyph.click());
@@ -110,13 +110,13 @@ describe("the leash beads open the pane's Trust ledger sheet", () => {
     act(() => render(h(PaneTouchMount, {}), sheetRoot));
     await flush();
     const glyph = must(root.querySelector<HTMLButtonElement>(".pl-glyph"));
-    expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in the Trust ledger for Notes$/);
+    expect(glyph.getAttribute("aria-label")).toMatch(/^More room for the Agent: Asks once per task\. Ends .+\. Open it in What you've allowed in Notes$/);
     act(() => glyph.click());
     expect(paneTrustFor.value).toEqual({ appId: item.appId, line: "rule:r9" });
     expect(settingsOpened()).toBe(false);
     await settle(); await settle();
     const sheet = must(document.body.querySelector<HTMLElement>("[data-testid=pane-trust]"));
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
     expect([...sheet.querySelectorAll<HTMLElement>("li.tl-row:not(.static)")].map((r) => r.id)).toEqual(["tl-app-tl-line-rule_r9"]);
     const row = must(sheet.querySelector<HTMLElement>("#tl-app-tl-line-rule_r9"));
     expect(row.classList.contains("lit")).toBe(true);
@@ -131,7 +131,7 @@ describe("the leash beads open the pane's Trust ledger sheet", () => {
     act(() => render(h(PaneHeader, { item }), root));
     await flush();
     const glyph = must(root.querySelector<HTMLButtonElement>(".pl-glyph"));
-    expect(glyph.getAttribute("aria-label")).toMatch(/Open it in the Trust ledger$/);
+    expect(glyph.getAttribute("aria-label")).toMatch(/Open it in What you've allowed$/);
     act(() => glyph.click());
     expect(paneTrustFor.value).toBeNull();
     expect(settingsOpened()).toBe(true);

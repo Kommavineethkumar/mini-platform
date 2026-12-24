@@ -26,9 +26,9 @@ Escape goes one step back at a time. A search that finds nothing offers to descr
 - **The pictures are the apps** (`ui/readyPictures.ts`): one copy out of sight draws an app's first screen with its examples and sends back
   its markup, which is shown with everything that could run taken out. One copy runs at a time, only for a card that is in sight; a card out of
   sight holds no frame. Pictures are kept while Builder is open, for light and dark.
-- **Mini's launcher** has the command `Make an app`, and offers ready-made apps among its results ("stock list" finds Shop stock). Both come from
-  `builder.launcher.make.v1` (`core/ready/launcher.ts`). A press opens this list on that app (`{ ready: "stock" }` in the view's params) and
-  makes nothing by itself. An id that is not there shows all of them.
+- **Mini's launcher** has the command `Make an app` (`builder.launcher.make.v1`), and among its results the person's own apps are followed by up
+  to three ready-made ones that fit: "stock list" finds Shop stock (`core/ready/launcher.ts`). A press opens this list on that app
+  (`{ ready: "stock" }` in the view's params) and makes nothing by itself. An id that is not there shows all of them.
 - `findReady` needs every word that was typed, in the name or in the entry's `find` words, and leaves out "an app for my".
 
 ## One engine, small descriptions

@@ -146,6 +146,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-set-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(76px, 26%, 128px) auto; align-items: center; gap: var(--sp-15); width: 100%; }
 .pp-set-row > .ib { align-self: start; margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
 .pp-set-row > .pp-set-kind { align-self: start; }
+.pp-set-row > .ib:is(:disabled, [aria-disabled="true"]) { visibility: hidden; }
 /* An address is as tall as its lines, wrapped ones too: the words again, unseen, give the box its height. */
 .pp-set-main[data-text] { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pp-set-main[data-text]::after { content: attr(data-text) " "; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); visibility: hidden; font-size: var(--field-fs, var(--fs-body)); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -291,7 +292,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-import-said { font-size: var(--fs-lg); letter-spacing: var(--track-title); line-height: var(--lh); text-wrap: pretty; }
 .pp-faces { display: flex; align-items: center; padding: var(--sp-2) 0 var(--sp-1); }
 .pp-faces > span { display: flex; border-radius: var(--r-round); box-shadow: 0 0 0 var(--bw-strong) var(--ground-solid); }
-.pp-faces > span + span { margin-inline-start: calc(-1 * var(--sp-15)); }
+.pp-faces > span + span { margin-inline-start: calc(-1 * var(--sp-05)); }
 .pp-faces > .pp-faces-more { min-width: 40px; height: 40px; box-sizing: border-box; padding: 0 var(--sp-2); align-items: center; justify-content: center; border-radius: var(--r-pill); background: var(--ground-solid); background-image: linear-gradient(var(--fill2), var(--fill2)); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .pp-import-rows { display: grid; gap: var(--sp-25); max-height: 46vh; overflow: auto; padding: var(--sp-15) var(--sp-05) var(--sp-3); }
 .pp-import-rows bdi { overflow-wrap: anywhere; }

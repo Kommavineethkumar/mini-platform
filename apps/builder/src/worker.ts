@@ -9,14 +9,14 @@
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import type { LauncherAnswer } from "@mini/sdk";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
-import { type MakeInput, makeScreen } from "./core/ready/launcher";
+import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
 import { uniqueId } from "./core/visual";
-import { MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
+import type { LauncherAnswer } from "@mini/types/launcher";
+import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
 
 export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
@@ -24,6 +24,7 @@ export type BuilderActions = {
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
   "builder.apps.list.v1": { input: { find?: string } | undefined; output: { apps: AppRow[]; more: number } };
   "builder.launcher.make.v1": { input: MakeInput | undefined; output: LauncherAnswer };
+  "builder.launcher.apps.v1": { input: { query?: string }; output: LauncherAnswer };
   "builder.app.change.v1": { input: { app: string; change: string }; output: AppChangeOutput };
 };
 
@@ -60,6 +61,9 @@ export default defineWorker<BuilderActions>({
   },
   async "builder.apps.list.v1"(input, ctx) {
     return listApps(kvOf(ctx), input);
+  },
+  async "builder.launcher.apps.v1"(input, ctx) {
+    return readyFound(appsFound(projectRows(await get(ctx, PROJECTS_KEY))), input?.query);
   },
   async "builder.app.change.v1"(input, ctx) {
     return keepChange(kvOf(ctx), input);

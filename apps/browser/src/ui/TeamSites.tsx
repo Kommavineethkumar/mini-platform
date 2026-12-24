@@ -3,21 +3,22 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, useListMotion } from "@mini/kit";
-import { siteName, stillOn, untilWords, type TeamSiteRow } from "../core/teamSites";
+import { siteName, untilWords, type TeamSiteRow } from "../core/teamSites";
 import { useOcclusion } from "../tabActions";
 import { teamPlace, teamSites } from "../teamPages";
 import { editSiteNote, removeSiteNote } from "../teamSites";
-import { SiteTile } from "./common";
+import { Found, SiteTile } from "./common";
 import { focusFell } from "./focusFell";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
-export function TeamSites({ heading, onOpen }: { heading: RefObject<HTMLSpanElement>; onOpen(url: string): void }) {
-  const now = Date.now(), all = teamSites.value, rows = all.filter((r) => stillOn(r, now)), { readOnly } = teamPlace.value;
+/** `rows`: those that still stand, or of them those that have the `words` searched for. */
+export function TeamSites({ heading, onOpen, rows, words }: { heading: RefObject<HTMLSpanElement>; onOpen(url: string): void; rows: readonly TeamSiteRow[]; words: readonly string[] }) {
+  const now = Date.now(), all = teamSites.value, { readOnly } = teamPlace.value;
   const [dropping, setDropping] = useState<TeamSiteRow | null>(null);
   const [problem, setProblem] = useState("");
   const list = useRef<HTMLUListElement>(null), gone = useRef(false);
-  useListMotion(list, rows.map((x) => x.id), { ready: true });
+  useListMotion(list, rows.map((x) => x.id), { ready: true, view: words.join(" ") });
   // A row that goes takes the button that was pressed with it.
   useLayoutEffect(() => {
     if (!gone.current) return;
@@ -43,8 +44,8 @@ export function TeamSites({ heading, onOpen }: { heading: RefObject<HTMLSpanElem
             <li key={x.id} data-flip-key={x.id} class="hist-row rl-row tp-row">
               <SiteTile url={x.site} title={name} />
               <button type="button" class="lnk" title={`Open ${name}`} onClick={() => onOpen(`${x.site}/`)}>
-                <span class="ti">{name}</span>
-                <span class="tp-why ts-text" dir="auto">{x.text}</span>
+                <span class="ti"><Found text={name} words={words} /></span>
+                <span class="tp-why ts-text" dir="auto"><Found text={x.text} words={words} /></span>
                 <span class="ho">{[addedWords(x, now), untilWords(x.until, now), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ")}</span>
               </button>
               {!readOnly && <span class="row-acts">{x.mine
