@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { suggestDates } from "../src/dates";
 import { TeamTrips } from "../src/teamRooms";
 import worker from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
@@ -184,6 +185,46 @@ describe("a teammate", () => {
     await says("Asha wants this");
     expect((await star("Fado")).getAttribute("aria-pressed")).toBe("false");
   });
+  it("suggests dates, says which suit them, and sets the ones that suit everyone", async () => {
+    await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await says("Suggest dates, and everyone can say which suit them.");
+    await press("Suggest dates");
+    await type("First day", "2030-05-14");
+    await type("Last day", "2030-05-21");
+    await press("Suggest");
+    await says("Which dates suit you?");
+    // Whoever suggests dates can make them, so there is nothing more to press.
+    const can = () => until("the button", () => button("I can: 14 to 21 May 2030"));
+    expect((await can()).getAttribute("aria-pressed")).toBe("true");
+    expect(names()).not.toContain("Use these dates");
+    const id = [...team.room(`trip.${lisbon}`).keys()].find((k) => k.startsWith("d."))?.slice(2) ?? "";
+    await asha.trips.can(lisbon, id, true);
+    await says("14 to 21 May 2030 suits everyone who is going.");
+    await press("I can: 14 to 21 May 2030");
+    await until("no best one", () => !button("Use these dates"));
+    expect((await can()).getAttribute("aria-pressed")).toBe("false");
+    await press("I can: 14 to 21 May 2030");
+    await press("Use these dates");
+    await says("Tue 14 May");
+    await until("the keyboard on the page", () => document.activeElement !== document.body);
+    expect(text()).not.toContain("Which dates suit you?");
+    expect(shell.did).toEqual(["is going", "suggested dates", "said which dates suit them", "set the dates"]);
+    await press("Undo");
+    await says("Which dates suit you?");
+    // The next suggestion is as long as the one before it.
+    await press("Suggest dates");
+    await type("First day", "2030-06-01");
+    expect((await until("the last day", () => [...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")][1])).value).toBe("2030-06-08");
+    await press("Cancel");
+    await press("More for 14 to 21 May 2030");
+    await press("Delete");
+    await says("Suggest dates, and everyone can say which suit them.");
+  });
   it("sees who has a code, and keeps their own to themselves unless they say otherwise", async () => {
     await ashaShares();
     await open(team.person("u2", "Ben"), undefined, {});
@@ -293,6 +334,17 @@ describe("a teammate", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await act(async () => { shell.opener?.(lisbon); });
     await says("That trip is not shared with you here, or not any more.");
+  });
+  it("who may only look reads which dates suit whom", async () => {
+    await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
+    await ashaShares();
+    const { id } = await suggestDates(asha.trips.ctx(), lisbon, "2030-05-14", "2030-05-21");
+    await asha.trips.can(lisbon, id, true);
+    await open(team.person("u3", "Vic", "viewer"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Asha can");
+    expect(names().filter((n) => /^(Suggest|I can|Use|More for|Set)/.test(n))).toEqual([]);
   });
   it("who may only look is offered nothing that would fail, and still packs", async () => {
     await ashaShares();

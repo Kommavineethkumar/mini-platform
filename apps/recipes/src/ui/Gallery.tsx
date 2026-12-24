@@ -10,6 +10,7 @@ import { type Recipe, KEY } from "../core";
 import { ENOUGH_RUN, missingApps, promiseOf, recipesRun, startWith, usesAgent } from "../gallery";
 import { type Section, allKey, awayKey, sectionsOf, timesRun } from "../galleryView";
 import { inWords, startWords } from "../routineWords";
+import { needsModel } from "../needs";
 import { nextRunOf } from "../skip";
 import type { ActionInfo, RoutineRow } from "./api";
 import { bringIntoView, focusFell } from "./focus";
@@ -52,10 +53,10 @@ const columnsIn = (width: number): number => Math.max(1, Math.floor((width + CAR
 /** The groups on screen, for the menu that goes to one (GroupsMenu.tsx). */
 export interface GalleryHandle { groups: () => { id: string; label: string; count: number }[]; goTo: (id: string) => void }
 
-export function Gallery({ recipes, q, searching, title, actions, routines, routinesOf, installed, catalogue, compact = false, tz, dry, sharing, handle, onOpen }: {
+export function Gallery({ recipes, q, searching, title, actions, routines, routinesOf, installed, catalogue, model = null, compact = false, tz, dry, sharing, handle, onOpen }: {
   /** All of them, or what the search found. */
   recipes: readonly Recipe[]; q: string; searching: boolean; /** Over what a search found. */ title?: string; actions: readonly ActionInfo[]; routines: readonly RoutineRow[] | null; routinesOf: ReadonlyMap<string, RoutineRow[]>;
-  installed: Set<string>; catalogue?: CatalogueStatus; /** One card under the other. */ compact?: boolean; tz: number; /** The recipe a dry run in the bar is about. */ dry: string | null; /** What a card says of its sharing with the team. */ sharing: (r: Recipe) => string;
+  installed: Set<string>; catalogue?: CatalogueStatus; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** One card under the other. */ compact?: boolean; tz: number; /** The recipe a dry run in the bar is about. */ dry: string | null; /** What a card says of its sharing with the team. */ sharing: (r: Recipe) => string;
   handle?: MutableRef<GalleryHandle | null>; onOpen: (r: Recipe) => void;
 }) {
   const start = useStartHere(recipes, actions, routines);
@@ -97,7 +98,7 @@ export function Gallery({ recipes, q, searching, title, actions, routines, routi
 
   let at = 0;
   const card = (r: Recipe, s: Section) => (
-    <RecipeCard key={r.id} r={r} tabIndex={grid.tabIndex(at++)} start={s.id === "start"} routines={routinesOf.get(r.id) ?? []} installed={installed} catalogue={catalogue} tz={tz} dry={dry === r.id} sharing={sharing(r)} onOpen={() => onOpen(r)} />
+    <RecipeCard key={r.id} r={r} tabIndex={grid.tabIndex(at++)} start={s.id === "start"} routines={routinesOf.get(r.id) ?? []} installed={installed} catalogue={catalogue} noModel={needsModel(r, model)} tz={tz} dry={dry === r.id} sharing={sharing(r)} onOpen={() => onOpen(r)} />
   );
   return (
     <div {...grid.props} class="rc-gal" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
@@ -136,7 +137,7 @@ function FootButton({ open, label, controls, tabIndex, onPress, children }: { op
   );
 }
 
-function RecipeCard({ r, routines, installed, catalogue, tz, dry, sharing, start, tabIndex, onOpen }: { r: Recipe; tabIndex: number; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; sharing: string; /** One of the few to start with. */ start?: boolean; onOpen: () => void }) {
+function RecipeCard({ r, routines, installed, catalogue, noModel, tz, dry, sharing, start, tabIndex, onOpen }: { r: Recipe; /** Its part for the agent has no model yet. */ noModel?: boolean; tabIndex: number; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; sharing: string; /** One of the few to start with. */ start?: boolean; onOpen: () => void }) {
   const now = Date.now();
   const fresh = isNewRecipe(r, now);
   const missing = missingApps(r, installed);
@@ -153,7 +154,7 @@ function RecipeCard({ r, routines, installed, catalogue, tz, dry, sharing, start
       {/* Only what is worth knowing before opening it: that it runs by itself, what it still needs, or that it uses the Agent. */}
       <div class="meta" id={`recipe-${r.id}-meta`}>
         {itself && <span class="itself"><Icon name="clock" size={11} />{itself}</span>}
-        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
+        {missing.length > 0 ? <span>Needs {missing.join(" and ")}</span> : noModel ? <span><Icon name="agent" size={11} />Needs a model</span> : usesAgent(r) && !itself && <span><Icon name="agent" size={11} />Uses the Agent</span>}
         {lastRun && <span title={new Date(lastRun.at).toLocaleString()}>{lastRun.text}</span>}
         {sharing && <span class="rt-who"><Icon name="users" size={11} /><span>{sharing}</span></span>}
         {start && <span class="open" aria-hidden="true">Open<Icon name="right" size={11} /></span>}

@@ -3,6 +3,7 @@
 // them on as one set. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { onRowKey } from "../labs/PanelShell";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
@@ -73,6 +74,7 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
+          <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}
           <MenuItem icon="x" onClick={() => { close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>
