@@ -5637,8 +5637,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.1.0",
-    "sha256": "4195369e5ba8d93a0db86ac73fb5e2204d13fbc06899ac29f46c5a2fc1711dee",
-    "size": 210840,
+    "sha256": "57cb9ded49492b2a12a0074668dbbf99e241729d5d5a81ca971a62c9c90a7c43",
+    "size": 215425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -8151,8 +8151,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.1.0",
-    "sha256": "1a72ec0096a3d4eb0823f1a97e4bdcd769582cfb72379d4b8ffb20a0f35b85b0",
-    "size": 214606,
+    "sha256": "43770b10e42ba7610ceb82185884769492cea979a02e9cb0921cf2118dee361b",
+    "size": 219715,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -19133,8 +19133,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.1.0",
-    "sha256": "0a2a36bca176d820f2479014c739f15372548fd3e1a8a3a371cc56f1d5ad77aa",
-    "size": 192180,
+    "sha256": "2f28ef6e7707fef279940d3406d756ed8d87c55a38c943dc421e9c9b9e4a21a1",
+    "size": 196938,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -21068,8 +21068,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.1.1",
-    "sha256": "0f41a0beb251b6b8d37e30a71d6d536f91d0f1119a02324509d2ac3713f3fcf0",
-    "size": 228939,
+    "sha256": "75119d35c18058efd588454e23190d2c611ea3f51317917afb2f80d87692be67",
+    "size": 232285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -23492,14 +23492,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.14.0",
-    "sha256": "2194767aaef8a5f65fdafee326a3e9ae29c7f186873fc63ecc725d8bd6573369",
-    "size": 678614,
+    "version": "1.15.0",
+    "sha256": "a7bb7fd0f7ab5834e02a45edc6ad5a215a3fdcf2900ddbd330d4d87cc1098619",
+    "size": 679472,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24908,14 +24908,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.9.0",
-    "sha256": "515de77c67f36e85bfc7fc38421d037da6ef8437a6a22ca711f7aaa898c1a613",
-    "size": 463332,
+    "version": "1.10.0",
+    "sha256": "9d2cda95596099a903d11f0451856a3e9fe7a46db5ca5c08da78c53379abfae4",
+    "size": 464131,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26328,8 +26328,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.1.0",
-    "sha256": "5b903f29ae2539e9f6adce618aa69129276bfd7af98f00c896da8834169a4b06",
-    "size": 195575,
+    "sha256": "c94384ec4985613f9e140cacc7f398cf732ee7a3339e857dd3860fcc46988484",
+    "size": 201082,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -28080,14 +28080,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.11.0",
-    "sha256": "fbe22ca0d65d2075eae667782a6c422068654fcf5feb40defccb56a0237f69b2",
-    "size": 227633,
+    "version": "0.12.0",
+    "sha256": "18b35ca708bb4a0eb75a47ae4b5b4ecd83755d49675ceb18326219f1799eb3eb",
+    "size": 228519,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28376,6 +28376,36 @@
             "kind": "text",
             "template": "Gives the focus block that is on 5 more minutes, or as many as you say, or ends it at the time you give"
           },
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.rename.v1",
+          "title": "Say what a focus block is about",
+          "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What the block is about, on one line."
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
+              }
+            },
+            "required": [
+              "title"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -28761,8 +28791,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.1.0",
-    "sha256": "816e2e3790742884e4d8c9d01b4ea6d9d6e65fd3cdf4ccd0c590800800b6ef82",
-    "size": 191162,
+    "sha256": "fab37f5b604a403c225b1847248d120153b3acc12d9dd0f05824cc125d1d93d3",
+    "size": 195278,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -31576,8 +31606,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.1.1",
-    "sha256": "a96b709bd1a4e05ec182a5e93f60f3f80b1c1e2cb491247a80a6c5f527c42fba",
-    "size": 208852,
+    "sha256": "175f8c7dc8870a152ebd27a53119920e0e52503dc7afdf3aafc968507f961cd3",
+    "size": 213755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -35131,14 +35161,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.22.0",
-    "sha256": "0627753edc4477969cbfa633655b2d5c4c67cffee3de6fd777157caf67c92f5b",
-    "size": 507418,
+    "version": "1.23.0",
+    "sha256": "d485f42ea1869b5f115d10b142e8084ca58eb477a1b6347cd50cd64a19118af8",
+    "size": 508858,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42069,8 +42099,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.16.0",
-    "sha256": "cf3b069ddf069cbd469a4e0c8e7a4fb3f41cf057f1d8bd59ab6fb18b53905db9",
-    "size": 321738,
+    "sha256": "8e0441261317522b9d6c7343ad3dd4d32e8d6d9c4ca17e467cfb84d5d30f8286",
+    "size": 323163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -43036,8 +43066,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.1.0",
-    "sha256": "ba53a5ed8063c4fe30587bb18e415a953ae19ba4b092609b2b04a71168e2e5ae",
-    "size": 215808,
+    "sha256": "8c78ed3928ab15b55a13b6c0dc642721d119142aabd9e623c9ca906eee1a39e7",
+    "size": 220633,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -46219,8 +46249,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.1.0",
-    "sha256": "5afaa85508acd383080ebe26b7605e88f2b63665edb80fa475caf1aedcbb696a",
-    "size": 217213,
+    "sha256": "63eaa6c968c50ed2ac4df5e3b1a5b8f0881084c922ea4ebd3aec63071b057661",
+    "size": 221808,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -51143,8 +51173,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.1.0",
-    "sha256": "1942db3e487bfe2abbe6e153bb56b17c4425eefeb28555ac3a9a7bd5a81c6b38",
-    "size": 209560,
+    "sha256": "712f594f01de9e7b3d5301d6d19cd863080d52ade08c29769a1729b8d05c78c3",
+    "size": 214344,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -53760,14 +53790,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.5.0",
-    "sha256": "522140a9d1d0681dce552e29bffa7b113b37100f1a20f663e1465de576d35afa",
-    "size": 199321,
+    "version": "1.6.0",
+    "sha256": "4bf6f714ddf9d3c6c9a56c8347a57bee9668387be5de01027075b19525579533",
+    "size": 201122,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

@@ -65,6 +65,12 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
+.intent-name { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name:hover { background: var(--hover); color: var(--ink); }
+.intent-name svg { flex: none; color: var(--faint); }
+.intent-t { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.intent-field { width: 100%; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); color: var(--ink); font: inherit; text-align: center; outline: none; }
 
 /* Architectural 204px SVG ring */
 .dial {
@@ -327,7 +333,7 @@ body {
   align-items: center;
   gap: var(--sp-2);
 }
-.done { margin: 0; text-align: center; text-wrap: balance; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
+.done { margin: 0; text-align: center; text-wrap: balance; overflow-wrap: anywhere; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
 .stats {
@@ -466,12 +472,13 @@ body {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: var(--sp-1);
 }
-/* A long task name with no spaces wraps instead of pushing the column wider. */
-.recent li { overflow-wrap: anywhere; }
+/* What it was, then how long and when under it; "Again" keeps its own column. A long name with no spaces wraps instead of pushing the column wider. */
+.recent li { display: flex; align-items: center; gap: var(--sp-3); padding-block: var(--sp-15); overflow-wrap: anywhere; }
+.recent-b { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
+.recent-m { font-variant-numeric: tabular-nums; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
-.recent li .again { margin-inline-start: var(--sp-2); vertical-align: middle; }
+.recent li .again { flex: none; }
 
 .error {
   margin: 0;
@@ -541,18 +548,6 @@ body {
 }
 
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
-
-.recent-count {
-  margin-inline-start: var(--sp-2);
-  padding: 0 var(--sp-15);
-  border-radius: var(--r-pill);
-  background: var(--hover);
-  color: var(--muted);
-  font-size: 80%;
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-}
 
 /* Labs (labs.ts), each only drawn while its switch is on. */
 .lab-line { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }

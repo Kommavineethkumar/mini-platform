@@ -129,8 +129,11 @@ export function movedSaid(from: Span, to: Span, series: boolean, now: number, ho
 /** The message after one date of a series was changed by itself. */
 export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;
 
-/** The message after a delete. `day` is set when only one time of a series went. */
-export function deletedSaid(o: { series: boolean; shared: boolean; day?: number }, now: number): string {
-  const what = o.day !== undefined ? `Deleted on ${dayWords(o.day, now)}` : o.series ? "Repeating event deleted" : "Event deleted";
+/** The message after a date of a series and every later one were changed. */
+export const laterChangedSaid = (day: number, now: number): string => `Changed ${dayWords(day, now)} and later`;
+
+/** The message after a delete. `day` is set when only one time of a series went, and with `later` every one after it. */
+export function deletedSaid(o: { series: boolean; shared: boolean; day?: number; later?: boolean }, now: number): string {
+  const what = o.day !== undefined ? (o.later ? `Deleted ${dayWords(o.day, now)} and later` : `Deleted on ${dayWords(o.day, now)}`) : o.series ? "Repeating event deleted" : "Event deleted";
   return o.shared ? `${what} for everyone` : what;
 }

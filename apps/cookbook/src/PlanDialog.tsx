@@ -5,6 +5,7 @@ import { aboutRow } from "./answers";
 import { call, type Desk, words } from "./api";
 import { dayAndMonth, dayInWords, daysFrom, weekday } from "./days";
 import { type DishRow, findDishes, flat, LIMITS } from "./dish";
+import { useSettled } from "./motion";
 import { focusSoon, Words } from "./parts";
 import { capital } from "./shopping";
 import { MEAL_NAME_MAX } from "./plan";
@@ -22,8 +23,9 @@ export function PlanDialog({ day, dish, dishes, desk, onClose }: { day?: string;
   const [picked, setPicked] = useState<Picked | null>(dish ?? null), [date, setDate] = useState(day ?? desk.today);
   const [text, setText] = useState(""), [servings, setServings] = useState<number | null>(dish?.serves ?? null);
   const [active, setActive] = useState(0), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null), people = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null), people = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null), list = useRef<HTMLDivElement>(null);
   const id = useFieldId("plan");
+  useSettled(form, !picked);
   const typed = text.trim();
   const found = useMemo(() => findDishes(dishes, text).slice(0, SHOWN), [dishes, text]);
   // The last row writes the words down as they are, unless they are a dish's whole name.
@@ -57,7 +59,7 @@ export function PlanDialog({ day, dish, dishes, desk, onClose }: { day?: string;
     <Dialog title={day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} onClose={onClose} footer={
       <><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={submit}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
     }>
-      <form class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {picked ? (
           <>
             {!dish && <p class="picked"><Words>{picked.name}</Words> <LinkButton onClick={() => { setPicked(null); setError(""); }}>Choose another</LinkButton></p>}

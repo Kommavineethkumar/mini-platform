@@ -122,7 +122,7 @@ it("month view shows each day's events and opens a day", async () => {
 
   await act(() => need(cell("2024-02-14").querySelector<HTMLButtonElement>(".month-more"), "more").click());
   expect(root.querySelector(".month")).toBeNull();
-  expect(root.querySelector("h1.range")?.textContent).toBe(new Date(2024, 1, 14).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }));
+  expect(root.querySelector("h1.range")?.textContent).toBe(new Date(2024, 1, 14).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }));
   for (const title of ["One", "Two", "Three", "Four", "Five"]) expect(root.textContent).toContain(title);
 });
 
