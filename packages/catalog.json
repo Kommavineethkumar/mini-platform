@@ -94999,14 +94999,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.12.1",
+    "version": "0.13.0",
     "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
     "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
