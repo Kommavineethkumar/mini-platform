@@ -26,9 +26,9 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 | Export, `Comments` (with the number of open threads), `Chat` (while there are unread messages) | See their own sections. | As described there. |
 | `More` | `Present frames as slides`, `Start from a layout…`, `New mind map`, `Describe a diagram`, `Layers`, `Chat`, `Workshop`, `Inspect`, then `Command menu`, then `More…` for the rest (`Overview`, `Board history`, `Comment for the Agent`, `Pin this board`, `Keyboard shortcuts`). Each row shows only when it applies. | Always shown. |
 
-On a narrow pane (560 pixels wide or less) the bar keeps one row: the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
+On a pane up to 1080 pixels wide the tool tabs show only their drawings (the name stays in the tooltip and for screen readers), so selecting a shape does not fold the bar onto a second row. On a narrow pane (560 pixels wide or less) the bar keeps one row: `Comments` moves into `More` (with the number of open threads beside it), `Zoom to fit`, `Zoom in` and `Zoom out` move into `More…`, and `Delete`, `Arrange`, `Comment` and `Copy link` float in a small bar at the foot of the board while something is selected. Every one of them is still in the command menu and keeps its key.
 
-The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet.` (or `No comments on this frame yet.`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
+The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a close button. A row in Layers shows the shape's drawing and its own words; a shape with no words is named by its kind, and a connector with none by what it joins (`Start to First step`). A panel with nothing in it yet says so in one line with what to do next: `No shapes yet` in Layers, `No comments yet` (or `No comments on this frame yet`) in Comments and `No messages yet` in Chat. On a narrow pane Layers and Comments open as a sheet from the bottom and Chat covers the board.
 
 ### Starting a board
 
@@ -41,9 +41,13 @@ An empty board shows a card in the middle titled `Start your board`, with one ma
 | `Flow` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
 | `User journey` | Four stage headings (`Discover`, `Try`, `Buy`, `Use`) over three lanes (`Doing`, `Thinking`, `Feeling`), with a sticky note for each stage in each lane. |
 
-A layout goes in the middle of the view, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
+A layout goes in the middle of the view, or beside what is already there when the middle is taken, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
 
 The layouts stay available after the first shape: `Start from a layout…` in `More` opens the same cards in a dialog, and the command menu has `Start from a layout…` and one `Add layout: …` command for each (`Add layout: Brainstorm` and so on). None of them is offered on a view-only board.
+
+### More boards
+
+Beside the board of the workspace or project you can have boards of your own: New board in the More menu, or the plus on Canvas's row in Mini's sidebar (`src/boards.ts`, `src/useBoards.ts`). Each has a row there, and a name you change in the header or with Rename… in the row's menu. They are kept on this device and shared with nobody. Delete board offers Undo for ten seconds, then empties the board. A board made with Copy is on the same list. Comments, chat, review and the pin are for the shared board only. At most 100 boards are kept per workspace.
 
 ### What view-only members can do
 
@@ -67,7 +71,7 @@ Sizes are in canvas units, which are the pixels at 100% zoom. The colour names a
 
 To draw a shape, pick its tool and drag on the board; the box you drag out becomes the shape. A click without a drag (one that moves less than 3 screen pixels in each direction) places a shape of the default size with its top-left corner at the click. The tool then goes back to `Select`, so each tool press draws one shape. A new shape is put in front of the others, and if its centre lies over a frame it is created inside that frame.
 
-A new `Text` shape opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit is cut off at the edge of the shape. A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame has no text field of its own in the Canvas: double-clicking a frame does not edit it, and Inspect shows no text field for it.
+A new `Text` shape opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit starts at the top and ends in `…` on the board (an exported SVG cuts it off at the edge of the shape). A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame has no text field of its own in the Canvas: double-clicking a frame does not edit it, and Inspect shows no text field for it.
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
@@ -81,7 +85,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 Drag a selected shape, or drag any unselected shape, to move it together with the rest of the selection. A press that moves less than 3 screen pixels counts as a click. The arrow keys nudge the selection by 1 canvas unit, and `Shift`+arrow by 10. Pressing `Escape` during a drag puts the shapes back where they were. Teammates see a drag as it happens, and the whole drag is one undo step. Dragging snaps to neighbouring shapes and to a grid (see Snapping, guides, align and distribute below).
 
-With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. `Shift` does not keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
+With several shapes selected each has a thin outline, inside one dashed box round them all. With exactly one shape (not a connector) selected, eight handles appear: one at each corner and one in the middle of each edge. Drag a handle to resize, and drag it past the opposite edge to flip the shape over. Dragging a handle on a multiple selection is not possible: there are no handles then. `Shift` does not keep the proportions. A resize is one undo step, and `Escape` during one restores the old size.
 
 On a rotated shape the handles are on the shape's own corners and sides, turned with it, and the selection outline is the shape's own box. A side handle moves that side along the shape's own axis and a corner handle moves the two sides that meet there; the opposite side or corner stays where it is on the board. The same holds for a shape inside a rotated frame, rotated itself or not, and at any zoom. Width and height are whole canvas units and never less than 1. Over a handle the pointer is the resize cursor nearest to the way that handle pulls: there are four such cursors (left-right, up-down and the two diagonals), so the cursor can be up to a sixteenth of a turn off the true direction.
 
@@ -232,7 +236,7 @@ These work on the bounding box of each shape as drawn (a rotated shape by its ro
 
 ## Export
 
-The `Export` button in the toolbar (a download icon, tooltip "Export as PNG or SVG") opens a menu that turns the board, or part of it, into a picture. It only reads the board and never changes it, so it works on a board you can only view as well. The same menu offers `Copy as Mermaid`, which is described in the Mermaid section of this guide.
+The `Export` button in the toolbar (a download icon, tooltip "Export as a picture or slides") opens a menu that turns the board, or part of it, into a picture or a deck of slides. It only reads the board and never changes it, so it works on a board you can only view as well. The same menu offers `Copy as Mermaid`, which is described in the Mermaid section of this guide.
 
 ### Choosing what to export
 
@@ -246,7 +250,7 @@ The top three items choose the scope, which is the set of shapes that go into th
 
 If you do not pick a scope, the menu uses `Selection` when something is selected and `Whole board` otherwise. The choice is forgotten each time the menu is opened.
 
-Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to all three actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
+Below the scope is `Transparent background`, a check item. Off (the default), the picture is painted on the board's background colour. On, the picture is see-through wherever nothing is drawn. The setting is kept while the Canvas stays open and applies to the three picture actions below. In a theme whose own background is see-through (Liquid Glass), a PNG with the background on is painted on plain white or near-black, whichever the text reads on, and an SVG with the background on has no background at all.
 
 ### Choosing what to do with it
 
@@ -255,8 +259,21 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download PNG` | Saves a PNG file. |
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
+| `Download slides` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and its second line says how many slides you get. |
 
-The three items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
+The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
+
+### Slides
+
+Each frame becomes one slide. With `Whole board`, the slides are the ones `Present` shows, in the same order, without the skipped frames. With `Selection`, they are the frames you selected; with `Frame`, that one.
+
+- What is in a frame arrives as shapes, text and lines you can still move and edit, in the colours of the theme you are using. It is not a picture.
+- The frame's name is the slide's title for the outline and for screen readers. It is not drawn, because it is not drawn when presenting either.
+- Speaker notes go with their slide.
+- In a team workspace, the organisation's logo sits small in the bottom right corner of every slide and its colour is the deck's first accent colour (both are set in the Portal app, under Organisation). The logo is on the slide master, so one change there moves or removes it.
+- Frames of one shape keep it. When frames differ in shape, each is fitted whole on a wide (16:9) slide.
+- An arrow goes out as a line: it does not follow its shapes when you move them in PowerPoint.
+- A shape that a clipping frame hides altogether is left out. One that is partly hidden goes out whole, because PowerPoint cannot cut a shape at a frame's edge.
 
 ### What the picture contains
 
@@ -603,7 +620,7 @@ With **Live board** on in Settings › Labs (off by default), the Agent draws wh
 
 ### Whose board it is
 
-A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one.
+A chat's own board is kept on this device and nobody else sees it, also in a team workspace. The pane's title says so. Before a task starts, the Agent's composer lets you pick a workspace's or project's shared board instead, and then everyone there sees the drawing. The Agent draws on a chat's board also while Canvas shows another one. It also draws with no Canvas pane open, as long as Mini's window is open: Mini runs Canvas out of sight for it.
 
 ### What is on it
 
@@ -623,15 +640,21 @@ When the Agent opens the board on its own, it comes in with a light from the rig
 
 ### Changing a card
 
-Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays.
+Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.
+
+Words you type on a cable, new or drawn by the Agent, reach it as a change like any other.
 
 The Agent hears of each change once the board has been still for about a second, and answers it on the card. When it follows, the card is drawn with your value and says what follows from it. When it does not, the card goes back and the reason stands beside it with your value. While it has not answered, your value stays on the card. A step that cannot be undone waits until every change is answered.
 
 You can move, add and remove cards as any shape. A card you moved stays where you put it. A card you changed is not taken away before your change is answered.
 
+### Agents from outside Mini
+
+With **Boards for outside agents** on in Settings › Labs, an agent you connected to Mini (Claude Code, Codex, Cursor) can draw too, on a board of its own that only you see, or on the team's shared board when that is open. Its frame carries its name. It hears of your changes the next time it draws or reads the board. See [Drawing on a board](../EXTERNAL_AGENTS.md#drawing-on-a-board).
+
 ### Limits
 
-A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat's board is not carried to your other devices, and deleting a chat does not delete its board.
+A drawing holds at most 14 parts, 24 cables, 5 checks, 8 steps and 6 thoughts. A chat and its board both stay on the device they were made on; neither is carried to your other devices. Deleting a chat or a bot deletes its board, what Canvas kept about it included. If Canvas has that board open at that moment, the pane goes on showing it until you leave it, and a change you make there is kept again.
 
 ## Mind maps
 

@@ -1,0 +1,201 @@
+// @vitest-environment happy-dom
+// More boards in the real Canvas (useBoards.ts): made, named, opened and deleted from Mini's sidebar and the More menu. A personal
+// canvas (its rooms in the collab host's own kv) is real; `mini.ui`, `mini.kv` and `mini.sidebar` are faked.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({
+  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), workspace:"local:ws_1",
+  rows: new Map<string, SidebarEntry>(), commands: [] as ((c: { name: string; args?: unknown }) => void)[],
+  handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
+  set: vi.fn(async (_entries: unknown[]) => 0),
+}));
+vi.mock("@mini/sdk", async (actual) => ({
+  ...(await actual<typeof import("@mini/sdk")>()),
+  mini: {
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: mocks.workspace }; },
+    settings: {}, view: { params: {}, instance: "v1" }, visible: true,
+    on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mocks.commands.push(fn); return () => { mocks.commands = mocks.commands.filter((f) => f !== fn); }; },
+    ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
+    sidebar: {
+      list: async () => [...mocks.rows.values()],
+      upsert: async (e: SidebarEntry[]) => { for (const r of e) mocks.rows.set(r.id, r); return e.length; },
+      remove: async (ids: string[]) => { for (const id of ids) mocks.rows.delete(id); return ids.length; },
+      set: mocks.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { mocks.handlers.set(cmd, fn); return () => { mocks.handlers.delete(cmd); }; } },
+    activeInterval: () => () => {},
+  },
+}));
+import { createCollabRoom, type SidebarEntry, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import { validShape, type BoxShape as Shape } from "../src/model";
+import { moreRow } from "./fixtures/boardMenus";
+import { boardsKey, type Boards } from "../src/boards";
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 7 }) : () => {}) })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+function fakeCollab(scope: CollabScope) {
+  const kv = fakeKv();
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  return { collab, kv };
+}
+
+const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const shape = (o: Partial<Shape>): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+const LEFT = "abc:1", RIGHT = "abc:2";
+
+const host = document.createElement("div");
+document.body.append(host);
+let appKv: ReturnType<typeof fakeKv>;
+beforeEach(async () => {
+  mocks.handlers.clear(); mocks.rows.clear(); mocks.commands = []; mocks.set.mockClear(); mocks.toast.mockReset(); mocks.workspace = "local:ws_1";
+  const f = fakeCollab(SCOPE);
+  appKv = fakeKv();
+  const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
+  await r.batch([
+    { op: "set", id: LEFT, value: shape({ x: 100, y: 100, parent: { id: "root", pos: "V" } }), ifSeq: 0 },
+    { op: "set", id: RIGHT, value: shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+  ]);
+  r.close();
+  mocks.collab = f.collab; mocks.kv = appKv;
+  await act(async () => { render(<App />, host); });
+  await tick(40);
+});
+afterEach(() => { render(null, host); });
+
+/** A room opens, is drawn, and is told to the sidebar: each in a turn of its own. */
+const settle = async () => { for (let i = 0; i < 5; i++) await tick(20); };
+const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const canvas = () => must(host.querySelector("canvas"), "canvas");
+/** A row of the board's More menu (Zoom, Layers and Pin live there). */
+const row = (label: string) => moreRow(label, host);
+const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await settle(); };
+const kept = () => appKv.store.get(boardsKey("local:ws_1")) as Boards | undefined;
+const command = async (cmd: string, args: { id: string; action?: string }) => {
+  let out: unknown;
+  await act(async () => { out = await must(mocks.handlers.get(cmd), cmd)(args); });
+  await settle();
+  return out;
+};
+const toasts = () => mocks.toast.mock.calls.map((c) => c[0]);
+
+const label = () => canvas().getAttribute("aria-label");
+const titles = () => [...mocks.rows.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((r) => r.title);
+const active = () => [...mocks.rows.values()].filter((r) => r.state?.active).map((r) => r.title);
+const nameField = () => host.querySelector<HTMLInputElement>('input[aria-label="Board name"]');
+const typeName = async (t: string) => {
+  const f = must(nameField(), "the name field");
+  await act(async () => { f.value = t; f.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await settle();
+};
+const own = (title: string) => must([...mocks.rows.values()].find((r) => r.title === title), title);
+
+it("shows the shared board as a row, with nothing else made", async () => {
+  await settle();
+  expect(titles()).toEqual(["My space"]);
+  expect(active()).toEqual(["My space"]);
+  expect(host.querySelector(".board-name")).toBeNull();
+});
+
+it("makes a board from the sidebar, asks its name, and goes from one to the other and back", async () => {
+  await command("create", { id: "" });
+  await settle();
+  expect(label()).toBe("Canvas with 0 shapes");
+  expect(nameField()?.value).toBe("Board 2");
+  await typeName("Launch plan");
+  expect(titles()).toEqual(["My space", "Launch plan"]);
+  expect(active()).toEqual(["Launch plan"]);
+  expect(own("Launch plan")).toMatchObject({ ownerInstance: "v1", subtitle: "Board on this device" });
+  await command("activate", { id: SCOPE.key });
+  expect(label()).toBe("Canvas with 2 shapes");
+  expect(active()).toEqual(["My space"]);
+  await command("activate", { id: own("Launch plan").id });
+  await settle();
+  expect(label()).toBe("Canvas with 0 shapes");
+  // Coming back does not ask for the name again.
+  expect(nameField()).toBeNull();
+  expect(host.querySelector(".board-name")?.textContent).toBe("Launch plan");
+});
+
+it("keeps each board's own view, so going back shows it as it was left", async () => {
+  const zoom = () => /(\d+)%/.exec(host.textContent ?? "")?.[1];
+  await click(await row("Zoom in"));
+  await click(await row("Zoom in"));
+  await tick(300);
+  const was = zoom();
+  expect(was).not.toBe("100");
+  await command("create", { id: "" });
+  await tick(300);
+  expect(zoom()).toBe("100");
+  await command("activate", { id: SCOPE.key });
+  await tick(300);
+  expect(zoom()).toBe(was);
+});
+
+it("makes one from the More menu, and Rename… in the sidebar asks for its name there", async () => {
+  await click(await row("New board"));
+  await typeName("");
+  expect(titles()).toEqual(["My space", "Board 2"]); // an empty name keeps the one it had
+  await command("activate", { id: SCOPE.key });
+  await command("action", { id: own("Board 2").id, action: "rename" });
+  await settle();
+  await typeName("Ideas");
+  expect(titles()).toEqual(["My space", "Ideas"]);
+});
+
+it("deletes a board with Undo, and goes to the shared one when it was open", async () => {
+  await command("create", { id: "" });
+  await settle();
+  await typeName("Old");
+  const id = own("Old").id;
+  await command("action", { id, action: "delete" });
+  await settle();
+  expect(titles()).toEqual(["My space"]);
+  expect(label()).toBe("Canvas with 2 shapes");
+  expect(toasts()).toContain("Deleted “Old”");
+  expect(kept()?.gone.map((b) => b.id)).toEqual([id]);
+  await act(async () => { for (const f of mocks.commands) f({ name: "toast.action", args: { action: "Undo" } }); });
+  await settle();
+  expect(titles()).toEqual(["My space", "Old"]);
+  expect(kept()?.gone).toEqual([]);
+});
+
+it("empties a board deleted a while ago the next time Canvas opens", async () => {
+  await command("create", { id: "" });
+  await settle();
+  const id = own("Board 2").id;
+  const r = await (mocks.collab as MiniCollab).room<Shape, never>(id, { validate: validShape, scope: "personal" });
+  await r.batch([{ op: "set", id: LEFT, value: shape({}), ifSeq: 0 }]);
+  r.close();
+  await act(async () => { render(null, host); });
+  const b = must(kept(), "the list");
+  appKv.store.set(boardsKey("local:ws_1"), { ...b, boards: [], gone: [{ id, title: "Board 2", at: 1 }] });
+  await act(async () => { render(<App />, host); });
+  await settle();
+  expect(kept()).toEqual({ v: 1, boards: [], gone: [] });
+  const again = await (mocks.collab as MiniCollab).room<Shape, never>(id, { validate: validShape, scope: "personal" });
+  expect(again.entries()).toEqual([]);
+  again.close();
+});

@@ -34,10 +34,10 @@ export function schema(): Json {
       decision: obj({ id, ...card, tag: text(MAX.tag), object, facts }, ["title"]),
       picture: obj({
         title: text(MAX.boardTitle),
-        parts: list(obj({ id, kind: { enum: Object.keys(KINDS) }, ...card, tag: text(MAX.tag), value: text(MAX.value), object, facts, by: text(MAX.by), state: steps }, ["id", "kind", "title"]), MAX.parts),
-        links: list({ type: "array", minItems: 2, maxItems: 3, items: { type: "string" } }, MAX.links),
+        parts: list(obj({ id, kind: { enum: Object.keys(KINDS) }, ...card, tag: text(MAX.tag), value: text(MAX.value), object, facts, by: text(MAX.by), state: steps, group: text(MAX.group) }, ["id", "kind", "title"]), MAX.parts),
+        links: list({ type: "array", minItems: 2, maxItems: 4, items: { type: "string" } }, MAX.links),
       }, ["parts"]),
-      checks: obj({ title: text(MAX.boardTitle), items: list(obj({ id, ...card, value: text(MAX.value), object, facts, state: { enum: Object.keys(CHECK_WORDS) } }, ["id", "title", "state"]), MAX.checks) }, ["items"]),
+      checks: obj({ title: text(MAX.boardTitle), items: list(obj({ id, ...card, value: text(MAX.value), object, facts, state: { enum: Object.keys(CHECK_WORDS) }, blocks: { type: "string", description: "The id of the step that waits for this check." } }, ["id", "title", "state"]), MAX.checks) }, ["items"]),
       steps: list(obj({ id, ...card, state: steps, asks: { type: "boolean" } }, ["id", "title", "state"]), MAX.steps),
       thinking: list(obj({ id, kind: { enum: THOUGHTS }, ...card, answer: text(MAX.answer) }, ["id", "kind", "title"]), MAX.thinking),
     }, ["title", "goal", "picture"]),

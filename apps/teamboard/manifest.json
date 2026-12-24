@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.1.2",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -18,6 +18,7 @@
     {
       "id": "main",
       "title": "Board",
+      "keepAlive": true,
       "slots": [
         "full-page",
         "pane"
@@ -95,7 +96,18 @@
           "tasks": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "notes": {"type": "string"},
+                "column": {"type": "string", "description": "the column's name"},
+                "columnId": {"type": "string"},
+                "assignee": {"type": ["string", "null"], "description": "a name, or null"},
+                "due": {"type": ["string", "null"], "description": "YYYY-MM-DD, or null"},
+                "labels": {"type": "array", "items": {"type": "string"}},
+                "updatedAt": {"type": "number", "description": "ms time"}
+              }
             }
           }
         },
@@ -201,7 +213,7 @@
           },
           "due": {
             "type": "string",
-            "description": "Due date, YYYY-MM-DD"
+            "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
           },
           "labels": {
             "type": "array",
@@ -530,8 +542,118 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "teamboard.launcher.tasks.v1",
+      "title": "Search tasks in the launcher",
+      "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Only open tasks assigned to you"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "search",
+        "title": "Search tasks",
+        "subtitle": "Find a task, then open it, move it or mark it done",
+        "icon": "search",
+        "keywords": [
+          "find task",
+          "to do",
+          "board"
+        ],
+        "mode": "screen",
+        "action": "teamboard.launcher.tasks.v1"
+      },
+      {
+        "id": "mine",
+        "title": "Show my open tasks",
+        "subtitle": "What is assigned to you, soonest due first",
+        "icon": "user",
+        "keywords": [
+          "my tasks",
+          "assigned to me",
+          "due"
+        ],
+        "mode": "screen",
+        "action": "teamboard.launcher.tasks.v1",
+        "input": {
+          "mine": true
+        }
+      },
+      {
+        "id": "add",
+        "title": "Add a task",
+        "icon": "plus",
+        "keywords": [
+          "new task",
+          "create task",
+          "to do"
+        ],
+        "mode": "run",
+        "action": "teamboard.task.create.v1",
+        "arguments": [
+          {
+            "name": "title",
+            "title": "Task",
+            "required": true
+          },
+          {
+            "name": "due",
+            "title": "Due",
+            "options": [
+              {
+                "value": "today",
+                "title": "Today"
+              },
+              {
+                "value": "tomorrow",
+                "title": "Tomorrow"
+              },
+              {
+                "value": "in a week",
+                "title": "In a week"
+              }
+            ]
+          },
+          {
+            "name": "assignee",
+            "title": "Assign to",
+            "options": [
+              {
+                "value": "me",
+                "title": "Me"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "due-soon",
@@ -651,6 +773,29 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsWalkBoard",
+      "type": "boolean",
+      "title": "Labs: Walk the board",
+      "description": "Adds Walk the board to the board's More menu: a large view for a stand-up that goes one person at a time (then unassigned tasks, then bots) through what is in progress, blocked or overdue, done recently and next. Press a task to open it, use the buttons or the arrow keys to move on, and mark who is away. A quiet clock shows the time so far, with a guide per person that you can change or turn off, and the end is a short summary to copy. It goes by the tasks on this board and when they last changed, changes no task and tells nobody. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWhoHasRoom",
+      "type": "boolean",
+      "title": "Labs: Who has room",
+      "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsQuietCards",
+      "type": "boolean",
+      "title": "Labs: Cards gone quiet",
+      "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "orgSettings": [
     {
       "default": "simple",
@@ -754,6 +899,8 @@
     },
     {
       "id": "shell.sidebar",
+      "privacy": "private",
+      "create": "New task",
       "reason": "Show your open tasks in the sidebar"
     },
     {

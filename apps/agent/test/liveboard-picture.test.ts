@@ -159,3 +159,26 @@ describe("what a person changes again, or cannot have", () => {
     expect(s.doc.board?.picture.parts.find((p) => p.id === "reader")?.facts).toEqual({ "Opens at: day": "10" });
   });
 });
+
+describe("a person's change to a cable", () => {
+  const links = (s: LiveBoardState) => s.doc.board?.picture.links;
+  const cable = (patch: Partial<BoardEdit>) => ({ ...edit({ kind: "connect", near: ["db", "reader"], ...patch }), card: undefined, field: undefined, before: undefined }) as BoardEdit;
+  it("takes the words into the description when it is followed, and keeps the cable's kind", () => {
+    const s = state(); draw(s, board({ picture: { ...board().picture, links: [["db", "reader", "side"]] } }));
+    takeEdits(s, [cable({ after: "By month" })]); respond(s, { edit: "e1", verdict: "follow" }, 9, newId);
+    expect(links(s)).toEqual([["db", "reader", "side", "By month"]]);
+    takeEdits(s, [cable({ id: "e2", after: "" })]); respond(s, { edit: "e2", verdict: "follow" }, 9, newId);
+    expect(links(s)?.[0]?.[3] ?? "").toBe("");
+  });
+  it("keeps only the newest words open", () => {
+    const s = state(); draw(s, board());
+    takeEdits(s, [cable({ after: "By month" })]); takeEdits(s, [cable({ id: "e2", after: "By week" })]);
+    expect(openEdits(s).map((t) => t.edit.id)).toEqual(["e2"]);
+  });
+  it("reads a removed stop cable as the check no longer holding that step", () => {
+    const s = state(); draw(s, board({ steps: [{ id: "copy", title: "Copy a day" }], checks: { items: [{ id: "load", title: "Load stays low", state: "todo", blocks: "copy" }] } }));
+    const step = s.doc.steps[0].id;
+    takeEdits(s, [cable({ kind: "disconnect", near: ["load", step], after: undefined })]); respond(s, { edit: "e1", verdict: "follow" }, 9, newId);
+    expect(s.doc.board?.checks?.items[0]).not.toHaveProperty("blocks");
+  });
+});

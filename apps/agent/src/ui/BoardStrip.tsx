@@ -1,14 +1,18 @@
-// Labs: Live board (app setting `labsLiveBoard`, off by default; Settings › Labs). The Agent draws a task's flow on a
-// Canvas board while it works; this strip above the message box says which board, why it started, and where it stands
-// (drawing, paused on an edit, waiting for the owner, refused, closed), and holds the controls: Open board, Draw this
-// on a board, Close board, Continue from this board. When a board starts, its pane opens beside the chat once.
-// Before a task starts, the same strip offers "Draw this on a board" and the board to use. The words and rules are in
-// boardModel.ts; the run's board state comes from core/liveboard. Spec: docs/superpowers/specs/2026-12-11-live-board-design.md.
-import { Button, Icon, Select } from "@mini/kit";
+// Labs: Live board (app setting `labsLiveBoard`, off by default; Settings › Labs). A chat has two sides: Chat, as it always
+// was, and Canvas, where the Agent draws what it is doing on a board and people change it there. The switch in this strip,
+// above the message box, is how a person goes from one to the other. A chat starts as a chat and stays as it was left; a task
+// with several steps gets one line that says Canvas can show it. While a board is drawn the strip also says which board, why,
+// and where it stands (drawing, paused on an edit, waiting for the owner, refused, closed). When a board starts, its pane opens
+// beside the chat once. The words and rules are in boardModel.ts; the run's board state comes from core/liveboard.
+// Spec: docs/superpowers/specs/2026-12-11-live-board-design.md.
+import { Button, Icon, Segmented, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
-import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, runLive, stripShows } from "./boardModel";
+import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardOffer, boardPhase, boardPicks, boardWhy, canvasOn, choiceOf, pickKey, runLive, stripRun } from "./boardModel";
+
+export { stripRun };
+
+const SIDES = [{ value: "chat", label: "Chat" }, { value: "canvas", label: "Canvas" }] as const;
 
 type MiniLike = { settings?: Record<string, unknown>; on?: (ev: string, fn: (v: unknown) => void) => unknown };
 const miniOf = (c: Controller): MiniLike | undefined => (c as Partial<Controller>).mini as MiniLike | undefined;
@@ -25,19 +29,11 @@ export function useBoardSettings(c: Controller): Record<string, unknown> | undef
   return settings;
 }
 
-/** The task the strip is about: the open chat's running one, else its last one (so a finished board can be continued). */
-export function stripRun(s: UiState): Run | undefined {
-  const live = s.session.running && s.session.runId ? s.runs[s.session.runId] : undefined;
-  if (live) return live.parentRunId ? undefined : live;
-  const last = s.conv?.lastRunId ? s.runs[s.conv.lastRunId] : undefined;
-  return last && !last.parentRunId ? last : undefined;
-}
-
 /** The board to use: this chat's own, or one of the workspaces' and projects' shared boards. */
 function BoardPicker({ c, s }: { c: Controller; s: UiState }) {
   const picks = boardPicks(s.contexts);
   if (picks.length < 2) return null;
-  const value = pickKey(s.boardChoice?.board);
+  const value = pickKey(choiceOf(s)?.board);
   return (
     <Select
       ariaLabel="Board to draw on"
@@ -72,39 +68,22 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
     try { await fn(); } finally { acting.current = false; setBusy(false); }
   };
 
-  if (run && stripShows(run)) {
-    const ctl = boardControls(run);
-    const why = boardWhy(run);
-    const notes = boardNotes(run);
-    return (
-      <div class={`bd-strip ${phase}`} role="status" aria-label="Live board">
-        <div class="bd-head">
-          <span class={`bd-dot ${phase}`} aria-hidden="true" />
-          <span class="bd-line">{phase === "none" ? "This task is not on a board." : boardLine(run, s.contexts)}</span>
-        </div>
-        {why && <div class="bd-why">{why}</div>}
-        {notes.map((n) => <div key={n} class="bd-note"><Icon name="edit" size={12} />{n}</div>)}
-        <div class="bd-acts">
-          {ctl.open && <Button size="sm" icon="beside" onClick={() => { c.openBoard(run.id); }}>Open board</Button>}
-          {ctl.draw && <Button size="sm" icon="layers" disabled={busy} onClick={() => act(() => c.askBoard(run.id, "draw"))}>Draw this on a board</Button>}
-          {ctl.draw && <BoardPicker c={c} s={s} />}
-          {ctl.close && <Button size="sm" icon="x" disabled={busy} onClick={() => act(() => c.askBoard(run.id, "close"))}>Close board</Button>}
-          {ctl.continueFrom && <Button size="sm" icon="right" disabled={busy} onClick={() => act(() => c.continueFromBoard(run.id))}>Continue from this board</Button>}
-        </div>
-      </div>
-    );
-  }
-
-  // Before a task starts: under "Only when I ask" (and Automatic, to override it) the person can ask for the board.
-  const mode = boardMode(settings);
-  const chosen = s.boardChoice?.draw === true;
+  const canvas = canvasOn(s, run, boardMode(settings));
+  const ctl = boardControls(run);
+  const line = phase === "none" ? "" : boardLine(run, s.contexts);
+  const why = boardWhy(run);
+  const offer = canvas ? "" : boardOffer(run);
   return (
-    <div class="bd-strip ask">
+    <div class={`bd-strip ${line ? phase : "ask"}`} role="status" aria-label="Live board">
+      {line && <div class="bd-head"><span class={`bd-dot ${phase}`} aria-hidden="true" /><span class="bd-line">{line}</span></div>}
+      {why && <div class="bd-why">{why}</div>}
+      {boardNotes(run).map((n) => <div key={n} class="bd-note"><Icon name="edit" size={12} />{n}</div>)}
       <div class="bd-acts">
-        {mode === "always"
-          ? <span class="bd-line">The next task is drawn on a board.</span>
-          : <button type="button" class="pick bd-toggle" aria-pressed={chosen} onClick={() => c.setBoardChoice({ draw: !chosen })}><Icon name="layers" size={14} />Draw this on a board</button>}
-        {(mode === "always" || chosen) && <BoardPicker c={c} s={s} />}
+        <Segmented label="Chat or Canvas" items={[...SIDES]} value={canvas ? "canvas" : "chat"} onChange={(v) => { if ((v === "canvas") !== canvas) void act(() => c.setCanvas(v === "canvas")); }} />
+        {offer && <span>{offer}</span>}
+        {canvas && !drawing && <BoardPicker c={c} s={s} />}
+        {run && ctl.open && <Button size="sm" icon="beside" onClick={() => { c.openBoard(run.id); }}>Open board</Button>}
+        {run && ctl.continueFrom && <Button size="sm" icon="right" disabled={busy} onClick={() => act(() => c.continueFromBoard(run.id))}>Continue from this board</Button>}
       </div>
     </div>
   );

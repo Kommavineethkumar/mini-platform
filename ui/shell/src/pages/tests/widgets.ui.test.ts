@@ -12,7 +12,8 @@ import { api, bootstrap, HostError } from "../../api/client";
 import { apps, contexts, eventTaps, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
-import { moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
+import { addToSidebar, moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
+import { folded } from "../../state/sidebar";
 import { must } from "../../testSupport";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
@@ -353,7 +354,7 @@ describe("the sidebar widget block", () => {
 
   it("does not call a widget paused when it is gone rather than off", async () => {
     await mountBlock(st({ status: "off", data: null, reason: "no_widget" }));
-    expect(root.querySelector(".sw-subtitle")).toBeNull();
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("This widget is no longer available.");
     await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
     expect(root.querySelector("[data-widget-paused]")).toBeNull();
   });
@@ -511,6 +512,46 @@ describe("the sidebar widget block", () => {
     expect(root.querySelector(".sw")).not.toBeNull();
     expect(root.textContent).toContain("Notes is off.");
     expect(button(root, "Turn on")).toBeDefined();
+  });
+
+  it("keeps a card at rest to one row: what to do about a widget stands where its detail goes, and is heard once", async () => {
+    await mountBlock(st({ status: "paused", reason: "Paused: used too much" }));
+    const row = must(root.querySelector(".sw-h"));
+    expect(root.querySelector(".sw-status")).toBeNull();
+    expect(row.querySelector(".sw-subtitle")?.textContent).toBe("Paused: used too much");
+    expect(row.querySelector(".sw-line")?.getAttribute("aria-hidden")).toBe("true");
+    expect(row.querySelector('[role="status"]')?.textContent).toBe("Paused: used too much");
+    expect(row.contains(must(button(root, "Resume")))).toBe(true);
+    // Opened, the state has a row of its own again, under what the widget last showed.
+    await act(async () => { must(root.querySelector<HTMLButtonElement>(".sw-title")).click(); });
+    expect(root.querySelector(".sw-status")?.textContent).toContain("Paused: used too much");
+    expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
+  it("says how fresh a widget is after its detail, not instead of it", async () => {
+    const data = { kind: "metric", title: "Notes", value: 12 } as never;
+    await mountBlock(st({ status: "stale", updatedAt: Date.now() - 14 * 60_000, data }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("12 · Updated 14 min ago");
+  });
+
+  it("folds under its heading like the list's sections: nothing is asked for while folded, and an added widget unfolds it", async () => {
+    await mountBlock(st({}));
+    const head = must(root.querySelector<HTMLButtonElement>(".sw-head .sb-sechead"));
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const w = vi.mocked(api.widgetWatch);
+    w.mockClear();
+    try {
+      await act(async () => { head.click(); });
+      expect(head.getAttribute("aria-expanded")).toBe("false");
+      expect(head.textContent).toBe("Widgets1");
+      expect(root.querySelectorAll(".sw")).toHaveLength(0);
+      expect(w).toHaveBeenLastCalledWith("sidebar", []);
+      // Adding one is still a press away, and what was added is seen.
+      expect(root.querySelector(".sw-head button[aria-label='Add widget']")).not.toBeNull();
+      await act(async () => { addToSidebar({ app: SYS.id, widget: "cpu" }); });
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+      expect(root.querySelectorAll(".sw")).toHaveLength(2);
+    } finally { folded.value = new Set(); }
   });
 
   it("stops the host refreshing when the block goes away", async () => {

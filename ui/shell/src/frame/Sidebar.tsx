@@ -20,7 +20,7 @@ import { sidePanelOf } from "../state/layout";
 import { toolsPlace } from "../state/toolsPanel";
 import {
   activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, dockSidebar, setSidebarCollapsed, sidebarCanDock, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
@@ -57,9 +57,11 @@ import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
 import { OpenAppsAbove } from "./sidebar/OpenApps";
 import { openRows, wireOpenApps } from "../state/openApps";
+import { useFrontReveal } from "./sidebar/useFrontReveal";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
+import { dropOnPinStrip, leave, overPinStrip, PIN_STRIP, sbDrop } from "./sidebar/dnd";
 import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -71,10 +73,12 @@ import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
+import { TeamMark } from "./sidebar/TeamMark";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { fullScreen } from "../state/fullScreen";
+import { teamLook } from "../state/teamLook";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
@@ -242,10 +246,10 @@ function AllAppsButton({ label, onClick, children, cls = "app-btn", tab }: { lab
  * wraps (kit grid.ts), and Alt or Shift with an arrow stays with the buttons' own keys (reordering a pin). `children` gets
  * each cell's tabIndex, in the order the cells are drawn. Its layout-edit region is passed as the plain data attributes.
  */
-function RovingStrip({ count, label, class: cls, children, ...region }: { count: number; label: string; class: string; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
+function RovingStrip({ count, label, class: cls, pinDrop, children, ...region }: { count: number; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
   const grid = useRovingGrid(count);
   return (
-    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region}>
+    <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region} {...(pinDrop ? { onDragOver: overPinStrip, onDragLeave: (ev: DragEvent) => leave(PIN_STRIP, ev), onDrop: dropOnPinStrip, "data-drop": sbDrop.value?.key === PIN_STRIP ? "into" : undefined } : {})}>
       {children(grid.tabIndex)}
     </div>
   );
@@ -260,8 +264,8 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
 /** Open apps the rail adds to its pinned icons, at most. */
 const RAIL_OPEN = 5;
 
-/** The list layouts whose rows the arrows walk (rows.tsx onListKey); the others keep their own keys. */
-const ARROW_LISTS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["browser", "day", "stacks", "zero", "sites"]);
+/** The layouts with keys of their own over their rows; in the others the arrows walk the list (rows.tsx onListKey). */
+const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
 
 /** The header's "Sidebar layout" menu button. */
 function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
@@ -301,6 +305,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const [menu, setMenu] = useState<Menu>(null);
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
+  // A team's workspace wears its organisation's mark, when it has one; every other keeps its own mosaic.
+  const team = teamLook(t?.active, t);
   const label = activeLabel.value;
   // First-run setup shows its choices here before applying them: the name as it is typed, the picked apps as downloads.
   const draft = locked ? setupDraft.value : null;
@@ -352,6 +358,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
   const listRef = useRef<HTMLElement>(null);
   // A tab that opens in the background scrolls into view; what the list shows (workspace, window scope, tab scope) re-takes the baseline.
+  useFrontReveal(listRef);
   useNewTabReveal(listRef, `${activeWorkspaceId.value}\n${scopeKey}\n${tabScope ?? ""}`);
   useScrollEdges(listRef, entries.value.length);
   // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
@@ -418,6 +425,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
   // An open app that is not among the pinned icons has one of its own there, so it can be switched back to.
   const railOpen = rail ? openRows.value.filter((r) => !rail_.shown.some((a) => a.id === r.appId)).slice(-RAIL_OPEN).flatMap((r) => apps_.find((a) => a.id === r.appId) ?? []) : [];
+  const keepOpen = () => {
+    const hadFocus = !!root.current?.contains(document.activeElement);
+    dockSidebar();
+    // The floating copy goes with this press: the keyboard stays on the button that took its place.
+    if (hadFocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(".sidebar:not(.sheet) .sb-hide button")?.focus({ preventScroll: true }));
+  };
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
@@ -433,12 +446,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
             {/* The kit's IconButton takes no data attributes: a box of its own rests it until the header is reached. */}
-            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
+            {(sidebarMode.value === "full" || sidebarGlidingOut.value) && <span class="sb-hide" data-rest="hover" style={{ display: "inline-flex" }}><IconButton icon="sidebar" size={18} label="Hide sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} /></span>}
+            {/* Floating over the page: the same place gives it back its own room beside the page. */}
+            {sheet && sidebarCanDock.value && shellStageMode.value === "full-shell" && <IconButton icon="sidebar" size={18} label="Keep sidebar open" shortcut={sidebarHidden.value ? keyFor("focusMode") ?? undefined : undefined} onClick={keepOpen} />}
           </>
         )}
       </div>
@@ -466,8 +481,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               <Icon name="search" size={18} />
             </button>}
           </ThreadHeader>
-          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs">
-            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} />)}
+          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs" pinDrop>
+            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
           </RovingStrip>}
         </div>
       ) : (
@@ -482,11 +497,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </button>
           {lay === "day" && <DayHeader />}
           {lay === "thread" && <ThreadHeader />}
+          {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
+          {(lay === "day" || lay === "stacks") && pins.length > 0 && (
+            <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
+              {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
+            </RovingStrip>
+          )}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
-            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
+            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {(tab) => <>
-                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} />)}
+                {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} onMenu={onMenu} />)}
                 {favApps.map((a, i) => <AppButton key={a.id} a={a} big tab={tab(pins.length + i)} />)}
                 {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} big tab={tab(pins.length + favApps.length + i)} />)}
                 {apps_.length > 0 && <AllAppsButton cls="sb-allapps sb-allapps-tile" label={hiddenLabel(grid.hidden.length)} onClick={openLauncher} tab={tab(pins.length + favApps.length + pending.length)}><Icon name="grid" size={16} /></AllAppsButton>}
@@ -501,7 +522,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={!rail && !OWN_KEYS.has(lay) ? "" : undefined} onKeyDown={!rail && !OWN_KEYS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
@@ -514,8 +535,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </RovingStrip>
       ) : canFocusTabs && (
         <div class="th-workspace">
+          {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar.
+              No tip: the words say it, and on Linux a tip closing as the button changes could leave the button blank. */}
           <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
-            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Workspace" : "Back to tabs"}</span>
+            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
           {tabScope && <>
             <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
@@ -538,14 +561,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       )}
 
       {/* What is live sits in one stack above the footer (SidebarStatus folds its lines); a detached window's scope is a row of
-          the sidebar menu. Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+          the sidebar menu. Status chips and the time ribbon share one row, so they read as one line of status rather than a stack. */}
       <div class="sb-status-stack">
         <div class="sb-chips">
           <CairnChip rail={rail} />
           <RehearseChip rail={rail} />
           <CueSheetChip rail={rail} />
+          {!rail && lay !== "tape" && <TimeRibbon />}
         </div>
-        {!rail && lay !== "tape" && <TimeRibbon />}
         <SidebarStatus rail={rail} />
       </div>
       <div class="sb-foot-sep" aria-hidden="true" />
@@ -581,8 +604,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)}
         scope={detached && detachedAppIds!.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
-      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
-      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
+      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
+      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
       {modal && <SheetTrap root={root} />}
     </aside>
   );

@@ -54,8 +54,8 @@ An organization's catalog, members, policies, templates and audit log live on a 
 
 Things that hold for every way of running it:
 
-* **Plain HTTP only.** Put a TLS reverse proxy in front (Caddy, nginx, Traefik) and give the portal its public address with `--public-url` (`MINI_PORTAL_PUBLIC_URL`), or invite links point at the wrong place.
-* **Register the operator with the one-time setup code** printed on the server console at first start. The portal starts with no organisation and no workspace; Mini asks the operator to name a team and a first workspace right after the account is created (Settings › Workspaces offers the same form later). For an invitation-only organization, start with `MINI_PORTAL_CLOSED=1`, register the operator, create the organization and invite members. [Portal setup and code recovery](PORTAL_API.md#first-run-the-operator-setup-code).
+* **Plain HTTP only.** Put a TLS reverse proxy in front (Caddy, nginx, Traefik) and open the portal at its public address when you set it up: the page keeps that address for invitation links. `--public-url` (`MINI_PORTAL_PUBLIC_URL`) sets it from the command line.
+* **Set it up in a browser.** At first start the server prints a link, `https://<address>/setup#code=<one-time code>`. Open it to create your account (you become the operator), name the team and its first workspace, choose who may join, and make the first invitations. The same page, without the code, later changes who may join and the address in invitation links. For a portal that listens only on the server itself, the printed text also has the `ssh -L` line that reaches it. Registering from Mini with the setup code works as before. To fix the choices in the server's own configuration instead, start it with `--public-url` and `MINI_PORTAL_CLOSED=1`; the page then shows them as fixed. [Portal setup and code recovery](PORTAL_API.md#first-run-the-operator-setup-code).
 * **Back up the data folder** (`portal.db` and `blobs/`). Stop the portal, or use SQLite's online backup, before copying a live database.
 * **Back up `knowledge/keys/` and `knowledge/local/` too**, if the organisation connects a repository to its Knowledge page. They sit in the data folder. `knowledge/keys/<org id>/` holds the SSH key files an organisation names, and `knowledge/local/<org id>/` holds repositories served from the portal's own disk (`local:<name>`). Each organisation has its own folder in both. `knowledge/known_hosts` is where the ssh run by the portal records the hosts it has connected to (`StrictHostKeyChecking=accept-new`); if it is lost, the next fetch accepts the host's key as new again. `knowledge/clones/` need not be backed up: the portal fetches it again. The repository token is kept as plain text in the `config_json` column of the `knowledge_repo` table in `portal.db`, as a model provider key is kept in the gateway config, so a backup of `portal.db` holds it. The repository itself is on its own git host; the portal keeps a copy and an index.
 * **Git 2.31 or newer is optional on the portal machine.** Without it the portal runs as before; the repository status answers `available: false` and connecting a repository is refused. The portal looks for git once, when it starts, so restart it after installing or upgrading git. With it, the portal fetches each connected repository every five minutes. An SSH address needs a key file in `knowledge/keys/<org id>/`. The short form `user@host:path` is stored as `ssh://user@host/path`, so its path starts at the root of the host, not in the home folder. See [Organisation knowledge](PORTAL_API.md#organisation-knowledge-repository).
@@ -89,9 +89,8 @@ portal.example.com {
 docker build -f packaging/docker/Dockerfile -t mini-portal .        # from the repository root
 docker run -d --name mini-portal --restart unless-stopped \
   -p 127.0.0.1:7420:7420 -v mini-portal:/data \
-  -e MINI_PORTAL_CLOSED=1 -e MINI_PORTAL_PUBLIC_URL=https://portal.example.com \
   mini-portal
-docker logs -f mini-portal
+docker logs mini-portal          # the setup link; open it with your public address in front
 ```
 
 The image is a slim Debian with the headless `mini` binary, Git and SSH for Knowledge repositories, and `tini` as PID 1. It runs as an unprivileged user and stores its data on `/data`. The container checks liveness on `/portal/v1/health`. Load balancers can check database readiness on `/portal/v1/ready`. Extra arguments go to `mini portal` (`docker run … mini-portal --seed-demo` starts a demo portal and prints the demo passwords once). To skip the long in-container build when you already have a Linux headless binary, see the header of the Dockerfile (`--target runtime --build-arg BIN_SOURCE=prebuilt`).
@@ -112,7 +111,7 @@ People and bots in different organizations can exchange mail and direct messages
 
 `mini serve` runs the whole Mini on a server without a window. Behind your own HTTPS address and the Portal's accounts, people open it in a browser and sign in with their Mini account's email and password. Before this, a deployed Mini showed only the small remote-control page. The pieces: an accounts server (the Portal above), the Mini host, and a reverse proxy that you run and that holds the certificate. Relay's gateway listens on `127.0.0.1:17411` only; never publish that port directly, and never change it to listen on another address.
 
-1. **Run the accounts server.** Follow "Run your own Portal" above (systemd or Docker). Register the operator with the setup code. The host connects to this Portal's public address, such as `https://accounts.example.com`.
+1. **Run the accounts server.** Follow "Run your own Portal" above (systemd or Docker). Set it up in a browser. The host connects to this Portal's public address, such as `https://accounts.example.com`.
 2. **Create the passphrase file, before the first start.** A server has no OS keystore, so a fresh Mini starts locked and the sign-in page says "Mini is locked" until the host can read a passphrase from a file. Create it first. It holds one line, the passphrase, readable only by the service. The first line makes the `mini` user and group that the service runs as and the file belongs to:
 
    ```sh
@@ -127,15 +126,14 @@ People and bots in different organizations can exchange mail and direct messages
    * Docker: `docker build -f packaging/docker/Dockerfile --target host -t mini-host .`, or use the compose example below. The data is the volume `/data` (`MINI_HOME`).
    * By hand: `mini serve [--port N] [--profile DIR]`. The profile folder defaults to `$MINI_HOME`. There is no separate data-folder flag.
 
-   The `mini relay` commands below talk to the running host through its profile folder, so run them as the same user with the same `MINI_HOME` (or `--profile DIR`). With the unit above: `sudo -u mini env MINI_HOME=/var/lib/mini-host mini relay ...`. With compose: `docker compose -f packaging/docker/compose.example.yml exec host mini relay ...`.
-4. **Start Relay in direct mode.** Give it the public HTTPS address people will type:
+   The commands below talk to the running host through its profile folder, so run them as the same user with the same `MINI_HOME` (or `--profile DIR`). With the unit above: `sudo -u mini env MINI_HOME=/var/lib/mini-host mini setup ...`. With compose: `docker compose -f packaging/docker/compose.example.yml exec host mini setup ...`.
+4. **Set it up.** Give the public HTTPS address people will type:
 
    ```sh
-   mini relay start --direct https://mini.example.com --auto
+   mini setup https://mini.example.com
    ```
 
-   This saves the address as the Relay connection and starts Relay. No tunnel and no `cloudflared` are involved. `--auto` starts Relay again whenever the host starts. The address must be `https://host` or `https://host:port`, with no path (see "HTTPS only" below).
-5. **Put the proxy in front.** Your proxy terminates TLS for that hostname and forwards to `127.0.0.1:17411`. With Caddy:
+   It saves the address, starts Relay now and whenever the host starts, and checks from the server whether the address opens this Mini. While it does not, it shows what to add to your web server, says what answers instead, and waits. No tunnel and no `cloudflared` are involved. With Caddy, this is all it takes:
 
    ```
    mini.example.com {
@@ -145,19 +143,14 @@ People and bots in different organizations can exchange mail and direct messages
    }
    ```
 
-   `flush_interval -1` sends event streams on as they arrive. Caddy passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below.
-6. **Connect the host to the accounts server.** The host has no command for this; it is done in Mini's own screens. Make a pairing link on the server and open it in a browser:
+   `flush_interval -1` sends event streams on as they arrive. Caddy gets the certificate by itself and passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below. A server that cannot reach its own public address (some home routers and firewalls) can skip the check with `--no-wait`.
+5. **Open the link it prints.** It works for 5 minutes, once; run `mini setup` again for a new one. The page asks who signs in here: enter the accounts server's address, and an account's email and password. From then on, that email and password open this Mini at `https://mini.example.com` from any browser. The link is a key to this Mini, so open it yourself and do not send it on.
 
-   ```sh
-   mini relay pair
-   ```
-
-   The link opens the full Mini in the browser and works for 5 minutes, once. There, go to Settings > Accounts > Connect a portal and sign in to the accounts server with the operator's email and password.
-7. **Open the address and sign in.** Open `https://mini.example.com` in a new browser window and enter that account's email and password. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to the `mini relay start --direct ...` command from step 4. With exactly one connected account, nothing more is needed.
+The same steps one by one, for a script or to change one of them later: `mini relay start --direct https://mini.example.com --auto` saves the address and starts Relay, `mini relay pair` prints a link, and Settings > Accounts > Connect a portal connects the account. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to `mini relay start --direct ...`. With exactly one connected account, nothing more is needed.
 
 Connecting a second account or disconnecting one is refused from a browser session. Do it on the server: `mini accounts list` shows each connected account's id, then `mini accounts disconnect <id>` removes it (run both as the service user with the same `MINI_HOME`, like `mini relay`). Changing the sign-in account signs out every browser session and forgets remembered devices.
 
-A compose example with the Portal, the host and Caddy is in `packaging/docker/compose.example.yml` and `packaging/docker/Caddyfile.example`. Replace the two placeholder hostnames (`accounts.example.com`, `mini.example.com`) in both files. Caddy shares the host container's network namespace, because the gateway listens on loopback only; that is why ports 80 and 443 are published on the `host` service. After `docker compose -f packaging/docker/compose.example.yml up -d --build`, continue with steps 4, 6 and 7. Create `packaging/docker/secrets/mini_passphrase.txt` before the `up` command, or it fails (see "Starting unattended").
+A compose example with the Portal, the host and Caddy is in `packaging/docker/compose.example.yml` and `packaging/docker/Caddyfile.example`. Replace the two placeholder hostnames (`accounts.example.com`, `mini.example.com`) in both files. Caddy shares the host container's network namespace, because the gateway listens on loopback only; that is why ports 80 and 443 are published on the `host` service. After `docker compose -f packaging/docker/compose.example.yml up -d --build`, continue with steps 4 and 5. Create `packaging/docker/secrets/mini_passphrase.txt` before the `up` command, or it fails (see "Starting unattended").
 
 ### HTTPS only
 

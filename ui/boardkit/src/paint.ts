@@ -1,7 +1,10 @@
 // Paints the kit's SVG text on a 2D canvas. It reads the six shapes the kit writes and nothing else, so no markup from a board can do
 // anything here. A card is read once and then painted from the list, as a board is painted many times a second.
-import { CABLES } from "./palette";
+import { esc } from "./art";
+import { type Label, PILL } from "./labels";
+import { CABLES, PAPER } from "./palette";
 import type { Point } from "./route";
+import { rightToLeft } from "./wrap";
 
 type G = CanvasRenderingContext2D;
 type PathClass = typeof Path2D;
@@ -68,8 +71,11 @@ export const isCable = (k: unknown): k is CableKind => typeof k === "string" && 
 /** The way a cable's arrow points at its end. */
 const heading = (pts: readonly Point[]): number => { const [a, b] = pts.slice(-2); return Math.atan2(b[1] - a[1], b[0] - a[0]); };
 /** A thick cable with a line of light along it, and an arrow where it arrives. */
-export function cableSvg(d: string, pts: readonly Point[], kind: CableKind): string {
-  const colour = CABLES[kind], [x, y] = pts[pts.length - 1];
+export function cableSvg(d: string, pts: readonly Point[], kind: CableKind, label?: Label, look: { font: string; dark?: boolean } = { font: "sans-serif" }): string {
+  const colour = CABLES[kind], [x, y] = pts[pts.length - 1], theme = PAPER[look.dark ? "dark" : "light"];
+  const words = label ? `<rect x="${label.x}" y="${label.y}" width="${label.w}" height="${label.h}" rx="${Math.min(11, label.h / 2)}" fill="${theme.paper}" stroke="${colour}" stroke-width="2"/>`
+    + label.lines.map((l, i) => `<text x="${(label.x + label.w / 2).toFixed(1)}" y="${(label.y + PILL.top + PILL.size * 0.92 + i * PILL.line).toFixed(1)}" text-anchor="middle" font-family="${esc(look.font)}" font-size="${PILL.size}" font-weight="${PILL.weight}" fill="${theme.text}"${rightToLeft(l) ? ' direction="rtl"' : ""}>${esc(l)}</text>`).join("") : "";
   return `<path d="${d}" fill="none" stroke="${colour}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray=".1 11"/>`
-    + `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${((heading(pts) * 180) / Math.PI).toFixed(1)})"><path d="M-5-7L9 0L-5 7z" fill="${colour}" stroke="${colour}" stroke-width="5" stroke-linejoin="round"/></g>`;
+    + `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${((heading(pts) * 180) / Math.PI).toFixed(1)})"><path d="M-5-7L9 0L-5 7z" fill="${colour}" stroke="${colour}" stroke-width="5" stroke-linejoin="round"/></g>${words}`;
 }
+export { outlineSvg } from "./outlines";

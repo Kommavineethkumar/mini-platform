@@ -3,6 +3,8 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
 import { recentKey } from "./recent";
+import { recentScreen } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
@@ -17,6 +19,7 @@ export type EditorActions = {
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
+  "editor.launcher.recent.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
 
 const DEFAULT_MAX = 1_000_000;
@@ -242,5 +245,10 @@ export default defineWorker<EditorActions>({
   async "editor.widget.recent.v1"(_input, ctx) {
     const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
     return recentWidget({ stored: stored?.value });
+  },
+
+  async "editor.launcher.recent.v1"(_input, ctx) {
+    const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
+    return recentScreen(stored?.value);
   },
 });

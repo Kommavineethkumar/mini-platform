@@ -904,14 +904,14 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Live walkthrough" sub="Share pages with teammates in your project. They open each page in their own Browser, with their own sign-in." width={480} onClose={dismiss}
       footer={<Button onClick={dismiss}>Cancel</Button>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-        <section aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
+        <section class="wt-line" aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle}
             onCompositionStart={() => { composingTitle.current = true; }}
             onCompositionEnd={(value) => { setTitle(value); composingTitle.current = false; }}
             placeholder="Walkthrough title" disabled={busy || savedBusy} onEnter={() => void start()} /></div>
           <Button kind="primary" disabled={busy || savedBusy} onClick={() => void start()}>Start</Button>
         </section>
-        <section aria-label="Join a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
+        <section class="wt-line" aria-label="Join a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode}
             onCompositionStart={() => { composingCode.current = true; }}
             onCompositionEnd={(value) => { setCode(value); composingCode.current = false; }}

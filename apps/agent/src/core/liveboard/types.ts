@@ -151,6 +151,8 @@ export interface LiveBoardState {
 /** `RunOptions.liveBoard`: present only with the Labs switch on. */
 export interface LiveBoardOptions {
   mode: BoardMode;
+  /** The side of the Chat | Canvas switch that a new chat starts on. A chat that exists keeps it itself (`Conversation.canvas`). */
+  canvas?: boolean;
   /** The person asked for a board for this task ("Draw this on a board"). */
   draw?: boolean;
   board?: BoardTarget;
@@ -162,6 +164,7 @@ export interface LiveBoardOptions {
 
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
 export const READ_ACTION = "canvas.liveboard.read.v1";
+export const FORGET_ACTION = "canvas.board.forget.v1";
 export const BOARD_ACTION = "agent.run.board.v1";
 
 export const MAX_STEPS = 60;

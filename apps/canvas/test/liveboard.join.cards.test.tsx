@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   commands: new Set<(c: unknown) => void>(),
   titles: [] as (string | undefined)[],
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => {

@@ -126,7 +126,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
 | `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
 | `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
-| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
+| `extensionPoints?` | `ExtensionPoint[]` | Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. |
+| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. |
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
@@ -275,7 +276,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -297,6 +298,7 @@ the installed copy stays and the history says why.
 | `schedule` | none | Install review (the label reads "Run its own actions on a schedule while Mini is open") |
 | `shell.sidebar` | none | Automatically once declared |
 | `shell.views` | none | Install review: lets the app open other apps' views |
+| `shell.launcher` | none | Install review: lets the app read and change the person's launcher |
 | `activity.read` | none | Install review |
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |

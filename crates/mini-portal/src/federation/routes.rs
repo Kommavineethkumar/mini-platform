@@ -223,7 +223,7 @@ pub struct PolicyIn {
     pub deny: Vec<String>,
 }
 
-fn policy_json(tx: &mut dyn Tx, user: &User, org: &Org) -> MiniResult<Value> {
+fn policy_json(tx: &mut Tx<'_>, user: &User, org: &Org) -> MiniResult<Value> {
     let row = tx.fed_policy(&org.id)?;
     let p = row.as_ref().map(|r| r.policy.clone()).unwrap_or_default();
     let mut v = p.to_json_named(&mut |id| tx.org_by_id(id).ok().flatten().map(|o| o.slug));
@@ -281,7 +281,7 @@ fn org_brief(o: &Org) -> Value {
     json!({"id": o.id, "slug": o.slug, "name": o.name})
 }
 
-fn me_json(tx: &mut dyn Tx, user: &User, portal: Value) -> MiniResult<Value> {
+fn me_json(tx: &mut Tx<'_>, user: &User, portal: Value) -> MiniResult<Value> {
     let chosen = tx.fed_receive_org(&user.id)?;
     let receives = super::receive_org(tx, &user.id)?;
     let mut v = json!({

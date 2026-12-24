@@ -240,6 +240,7 @@ impl Store {
         };
         // Batches commit one by one, so a failed run may still have deleted rows: clear either way.
         self.docs_clear_prefix(&ns);
+        self.kv_cache.invalidate_namespace_prefix(&ns);
         deleted
     }
 

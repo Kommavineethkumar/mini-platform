@@ -29,6 +29,8 @@ export const JOB_TYPE = "text/mini-job";
 export const JOB_PREFIX = "mb:job:";
 /** kv prefix of the jobs the person switched off inside the app. */
 export const JOB_OFF_PREFIX = "mb:joboff:";
+/** kv prefix of the daily times the person moved in the panel, as `{ at, was }` (the host keeps the same, bgwork.rs `Moved`). */
+export const JOB_AT_PREFIX = "mb:jobat:";
 
 export const JOB_LIMITS = {
   /** Jobs one app may have. */
@@ -40,6 +42,8 @@ export const JOB_LIMITS = {
   everyMax: 7 * 24 * 60,
   /** Runs kept for the person to look back on. */
   runs: 7,
+  /** Notifications one run may show. */
+  notes: 5,
   /** Characters of what a run said. */
   text: 160,
   /** Longest a run may take: with the internet, the AI model or another app, and without. */
@@ -53,11 +57,16 @@ export const JOB_LIMITS = {
   lateMs: 2 * 60_000,
 } as const;
 
-/** When a job runs: at a time of day (`days` 0 = Sunday, absent: every day), or every so many minutes. */
+/**
+ * When a job runs: at a time of day (`days` 0 = Sunday, absent: every day; or once a month, on `date` 1 to 28 or the last day),
+ * or every so many minutes, which may keep to some hours (`between`: from the first, up to and not after the second) and `days`.
+ */
 export interface JobWhen {
   daily?: string;
   days?: number[];
+  date?: number | "last";
   every?: number;
+  between?: [number, number];
 }
 
 export interface AppJob {
@@ -84,6 +93,10 @@ const ID_RE = /^[a-z][a-z0-9-]{0,23}$/;
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 export const isJobType = (type: string): boolean => type.trim().toLowerCase() === JOB_TYPE;
+/** The `type` of a tool's script block (tools.ts): code the app offers Mini's Agent and other apps. */
+export const TOOL_TYPE = "text/mini-tool";
+/** A block of the app's own code that runs without a page: a job or a tool. The readers of what an app uses take both. */
+export const isPagelessType = (type: string): boolean => isJobType(type) || type.trim().toLowerCase() === TOOL_TYPE;
 
 /** `mon wed`, `weekdays` or `weekend` as day numbers; null when a word is not a day. */
 function readDays(text: string): number[] | null {
@@ -101,6 +114,13 @@ function readDays(text: string): number[] | null {
   return [...out].sort((a, b) => a - b);
 }
 
+/** `9-18` or `09:00-18:00` as two whole hours; null for anything else. */
+function readBetween(text: string): [number, number] | null {
+  const m = /^(\d{1,2})(?::00)?\s*(?:-|to|\s)\s*(\d{1,2})(?::00)?$/i.exec(text.trim());
+  const [from, to] = [Number(m?.[1]), Number(m?.[2])];
+  return m && from < to && to <= 24 ? [from, to] : null;
+}
+
 /** `30m`, `2h`, `1d` in minutes; null for anything else. */
 function readEvery(text: string): number | null {
   const m = /^(\d{1,5})\s*(m|min|mins|minutes?|h|hours?|d|days?)$/i.exec(text.trim());
@@ -111,17 +131,17 @@ function readEvery(text: string): number | null {
 }
 
 /** What a job's code cannot use, because no page is there when it runs. */
-const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
+export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   [/(?<![\w$.])(?:import|export)(?=[\s({*])/, "import or export"],
 ];
 
 /** The script with its comments and string text blanked, so a word in a sentence is not taken for code. */
-function codeOnly(script: string): string {
+export function codeOnly(script: string): string {
   return script.replace(/\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (m) => (m.startsWith("/") ? m.replace(/[^\n]/g, " ") : `${m[0]}${m.slice(1, -1).replace(/[^\n]/g, " ")}${m[0]}`));
 }
 
@@ -147,8 +167,9 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
     const daily = attrs.get("data-daily")?.trim();
     const every = attrs.get("data-every")?.trim();
     const daysText = attrs.get("data-days")?.trim();
+    const dateText = attrs.get("data-date")?.trim().toLowerCase();
     const when: JobWhen = {};
-    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only) or data-every="2h".');
+    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only, or data-date="1" for once a month) or data-every="2h" (add data-between="9-18" and data-days="weekdays" to keep to some hours or days).');
     else if (daily !== undefined) {
       const t = /^(\d{1,2}):(\d{2})$/.exec(daily);
       if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) bad('has a data-daily that is not a time like "08:30" (24-hour).');
@@ -156,11 +177,30 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
       const days = daysText ? readDays(daysText) : [];
       if (!days) bad('has data-days that are not days, like "mon wed fri", "weekdays" or "weekend".');
       else if (days.length > 0 && days.length < 7) when.days = days;
+      if (dateText) {
+        if (dateText !== "last" && !/^(?:[1-9]|1\d|2[0-8])$/.test(dateText)) bad('has a data-date that is not a day every month has: "1" to "28", or "last" for the last day of the month.');
+        else if (when.days) bad("has both data-days and data-date. Use one: some days of the week, or one day of the month.");
+        else when.date = dateText === "last" ? "last" : Number(dateText);
+      }
     } else {
       const minutes = readEvery(every ?? "");
       const least = /(?<![\w$.])mini\s*\.\s*ask(?![\w$])/.test(body) ? JOB_LIMITS.everyMinAi : JOB_LIMITS.everyMin;
       if (minutes === null || minutes < least || minutes > JOB_LIMITS.everyMax) bad(`has a data-every that is not a time from "${least}m" to "7d".`);
       else when.every = minutes;
+      const hours = attrs.get("data-between")?.trim();
+      if (hours || daysText) {
+        const between = hours ? readBetween(hours) : ([0, 24] as [number, number]);
+        const days = daysText ? readDays(daysText) : [];
+        // The host's timer line can say these steps only (`hoursCron`).
+        const step = minutes === null || (minutes < 60 ? 60 % minutes === 0 : minutes % 60 === 0 && minutes <= 12 * 60);
+        if (!between) bad('has a data-between that is not two whole hours, like data-between="9-18".');
+        else if (!days) bad('has data-days that are not days, like "mon wed fri", "weekdays" or "weekend".');
+        else if (!step) bad('keeps to some hours or days, so its data-every must be "15m", "20m", "30m" or whole hours up to "12h".');
+        else {
+          when.between = between;
+          if (days.length > 0 && days.length < 7) when.days = days;
+        }
+      }
     }
     const code = codeOnly(body);
     if (!code.trim()) bad("has no code.");
@@ -179,11 +219,11 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
 /** The jobs that can run. */
 export const jobsOf = (html: string): AppJob[] => readJobs(html).jobs;
 
-/** Every job block's script, for the readers that work out what an app uses. A block that cannot run counts too. */
-export function jobScripts(html: string): { body: string; at: number }[] {
+/** Every job's and tool's script, for the readers that work out what an app uses. A block that cannot run counts too. */
+export function pagelessScripts(html: string): { body: string; at: number }[] {
   const out: { body: string; at: number }[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
-    if (isJobType(attrsOf(m[1] ?? "").get("type") ?? "")) out.push({ body: m[2] ?? "", at: (m.index ?? 0) + m[0].indexOf(">") + 1 });
+    if (isPagelessType(attrsOf(m[1] ?? "").get("type") ?? "")) out.push({ body: m[2] ?? "", at: (m.index ?? 0) + m[0].indexOf(">") + 1 });
   }
   return out;
 }
@@ -192,17 +232,26 @@ export function jobScripts(html: string): { body: string; at: number }[] {
 
 /** "Every day at 08:30", "Monday and Friday at 18:00", "Every 2 hours". Serialised into the page too. */
 export function jobWords(when: JobWhen): string {
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const days = when.days ?? [];
+  const list = days.map((d) => names[d] ?? "");
+  const which = days.length === 0 || days.length === 7 ? "Every day" : days.join("") === "12345" ? "Every weekday" : days.join("") === "06" ? "Every weekend day" : list.length === 1 ? `Every ${list[0]}` : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
   if (when.every) {
     const n = when.every;
+    if (when.between) {
+      const [from, to] = when.between;
+      const hour = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+      return `${which}, every ${n % 60 === 0 ? (n === 60 ? "hour" : `${n / 60} hours`) : `${n} minutes`}${from === 0 && to === 24 ? "" : ` from ${hour(from)} to ${hour(to)}`}`;
+    }
     if (n % 1440 === 0) return n === 1440 ? "Every day" : `Every ${n / 1440} days`;
     if (n % 60 === 0) return n === 60 ? "Every hour" : `Every ${n / 60} hours`;
     return `Every ${n} minutes`;
   }
-  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const days = when.days ?? [];
-  const key = days.join("");
-  const list = days.map((d) => names[d] ?? "");
-  const which = days.length === 0 || days.length === 7 ? "Every day" : key === "12345" ? "Every weekday" : key === "06" ? "Every weekend day" : list.length === 1 ? `Every ${list[0]}` : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  if (when.date) {
+    const n = when.date;
+    const end = n === 1 || n === 21 ? "st" : n === 2 || n === 22 ? "nd" : n === 3 || n === 23 ? "rd" : "th";
+    return `Every month on the ${n === "last" ? "last day" : `${n}${end}`} at ${when.daily ?? ""}`;
+  }
   return `${which} at ${when.daily ?? ""}`;
 }
 
@@ -229,6 +278,20 @@ export const runsClosed = (body: string): boolean => !uses(body, "use");
 const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
+
+/** A cron line cannot say "the last day": such a job is woken on the 28th to the 31st and does nothing on the days that are not it. */
+function monthlyCron(when: JobWhen): string {
+  const [h, m] = (when.daily ?? "0:0").split(":").map(Number);
+  return `${m} ${h} ${when.date === "last" ? "28-31" : when.date} * *`;
+}
+
+/** Every so often within some hours: `*\/15 9-17 * * 1-5` or `0 9-18/2 * * *`. The last hour is itself a time only for whole hours. */
+function hoursCron(when: JobWhen): string {
+  const [from, to] = when.between ?? [0, 24];
+  const n = when.every ?? 60;
+  const last = n < 60 || to === 24 ? to - 1 : to;
+  return `${n < 60 ? `*/${n}` : "0"} ${from}-${last}${n > 60 ? `/${n / 60}` : ""} * * ${when.days?.join(",") ?? "*"}`;
+}
 
 export interface JobManifest {
   actions: Record<string, unknown>[];
@@ -268,7 +331,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
     // One trigger at the job's times, and one when Mini starts, which catches up a run Mini was closed for.
     triggers: closed.flatMap((j) => {
       const action = jobActionId(ns, j.id);
-      const schedule = j.when.every ? { every: j.when.every } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
+      const schedule = j.when.between ? { cron: hoursCron(j.when) } : j.when.every ? { every: j.when.every } : j.when.date ? { cron: monthlyCron(j.when) } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
       return [
         { id: `job-${j.id}`, on: "schedule", action, schedule, input: { why: "time" } },
         { id: `job-${j.id}-start`, on: "startup", action, input: { why: "start" } },
@@ -307,7 +370,7 @@ type Store = { getItem(key: string): string | null };
 export type JobFn = (localStorage: unknown, mini: unknown) => Promise<unknown>;
 
 /** Serialised into both sides. */
-export function jobKit(limits: { runs: number; text: number }) {
+export function jobKit(limits: { runs: number; text: number; notes: number }) {
   const clean = (v: unknown): string => {
     if (typeof v !== "string" && typeof v !== "number") return "";
     let out = "";
@@ -330,14 +393,20 @@ export function jobKit(limits: { runs: number; text: number }) {
       runs: (Array.isArray(s.runs) ? s.runs : []).filter((r): r is JobRun => !!r && typeof r === "object" && time(r.at) !== undefined).slice(0, limits.runs),
     };
   };
+  /** A daily job at the time the person moved it to. `was` is the app's own time then: a version with another one wins. */
+  const timed = <W extends { daily?: string }>(when: W, moved: unknown): W => {
+    const m = moved && typeof moved === "object" ? (moved as { at?: unknown; was?: unknown }) : {};
+    return when.daily && m.was === when.daily && typeof m.at === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(m.at) ? { ...when, daily: m.at } : when;
+  };
   /** The last time a daily job was due at or before `now`, on this computer's clock; null for an `every` job. */
-  const lastDue = (when: { daily?: string; days?: number[] }, now: number): number | null => {
+  const lastDue = (when: { daily?: string; days?: number[]; date?: number | "last" }, now: number): number | null => {
     if (!when.daily) return null;
     const [h, m] = when.daily.split(":").map(Number);
     const d = new Date(now);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (when.date ? 63 : 8); i++) {
       const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i, h, m);
-      if (at.getTime() <= now && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
+      const rightDate = !when.date || (when.date === "last" ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getDate() === 1 : at.getDate() === when.date);
+      if (at.getTime() <= now && rightDate && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
     }
     return null;
   };
@@ -378,14 +447,33 @@ export function jobKit(limits: { runs: number; text: number }) {
     runs: [run, ...state.runs].slice(0, limits.runs),
   });
   /** Whether a time has come since the job last ran (or was first there), and that time. */
-  const dueSince = (when: { daily?: string; days?: number[]; every?: number }, state: JobState, now: number): number | null => {
+  const dueSince = (when: { daily?: string; days?: number[]; date?: number | "last"; every?: number; between?: [number, number] }, state: JobState, now: number): number | null => {
     if (state.since === undefined) return null;
     const last = Math.max(state.runs[0]?.at ?? 0, state.started ?? 0, state.since);
-    const due = when.every ? last + when.every * 60_000 : lastDue(when, now);
+    let due = when.every ? last + when.every * 60_000 : lastDue(when, now);
+    if (when.between && due !== null) {
+      // Outside its hours nothing is late; a day's first run is due when its hours begin.
+      const d = new Date(now);
+      const hour = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime();
+      if (now < hour(when.between[0]) || now > hour(when.between[1]) || (when.days && !when.days.includes(d.getDay()))) return null;
+      due = Math.max(due, hour(when.between[0]));
+    }
     return due !== null && due > last && due <= now ? due : null;
   };
+  /** `mini.notify` of a job: kept until the run has saved its work, so "Your summary is ready" is never said of one that was lost. */
+  const noteBox = () => {
+    const notes: string[] = [];
+    return {
+      notes,
+      notify: async (text: unknown) => {
+        const said = clean(text);
+        if (said && notes.length < limits.notes) notes.push(said);
+      },
+    };
+  };
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
-  return { clean, readState, lastDue, dueSince, storageOver, addRun, errorText };
+  const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
+  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, errorText, sharedText };
 }
 
 /**
@@ -443,10 +531,10 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
   return { table, changes: () => Array.from(changed.values()) };
 }
 
-const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text };
+export const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
 
 /** A job's script as a function expression. Strict in both places, and without the names only a page has. */
-const jobFunction = (body: string): string => `async function(localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
+export const jobFunction = (body: string, first = ""): string => `async function(${first}localStorage,mini,document,window,self,parent,top,sessionStorage){"use strict";${body}\n}`;
 
 // ---- the worker -----------------------------------------------------------------------------------------------------
 
@@ -455,8 +543,11 @@ interface JobWorkerConfig {
   ls: string;
   prefix: string;
   offPrefix: string;
+  atPrefix: string;
   sites: readonly string[];
-  jobs: Array<{ id: string; action: string; when: JobWhen }>;
+  /** The app may show notifications, so it says when a job stops working while nobody has it open. */
+  tell: boolean;
+  jobs: Array<{ id: string; title: string; action: string; when: JobWhen }>;
   /** The app's tables, when a job uses them. */
   tables: TableSpec[];
   records: string;
@@ -464,16 +555,16 @@ interface JobWorkerConfig {
 }
 
 /** What `jobTables` needs, passed in only when a job uses the app's tables. */
-interface TableKit {
+export interface TableKit {
   tools: ReturnType<typeof recordTools>;
   over: typeof jobTables;
   store: typeof kvRecordStore;
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
-const tableKitSource = (tables: readonly TableSpec[]): string =>
+export const tableKitSource = (tables: readonly TableSpec[]): string =>
   tables.length === 0 ? "null" : `{tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),over:(${jobTables.toString()}),store:(${kvRecordStore.toString()})}`;
 
-interface WorkerCtx {
+export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
   invoke(action: string, input?: unknown): Promise<unknown>;
 }
@@ -483,79 +574,90 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
   const tables = tablesFor(jobs, html);
-  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
+  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)})`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
+}
+
+/**
+ * `mini` for code that runs with no page: the calls the page has (reach.ts, crossApp.ts), over the worker's own context. The
+ * host checks the manifest's sites, actions and permissions again on every one. `own` is what the caller adds (`table`,
+ * `notify`), `later` what it says after a website could not be reached. Serialised into worker.js.
+ */
+export function pagelessMini(cfg: { name: string; sites: readonly string[] }, ctx: WorkerCtx, own: Record<string, unknown>, later = "") {
+  return Object.freeze({
+    ...own,
+    ask: async (question: unknown, more?: { system?: unknown; maxTokens?: unknown }) => {
+      const prompt = typeof question === "string" ? question.trim() : "";
+      if (!prompt) throw new Error("mini.ask needs a question in words.");
+      const system = typeof more?.system === "string" ? more.system.trim() : "";
+      const res = (await ctx.cap("model", "complete", {
+        ...(system ? { system: system.slice(0, 4000) } : {}),
+        messages: [{ role: "user", content: prompt.slice(0, 12000) }],
+        maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), 1024) : 1024,
+        stream: false,
+      })) as { text?: unknown } | null;
+      const text = typeof res?.text === "string" ? res.text.trim() : "";
+      if (!text) throw new Error("The AI model gave no answer.");
+      return text;
+    },
+    fetch: async (address: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
+      const url = String(address);
+      const site = /^https:\/\/([A-Za-z0-9.-]+)(?=[/?#]|$)/.exec(url)?.[1]?.toLowerCase();
+      if (!site || !cfg.sites.includes(site)) throw new Error(`This app may not reach ${site ?? "that address"}.`);
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries((init?.headers ?? {}) as Record<string, unknown>).slice(0, 32)) if (typeof v === "string" || typeof v === "number") headers[k] = String(v);
+      let body: string | undefined;
+      if (init?.body !== undefined && init.body !== null) {
+        body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
+        if (typeof init.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+      }
+      const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) }).catch((err: unknown) => {
+        // A person reads this (on the panel, in Settings, from the Agent), so not the network library's own words.
+        throw /could not reach|timed? ?out|connect/i.test(String(err instanceof Error ? err.message : err)) ? new Error(`Could not reach ${site}.${later}`) : err;
+      })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
+      const status = typeof res?.status === "number" ? res.status : 0;
+      const text = typeof res?.body === "string" ? res.body : "";
+      const got: Record<string, string> = {};
+      for (const [k, v] of Object.entries((res?.headers ?? {}) as Record<string, unknown>)) if (typeof v === "string") got[k.toLowerCase()] = v;
+      return Object.freeze({
+        ok: status >= 200 && status < 300,
+        status,
+        url,
+        headers: Object.freeze({ get: (name: unknown) => got[String(name).toLowerCase()] ?? null }),
+        text: async () => text,
+        json: async () => JSON.parse(text) as unknown,
+      });
+    },
+    use: async (action: unknown, input?: unknown) => ctx.invoke(String(action), input ?? {}),
+  });
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
-export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>, records: TableKit | null) {
+export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobKit>, bodies: Record<string, JobFn>, records: TableKit | null, miniFor: typeof pagelessMini) {
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
-
-  // The same calls the page has (reach.ts, crossApp.ts), over the worker's own context. The host checks the manifest's
-  // sites, actions and permissions again on every one.
-  const miniOver = (ctx: WorkerCtx, table: unknown) =>
-    Object.freeze({
-      ...(table ? { table } : {}),
-      notify: async (text: unknown) => {
-        const said = kit.clean(text);
-        if (said) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true });
-      },
-      ask: async (question: unknown, more?: { system?: unknown; maxTokens?: unknown }) => {
-        const prompt = typeof question === "string" ? question.trim() : "";
-        if (!prompt) throw new Error("mini.ask needs a question in words.");
-        const system = typeof more?.system === "string" ? more.system.trim() : "";
-        const res = (await ctx.cap("model", "complete", {
-          ...(system ? { system: system.slice(0, 4000) } : {}),
-          messages: [{ role: "user", content: prompt.slice(0, 12000) }],
-          maxTokens: typeof more?.maxTokens === "number" && more.maxTokens >= 1 ? Math.min(Math.floor(more.maxTokens), 1024) : 1024,
-          stream: false,
-        })) as { text?: unknown } | null;
-        const text = typeof res?.text === "string" ? res.text.trim() : "";
-        if (!text) throw new Error("The AI model gave no answer.");
-        return text;
-      },
-      fetch: async (address: unknown, init?: { method?: unknown; headers?: unknown; body?: unknown }) => {
-        const url = String(address);
-        const site = /^https:\/\/([A-Za-z0-9.-]+)(?=[/?#]|$)/.exec(url)?.[1]?.toLowerCase();
-        if (!site || !cfg.sites.includes(site)) throw new Error(`This app may not reach ${site ?? "that address"}.`);
-        const headers: Record<string, string> = {};
-        for (const [k, v] of Object.entries((init?.headers ?? {}) as Record<string, unknown>).slice(0, 32)) if (typeof v === "string" || typeof v === "number") headers[k] = String(v);
-        let body: string | undefined;
-        if (init?.body !== undefined && init.body !== null) {
-          body = typeof init.body === "string" ? init.body : JSON.stringify(init.body);
-          if (typeof init.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
-        }
-        const res = (await ctx.cap("net.fetch", "request", { method: String(init?.method ?? "GET").toUpperCase(), url, headers, ...(body === undefined ? {} : { body }) })) as { status?: unknown; headers?: unknown; body?: unknown } | null;
-        const status = typeof res?.status === "number" ? res.status : 0;
-        const text = typeof res?.body === "string" ? res.body : "";
-        const got: Record<string, string> = {};
-        for (const [k, v] of Object.entries((res?.headers ?? {}) as Record<string, unknown>)) if (typeof v === "string") got[k.toLowerCase()] = v;
-        return Object.freeze({
-          ok: status >= 200 && status < 300,
-          status,
-          url,
-          headers: Object.freeze({ get: (name: unknown) => got[String(name).toLowerCase()] ?? null }),
-          text: async () => text,
-          json: async () => JSON.parse(text) as unknown,
-        });
-      },
-      use: async (action: unknown, input?: unknown) => ctx.invoke(String(action), input ?? {}),
-    });
 
   for (const job of cfg.jobs) {
     const key = cfg.prefix + job.id;
     table[job.action] = async (input, ctx) => {
       const why = input && typeof input === "object" ? (input as { why?: unknown }).why : undefined;
-      const now = Date.now();
+      // Mini may start a job up to a second before its time: that run is still the one for its time, so it counts from then.
+      const clock = Date.now();
       const get = async (k: string) => ((await ctx.cap("storage.kv", "get", { key: k })) as { value?: unknown } | null)?.value;
+      const when = job.when.daily && !job.when.date ? kit.timed(job.when, await get(cfg.atPrefix + job.id)) : job.when;
+      const now = why === "time" ? Math.max(clock, kit.lastDue(when, clock + 2_000) ?? 0) : clock;
       let state = kit.readState(await get(key));
       const off = (await get(cfg.offPrefix + job.id)) === true;
       if (why) state = { ...state, since: state.since ?? now, woken: now };
       // Mini has just started, or the work was just turned on: run only what was due while Mini was closed.
-      if (why === "start" && kit.dueSince(job.when, state, now) === null) {
+      const missed = why === "start" ? kit.dueSince(when, state, now) : null;
+      if (why === "start" && missed === null) {
         await ctx.cap("storage.kv", "set", { key, value: state });
         return { ok: true, text: "Nothing was missed." };
+      }
+      if (why === "time" && when.date && new Date(kit.lastDue(when, now) ?? 0).toDateString() !== new Date(now).toDateString()) {
+        await ctx.cap("storage.kv", "set", { key, value: state });
+        return { ok: true, text: "Not today." };
       }
       if (why && off) return { ok: true, text: "Switched off in the app." };
 
@@ -565,14 +667,20 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       for (const row of res?.entries ?? []) if (typeof row?.key === "string") saved.set(row.key.slice(cfg.ls.length), typeof row.value === "string" ? row.value : JSON.stringify(row.value));
       const over = kit.storageOver({ getItem: (k) => saved.get(k) ?? null }, () => Array.from(saved.keys()));
       const rows = new Map<string, AppRecord[]>();
+      let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
         const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
-        for (const t of cfg.tables) rows.set(t.name, (await store.load(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        shared = await store.shared();
+        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
+      const box = kit.noteBox();
+      const due = missed ?? (why ? kit.lastDue(when, now) : null) ?? now;
       try {
-        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniOver(ctx, tables?.table)));
+        const text = kit.clean(await (bodies[job.id] as JobFn)(over.storage, miniFor(cfg, ctx, { ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(due) }, " It tries again at its next time.")));
+        // Everyone's Mini runs this at its own time: each would add its own copy, and a worker cannot reach the workspace.
+        if (shared && tables?.changes().length) throw new Error(kit.sharedText(cfg.name));
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
@@ -588,10 +696,14 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         // What it saved and the note that it ran go in one write.
         await ctx.cap("storage.kv", "setMany", { entries: { ...Object.fromEntries(last), ...Object.fromEntries(sets.map(([k, v]) => [cfg.ls + k, v])), [key]: kit.addRun(state, run) } });
         while (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone.splice(0, 500) });
+        // The work is saved: a notification Mini will not show does not undo it.
+        for (const said of box.notes) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true }).catch(() => undefined);
         return { ok: true, text };
       } catch (err) {
         const text = kit.errorText(err);
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
+        // Once for each time it stops working, not at every try until it works again.
+        if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
         throw err instanceof Error ? err : new Error(text);
       }
     };
@@ -604,6 +716,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
 interface JobBootConfig {
   prefix: string;
   offPrefix: string;
+  atPrefix: string;
   pollMs: number;
   lateMs: number;
   stuckMs: number;
@@ -623,6 +736,7 @@ export function jobBootSource(html: string): string {
     rows: RECORD_LIMITS.rows,
     prefix: JOB_PREFIX,
     offPrefix: JOB_OFF_PREFIX,
+    atPrefix: JOB_AT_PREFIX,
     pollMs: JOB_LIMITS.pollMs,
     lateMs: JOB_LIMITS.lateMs,
     stuckMs: JOB_LIMITS.slowMs + 30_000,
@@ -651,7 +765,7 @@ export function jobPageScripts(html: string, before: string): string {
  * and draws the "Runs by itself" panel at the foot of the page: what runs when, how the last run went, Run now and a switch.
  */
 function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs?: unknown }, cfg: JobBootConfig, kit: ReturnType<typeof jobKit>, records: TableKit | null) {
-  type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown; watch?(fn: (keys: string[] | null) => void): void } | null;
+  type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown; watch?(fn: (keys: string[] | null) => void): void; moveTime?(trigger: string, at: string | null): Promise<unknown> } | null;
   type Local = Store & { length: number; key(i: number): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
   type Plug = (host: Host, local: Local, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void> } | undefined;
@@ -664,6 +778,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
     const preview = typeof host?.dump === "function";
     const states = new Map<string, JobState>();
     const off = new Set<string>();
+    const moved = new Map<string, unknown>();
+    const whenOf = (job: JobBootConfig["jobs"][number]) => kit.timed(job.when, moved.get(job.id));
+    /** Why a new time was not taken, by job. */
+    const refused = new Map<string, string>();
     const busy = new Set<string>();
     const listeners: Array<(run: { id: string; ok: boolean; text: string }) => unknown> = [];
     let known: Map<string, number> | null = null;
@@ -684,11 +802,13 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       try {
         const res = (await host.cap("storage.kv", "getPrefix", { prefix: cfg.prefix.slice(0, -1), limit: 100 })) as { entries?: Array<{ key?: unknown; value?: unknown }> } | null;
         off.clear();
+        moved.clear();
         for (const row of res?.entries ?? []) {
           if (typeof row?.key !== "string") continue;
           if (row.key.startsWith(cfg.offPrefix)) {
             if (row.value === true) off.add(row.key.slice(cfg.offPrefix.length));
-          } else if (row.key.startsWith(cfg.prefix)) states.set(row.key.slice(cfg.prefix.length), kit.readState(row.value));
+          } else if (row.key.startsWith(cfg.atPrefix)) moved.set(row.key.slice(cfg.atPrefix.length), row.value);
+          else if (row.key.startsWith(cfg.prefix)) states.set(row.key.slice(cfg.prefix.length), kit.readState(row.value));
         }
       } catch {
         return;
@@ -720,12 +840,12 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           continue;
         }
         if (off.has(job.id) || busy.has(job.id) || (state.started && now - state.started < cfg.stuckMs)) continue;
-        const due = kit.dueSince(job.when, { ...state, started: undefined }, now);
-        if (due !== null && now - due > (job.closed ? cfg.lateMs : 0)) await runJob(job.id, { byTime: true });
+        const due = kit.dueSince(whenOf(job), { ...state, started: undefined }, now);
+        if (due !== null && now - due > (job.closed ? cfg.lateMs : 0)) await runJob(job.id, { due });
       }
     };
 
-    const runJob = async (id: unknown, how?: { ask?: (q: unknown) => Promise<string>; byTime?: boolean }) => {
+    const runJob = async (id: unknown, how?: { ask?: (q: unknown) => Promise<string>; due?: number }) => {
       const job = cfg.jobs.find((j) => j.id === String(id));
       const body = job && bodies.get(job.id);
       if (!job || !body) throw new Error(`There is no job called ${String(id)}.`);
@@ -733,9 +853,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       busy.add(job.id);
       draw();
       const now = Date.now();
-      const asked = how?.byTime ? {} : { asked: true };
+      const asked = how?.due !== undefined ? {} : { asked: true };
       let run: JobRun;
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
+      const box = kit.noteBox();
       try {
         const mini = given();
         // The records as the page has them, without the examples it shows until there are real ones.
@@ -744,8 +865,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const rows = new Map<string, AppRecord[]>();
         if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: mini.notify, fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
+        // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
+        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).shared())) throw new Error(kit.sharedText(""));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);
@@ -757,6 +880,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           else to.restore(c.record);
         }
         await mb.flush?.();
+        for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
         run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
       } catch (err) {
         run = { at: now, ok: false, text: kit.errorText(err), ...asked };
@@ -787,16 +911,37 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       return ago === 0 ? `today at ${time}` : ago === 1 ? `yesterday at ${time}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`;
     };
     // "at 08:30" the way this computer writes a time.
-    const words = (job: JobBootConfig["jobs"][number]) => job.words.replace(/\d\d:\d\d$/, (t) => new Date(2026, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
-    const status = (job: JobBootConfig["jobs"][number]): { text: string; bad?: boolean } => {
+    const words = (job: JobBootConfig["jobs"][number]) => job.words.replace(/\d\d:\d\d$/, whenOf(job).daily ?? "$&").replace(/\d\d:\d\d/g, (t) => new Date(2026, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+    const status = (job: JobBootConfig["jobs"][number]): { text: string; bad?: boolean; short?: string } => {
       const s = states.get(job.id) ?? { runs: [] };
       const last = s.runs[0];
       const now = Date.now();
       if (busy.has(job.id)) return { text: "Running now…" };
       if (s.started && s.started > (last?.at ?? 0) && now - s.started > cfg.stuckMs) return { text: `Started ${clock(s.started)} and did not finish.`, bad: true };
-      if (last && !last.ok) return { text: `Did not work ${clock(last.at)}: ${last.text}`, bad: true };
+      if (last && !last.ok) return { text: `Did not work ${clock(last.at)}: ${last.text}`, bad: true, short: `Did not work ${clock(last.at)}.` };
       return last ? { text: `Ran ${clock(last.at)}${last.text ? `: ${last.text}` : "."}` } : { text: "Has not run yet." };
     };
+    /** The person's own time for a daily job: Mini moves its trigger, then the app keeps the same time for what it works out. */
+    const move = async (job: JobBootConfig["jobs"][number], at: string) => {
+      const own = job.when.daily ?? "";
+      if (!/^\d\d:\d\d$/.test(at) || at === whenOf(job).daily) return;
+      try {
+        await host?.moveTime?.(`job-${job.id}`, at === own ? null : at);
+        // From now on: a time that has passed today is not made up.
+        const state = { ...(states.get(job.id) ?? { runs: [] }), since: Date.now() };
+        const entry = { at, was: own };
+        await host?.cap("storage.kv", "setMany", { entries: { [cfg.prefix + job.id]: state, [cfg.atPrefix + job.id]: entry } });
+        states.set(job.id, state);
+        moved.set(job.id, entry);
+        refused.delete(job.id);
+      } catch (err) {
+        refused.set(job.id, `The time was not changed: ${kit.errorText(err)}`);
+      }
+      drawn = "";
+      draw();
+    };
+    /** Jobs whose earlier runs are unfolded. */
+    const unfolded = new Set<string>();
     let panel: HTMLElement | null = null;
     let drawn = "";
     const make = (tag: string, cls: string, text?: string) => {
@@ -812,7 +957,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const bad = all.find((x) => x.now.bad);
       const waiting = !preview && cfg.jobs.some((j) => j.closed && !states.get(j.id)?.woken);
       // Drawn again only when something it says changed, so a look every few seconds never takes the focus off a button.
-      const sign = JSON.stringify([all.map((x) => [x.now, off.has(x.job.id), busy.has(x.job.id)]), waiting]);
+      const sign = JSON.stringify([all.map((x) => [x.now, off.has(x.job.id), busy.has(x.job.id), whenOf(x.job).daily, refused.get(x.job.id)]), waiting]);
       if (sign === drawn) return;
       drawn = sign;
       const box = make("details", "panel") as HTMLDetailsElement;
@@ -822,7 +967,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const lead = bad ?? all[0];
       head.append(make("strong", "", "Runs by itself"), " ");
       if (lead) {
-        const line = make("span", "sub", all.length > 1 && !bad ? `${all.length} jobs` : `${lead.job.title}. ${off.has(lead.job.id) ? "Off." : lead.now.text}`);
+        const line = make("span", "sub", all.length > 1 && !bad ? `${all.length} jobs` : `${lead.job.title}. ${off.has(lead.job.id) ? "Off." : (lead.now.short ?? lead.now.text)}`);
         if (lead.now.bad) line.style.color = "var(--danger)";
         head.append(line);
       }
@@ -836,6 +981,26 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const state = make("div", "sub", now.text);
         if (now.bad) state.style.color = "var(--danger)";
         about.append(make("div", "", job.title), make("div", "sub", `${words(job)}${off.has(job.id) ? ". Off." : job.closed ? "." : ", while this app is open or the next time you open it."}`), state);
+        const why = refused.get(job.id);
+        if (why) {
+          const line = make("div", "sub", why);
+          line.style.color = "var(--danger)";
+          about.append(line);
+        }
+        let time: HTMLInputElement | null = null;
+        if (job.when.daily && !job.when.date && host?.moveTime) {
+          time = make("input", "field") as HTMLInputElement;
+          time.type = "time";
+          time.value = whenOf(job).daily ?? "";
+          time.style.width = "auto";
+          time.setAttribute("aria-label", `Time: ${job.title}`);
+          // Taken when the person is done with it: a time field says "change" for every part they type.
+          const field = time;
+          field.addEventListener("blur", () => void move(job, field.value));
+          field.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") field.blur();
+          });
+        }
         const go = make("button", "button", "Run now") as HTMLButtonElement;
         go.type = "button";
         go.disabled = busy.has(job.id);
@@ -854,7 +1019,25 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           draw();
         });
         label.append(box2, "On");
-        row.append(about, label, go);
+        const before = (states.get(job.id)?.runs ?? []).slice(1);
+        if (before.length > 0) {
+          const past = make("details", "sub") as HTMLDetailsElement;
+          past.open = unfolded.has(job.id);
+          past.addEventListener("toggle", () => {
+            if (past.open) unfolded.add(job.id);
+            else unfolded.delete(job.id);
+          });
+          const title = make("summary", "", "Earlier runs");
+          title.style.cursor = "pointer";
+          past.append(title);
+          for (const run of before) {
+            const line = make("div", "", `${clock(run.at)}: ${run.ok ? run.text || "Done." : `did not work. ${run.text}`}`);
+            if (!run.ok) line.style.color = "var(--danger)";
+            past.append(line);
+          }
+          about.append(past);
+        }
+        row.append(about, ...(time ? [time] : []), label, go);
         list.append(row);
       }
       box.append(list);

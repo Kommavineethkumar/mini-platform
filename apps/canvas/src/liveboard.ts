@@ -15,7 +15,7 @@
 // So a running task is two entries and a finished one is one, with its connectors, edits and pins dropped.
 
 import { chatBoard } from "./chatBoard";
-import { cardWords, FILM_MAX, validFilm, type CardFace, type Cell, type Measure as CardMeasure, type Said, type Scene } from "@mini/boardkit";
+import { cardWords, check, FILM_MAX, validFilm, type CardFace, type Cell, type Measure as CardMeasure, type Said, type Scene, type Step } from "@mini/boardkit";
 import { COLLAB_LIMITS } from "@mini/types";
 import { approxCardMeasure, CARD_FIELDS, cardOf, fieldWords, type CardField } from "./cards";
 import { between } from "./fractional";
@@ -59,6 +59,8 @@ export interface LiveBoardDoc {
   task: string;
   title: string;
   owner?: string;
+  /** The name of an agent from outside Mini (outside.ts). Absent: Mini's own Agent. */
+  agent?: string;
   status: "active" | "complete";
   steps: LiveStep[];
   ideas?: Array<{ id: string; text: string; from?: string }>;
@@ -126,6 +128,7 @@ export function validDoc(value: unknown): string | null {
   if (!isKey(value.task)) return "the task id is missing or not usable";
   if (!isText(value.title, MAX_TITLE)) return "the title is missing or too long";
   if (!optText(value.owner, MAX_TITLE)) return "the owner is not a name";
+  if (!optText(value.agent, MAX_TITLE)) return "the agent is not a name";
   if (value.status !== "active" && value.status !== "complete") return "unknown status";
   if (!isList(value.steps, MAX_STEPS)) return `the steps are missing or more than ${MAX_STEPS}`;
   for (const s of value.steps) {
@@ -190,7 +193,7 @@ export interface Pin { text: string; step?: string; shape?: ShapeId; at: number;
 export interface TaskEntry {
   v: 1; kind: "task";
   frame: Wrote;
-  title: string; owner?: string; status: "active" | "complete";
+  title: string; owner?: string; agent?: string; status: "active" | "complete";
   /** Step id to its shape, in the doc's order. */
   steps: Record<string, Wrote>;
   /** "<from step>><to step>" (and "note:<key>") to its connector. Dropped when the task completes. */
@@ -209,14 +212,20 @@ export interface TaskEntry {
 export interface FocusEntry { v: 1; kind: "focus"; step: string; at: number }
 /** The film of one task, kept apart from its shapes: an entry holds only so much. `at`: when it last changed. */
 export interface FilmEntry { v: 1; kind: "film"; at: number; scenes: Scene[]; said?: Said[] }
-export type LiveEntry = TaskEntry | FocusEntry | FilmEntry;
+/** What an agent from outside Mini has described on a board so far (outside.ts): its later calls hold only what changed. A Canvas from before it leaves the entry alone. */
+export interface OutsideEntry { v: 1; kind: "outside"; agent: string; title: string; board: LivePicture & { steps?: Step[] }; done?: 1 }
+export type LiveEntry = TaskEntry | FocusEntry | FilmEntry | OutsideEntry;
 
 export const taskKey = (task: string): string => `t:${task}`;
 export const focusKey = (task: string): string => `c:${task}`;
 export const filmKey = (task: string): string => `f:${task}`;
+export const outsideKey = (task: string): string => `d:${task}`;
 export const taskOfKey = (key: string): string | null => (key.startsWith("t:") ? key.slice(2) : null);
 export const isTaskEntry = (v: unknown): v is TaskEntry => isObj(v) && v.kind === "task";
 export const isFilmEntry = (v: unknown): v is FilmEntry => isObj(v) && v.kind === "film";
+export const isOutsideEntry = (v: unknown): v is OutsideEntry => isObj(v) && v.kind === "outside";
+/** A teammate's Canvas may have written it: only a description that the kit finds sound is drawn from. */
+export const isDescription = (v: unknown): boolean => isObj(v) && check({ title: "Board", ...unmade(v) }).length === 0;
 export const isFocusEntry = (v: unknown): v is FocusEntry => isObj(v) && v.kind === "focus";
 
 const isWrote = (v: unknown): v is Wrote => Array.isArray(v) && v.length >= 3 && v.length <= 4 && isShapeId(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
@@ -236,8 +245,9 @@ export function validEntry(id: string, value: unknown): string | null {
   if (!isObj(value) || value.v !== 1) return "unknown live board entry";
   if (value.kind === "focus") return id.startsWith("c:") && isKey(value.step) && Number.isFinite(value.at) ? null : "not a focus entry";
   if (value.kind === "film") return id.startsWith("f:") && Number.isFinite(value.at) && validFilm(value.scenes) === null && validSaid(value.said) ? null : "not a film entry";
+  if (value.kind === "outside") return id.startsWith("d:") && isText(value.agent, MAX_TITLE) && isText(value.title, MAX_TITLE) && isDescription(value.board) ? null : "not a description";
   if (value.kind !== "task" || !id.startsWith("t:")) return "unknown live board entry";
-  if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE)) return "not a task entry";
+  if (!isWrote(value.frame) || !isText(value.title, MAX_TITLE) || !optText(value.owner, MAX_TITLE) || !optText(value.agent, MAX_TITLE)) return "not a task entry";
   if (value.status !== "active" && value.status !== "complete") return "not a task entry";
   if (!isObj(value.steps) || !wroteMap(value.steps) || !wroteMap(value.lines) || !wroteMap(value.extra)) return "not a task entry";
   if (value.known !== undefined && !(Array.isArray(value.known) && value.known.every(isShapeId))) return "not a task entry";
@@ -246,6 +256,9 @@ export function validEntry(id: string, value: unknown): string | null {
   if (value.pins !== undefined && !(isObj(value.pins) && Object.values(value.pins).every((p) => isObj(p) && isText(p.text)))) return "not a task entry";
   return null;
 }
+
+/** Without the marks Mini keeps on each card, which no description may hold. */
+const unmade = (v: Record<string, unknown>): Record<string, unknown> => JSON.parse(JSON.stringify(v, (k, x: unknown) => (k === "made" ? undefined : x))) as Record<string, unknown>;
 
 /** FNV-1a over the text: small enough to keep per shape, and enough to tell "what I wrote" from "what is there". */
 function hash(text: string): number {
@@ -310,8 +323,8 @@ const moodOf = (d: LiveBoardDoc): CardFace["mood"] => {
   return d.status === "complete" || (d.steps.length > 0 && d.steps.every((s) => s.status === "done" || s.status === "skipped")) ? "done" : has("waiting_owner") ? "ask" : has("holding") ? "stop" : "work";
 };
 /** The frame's name: the Agent's mark first, so it reads as the Agent's at any zoom. */
-export const frameLabel = (d: Pick<LiveBoardDoc, "title" | "owner" | "status">): string =>
-  [`Agent · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · ").slice(0, MAX_TEXT);
+export const frameLabel = (d: Pick<LiveBoardDoc, "title" | "owner" | "agent" | "status">): string =>
+  [`${d.agent?.trim() || "Agent"} · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · ").slice(0, MAX_TEXT);
 
 // ---------------------------------------------------------------- placing
 
@@ -386,6 +399,9 @@ const clip = (s: string, max: number): string => (s.length <= max ? s : s.slice(
 /** The edits that hold a shape as a person left it until the Agent has answered. */
 const HOLDS: ReadonlySet<EditKind> = new Set<EditKind>(["change", "remove", "disconnect"]);
 
+/** New words on a cable that the live board drew: they stay on it until the Agent has answered, as a card's do. */
+const relabelled = (e: BoardEdit, mine: ReadonlySet<string>): boolean => e.kind === "connect" && e.after !== undefined && !!e.shape && mine.has(e.shape);
+
 interface Aside { key: string; text: string; color: GraphColor; step?: string; shape?: ShapeId; /** The same as a card, for a board with a picture. */ face?: Omit<CardFace, "id"> }
 /** What the Agent says beside a card that a person holds. */
 const UNANSWERED = "Changed, not answered before the task ended";
@@ -412,7 +428,7 @@ function patchOf(cur: Shape, want: Shape, keep: { place?: boolean; text?: boolea
     if (attached(f) && attached(t) && !sameEnds(cur, f.shape, t.shape)) { patch.from = f; patch.to = t; }
     if (cur.fromHead !== want.fromHead) patch.fromHead = want.fromHead;
     if (cur.toHead !== want.toHead) patch.toHead = want.toHead;
-    if (want.text !== undefined && cur.text !== want.text) patch.text = want.text;
+    if (!keep.text && want.text !== undefined && (cur.text ?? "") !== want.text) patch.text = want.text;
     if (cur.cable !== want.cable) patch.cable = want.cable;
   } else if (isBox(cur) && isBox(want)) {
     if (!keep.kind && cur.kind !== want.kind) patch.kind = want.kind;
@@ -442,7 +458,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const known = new Set<ShapeId>(old?.known ?? []);
   const mine = old ? writtenIds(old) : new Set<ShapeId>();
   const stepById = new Map(doc.steps.map((s) => [s.id, s]));
-  const unwire = new Set<ShapeId>();
+  const unwire = new Set<ShapeId>(), unsaid = new Set<ShapeId>();
   const picture = doc.board, cards = new Set(picture ? ["goal", "decision", ...picture.picture.parts.map((p) => p.id), ...(picture.checks?.items ?? []).map((c) => c.id), ...(picture.thinking ?? []).map((t) => t.id)] : []);
   /** Why a card reads as it does: a note on it, or the reason for a no. By its key in the books, "s:" for a step. */
   const whys = new Map<string, string>();
@@ -455,6 +471,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     const e = p.edit, shape = isShapeId(e.shape) ? e.shape : undefined;
     if (shape && (e.kind === "add" || e.kind === "connect") && !mine.has(shape)) known.add(shape);
     if (r.verdict !== "decline") continue;
+    if (shape && relabelled(e, mine)) unsaid.add(shape);
     if (shape && e.kind === "add") {
       // Out of the flow, and the shape stays: the lines people drew between it and the Agent's shapes go.
       for (const [id, s] of board) {
@@ -473,7 +490,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const done = doc.status === "complete";
   const pending = done ? [] : Object.entries(edits);
   const held = new Set<ShapeId>();
-  for (const [, p] of pending) if (HOLDS.has(p.edit.kind) && isShapeId(p.edit.shape)) held.add(p.edit.shape);
+  for (const [, p] of pending) if (isShapeId(p.edit.shape) && (HOLDS.has(p.edit.kind) || relabelled(p.edit, mine))) held.add(p.edit.shape);
   if (ctx.saving) for (const id of mine) if (ctx.saving(id)) held.add(id);
   // A task that ends with a change to a card unanswered leaves the card as the person has it, and says so.
   const unanswered = new Set<ShapeId>();
@@ -558,7 +575,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   }
 
   // The cables between the parts, in the same books as the connectors between the steps.
-  const kinds = new Map<string, string>();
+  const kinds = new Map<string, string>(), sayings = new Map<string, string>();
   const layout = picture && layCards({
     picture, mood: moodOf(doc), ...(old?.cells ? { cells: old.cells } : {}), measure: ctx.cardMeasure ?? approxCardMeasure,
     steps: doc.steps.flatMap((s, i) => (drawn.has(s.id) ? [{ key: `s:${s.id}`, card: stepFace(s, i + 1, whys.get(`s:${s.id}`)) }] : [])),
@@ -577,6 +594,13 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     edges.push({ from: cardKey(l[0]), to: cardKey(l[1]) });
     edgeKeys.push(key);
     kinds.set(key, l[2] ?? "flow");
+    if (l[3] !== undefined) sayings.set(key, l[3]);
+  }
+  for (const { from, to } of layout?.stops ?? []) {
+    if (!nodeIds.has(from) || !nodeIds.has(to)) continue;
+    edges.push({ from, to });
+    edgeKeys.push(`${from}>${to.slice(2)}`);
+    kinds.set(edgeKeys[edgeKeys.length - 1], "stop");
   }
 
   // The connectors, in the order the graph draws them. One a person removed stays away until the Agent has answered.
@@ -634,7 +658,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
     }
     graphEdges.forEach((e, i) => {
       const from = nodeIds.get(e.from), to = nodeIds.get(e.to), id = lineIds[i];
-      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step" });
+      if (from && to && id) want.set(id, { kind: "connector", parent: inFrame(), from: { shape: from, side: "auto" }, to: { shape: to, side: "auto" }, route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE, cable: kinds.get(lineKeys[i]) ?? "step", ...(sayings.has(lineKeys[i]) ? { text: sayings.get(lineKeys[i]) } : unsaid.has(id) ? { text: "" } : {}) });
     });
   }
   const frameNow = board.get(frameId), frameWant = want.get(frameId);
@@ -782,7 +806,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const livesOn = (id: ShapeId) => board.has(id) && !gone.has(id);
   const knownNow = [...known].filter(livesOn);
   const entry: TaskEntry = {
-    v: 1, kind: "task", frame: wrote(frameId, old?.frame), title: clip(doc.title, MAX_TITLE), ...(doc.owner?.trim() ? { owner: clip(doc.owner.trim(), MAX_TITLE) } : {}),
+    v: 1, kind: "task", frame: wrote(frameId, old?.frame), title: clip(doc.title, MAX_TITLE), ...(doc.owner?.trim() ? { owner: clip(doc.owner.trim(), MAX_TITLE) } : {}), ...(doc.agent?.trim() ? { agent: clip(doc.agent.trim(), MAX_TITLE) } : {}),
     status: doc.status, steps,
     // Kept past the end, so that a last drawing sent twice leaves those cards alone both times.
     ...(unanswered.size ? { edits: Object.fromEntries(Object.entries(edits).filter(([, p]) => isShapeId(p.edit.shape) && unanswered.has(p.edit.shape))) } : {}),
@@ -816,6 +840,33 @@ export function stamp(entry: TaskEntry, touched: ReadonlySet<ShapeId>, board: Do
   const each = (m: Record<string, Wrote> | undefined) => (m ? Object.fromEntries(Object.entries(m).map(([k, w]) => [k, one(w)])) : undefined);
   const lines = each(entry.lines), extra = each(entry.extra);
   return { ...entry, frame: one(entry.frame), steps: each(entry.steps) ?? {}, ...(lines ? { lines } : {}), ...(extra ? { extra } : {}) };
+}
+
+/**
+ * The books after a drawing that only reached the board in part, as when a teammate changed one of its shapes at that moment: what
+ * arrived reads as the live board's own, and the rest as it stood before, so that only what someone else did is still an edit.
+ * Undefined when none of it arrived.
+ */
+export function cutShort(was: TaskEntry | undefined, plan: TaskEntry, board: Doc, info: (id: ShapeId) => Stamp | undefined): TaskEntry | undefined {
+  const before = new Map((was ? everyWrote(was) : []).map((w) => [w[0], w]));
+  let arrived = false, unfinished = false;
+  const one = (w: Wrote): Wrote => {
+    const s = board.get(w[0]), seq = s && sumOf(s) === w[2] ? info(w[0])?.seq : undefined, old = before.get(w[0]);
+    if (seq && seq !== old?.[1]) { arrived = true; return w[3] ? [w[0], seq, w[2], 1] : [w[0], seq, w[2]]; }
+    if (old) return old;
+    unfinished = true;
+    return [w[0], 0, w[2]];
+  };
+  /** What the drawing was to take away and is still there stays in the books too. */
+  const each = (now: Record<string, Wrote> = {}, then: Record<string, Wrote> = {}) => ({
+    ...Object.fromEntries(Object.entries(then).filter(([k, w]) => !(k in now) && board.has(w[0]))), ...Object.fromEntries(Object.entries(now).map(([k, w]) => [k, one(w)])),
+  });
+  const next: TaskEntry = {
+    ...(was ?? plan), frame: one(plan.frame), steps: each(plan.steps, was?.steps), lines: each(plan.lines, was?.lines), extra: each(plan.extra, was?.extra), ...(plan.cells ? { cells: plan.cells } : {}), status: "active",
+  };
+  if (!arrived) return undefined;
+  if (unfinished) next.drawing = 1;
+  return next;
 }
 
 // ---------------------------------------------------------------- people's edits
@@ -911,8 +962,12 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     if (!about.quiet) {
       const step = about.step ? lastStep.get(about.step) : undefined;
       const near = about.line && isConnector(s) ? [s.from, s.to].flatMap((e) => (attached(e) ? stepsAt(e.shape) : [])) : about.near;
+      const words = about.line && isConnector(s) && s.cable ? text(s.text ?? "") : undefined, was = words === undefined ? undefined : ctx.last?.board?.picture.links?.find((l) => l[0] === near?.[0] && l[1] === near[1])?.[3];
+      // Typed over again before the Agent answered: only the newest words are still a question.
+      if (words !== undefined) for (const p of Object.values(edits)) if (p.edit.shape === id && p.edit.kind === "connect") delete edits[p.edit.id];
       add({ id: `${about.line ? "connect" : "change"}-${id}-${now.seq}`, ...who(now.by, now.at), kind: about.line ? "connect" : "change", shape: id,
         ...(about.step ? { step: about.step } : {}), ...(step ? { before: text(step.text) } : {}), ...(isBox(s) ? { after: text(ownText(s.text ?? "", step)) } : {}),
+        ...(was ? { before: text(was) } : {}), ...(words !== undefined ? { after: words } : {}),
         ...(near?.length ? { near } : {}) });
     }
     return keep(stays);
@@ -1013,24 +1068,25 @@ export function outline(entry: TaskEntry, board: Doc, name: (id: ShapeId) => str
   for (const w of Object.values(entry.steps)) push(w[0]);
   if (board.has(entry.frame[0])) for (const id of descendants(tree, entry.frame[0])) push(id);
   for (const w of Object.values(entry.extra ?? {})) push(w[0]);
-  const nextOf = new Map<ShapeId, ShapeId[]>(), led = new Set<ShapeId>();
+  const nextOf = new Map<ShapeId, ShapeId[]>(), led = new Set<ShapeId>(), words = new Map<string, string>();
   for (const s of board.values()) {
     if (!isConnector(s) || !attached(s.from) || !attached(s.to) || !seen.has(s.from.shape) || !seen.has(s.to.shape) || s.from.shape === s.to.shape) continue;
     nextOf.set(s.from.shape, [...(nextOf.get(s.from.shape) ?? []), s.to.shape]);
     led.add(s.to.shape);
+    if (s.cable && s.text?.trim()) words.set(`${s.from.shape} ${s.to.shape}`, oneLine(s.text, ""));
   }
   // A shape of the Agent's that a person has changed, and the Agent has not yet answered, says so.
   const edited = new Map<ShapeId, string>();
   for (const p of Object.values(entry.edits ?? {})) if (p.edit.shape && p.edit.kind === "change") edited.set(p.edit.shape as ShapeId, p.edit.by.name);
   const out: string[] = [], said = new Set<ShapeId>();
-  const say = (id: ShapeId, depth: number) => {
+  const say = (id: ShapeId, depth: number, via = "") => {
     const s = board.get(id);
     if (said.has(id) || !isBox(s)) return;
     said.add(id);
     const editor = edited.get(id);
-    const who = mine.has(id) ? (editor ? `Agent, edited by ${editor}` : "Agent") : name(id);
-    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${oneLine(s.text, "(no text)")} (${who})`);
-    for (const n of nextOf.get(id) ?? []) say(n, depth + 1);
+    const agent = entry.agent ?? "Agent", who = mine.has(id) ? (editor ? `${agent}, edited by ${editor}` : agent) : name(id);
+    out.push(`${"  ".repeat(Math.min(depth, 12))}- ${via && `(${via}) `}${oneLine(s.text, "(no text)")} (${who})`);
+    for (const n of nextOf.get(id) ?? []) say(n, depth + 1, words.get(`${id} ${n}`));
   };
   for (const id of order) if (!led.has(id)) say(id, 0);
   for (const id of order) say(id, 0); // a loop with no way in still gets said

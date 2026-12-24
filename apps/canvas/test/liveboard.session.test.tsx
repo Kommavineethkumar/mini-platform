@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   commands: new Set<(c: unknown) => void>(),
   titles: [] as (string | undefined)[],
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -34,7 +34,7 @@ vi.mock("@mini/sdk", async (actual) => {
     },
   };
 });
-import type { MiniCollab } from "@mini/sdk";
+import { mini, type MiniCollab } from "@mini/sdk";
 import type { Run } from "../../agent/src/core/types";
 import worker from "../../agent/src/worker";
 import { boardPane } from "../../agent/src/ui/boardModel";
@@ -44,7 +44,7 @@ import type { CanvasRoom } from "../src/collab";
 import { APPLY_ACTION, LIVEBOARD_ROOM, READ_ACTION, type ReadOutput } from "../src/liveboard";
 import type { BoxShape } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { joinHarness, tick, until } from "./liveboardJoin";
+import { AGENT, joinHarness, tick, until } from "./liveboardJoin";
 
 const join = joinHarness(mocks);
 const ONE = "conv_11111111-aaaa-4bbb-8ccc-000000000001", TWO = "conv_22222222-aaaa-4bbb-8ccc-000000000002";
@@ -167,19 +167,37 @@ describe("a chat's own board", () => {
     const opening = join.openPane();
     await until("Canvas takes calls", () => mocks.handlers.has(APPLY_ACTION));
     const doc = { v: 1, task: "run_x", title: "Ship the report", status: "active", steps: STEPS };
-    expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session: ONE } })).toMatchObject({ applied: true });
+    expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session: ONE } }, { actor: AGENT })).toMatchObject({ applied: true });
     await opening;
+    expect(await words(board(ONE))).toContain("Ship the report");
+  });
+
+  it("draws with no pane open, in the hidden Canvas the shell mounts for the call, and the pane opened later shows it", async () => {
+    await join.closePane();
+    const visible = Object.getOwnPropertyDescriptor(mini, "visible");
+    Object.defineProperty(mini, "visible", { configurable: true, get: () => false });
+    try {
+      const opening = join.openPane();
+      await until("Canvas takes calls", () => mocks.handlers.has(APPLY_ACTION));
+      const doc = { v: 1, task: "run_x", title: "Ship the report", status: "active", steps: STEPS };
+      expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { ws: "-", session: ONE } }, { actor: AGENT })).toMatchObject({ applied: true });
+      await opening;
+    } finally {
+      await join.closePane();
+      if (visible) Object.defineProperty(mini, "visible", visible); else delete (mini as { visible?: boolean }).visible;
+    }
+    await join.openPane();
     expect(await words(board(ONE))).toContain("Ship the report");
   });
 
   it("reads a chat's board only for that chat, and takes no board name that is not one", async () => {
     await ask(fakeCtx(draws("Ship the report"), ON, join.kv, join.toCanvas), ONE);
-    const read = (b: unknown) => mocks.handlers.get(READ_ACTION)?.({ board: b }) as Promise<ReadOutput>;
+    const read = (b: unknown) => mocks.handlers.get(READ_ACTION)?.({ board: b }, { actor: AGENT }) as Promise<ReadOutput>;
     expect((await read({ session: ONE })).frames.map((f) => f.title)).toEqual(["Ship the report"]);
     expect((await read({ session: TWO })).frames).toEqual([]);
     expect((await read({})).frames).toEqual([]);
     const doc = { v: 1, task: "run_x", title: "T", status: "active", steps: [] };
     for (const session of ["", 7, null, {}, "x".repeat(300)])
-      expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session } })).toEqual({ applied: false });
+      expect(await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session } }, { actor: AGENT })).toEqual({ applied: false });
   });
 });

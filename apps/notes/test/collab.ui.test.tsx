@@ -1107,6 +1107,39 @@ it.each(["room replacement", "other note", "read loss", "actor change", "project
   }
 });
 
+describe("To-dos in one place (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsTodos = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsTodos; });
+  const todo = (words: string) => [...host.querySelectorAll<HTMLElement>(".todo-row")].find((r) => r.textContent?.includes(words));
+
+  it("lists the team's to-dos and ticks one in the shared note, on top of a teammate's newest text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan\n- [ ] Book the room\n- [ ] Tell Ravi"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".todo-way button"));
+    expect(todo("Book the room")).toBeTruthy();
+    await asha.update("n_a", note("n_a", "Plan\nfor May\n- [ ] Tell Ravi\n- [ ] Book the room", false, 2));
+    await tick();
+    await click(todo("Book the room")?.querySelector("input"));
+    expect(asha.get("n_a")?.value.text).toBe("Plan\nfor May\n- [ ] Tell Ravi\n- [x] Book the room");
+    await click(todo("Book the room")?.querySelector(".todo-undo"));
+    expect(asha.get("n_a")?.value.text).toBe("Plan\nfor May\n- [ ] Tell Ravi\n- [ ] Book the room");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a viewer reads them and opens the note, and cannot tick", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Plan\n- [ ] Book the room"));
+    await mount(teamScope("viewer"));
+    await click(host.querySelector(".todo-way button"));
+    const box = must(todo("Book the room")?.querySelector<HTMLInputElement>("input"));
+    expect(box.disabled).toBe(true);
+    await click(todo("Book the room")?.querySelector(".todo-open"));
+    expect(textarea().value).toBe("Plan\n- [ ] Book the room");
+    expect(asha.get("n_a")?.value.text).toBe("Plan\n- [ ] Book the room");
+  });
+});
+
 describe("Notes for a view-only role", () => {
   for (const role of ["viewer", "guest"] as const) {
     it(`${role}: shows the note, marks the editor read-only and sends nothing`, async () => {
@@ -1167,6 +1200,20 @@ describe("Notes for a view-only role", () => {
     expect(polite()).toBe("Your access changed to view only.");
     expect(host.querySelector('[role="note"]')).toBeTruthy();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("");
+  });
+});
+
+describe("A note for today (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsToday = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsToday; });
+  it("is not offered in a team workspace", async () => {
+    await mount(teamScope("member"));
+    expect(host.querySelector(".list-head")).toBeTruthy();
+    expect(host.querySelector(".day-way")).toBeNull();
+  });
+  it("is offered for this device's own notes", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Design" }));
+    expect(host.querySelector(".day-way")).toBeTruthy();
   });
 });
 

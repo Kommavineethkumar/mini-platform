@@ -541,6 +541,8 @@ export interface Conversation {
   projectWorkspace?: string;
   /** Memory is off for this chat: nothing is recalled or saved (the chat's "Don't remember" switch). */
   memoryOff?: boolean;
+  /** Labs (Live board): the side the person left the chat's Chat | Canvas switch on. Absent: never moved, so the setting decides. */
+  canvas?: boolean;
   /** When the last run ended; unread while it is newer than `seenAt`. */
   doneAt?: number;
   seenAt?: number;
@@ -1331,6 +1333,8 @@ export interface SkillBody extends SkillInfo {
 }
 
 export interface RunOptions {
+  /** Save the run while it writes its answer, so its reader in another call can show the words so far (`agent.ask.v1` with `live`). */
+  saveWords?: boolean;
   mode: Mode;
   provider?: string;
   model?: string;
@@ -2064,6 +2068,8 @@ export interface Run { carrying?: import("./customs-carried").Carrying }
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
 
+/** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
+export interface Conversation { boardTold?: "may" | "on" }
 /** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
 export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {

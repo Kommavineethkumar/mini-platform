@@ -27,12 +27,13 @@ export interface CardBase {
   /** Which run and step drew the card last. Mini sets it, never the agent. */
   made?: { run: string; step?: string; at: number };
 }
-export interface Part extends CardBase { kind: string; state?: StepState }
-export interface Check extends CardBase { state: CheckState }
+export interface Part extends CardBase { kind: string; state?: StepState; /** The name of the group it belongs to. Parts of one group stand together. */ group?: string }
+export interface Check extends CardBase { state: CheckState; /** The id of the step that waits for it. */ blocks?: string }
 export interface Step extends CardBase { state: StepState; asks?: boolean }
 export interface Thought extends CardBase { kind: ThoughtKind; answer?: string }
 export type LinkKind = "flow" | "new" | "side" | "stop" | "suggest";
-export type Link = [from: string, to: string, kind?: LinkKind];
+/** `words` are a few words on the link. Empty words mean that there were some and they were taken off. */
+export type Link = [from: string, to: string, kind?: LinkKind, words?: string];
 
 export interface BoardDoc {
   title: string;

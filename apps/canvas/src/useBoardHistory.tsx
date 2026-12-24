@@ -13,7 +13,7 @@ import type { CollabOp, CollabRoom, MiniCollab } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { ROOM_MAX, type CanvasRoom } from "./collab";
 import { commands } from "./commands";
-import { SESSION_PREFIX, isChatBoard } from "./chatBoard";
+import { chatPast, isChatBoard } from "./chatBoard";
 import { COPY_PREFIX } from "./duplicate";
 import type { EditConfirmation } from "./edits";
 import {
@@ -41,8 +41,7 @@ let written = 0;
 /** The history room's name for a board: the shared board's, or a copy board's own. Null when it has none. */
 export function historyRoomName(board: string | null): string | null {
   if (board === null) return HISTORY_ROOM;
-  // A copy's id has no dot, so a chat's board never meets a copy's.
-  if (isChatBoard(board)) return `${HISTORY_COPY_PREFIX}chat.${board.slice(SESSION_PREFIX.length)}`;
+  if (isChatBoard(board)) return chatPast(board);
   return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
 }
 

@@ -79,7 +79,7 @@ export function peekLanes(room: Room, live: readonly SbEntry[], piles: readonly 
   const missing: string[] = [];
   const first = lanes.lanes[0]?.name ?? "the first lane";
   if (!room.lanes) missing.push(`This room has not been sorted into lanes yet, so everything is in ${first}.`);
-  if (room.stack && !piles.some((p) => p.id === room.stack)) missing.push("Its stack's tabs are not open now, and the room does not keep them one by one.");
+  if (room.stack && !piles.some((p) => p.id === room.stack)) missing.push("Its group's tabs are not open now, and the room does not keep them one by one.");
   if (Object.values(room.tabs).some((t) => (t?.recent.length ?? 0) >= MAX_RECENT)) {
     missing.push(`Each of its panes keeps only its latest ${MAX_RECENT + 1} tabs, so older ones are not listed.`);
   }

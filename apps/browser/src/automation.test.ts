@@ -73,6 +73,7 @@ const Acc = await import("./access");
 const Live = await import("./live");
 const Reg = await import("./engines/registry");
 const Notes = await import("./agentNotes");
+const Reads = await import("./agentReadPages");
 
 const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as Parameters<typeof S.dispatch>[0]);
@@ -487,6 +488,43 @@ describe("fill, press, select, hover, scroll", () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------ pages agents can only read
+
+describe("a page agents can only read", () => {
+  const mark = (url = "https://shop.example/cart") => store.set("browser.agentReadPages", [Reads.pageKey(url)]);
+  const refused = { code: "denied_by_rule", message: expect.stringContaining("agents can only read it") };
+
+  it("refuses every action that could change the page, and nothing reaches the page", async () => {
+    await start();
+    await call("browser.snapshot.v1", {});
+    mark(); resetOps();
+    for (const [action, input] of [
+      ["browser.click.v1", { ref: "e2" }], ["browser.click.v1", { text: "Checkout" }], ["browser.type.v1", { selector: "input", text: "x" }],
+      ["browser.fill.v1", { ref: "e3", text: "SAVE10" }], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "SAVE10" }] }],
+      ["browser.press.v1", { key: "Enter" }], ["browser.select.v1", { ref: "e6", values: ["France"] }],
+    ] as const) await expect(call(action, input), action).rejects.toMatchObject(refused);
+    expect(wv.perform).not.toHaveBeenCalled();
+    expect(wv.eval).not.toHaveBeenCalled();
+  });
+
+  it("still lets the agent look at it and scroll it", async () => {
+    await start();
+    mark(); resetOps();
+    expect(await call("browser.snapshot.v1", {})).toMatchObject({ nodeCount: 6 });
+    await call("browser.scroll.v1", { direction: "down" });
+    wv.eval.mockResolvedValueOnce({ url: "https://shop.example/cart", title: "Your cart", text: "Two items.", links: [] });
+    expect((await call("browser.read.v1", {})).text).toContain("Two items.");
+  });
+
+  it("is that page for any query or fragment, and leaves the site's other pages alone", async () => {
+    mark();
+    await start("https://shop.example/cart?step=2#pay");
+    await expect(call("browser.click.v1", { ref: "e2" })).rejects.toMatchObject(refused);
+    await start("https://shop.example/other");
+    expect(await call("browser.click.v1", { ref: "e2" })).toMatchObject({ ok: true });
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ fill_form
 
 describe("browser.fill_form.v1", () => {
@@ -498,6 +536,14 @@ describe("browser.fill_form.v1", () => {
   const typed = () => wv.perform.mock.calls.map((c) => c[1]);
   const ready = async () => { page = form(); const t = await start(); await call("browser.snapshot.v1", {}); resetOps(); return t; };
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("stops at the next field once the person marks the page so agents can only read it", async () => {
+    await ready();
+    wv.perform.mockImplementationOnce(async () => { store.set("browser.agentReadPages", [Reads.pageKey("https://shop.example/cart")]); return { trusted: true }; });
+    const e = await call("browser.fill_form.v1", { fields: three(), submit: true }).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("agents can only read it") });
+    expect(typed()).toHaveLength(1);
+  });
 
   it("types every field in order with one input each, and never presses a key or clicks", async () => {
     await ready();
@@ -1156,7 +1202,7 @@ describe("registration", () => {
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a) => a.action);
     // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
-    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1"];
+    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1"];
     const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a) => a.id);
     for (const id of palette) expect(handlers.has(id), id).toBe(false);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);

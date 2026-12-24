@@ -17,29 +17,18 @@
 // did on the map: it never asks for access, never grants it and never changes a grant. The one thing it offers is a way to
 // the Terminal's page in the Library, where the person can allow it again with their own press.
 
+import { cameBack, libraryTargetFor, nextTakenFor, wentAway, type AccessWord } from "@mini/sdk/access-taken";
+
+export { cameBack, wentAway, type AccessWord };
+
 /** The Terminal's shells (manifest: "Run shell sessions"). */
 export const PTY_CAP = "host.pty";
 
 /** The capabilities the Terminal says something about. Any other id in a change is not the Terminal's to explain. */
 const KNOWN: readonly string[] = [PTY_CAP];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** What the Terminal can no longer reach after `change`, given what it could not reach before. */
-export function nextTaken(prev: readonly string[], change: AccessWord): string[] {
-  const now = new Set(prev.filter((c) => KNOWN.includes(c)));
-  for (const c of change.lost) if (KNOWN.includes(c)) now.add(c);
-  for (const c of change.back) now.delete(c);
-  return KNOWN.filter((c) => now.has(c));
-}
-
-/** True when `change` gives back `cap` that `prev` had lost. */
-export const cameBack = (prev: readonly string[], change: AccessWord, cap: string): boolean =>
-  prev.includes(cap) && change.back.includes(cap) && !change.lost.includes(cap);
-
-/** True when `change` takes `cap` away and `prev` still had it. */
-export const wentAway = (prev: readonly string[], next: readonly string[], cap: string): boolean =>
-  !prev.includes(cap) && next.includes(cap);
+export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** What the Terminal held back while its shells are taken: a press that would need them. */
 export type Held = "start" | "close" | "rename" | "paste";
@@ -79,7 +68,4 @@ export function heldLine(held: Held): string {
 }
 
 /** Where "Open in Library" goes: the Terminal's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.terminal", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.terminal", now);

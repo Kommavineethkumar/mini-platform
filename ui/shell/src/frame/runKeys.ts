@@ -15,22 +15,27 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen, windowAttended } from "../state/store";
+import { postDesktop } from "../state/occlusion";
+import { paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
+
+/** The name a native web page gives Back to the last app's own key. App frames are told it as a chord (CHORD_COMMANDS). */
+const LAST_APP_KEY = "Ctrl+`";
 
 /** The command a run key runs (state/shortcutsModel.ts `platformKeys`; frame/fullScreenCommands.ts), or null for a name that is none. */
 export function runKeyCommand(key: RunKey): string | null {
   if (key === "F11") return "toggleFullScreen";
+  if (key === LAST_APP_KEY) return LAST_APP;
   if (key === "Ctrl+Mod+N" || key === "Mod+Shift+S") return "makeStack";
   const n = Number(key.slice(key.indexOf("+") + 1));
   return n >= 1 && n <= WORKSPACE_JUMPS ? workspaceGoCommand(n) : null;
 }
 
-const MAC_KEYS = RUN_KEYS.filter((k) => k.startsWith("Ctrl+"));
+const MAC_KEYS = RUN_KEYS.filter((k) => k.startsWith("Ctrl+") && k !== LAST_APP_KEY);
 const OTHER_KEYS = RUN_KEYS.filter((k) => k.startsWith("Alt+") || k === "Mod+Shift+S");
 const DIGIT_KEYS = RUN_KEYS.filter((k) => /\d$/.test(k));
 
@@ -54,16 +59,19 @@ export const runKeysOn = computed<RunKey[]>(() => {
   });
 });
 
-/** Moving between the open apps: no name of their own in RUN_KEYS, so they always travel as a chord, on their default key too. */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP];
+/**
+ * Moving between the open apps and into the sidebar: to an app frame they always travel as a chord, on their default key too. An app built with an
+ * older SDK knows no name for them, and a chord needs none.
+ */
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO];
 
-/** The commands a run key may run: the jumps to workspace 1..9, Make a stack and the open apps (F11 is not a binding). */
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps and the sidebar (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
  * The chords the person has moved a run command to, that a frame may take (`runChordOf`), in a fixed order: each is the key of
  * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`), save
- * for the ones with no such name (CHORD_COMMANDS).
+ * for the ones that always go as one (CHORD_COMMANDS).
  */
 export const runChordsOn = computed<RunChord[]>(() => {
   const list = activeBindings.value;
@@ -81,11 +89,12 @@ export const runChordsOn = computed<RunChord[]>(() => {
 
 /**
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
- * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` is the exception: to a
- * terminal it is only another way to type Ctrl+Space, and a Terminal you could not leave by key would be a dead end.
+ * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` and Ctrl+Shift+` are the exception: to
+ * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
+ * be a dead end.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.shift && !c.meta),
+  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 
@@ -130,11 +139,22 @@ export function runRunKey(key: string): boolean {
   if (key === "F11") {
     // F11 is also the way out, so it is never refused for the launcher strip while the window is full screen.
     if (!f11IsFullScreen() || !(fullScreen.peek() || fullScreenAvailable(shellStageMode.peek() === "launcher-strip"))) return false;
-  } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key)) return false;
+  } else if (!(runKeysOn.peek() as readonly string[]).includes(key) && !runChordsOn.peek().some((c) => c.key === key || c.key === canonical(key, shortcutOs))) return false;
   const cmd = commandOfName(key);
   if (!cmd) return false;
   runCommandSoon(cmd);
   tapKeyRun(cmd);
+  return true;
+}
+
+/**
+ * A run key pressed in a native web page, by the name the page gave it. Going to another app or workspace hides the page, and on Linux
+ * the hidden page kept the keyboard: the next press went nowhere. So this window's shell takes it.
+ */
+export function runPageRunKey(key: string): boolean {
+  const cmd = commandOfName(key);
+  if (!runRunKey(key)) return false;
+  if (windowMode.kind === "main" && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: "main" });
   return true;
 }
 

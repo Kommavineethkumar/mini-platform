@@ -2,6 +2,7 @@
 // bounds are worked out from their boxes as drawn, in canvas coordinates. So a moved, resized or turned shape carries
 // its connectors with no write, and a connector whose shape is gone (deleted by a teammate, or not here yet) resolves
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
+import type { Label } from "@mini/boardkit";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
@@ -20,6 +21,8 @@ export interface ConnectorPath {
   bounds: Rect;
   /** On a cable between two cards (cards.ts): the same line as an SVG path, with its round corners. */
   d?: string;
+  /** The few words on such a cable, where they hide nothing. */
+  label?: Label;
 }
 /** A box shape as drawn: what an attached end needs to know about its shape. */
 export type BoxAt = (id: ShapeId) => { shape: BoxShape; m: Mat } | undefined;
@@ -99,6 +102,8 @@ export function elbow(from: Anchor, to: Anchor): Pt[] {
   const ahead = (p: Pt, d: Pt, q: Pt) => (q.x - p.x) * d.x + (q.y - p.y) * d.y > 0;
   let mid: Pt[];
   if (!!d1.x === !!e.x) {
+    // Sides that face each other within a unit of level: one straight line, not two with a kink of a pixel between them.
+    if (d1.x === -e.x && d1.y === -e.y && ahead(a, d1, b) && Math.abs(d1.x ? b.y - a.y : b.x - a.x) <= 1) return tidy([a, d1.x ? { x: b.x, y: a.y } : { x: a.x, y: b.y }]);
     // Both along one axis. Written for horizontal ends; vertical ones are the same with x and y swapped.
     const flip = (p: Pt): Pt => (d1.x ? p : { x: p.y, y: p.x });
     const A = flip(a), B = flip(b), S1 = flip(s1), S2 = flip(s2), D1 = flip(d1).x, D2 = flip(e).x;

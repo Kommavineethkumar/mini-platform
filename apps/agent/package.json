@@ -18,6 +18,7 @@
   "dependencies": {
     "@mini/boardkit": "workspace:*",
     "preact": "10.29.8",
+    "@mini/deck": "workspace:*",
     "@mini/genui": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",

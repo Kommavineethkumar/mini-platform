@@ -14,7 +14,7 @@ import { LAST_APP, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } fr
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
-import { RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
+import { runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
 const run = vi.hoisted(() => vi.fn((_name: string) => true));
 vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: run }));
@@ -27,10 +27,12 @@ const mac = shortcutOs === "mac";
 const jump = (n: number): RunKey => (mac ? `Ctrl+${n}` : `Alt+${n}`) as RunKey;
 const STACK: RunKey = mac ? "Ctrl+Mod+N" : "Mod+Shift+S";
 const makeStackCmd = "makeStack";
-/** Back to the last app has no name of its own in the run keys: it always travels as a chord. */
+/** Back to the last app: to an app frame it always travels as a chord. */
 const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl: true, alt: false, shift: false, meta: false };
-/** The chords beside that one. */
-const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key);
+/** So does the key into the sidebar and back. */
+const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
+/** The chords beside those two. */
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -153,14 +155,14 @@ describe("which run keys a frame forwards", () => {
     expect(moved(runChordsFor(TERMINAL))).toEqual([]);
   });
 
-  it("Back to the last app goes to every app on its own key, the Terminal too, and follows a move", () => {
+  it("Back to the last app and Go to the sidebar go to every app on their own keys, the Terminal too, and follow a move", () => {
     const o = { os: shortcutOs, hyper: false };
-    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([LAST]);
+    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([SIDE, LAST]);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y"]);
-    expect(runChordsFor(TERMINAL)).toEqual([]); // any other key is the program's
+    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y", SIDE.key]);
+    expect(runChordsFor(TERMINAL)).toEqual([SIDE]); // any other key is the program's
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
-    expect(runChordsFor(NOTES)).toEqual([]);
+    expect(runChordsFor(NOTES)).toEqual([SIDE]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {
@@ -183,6 +185,21 @@ describe("a forwarded run key", () => {
     const f = recorder(TERMINAL);
     f.press(LAST.key);
     expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+  });
+
+  it("goes back to the last app from a native web page, by the name the page gives the key, until the key is moved", () => {
+    const posted: string[] = [];
+    vi.stubGlobal("ipc", { postMessage: (m: string) => { posted.push(m); } });
+    (window as Desktop).__MINI__ = { desktop: true, platform: "linux" };
+    expect(runPageRunKey("Ctrl+`")).toBe(true);
+    expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+    // The page is hidden now: the window takes the keyboard from it. Make a stack stays on the page.
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ type: "runtime.focus", windowId: "main" }]);
+    expect(runPageRunKey(STACK)).toBe(true);
+    expect(posted).toHaveLength(1);
+    vi.unstubAllGlobals();
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
+    expect(runPageRunKey("Ctrl+`")).toBe(false);
   });
 
   it("runs the command, as the shell's own key does", () => {

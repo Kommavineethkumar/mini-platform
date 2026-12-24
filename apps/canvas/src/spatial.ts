@@ -1,7 +1,8 @@
 // Where shapes are on the canvas. `Layout` derives every shape's world transform from its parent chain, once per doc
 // version, and keeps a uniform grid over world bounds: which shapes the viewport can see, and which ones lie under the
 // pointer, without looking at every shape.
-import { cableOf, runCables, type CableGroup } from "./cards";
+import type { Outline } from "@mini/boardkit";
+import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
 import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
@@ -247,6 +248,8 @@ export class Layout implements World {
   /** The connectors drawn as cables between cards (cards.ts), and how each frame's cables were last run. */
   private cableIds = new Set<ShapeId>();
   private cableGroups = new Map<ParentId, CableGroup>();
+  /** The lines round the named groups of cards in a frame, worked out when first asked and kept until the doc changes. */
+  private ringed = new Map<ShapeId, readonly Outline[]>();
   private connectorDeps = new Map<ShapeId, { from?: ShapeId; to?: ShapeId; parent?: ShapeId }>();
 
   /** What a folded mind map branch keeps out of sight (mindTree.ts): in the doc, but not drawn and not hit. */
@@ -385,6 +388,7 @@ export class Layout implements World {
       }
     }
     this.shown.clear();
+    this.ringed.clear();
     const dirty: ShapeId[] = [];
     for (const [id, s] of doc) {
       const old = before.get(id);
@@ -415,6 +419,11 @@ export class Layout implements World {
     if (dirtyConns.size || movedBoxes.size) this.runCables();
   }
 
+  rings(frame: ShapeId): readonly Outline[] {
+    let r = this.ringed.get(frame);
+    if (!r) { r = ringsOf(this.doc, this.tree.children.get(frame) ?? [], (id) => this.box.get(id), (id) => this.lines.get(id)); this.ringed.set(frame, r); }
+    return r;
+  }
   /** The cards that stand in `parent` with their boxes as drawn: what a cable there must go round. */
   private cardsIn(parent: ParentId, at: (id: ShapeId) => Rect | undefined): Map<ShapeId, Rect> {
     const out = new Map<ShapeId, Rect>();

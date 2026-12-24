@@ -8,18 +8,19 @@
 // another place in the chat) and how far through the chat the kept message is, as a share in twentieths. Never a message's
 // words, its id, the item count or anything else of the chat. Once, with nothing, when the lab goes off. Memory only on both
 // sides; nothing is stored or published in the sidebar entry, and a press does what it did. Pure: no DOM, no host.
+import {
+  GRAVITY_SPOTS,
+  MARK_STEPS,
+  MAX_PLACE_MARKS,
+  marksTeller,
+  type GravityWord,
+  type MarksTeller,
+  type PlaceMark,
+  type PostMarks,
+} from "@mini/sdk/gravity";
 import { moreOf, resolveChatSpot, spotOf, type ChatPlaces, type ChatSpot } from "./place";
 
-/** The message the shell reads (ui/shell/src/state/gravitySpotsMsg.ts `GRAVITY_SPOTS`). */
-export const GRAVITY_SPOTS = "gravity.spots";
-
-/** One kept spot: the chat's row id, which of its places (null for the first), and how far through the chat (0 to 1). */
-export interface PlaceMark { row: string; place: string | null; at: number }
-
-/** How fine the share is: never finer than a twentieth of the chat. */
-export const MARK_STEPS = 20;
-/** At most this many marks in one message (the shell reads no more). */
-export const MAX_PLACE_MARKS = 200;
+export { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, marksTeller, type GravityWord, type MarksTeller, type PlaceMark, type PostMarks };
 
 /**
  * How far through a chat whose items are `itemIds` the kept message is: its place among the items plus how far down it the person
@@ -60,37 +61,4 @@ export function chatMarks(chats: readonly MarkChat[], places: ChatPlaces, itemsO
     }
   }
   return out;
-}
-
-/** What the shell said of Gravity: on or off, and a way to hear it change (ui/gravity.ts `gravityLab`). */
-export interface GravityWord { readonly on: boolean; subscribe(fn: (on: boolean) => void): () => void }
-
-export type PostMarks = (msg: { type: string; marks: PlaceMark[] }) => void;
-
-export interface MarksTeller {
-  /** The newest marks the Agent worked out. Told at once while the lab is on, and only when they changed. */
-  set(marks: readonly PlaceMark[]): void;
-  /** Stop hearing the lab. */
-  stop(): void;
-}
-
-/**
- * Keep the shell told where the kept spots are while the lab is on: nothing said while it is off; when it goes on, the marks
- * known then; after that, only a change; once, with nothing, when it goes off.
- */
-export function marksTeller(lab: GravityWord, post: PostMarks): MarksTeller {
-  let marks: PlaceMark[] = [];
-  let last: string | null = null;
-  const tell = () => {
-    const now = lab.on ? marks : [];
-    const sig = JSON.stringify(now);
-    if (last === null ? !lab.on : sig === last) return;
-    last = sig;
-    post({ type: GRAVITY_SPOTS, marks: now });
-  };
-  const off = lab.subscribe(tell);
-  return {
-    set(next) { marks = next.slice(0, MAX_PLACE_MARKS); tell(); },
-    stop() { off(); },
-  };
 }

@@ -210,3 +210,35 @@ it("keeps a late branding save from refreshing another organisation", async () =
     root.remove();
   }
 });
+
+it("sets the logo from a chosen picture, says what is wrong with one that cannot be used, and removes it", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  fixture.patch.mockReset().mockResolvedValue(undefined);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const choose = (file: File) => act(async () => {
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Missing logo picker");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  try {
+    await act(() => render(<Organisation />, root));
+    expect(button("Remove logo")).toBeUndefined();
+    await choose(new File(["not a picture"], "notes.svg", { type: "image/svg+xml" }));
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("could not read that picture"));
+    expect(button("Save changes")?.disabled).toBe(true);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
+    await choose(new File([`<?xml version="1.0"?>${svg}`], "logo.svg", { type: "image/svg+xml" }));
+    await vi.waitFor(() => expect(root.querySelector('img[alt="Logo preview"]')).toBeTruthy());
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => button("Save changes")?.click());
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { logoSvg: svg });
+    await vi.waitFor(() => expect(button("Remove logo")?.disabled).toBe(false));
+    await act(() => button("Remove logo")?.click());
+    expect(root.querySelector('img[alt="Logo preview"]')).toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    fixture.patch.mockReset();
+    root.remove();
+  }
+});

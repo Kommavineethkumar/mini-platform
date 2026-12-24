@@ -1,6 +1,6 @@
 import type { ApprovalRequest } from "@mini/types";
 import { describe, expect, it } from "vitest";
-import { entryTitle, greeting, greetingLine, NAME_MAX, nowRows, RECENT_MAX, recentRows } from "./home";
+import { entryDoing, entryTitle, greeting, greetingLine, NAME_MAX, nextStop, nowRows, RECENT_MAX, recentRows } from "./home";
 import type { EmptyRecent } from "./resumeModel";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
@@ -81,12 +81,68 @@ describe("pick up where you left off", () => {
     const tabs = Array.from({ length: 8 }, (_, i) => row({ id: `t${i}`, lastActiveAt: NOW - i * MIN }));
     expect(recent(tabs)).toHaveLength(RECENT_MAX);
     const mixed = recent([...tabs, row({ id: "note", appId: NOTES, kind: "item", lastActiveAt: NOW - 500 * MIN })]);
-    expect(mixed.map((r) => r.title)).toEqual(["t0", "t1", "t2", "note", "t3", "t4"]);
+    expect(mixed.map((r) => r.title)).toEqual(["t0", "t1", "t2", "t3", "t4", "note"]);
   });
 
   it("fills up with views closed lately, but not of an app that is already there", () => {
     const closed: EmptyRecent[] = [{ appId: "core", viewId: "settings", name: "Settings" }, { appId: BROWSER, viewId: "main", name: "Browser" }];
     expect(recent([row({ id: "t1" })], closed).map((r) => [r.kind, r.title])).toEqual([["entry", "t1"], ["view", "Settings"]]);
     expect(recent([], closed).map((r) => r.title)).toEqual(["Settings", "Browser"]);
+  });
+});
+
+describe("what finished while nobody looked", () => {
+  it("comes after what waits and before what works, and a page's own unread count is not that", () => {
+    const list = nowRows([
+      run("a", true), row({ id: "c1", appId: AGENT, kind: "chat", state: { unread: true } }), row({ id: "mail", state: { unread: true } }), run("b", false),
+    ], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["needs", "done", "working"]);
+    expect(list.covers.has(keyOf({ appId: AGENT, id: "c1" }))).toBe(true);
+    expect(list.covers.has(keyOf({ appId: BROWSER, id: "mail" }))).toBe(false);
+  });
+  it("a chat with a run still at work is that run's row, not a finished one", () => {
+    const list = nowRows([run("a", true, { parentId: "c1" }), row({ id: "c1", appId: AGENT, kind: "chat", state: { unread: true } })], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["working"]);
+  });
+});
+
+describe("what a row says it is doing", () => {
+  it("a run that was cut short stopped, whatever its unread mark, and stands for its chat", () => {
+    const chat = row({ id: "c1", appId: AGENT, kind: "chat", state: { unread: true } });
+    const cut = run("a", false, { title: "Interrupted", parentId: "c1", state: { unread: true } });
+    const list = nowRows([chat, cut], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["stopped"]);
+    expect(entryDoing(cut)).toBe("Interrupted");
+  });
+  it("an item its app is at work on is work; one with news of its own is not", () => {
+    const list = nowRows([row({ id: "app", appId: NOTES, kind: "item", subtitle: "Building", state: { loading: true } }), row({ id: "b", appId: NOTES, kind: "item", state: { unread: true } })], [], NOW);
+    expect(list.rows.map((r) => r.kind)).toEqual(["working"]);
+  });
+  it("names the step, and does not repeat the state or the title", () => {
+    expect(entryDoing(run("a", true, { title: "Reading 3 pages" }))).toBe("Reading 3 pages");
+    expect(entryDoing(run("a", true))).toBe("");
+    expect(entryDoing(run("a", true, { subtitle: "" }))).toBe("");
+    expect(entryDoing(row({ id: "s", kind: "session" }))).toBe("");
+  });
+});
+
+describe("the arrow keys", () => {
+  const spot = (left: number, top: number, w = 100, h = 40) => ({ left, top, right: left + w, bottom: top + h });
+  // the question; two rows of pairs; three tiles
+  const page = [spot(0, 0, 600), spot(0, 60, 295), spot(305, 60, 295), spot(0, 108, 295), spot(0, 170, 60), spot(70, 170, 60), spot(400, 170, 60)];
+  const go = (at: number, key: string) => nextStop(page, at, key);
+  it("go to the next line, to what is closest", () => {
+    expect(go(1, "ArrowDown")).toBe(3);
+    expect(go(2, "ArrowDown")).toBe(3);
+    expect(go(3, "ArrowDown")).toBe(5);
+    expect(go(3, "ArrowUp")).toBe(1);
+    expect(go(6, "ArrowUp")).toBe(3);
+    expect(go(1, "ArrowUp")).toBe(0);
+  });
+  it("stay on the line sideways, and stop at the edges", () => {
+    expect(go(1, "ArrowRight")).toBe(2);
+    expect(go(2, "ArrowLeft")).toBe(1);
+    expect(go(5, "ArrowRight")).toBe(6);
+    expect([go(0, "ArrowUp"), go(6, "ArrowDown"), go(6, "ArrowRight"), go(4, "ArrowLeft"), go(1, "Enter"), nextStop(page, 99, "ArrowUp")]).toEqual([null, null, null, null, null, null]);
   });
 });
