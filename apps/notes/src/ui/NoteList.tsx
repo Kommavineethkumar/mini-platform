@@ -54,7 +54,7 @@ export interface NoteListProps {
   firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
   lastRow: Ref<{ id: string; at: number; trash: boolean }>;
-  /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
+  /** The sources rail beside the list, or its button above it, holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
   /** How many notes there are when the list holds fewer, and the way to more. */
   moreNotes: MoreNotes;
@@ -76,7 +76,7 @@ export interface NoteListProps {
 }
 
 /** Inside the header of the notes: search, the sort (my own in a room) and New note. */
-export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
+export function NoteListHead({ notes, query, setQuery, room, sortBy, toggleSort, readOnly, startNew, newLabel, ask, cards, compact }: NoteListProps) {
   const box = useRef<HTMLDivElement>(null);
   const clear = () => { setQuery(""); box.current?.querySelector("input")?.focus(); };
   return (
@@ -86,8 +86,8 @@ export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOn
       {/* "/" anywhere outside a text box jumps here (App.tsx); the keycap says so while the box is empty. */}
       <Field value={query} onInput={setQuery} placeholder={ask?.placeholder ?? "Search notes"} icon="search" trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clear} /> : <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>} />
     </div>
-    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
-    {cards?.wide ? cards.arrange : <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
+    {/* "sliders", not the funnel: the chips below are the filters, and this one changes the order. Not over one note: there is nothing to order. Keyed, so leaving Trash turns its back button into New note (keeping focus) rather than into this one. */}
+    {cards?.wide ? cards.arrange : ((notes?.length ?? 0) > 1 || sortBy() === "title") && <IconButton key="sort" icon="sliders" label={room ? (sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title") : (sortBy() === "title" ? "Sort by most recent" : "Sort by title")} onClick={() => void toggleSort()} />}
     {cards?.toggle}
     {cards?.wide && !compact
       ? <Button kind="primary" icon={readOnly ? "lock" : "plus"} title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly}>New note</Button>

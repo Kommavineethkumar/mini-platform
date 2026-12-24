@@ -1474,8 +1474,9 @@ export function App() {
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
   const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key, moreNotes.total), [notes, kind, shelf.rail, shelf.key, moreNotes.total]);
   const keptEntry = findKept(groups, shelf.key);
-  // A rail that offers only "All notes" is no choice: the note has its room instead.
-  const railOn = railFits && (groups.length > 1 || !!lists.rows);
+  // The rail is for a library with kinds of its own (clips, bookmarks) or lists the person keeps. A plain notebook keeps its two
+  // columns: what other apps keep is one press away, on the button above the list.
+  const railOn = railFits && (groups.some((g) => g.id === "written" || g.id === "captured") || !!lists.rows);
   const railCurrent = keptEntry ? keptEntry.id : lists.on ? "" : kind ? `kind:${kind}` : "all";
   const offersApps = groups.some((g) => g.id.startsWith("app:"));
   const railChoice = useRef(0);
@@ -1556,7 +1557,7 @@ export function App() {
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
+    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 

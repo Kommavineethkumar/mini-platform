@@ -1,5 +1,5 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
-// row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, a session about it, delete), the note as a file: export as
+// row of buttons (copy with its formatting or as Markdown, change kind, Also on…, share as a brief, a task on Board, its to-dos on Board, a session about it, delete), the note as a file: export as
 // Markdown, as a web page or as slides, all notes as a ZIP, import notes (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), its words as stickies in Canvas (sources/board.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
@@ -110,13 +110,15 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // A menu stays within ten rows ("More…" is one of them). Past that, whole groups wait behind it and open in place, the ones used
   // least first, and only as many as it takes.
   const count = (...on: unknown[]) => on.filter(Boolean).length;
+  const locked = !!setAgentAccess && !!current && agentsOnlyRead(current);
   const groups = [
-    count(true, true, true, slides, files.pick, onStickies, onSession, link, onChecklist),
+    // What few people need: the kind, the Markdown, what agents may do (in sight while it is on), the note as a file, as stickies.
+    count(canKind, true, setAgentAccess && current && !locked, true, true, true, slides, files.pick, onStickies, onSession, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
-  const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
+  const front = count(find, onGather, comments, onAskRead, true, true, locked, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -137,6 +139,10 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   };
   const closeKind = () => { setFollow(null); focusMore(); };
   // The rows a long menu keeps behind "More…"; a short one has them in their usual places.
+  const kindRow = canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>;
+  const markdownRow = <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>;
+  const agentRow = setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
+    onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>;
   const fileRows = <>
     <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
@@ -179,7 +185,6 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
       <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
       {open && at && (
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
-          {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
@@ -191,7 +196,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           {wait < 3 && sourcesRow}
           {wait < 4 && connectionsRow}
-          <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          {!long && markdownRow}
           {copyUp && copyRow}
           {!long && noteRows}
           {wait < 4 && printRow}
@@ -204,9 +209,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 3 && publishRow}
           {wait < 2 && taskRow}
           {wait < 2 && boardRow}
-          {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
-            onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {(!long || locked) && agentRow}
+          {!long && kindRow}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>

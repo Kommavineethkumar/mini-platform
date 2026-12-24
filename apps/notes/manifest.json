@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.",
+  "description": "Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {

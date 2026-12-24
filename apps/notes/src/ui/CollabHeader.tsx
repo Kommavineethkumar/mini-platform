@@ -16,6 +16,8 @@ export function CollabHeader({ scope, rs, room, width, shell, team, personalCopy
   notes: NoteView[] | null; pillOpen: boolean; setPillOpen: (open: boolean) => void;
   briefOpen: boolean; onBrief: () => void;
 }) {
+  // Alone in a personal workspace there is nobody here, no copy to switch to and no brief: a bar with only "Personal" on it is no choice.
+  if (!team && !personalCopy) return null;
   return (
     <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
       <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
