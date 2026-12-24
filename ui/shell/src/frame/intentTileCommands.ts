@@ -9,7 +9,7 @@ import { labIntentTile } from "../state/labs";
 import { words } from "../state/mise";
 import type { PaletteItem } from "../state/rank";
 import { openOnStage } from "../state/stageMode";
-import { paletteOpen } from "../state/store";
+import { paletteOpen, toast } from "../state/store";
 
 export const TILE_PREFIX = "intenttile:";
 export const TILE_UNDO = "intenttile.undo";
@@ -48,7 +48,11 @@ export function intentTilePaletteCommands(): Row[] {
 /** Open the band's Arrange menu and put the cursor in the field. */
 function openField(): void {
   const btn = document.querySelector<HTMLButtonElement>('.tb-layouts [aria-label="Arrange and saved layouts"]');
-  if (!btn || btn.offsetParent === null) return;
+  // No Arrange button in view (the sidebar alone, a narrow or focused window): say where the same words work.
+  if (!btn || btn.offsetParent === null) {
+    toast("The Arrange menu is not in view here. Type what you're about to do in the command bar instead, like “write while reading”.", { icon: "info" });
+    return;
+  }
   if (btn.getAttribute("aria-expanded") !== "true") btn.click();
   // The field loads with the menu the first time, so look for it a few times.
   let tries = 0;

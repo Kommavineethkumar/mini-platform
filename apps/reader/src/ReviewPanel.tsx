@@ -874,7 +874,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
         <textarea ref={field} id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
-        <button type="submit" class="open-primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
+        <button type="submit" class="btn primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
           onClick={e => {
             const input = field.current, current = currentDraft.current, button = e.currentTarget;
@@ -1073,7 +1073,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         </ul>
       </details>
       {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
-      <button type="submit" class="open-primary" disabled={!canShare}>Share for review</button>
+      <button type="submit" class="btn primary" disabled={!canShare}>Share for review</button>
     </form>
   );
 }

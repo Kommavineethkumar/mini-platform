@@ -4490,7 +4490,7 @@
       "key": "labsPorthole",
       "type": "boolean",
       "title": "Labs: Porthole",
-      "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+      "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -62,8 +62,9 @@ export type Made =
   | { is: "again" }
   /** A person's rule asks first: wait for the answer to this request. */
   | { is: "ask"; request: string }
-  /** Mini cannot say whether an earlier attempt made it, so nothing more is sent. */
-  | { is: "unsure" }
+  /** Mini cannot say whether an earlier attempt made it, so nothing more is sent. `over`: that attempt has ended, so only
+   *  the person can say, by looking, whether to send a new one. */
+  | { is: "unsure"; over?: true }
   | { is: "refused"; message: string };
 
 /** What Mini's answer to one attempt means (`actions.invoke/invoke`, CONTRACT § 4 "Retry key"). */
@@ -73,7 +74,7 @@ export function readMade(answer: unknown): Made {
   if (o.status === "pending" && typeof o.request === "string") return { is: "ask", request: o.request };
   const error = typeof o.error === "object" && o.error !== null ? (o.error as Record<string, unknown>) : {};
   const detail = typeof error.detail === "object" && error.detail !== null ? (error.detail as Record<string, unknown>) : {};
-  if (detail.reason === "already_ran") return { is: detail.outcome === "ok" ? "made" : UNSURE.has(String(detail.errorCode)) ? "unsure" : "again" };
+  if (detail.reason === "already_ran") return detail.outcome === "ok" ? { is: "made" } : UNSURE.has(String(detail.errorCode)) ? { is: "unsure", over: true } : { is: "again" };
   if (detail.reason === "in_progress" || detail.reason === "outcome_unknown" || detail.reason === "idempotency_key_reused") return { is: "unsure" };
   return readFailure(o.error);
 }

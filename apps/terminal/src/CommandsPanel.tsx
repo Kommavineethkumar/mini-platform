@@ -21,6 +21,10 @@ export interface CommandsPanelProps {
   onCopyOutput(e: CmdEntry): void;
   /** Never presses Enter. */
   onPutAtPrompt(e: CmdEntry): void;
+  /** Labs, Cover secrets on screen: how a command is shown. What is copied is the real one. */
+  cover?: ((text: string) => string) | undefined;
+  /** Labs, Only the lines that match: read its output through a filter. Absent while that is off. */
+  onFilterOutput?(e: CmdEntry): void;
   /** Open the snippet form with these commands; false when they were not taken (the person has been told why). */
   onSaveSnippet(commands: string[]): boolean;
   onCopySteps(commands: string[]): void;
@@ -69,12 +73,13 @@ export function CommandsPanel(p: CommandsPanelProps) {
   const row = (e: CmdEntry) => {
     const { kind, icon } = ending(e);
     const told = e.command !== null;
-    const name = shortCommand(e);
+    const shown = p.cover && e.command !== null ? { ...e, command: p.cover(e.command) } : e;
+    const name = shortCommand(shown);
     const when = e.endedAt ?? e.startedAt;
     const sub = [endingLine(e, now), !e.running && when !== null ? ago(when, now) : ""].filter(Boolean).join(" · ");
     const common = {
       title: told ? <code class="cmd">{name}</code> : <span class="untold">{name}</span>, sub,
-      tip: `${e.command ?? untoldReason(e)}${failed(e) ? `\nExit code ${e.exit}` : ""}`,
+      tip: `${shown.command ?? untoldReason(e)}${failed(e) ? `\nExit code ${e.exit}` : ""}`,
       "data-prow": "", tabIndex: e.n === tabRow ? 0 : -1, onFocus: () => setAt(e.n),
     };
     if (selecting) return <ListRow key={e.n} {...common} role="checkbox" selected={ticked.has(e.n)} disabled={!told} onClick={() => toggle(e.n)}
@@ -115,6 +120,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Command">
           {menuEntry.command !== null && <MenuItem icon="copy" onClick={pick(p.onCopyCommand)}>Copy command</MenuItem>}
           <MenuItem icon="doc" onClick={pick(p.onCopyOutput)}>Copy output</MenuItem>
+          {p.onFilterOutput && <MenuItem icon="filter" onClick={pick(p.onFilterOutput)}>Filter the output…</MenuItem>}
           {menuEntry.command !== null && <MenuItem icon="term" onClick={pick(p.onPutAtPrompt)} sub="It does not run until you press Enter">Put at the prompt</MenuItem>}
         </Popover>
       )}

@@ -98,7 +98,7 @@ function ModelSelect({ label, saved, options, hint, onChange }: { label: string;
 function ModelField({ s, cfg, onChange }: FieldProps) {
   return (
     <ModelSelect label="Model" saved={cfg.model} options={botModelOptions(s)} onChange={(v) => onChange({ model: v })}
-      hint={s.models.length ? "A model for this bot only; chats keep the composer's." : "No models yet: add one in Settings › Models."} />
+      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
   );
 }
 
@@ -161,7 +161,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
             <Button size="sm" kind="ghost" icon="trash" disabled={running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => setAsking(true)}>Clear state</Button>
           </div>
         </>
-      ) : <EmptyPanel size="inline" icon={null} title="No saved check-in state yet." />}
+      ) : <div class="muted">No saved check-in state yet.</div>}
       {asking && (
         <Confirm
           title={`Clear what ${conv.title} keeps between runs?`}
@@ -298,7 +298,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const hasSnippet = !!snippet && cfg.instructions.includes(snippet);
   const insert = () => onChange({ instructions: `${cfg.instructions.trimEnd()}${cfg.instructions.trim() ? "\n\n" : ""}${snippet}`.slice(0, BOT_LIMITS.instructions) });
   const fallback = botModelOptions(s, "The Agent's fallback (Settings)");
-  const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as the composer" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
+  const thinking: { value: "" | Thinking; label: string }[] = [{ value: "", label: "Same as your chats" }, { value: "off", label: "Off" }, { value: "on", label: "On" }, { value: "hard", label: "Hard" }];
   const picked = cfg.skills ?? [];
   const skills = [...s.skills.filter((k) => !k.shadowed).map((k) => ({ name: k.name, sub: k.description })), ...picked.filter((n) => !s.skills.some((k) => k.name === n)).map((n) => ({ name: n, sub: "Not installed right now" }))];
   const toggleSkill = (name: string, on: boolean) => onChange({ skills: on ? [...picked.filter((x) => x !== name), name] : picked.filter((x) => x !== name) });
@@ -327,7 +327,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <section class="bs-card" aria-label="Skills">
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
-            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><code>/{k.name}</code></span>} sub={k.sub} />)}</div>
+            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><span>/{k.name}</span></span>} sub={k.sub} />)}</div>
               : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
@@ -363,7 +363,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const SCHEDULE_KINDS: { value: ScheduleDraft["kind"]; label: string }[] = [{ value: "every", label: "Every N" }, { value: "daily", label: "Daily" }, { value: "weekdays", label: "Weekdays" }, { value: "days", label: "Custom days" }];
+const SCHEDULE_KINDS: { value: ScheduleDraft["kind"]; label: string }[] = [{ value: "every", label: "Repeating" }, { value: "daily", label: "Daily" }, { value: "weekdays", label: "Weekdays" }, { value: "days", label: "Custom days" }];
 
 /** A schedule made right here: how often, when, what to say; the words it will read as; one button to turn it on. */
 function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversation; onChanged: () => void }) {
@@ -537,7 +537,7 @@ function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Con
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
+        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Create one so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -1061,7 +1061,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
             )}
           </div>
         );
-      }) : <div class="muted">No keyed firing is waiting. A firing whose run or hold could not settle its duplicate-protection key shows here to recover.</div>}
+      }) : <div class="muted">Nothing is stuck. A trigger that was cut off before its run was recorded shows here, so you can say whether to run it again.</div>}
       {note && <div class="muted" role="status">{note}</div>}
     </section>
   );

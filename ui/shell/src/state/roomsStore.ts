@@ -3,7 +3,7 @@
 // The pure model is state/rooms.ts.
 //
 // Storage: `localStorage["mini.rooms.v1." + workspace]`, written 600 ms after the last change (like the workspace
-// layout), followed across windows with the `storage` event. The room this window is in lives in memory and in
+// layout) or at once when the window is hidden or goes away, followed across windows with the `storage` event. The room this window is in lives in memory and in
 // `sessionStorage["mini.rooms.cur"]`, so two windows can sit in different rooms.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { callFrame, frameById } from "../frame/bridge";
@@ -148,7 +148,15 @@ if (typeof window !== "undefined") {
     roomsState.value = read(loadedWs);
     if (currentRoomId.peek() && !roomsState.peek().rooms.some((r) => r.id === currentRoomId.peek())) setCurrent(null); // deleted elsewhere (E9)
   });
-  window.addEventListener("pagehide", flushRooms);
+  window.addEventListener("pagehide", saveRoomsNow);
+  // A window that is hidden may never say pagehide (a desktop window closed while hidden, a tab the system drops).
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveRoomsNow(); });
+}
+/** The window is going away: what is on screen goes into the room it is in when its autosave was still waiting, then everything is written. */
+function saveRoomsNow() {
+  // As the autosave does (`settle`): only the window with the focus writes layout changes, and never in the middle of a drag.
+  if (autoTimer && !roomResizing.peek() && document.hasFocus()) saveCurrentRoom();
+  flushRooms();
 }
 
 // A workspace switch loads that workspace's rooms. It never enters a room: the current room is the one the restored

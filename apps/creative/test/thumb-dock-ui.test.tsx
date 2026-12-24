@@ -32,7 +32,6 @@ vi.mock("@mini/sdk", async original => {
 });
 
 const by = { id: "me", name: "Rico" };
-const amy = { id: "amy", name: "Amy" };
 const person = (id: string, name: string, focus: string | null, me = false) => ({ id, name, hue: me ? null : 2, me, host: me, hand: null, reaction: null, focus });
 const snapOf = (phase: string, people: unknown[]): Record<string, unknown> => ({
   state: phase === "live" ? { title: "Offsite ideas", kind: "brainstorm", host: by, startedAt: 1, endedAt: null, timer: null, spotlight: null } : null,
@@ -83,13 +82,6 @@ async function open(settings: Record<string, unknown>, rows: Row[]) {
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   return room;
 }
-const tabs = () => [...root.querySelectorAll<HTMLElement>('.lane-switch [role="tab"]')];
-const tab = (name: string) => {
-  const t = tabs().find((b) => b.querySelector(".lane-switch-name")?.textContent === name);
-  if (!t) throw new Error(`no tab ${name}`);
-  return t;
-};
-const goLive = (people: unknown[]) => act(() => { fx.snap = snapOf("live", people); for (const f of fx.listeners) f(); });
 
 const dock = () => root.querySelector<HTMLElement>(".thumb-dock");
 const press = (label: string) => {

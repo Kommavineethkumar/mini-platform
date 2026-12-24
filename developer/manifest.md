@@ -315,22 +315,27 @@ Settings are per-person options that Mini shows in the app's settings page and t
 | Field | Type | Notes |
 | --- | --- | --- |
 | `key` | `string` | Setting key. |
-| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "secret"` | `string`, `number`, `boolean`, `enum` or `secret`. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "secret" \| "json"` | `string`, `number`, `boolean`, `enum`, `secret` or `json`. |
 | `title` | `string` | Label in the settings page. |
 | `description?` | `string` | Help text. |
 | `options?` | `string[]` | Enum choices. |
 | `default?` | `unknown` | Used until the person changes it. |
+| `min?` | `number` | Lowest value of a `number`, itself allowed. |
+| `max?` | `number` | Highest value of a `number`, itself allowed. |
 <!-- sdk:end -->
 
 | `type` | Value | Notes |
 | --- | --- | --- |
 | `string` | text | |
-| `number` | number | |
+| `number` | number | `min` and `max` are optional, and each is itself allowed. A `default` outside them is refused at install |
 | `boolean` | true or false | |
 | `enum` | one of `options` | `options` is a list of strings |
+| `json` | any JSON value | For a small structure no other type fits, like a list of templates. 64 KB of JSON text at most. The person edits it as JSON text, so prefer a few plain settings where you can |
 | `secret` | text | Read back to views as `{set: true}`; workers read the real value from `ctx.settings` |
 
-A value of the wrong type, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
+A value of the wrong type, a number outside its range, a `json` value over 64 KB, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
+
+The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings, Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
 
 ## orgSettings
 
@@ -340,7 +345,7 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | Field | Type | Notes |
 | --- | --- | --- |
 | `key` | `string` | Setting key. |
-| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "text" \| "integer" \| "json"` | `string`, `text`, `number`, `integer`, `boolean`, `enum` or `json`. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "json" \| "text" \| "integer"` | `string`, `text`, `number`, `integer`, `boolean`, `enum` or `json`. |
 | `title` | `string` | Label in the Portal. |
 | `description?` | `string` | Help text. |
 | `options?` | `(string \| { value: string; label?: string; })[]` | Enum choices: strings or `{value, label}`. |

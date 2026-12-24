@@ -1,5 +1,5 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
-import { partsOf } from "./blueprints";
+import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
 import { reachReason } from "./app/reach";
@@ -105,7 +105,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     name: d.name,
     version: d.version,
     publisher: { id: d.publisherId, name: d.publisherName },
-    description: d.description,
+    description: describes(d),
     icon: "icon.svg",
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
@@ -126,6 +126,15 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
 }
 
 export const manifestJson = (d: Draft) => `${JSON.stringify(draftToManifest(d), null, 2)}\n`;
+
+/**
+ * What Mini says the app is, at install and in the Library. An app made in the chat starts from a blueprint's draft; until the
+ * person writes a description of their own, the app's own one stands, not the blueprint's ("A focus timer with a notes box…").
+ */
+function describes(d: Draft): string {
+  const own = d.app?.header.description.trim();
+  return own && d.description === blueprint(d.blueprint).draft.description ? own : d.description;
+}
 
 /** The starter icon. An html app's package draws the icon its header names instead (app/surfaces.ts `appIcon`). */
 export const ICON = FALLBACK_ICON;

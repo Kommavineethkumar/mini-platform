@@ -66,7 +66,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const open = openRows.value;
   // Each open app's rows are under the app; what the other apps have published keeps its own section below them.
   const { of, rest } = rowsByApp(entries.value, open.map((r) => r.appId));
-  const m = buildArc(rest, now.value, appName);
+  const m = buildArc(rest, now.value, appName, true);
   const allClosed = closedToday(closedRows.value, now.value);
   const closed = allClosed.filter((e) => !of.has(e.appId));
   const sectionOpen = useOpen(OPEN_SECTION);

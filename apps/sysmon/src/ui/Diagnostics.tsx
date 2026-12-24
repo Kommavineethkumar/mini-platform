@@ -7,7 +7,7 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../cor
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, Segmented } from "@mini/kit";
+import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, Pill, Segmented, Skeleton, useDelayed } from "@mini/kit";
 import { loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
 import type { Live } from "../live";
@@ -64,6 +64,31 @@ function SeriesTable({ times, series, format }: { times: number[]; series: Serie
   );
 }
 
+/**
+ * The page before the first numbers arrive: the same cards in the same places, with grey bars where the numbers go, so nothing
+ * moves when they come. A read that is over at once shows none of it.
+ */
+function Waiting() {
+  const slow = useDelayed(true);
+  return (
+    <main class="sm page" aria-busy="true">
+      <span class="sr-only" role="status">Reading how much Mini uses…</span>
+      {slow && <div class="sm-wait" aria-hidden="true">
+        <div class="page-h"><p class="muted">Mini only, never your other programs. Reading how much it uses…</p></div>
+        <div class="tiles">
+          {["Processor", "Memory", "Disk", "Health"].map((label) => <div key={label} class="tile"><div class="tile-l">{label}</div><div class="tile-v"><Skeleton width={72} height={18} /></div><div class="t-meta"><Skeleton width="80%" height={9} /></div></div>)}
+        </div>
+        {[["Processor", "Percent of one core, by part of Mini"], ["Memory", "Resident memory over time, by part of Mini"]].map(([title, sub]) => (
+          <div key={title} class="card">
+            <div class="card-h"><div><h2>{title}</h2><p class="muted">{sub}</p></div></div>
+            <div class="chart-wait"><Skeleton height={210} radius={8} /></div>
+          </div>
+        ))}
+      </div>}
+    </main>
+  );
+}
+
 /** `table`: More › Show charts as tables, one switch for both charts. */
 function ChartCard({ title, sub, times, series, format, floor, label, table }: { title: string; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; label: string; table: boolean }) {
   return (
@@ -71,7 +96,7 @@ function ChartCard({ title, sub, times, series, format, floor, label, table }: {
       <header class="card-h">
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
       </header>
-      {times.length < 2 ? <EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." />
+      {times.length < 2 ? <div class="chart-wait"><EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." /></div>
         : table ? <SeriesTable times={times} series={series} format={format} />
         : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
     </section>
@@ -201,7 +226,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
   if (!snap || !derived) {
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
-    return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
+    return live.error ? <main class="sm page"><Banner tone="warn" role="alert">{live.error}</Banner></main> : <Waiting />;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);

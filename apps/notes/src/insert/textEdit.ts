@@ -8,7 +8,8 @@ export function applyEdit(ta: HTMLTextAreaElement, { from, to, insert, selFrom, 
   const want = ta.value.slice(0, from) + insert + ta.value.slice(to);
   let done = false;
   // Deprecated, and still the only way a page can add to a text box's own undo history.
-  try { done = document.execCommand?.("insertText", false, insert) === true && ta.value === want; } catch { done = false; }
+  // Putting in nothing is a delete to it (of what is selected, so only when something is).
+  try { done = (insert || from === to ? document.execCommand?.("insertText", false, insert) : document.execCommand?.("delete")) === true && ta.value === want; } catch { done = false; }
   if (!done && ta.value !== want) {
     ta.value = want;
     ta.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
