@@ -16,10 +16,11 @@ import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, n
 import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
 import { findPeople } from "../state/sharedLayouts";
-import { sharedViews } from "../state/sharedItems";
+import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
+import { StatusHint } from "./StatusHint";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -77,7 +78,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const t = thread.value?.ref === ref ? thread.value : null;
   const entry = entryOf(item), me = item.scope.self?.id;
   const app = appName(item.appId);
-  const onShow = [...sharedViews.value.values()].some((v) => refOf(v) === ref);
+  const onShow = viewsOnShow.value.some((v) => refOf(v) === ref);
   const canWrite = t?.status === "ready" && t.canWrite;
   const act = async (kind: "resolve" | "reopen" | "done") => {
     if (!t) return;
@@ -97,7 +98,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
           {canWrite && !hand && <Button size="sm" icon="users" onClick={() => setHand(true)}>Hand over…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
-          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item); }}>{`Open in ${app}`}</Button>}
+          {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
       {failed && <div class="idisc-note"><ErrorNote error={failed} /></div>}
@@ -266,9 +267,10 @@ function Composer({ t, item }: { t: Thread; item: DiscussedItem }) {
   const send = async () => {
     if (sending || !draft.text.trim()) return;
     setSending(true); setFailed(null); setAt(null);
-    const why = await sendComment({ ...t, item: { ...item, title: titleOf(item) || item.title } }, draft);
+    const r = await sendComment({ ...t, item: { ...item, title: titleOf(item) || item.title } }, draft);
     setSending(false);
-    if (why) { setDraft(draftOf(t.ref)); setFailed(why); } else setDraft({ text: "", picked: [] });
+    if (!r.ok) { setDraft(draftOf(t.ref)); setFailed(r.message); } else setDraft({ text: "", picked: [] });
+    if (r.ok && r.warning) toast(r.warning, { icon: "warn" });
     field.current?.focus();
   };
   const onKey = (e: KeyboardEvent) => {
@@ -298,6 +300,7 @@ function Composer({ t, item }: { t: Thread; item: DiscussedItem }) {
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); look(e.currentTarget); }}
           onKeyDown={onKey} onClick={(e) => { if (at) look(e.currentTarget); }} onBlur={() => setAt(null)} />
       </div>
+      <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send"><Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button></div>
     </form>
   );
@@ -341,6 +344,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
+      <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
       <p class="idisc-quiet">{who ? `${who.name} gets a notification, and everyone here sees it is with them.` : "They get a notification, and everyone here sees who it is with."}</p>
@@ -366,7 +370,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const now = Date.now();
   const place = (s.scope.kind === "project" ? s.scope.label.project : undefined) ?? s.scope.label.workspace;
   const openRow = (e: DiscussionEntry) => {
-    openItemOf({ appId: e.app, key: e.key, viewId: e.view });
+    openItemOf({ appId: e.app, key: e.key, viewId: e.view }, s.scope);
     openDiscussion({ appId: e.app, viewId: e.view, key: e.key, title: e.title, scope: s.scope }, { back: true });
   };
   const again = () => void loadIndex(s.scope);

@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { stillHeard } from "../src/core/errors";
+import { explainTranscribe, stillHeard } from "../src/core/errors";
 import { readSettings } from "../src/core/settings";
 import type { Host } from "../src/platform/host";
 import { fakeVoice } from "./fakeVoice";
@@ -278,6 +278,12 @@ describe("a card for something that can be tried again", () => {
     await press(el, "Send again");
     await press(el, "Say it again");
     expect(calls).toEqual([["retry"], ["orb"]]);
+  });
+  it("says what went wrong once: the title has the part the provider's words come after", async () => {
+    const el = await mount({ phase: "error", face: "error", error: explainTranscribe(Object.assign(new Error("The service is busy."), { code: "upstream_error" })) });
+    const card = must(el.querySelector('[role="alert"]'));
+    expect(card.querySelector(".title")?.textContent).toBe("Your words were not turned into text");
+    expect(card.querySelector(".sub")?.textContent).toBe("The service is busy.");
   });
   it("offers Say it again beside Try again only while the recording is still there", async () => {
     const calls = heardCalls();
