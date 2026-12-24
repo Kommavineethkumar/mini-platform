@@ -51,6 +51,8 @@ export interface SbEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
+  /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
+  time?: { start: number; end: number };
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, given by the Browser for a pinned web tab; the selected pinned tile draws it (state/pinAccent.ts reads it). */
