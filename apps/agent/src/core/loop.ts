@@ -16,7 +16,8 @@ import { ChildJobs, type ChildLifetime } from "./child-jobs";
 import { loadHooks, loadHooksForRun } from "./hook-config";
 import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
-import { prepareToolCall, virtualActionId } from "./gate";
+import { prepareToolCall, SCRIPT_ACTION, virtualActionId } from "./gate";
+import { listQuestion, runScript, type CallEnd, type ListedChange } from "./script";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
@@ -103,7 +104,7 @@ import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, bui
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
-import { PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
+import { BIG_SPREAD, PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
 import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
@@ -136,6 +137,7 @@ import {
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
   REPORT_ISSUE,
+  RUN_SCRIPT,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
   PROJECT_ASK,
@@ -329,7 +331,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL, RUN_SCRIPT,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
@@ -377,6 +379,10 @@ function errorCode(error: unknown): string | undefined {
 }
 
 /** Failures that say nothing about the request itself: the same call may well work a moment later. */
+/** What the host answers `denied` with when only this one input was wrong, not when somebody or some rule said no. */
+const NOT_A_NO = new Set<string | undefined>(["invalid_input", "invalid_argument", "not_found", "conflict"]);
+/** A call that a script makes (`execScript`): the step it belongs to, and what came of it. */
+interface ScriptCall extends Partial<CallEnd> { step: string }
 const TRANSIENT_ERRORS = new Set(["timeout", "timed_out", "unavailable", "busy", "upstream_error", "temporarily_unavailable"]);
 
 /**
@@ -581,7 +587,7 @@ export function lastWordsOf(history: readonly ModelMessage[]): string {
   return said.length ? `The end of your chat with them, as data:\n${JSON.stringify(said)}` : "";
 }
 /** The loop's own tools a look has no use for: every tool offered is paid for at each step. */
-const NOT_FOR_A_LOOK = new Set<string>([...BG_NAMES, "agent_status", "agent_cancel", "agent_send", "agent_wait", TODO_TOOL, TODO_UPDATE_TOOL, REPORT_ISSUE]);
+const NOT_FOR_A_LOOK = new Set<string>([...BG_NAMES, "agent_status", "agent_cancel", "agent_send", "agent_wait", TODO_TOOL, TODO_UPDATE_TOOL, REPORT_ISSUE, RUN_SCRIPT]);
 
 /** Close any assistant tool_use without a result (crash or stop mid-call) so the history stays valid. */
 export function repairHistory(history: ModelMessage[]): void {
@@ -1424,7 +1430,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let blockedFree = 0;
   /** Tool calls the Browser refused because of an open dialog: not attempts, so they never count as going in circles. */
   const dialogBlocked = new Set<string>();
-  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.blocked && s.countsTowardLimit !== false).length;
+  const toolSteps = () => run.steps.filter((s) => s.kind === "tool" && !s.batch && !s.blocked && s.countsTowardLimit !== false).length;
   const island = (state: "working" | "needs" | "done" | "rest", text: string) =>
     // a look says nothing on the way: only what it brings comes to the person (core/bot-look-tell.ts)
     !isSub && !opts.look &&
@@ -1709,7 +1715,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2510,6 +2516,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const canvas = /\b(?:draw|diagram|canvas)/i.test(queries.join(" ")) && offered.some((a) => actionNamespace(a) === "canvas");
       return loadedWith(canvas ? `${said} ${canvasHint()}` : said, loaded, told);
     }
+    if (tu.name === RUN_SCRIPT) return execScript(tu);
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
       const reported = isPlain(tu.input) ? tu.input : {};
@@ -3478,7 +3485,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
   const invokeKeys = new Map<string, string>();
-  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false, forScript?: ScriptCall): Promise<ContentBlock> => {
     if (awaitingHandoff && !recipientTool(tu.name)) {
       return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
     }
@@ -3500,7 +3507,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
       // the real name, through the same gate and approval as if it had been spelled right.
       const near = repairToolName(tu.name, specs.map((s) => s.name));
-      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried);
+      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried, forScript);
       // A tool that exists but whose schema is not loaded yet is a different mistake from a made-up name: say how to load it.
       const hidden = progressive ? allTools.byName.get(tu.name) : undefined;
       if (hidden) {
@@ -3519,7 +3526,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
     const denial = gated.kind === "denied" ? gated.reason : undefined;
-    const changes = planGate && !denial && !reattach ? changeKey(tu.name, action, input) : undefined;
+    // The list a script's change stands on was held against the plan as a whole (`execScript`).
+    const changes = planGate && !denial && !reattach && !forScript ? changeKey(tu.name, action, input) : undefined;
     const waits = planGate?.holds(changes, run.todo);
     if (waits) {
       const content = waits === "waiting" ? PLAN_WAITS : holdForPlan();
@@ -3752,7 +3760,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
     const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(forScript ? { batch: forScript.step } : {}), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -4091,9 +4099,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
-        if (web.flagged) content += flagOrders(web);
+        const warning = web.flagged ? flagOrders(web) : "";
+        content += warning;
+        if (forScript) Object.assign(forScript, { check: web, warning });
       } else if (planted) {
-        content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
+        const warning = flagOrders(planted);
+        content = wrapUntrusted(action.id, planted, content) + warning;
+        if (forScript) Object.assign(forScript, { check: planted, warning });
+      }
+      // The script takes the answer itself: the model never reads it, so nothing of it is shortened or kept aside.
+      if (forScript) {
+        Object.assign(forScript, { ok: !blocked, output: cleanOutput.output });
+        await afterResult(action.id, input, res, step);
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content, ...(blocked ? { isError: true } : {}) };
       }
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
       const hint = await spillOutput(p.store, runId, step, extracted.output, web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {});
@@ -4127,6 +4146,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (replayed.isError) step.error = replayed.reason ?? replayed.content;
       else step.summary = "Already ran; not run again";
       if (res.invocation) step.invocation = res.invocation;
+      if (forScript) forScript.ok = !replayed.isError;
       await saveRun();
       return { type: "tool_result", toolUseId: tu.id, content: replayed.content, ...(replayed.isError ? { isError: true } : {}) };
     }
@@ -4137,6 +4157,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await saveRun();
       const code = errorCode(res.error);
       const hint = code === "invalid_input" || code === "invalid_argument" ? schemaHint(action) : "";
+      if (forScript) forScript.refused = !NOT_A_NO.has(code);
       return {
         type: "tool_result",
         toolUseId: tu.id,
@@ -4151,6 +4172,90 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     step.error = "Still waiting for a decision.";
     await saveRun();
     return { type: "tool_result", toolUseId: tu.id, content: "No decision was made in time.", isError: true };
+  };
+
+  // ---- one script over many items (core/script.ts)
+  /** Every call of the script goes through `execTool`, like a step of the model's own. This only shows the list and asks about it. */
+  const execScript = async (tu: ToolUse): Promise<ContentBlock> => {
+    const given = tu.input as { title: string; script: string };
+    const step: Step = { id: newId("step"), kind: "tool", action: SCRIPT_ACTION, toolUseId: tu.id, title: given.title.replace(/\s+/g, " ").trim().slice(0, 80) || toolNameWords(RUN_SCRIPT), input: { script: given.script.slice(0, 8000) }, status: "running", risk: "read", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    await saveRun();
+    let calls = 0, made = 0, asked = false;
+    const listed = async (changes: readonly ListedChange[]): Promise<string | undefined> => {
+      step.listed = changes.map((c) => c.line);
+      step.input = storable({ changes: changes.map((c) => ({ action: c.action.id, ...c.input })), script: given.script }, 16_000);
+      step.summary = `0 of ${changes.length} done`;
+      await saveRun();
+      if (!planGate || planGate.started || dryRun) return undefined;
+      const keys = [...new Set(changes.flatMap((c) => changeKey(c.name, c.action, c.input) ?? []))];
+      const big = keys.length >= BIG_SPREAD;
+      if (big && !p.ask) planGate.batch(keys);
+      const waits = planGate.holds(keys[0], run.todo);
+      if (waits) return waits === "waiting" ? PLAN_WAITS : holdForPlan();
+      // A job this big shows a plan first. The whole list, word for word, says more than one: the person is asked about that.
+      if (!big) return undefined;
+      asked = true;
+      const { res: r, error } = await askPerson({ prompt: listQuestion(step.title, changes), choices: [{ id: "allow", label: `Make ${changes.length} changes` }, { id: "deny", label: "Don't make them" }], allowText: false }, `Asked you: make ${changes.length} changes?`, false);
+      if (error) return error;
+      return r?.status === "answered" && r.choiceId === "allow" ? undefined : "The person said no to the list, so nothing was changed. Do not try it another way: ask what they want instead, or go on without it.";
+    };
+    const r = await runScript({ script: given.script }, {
+      signal,
+      engine: p.runScript,
+      tool: (name) => {
+        const at = tools.byName.has(name) ? name : tools.nameOf.get(name) ?? repairToolName(name, tools.specs.map((s) => s.name)).name;
+        const action = at ? resolveTool(tools, at) : undefined;
+        if (at && action) return { name: at, action };
+        return progressive && (allTools.byName.has(name) || allTools.nameOf.has(name)) ? `"${name}" is not loaded. Load it with ${FIND_TOOLS} first, then run the script again` : `there is no tool "${name.slice(0, 80)}"`;
+      },
+      title: (action, i) => stepTitle(action, action.id, i),
+      halted: () => (signal?.aborted ? "the person stopped the task" : ownsSteers && control?.hasSteers() ? "the person sent a new message" : turnHeld || spendOver || undefined),
+      listed,
+      call: async (tool, i, change) => {
+        const id = `${tu.id}.${++calls}`, mine: ScriptCall = { step: step.id };
+        if (change) {
+          // What is done so far is on record before the next change goes out, and a change keeps one key for this script however
+          // the list comes out when it is run again: one that was made is then not made twice.
+          await execution?.dispatched(tu.id);
+          const key = invokeKeys.get(tu.id);
+          if (key) invokeKeys.set(id, `${key}:${sha256Hex(stableKey(change.action.id, i)).slice(0, 16)}`);
+        }
+        const out = await execTool({ ...tu, id, name: tool.name, input: i }, undefined, undefined, false, mine);
+        const last = run.steps.filter((s) => s.toolUseId === id).pop();
+        if (last) last.batch = step.id;
+        if (change) {
+          if (mine.ok) {
+            made++;
+            if (!asked) planGate?.note(changeKey(tool.name, change.action, i));
+          }
+          step.summary = `${made} of ${step.listed!.length} done`;
+          saveRunThrottled();
+        }
+        const said = out.type === "tool_result" ? (typeof out.content === "string" ? out.content : "") : "";
+        return { ok: mine.ok === true, output: mine.output, content: said, refused: mine.refused ?? (!last || last.status === "denied" || last.status === "stopped"), check: mine.check, warning: mine.warning };
+      },
+    });
+    step.endedAt = now();
+    step.status = signal?.aborted && !r.ok ? "stopped" : r.ok ? "ok" : "error";
+    step.summary = r.summary;
+    if (!r.ok) step.error = r.summary;
+    step.output = storable(r.output);
+    stallResults.set(tu.id, r.output);
+    const sources = [...new Set(r.checks.map((c) => c.source))];
+    const check = r.checks.length ? { web: r.checks.some((c) => c.web), source: sources.slice(0, 3).join(", "), flagged: r.checks.some((c) => c.flagged), reasons: [...new Set(r.checks.flatMap((c) => c.reasons))], notice: "", envelope: false } : undefined;
+    let content = resultForModel(r.output, { json: true });
+    if (check) content = wrapUntrusted(RUN_SCRIPT, check, content) + r.warnings.join("");
+    const hint = await spillOutput(p.store, runId, step, r.output, check ? { untrusted: { source: check.source, flagged: check.flagged } } : {});
+    if (hint && step.outputRef) {
+      content = `${spillHeader(step.outputRef, step.outputChars ?? 0)}\n${content}\n${hint}`;
+      knownOutputRefs.add(step.outputRef);
+    }
+    await saveRun();
+    return { type: "tool_result", toolUseId: tu.id, content, ...(r.ok ? {} : { isError: true }) };
   };
 
   // ---- context and budget checks, before each model call
@@ -5064,7 +5169,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // summary mid-run shortens the history and a later turn could land on an earlier turn's length.
       for (const u of uses) {
         const tool = resolveTool(tools, u.name);
-        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, run.steps.length, u.id) : undefined;
+        // A script's own key is what the keys of its changes are made from.
+        const key = (tool && tool.sideEffect !== "none") || u.name === RUN_SCRIPT ? invokeKey(runId, run.steps.length, u.id) : undefined;
         if (key) invokeKeys.set(u.id, key);
       }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({

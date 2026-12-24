@@ -15,24 +15,26 @@ import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
 import { SHORT_PLAN } from "./plan-first";
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
+import { scriptSpec } from "./script";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, REPORT_ISSUE, RUN_SCRIPT, BOARD_TOOLS, TEAM_CHATS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, CHECK_PLAN, START_PLAN, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
-  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS,
+  ...WAKE_TOOLS, BRING_UPDATE, KEEP_JOB, SHOW_UI_TOOL, PROJECTS_LOOK, PROJECT_ASK, TEAM_CHATS, RUN_SCRIPT,
   ...BOARD_TOOLS,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
  * and `mail_send` (which decides itself what needs approval). Every other one (memory writes, hand-offs, sub-agents,
- * background commands) changes something beyond the run, so the owner approves it first.
+ * background commands) changes something beyond the run, so the owner approves it first. A script only looks and lists: each
+ * change on its list is a call of its own and is asked for like any other.
  */
 export const MAIL_RUN_FREE_TOOLS = new Set([
   ...READ_ONLY_VIRTUAL, "task_output", "task_wait", "agent_status", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE, RUN_SCRIPT,
   ...BOARD_TOOLS,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
@@ -59,6 +61,8 @@ export interface VirtualSpecOptions {
   background?: boolean;
   activate?: boolean;
   escalate?: boolean;
+  /** Offer `run_script` (core/script.ts): there are apps' actions for it to call. */
+  script?: boolean;
   /** Offer `report_issue` (the run-health self-report). */
   report?: boolean;
   bot?: boolean;
@@ -228,6 +232,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  if (o.script) specs.push(scriptSpec());
   if (o.surface) specs.push(surfaceToolSpec());
   if (o.projects) specs.push(projectsLookSpec());
   if (o.projects && o.ask && o.delegate) specs.push(projectAskSpec());

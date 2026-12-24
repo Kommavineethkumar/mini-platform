@@ -2,6 +2,7 @@ import { BG_NAMES } from "./bg-tasks";
 import { classifyActionRisk, evaluatePermissionRules } from "./permissions";
 import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
+import { RUN_SCRIPT } from "./virtual-names";
 import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
@@ -37,7 +38,9 @@ function permissionHost(input: unknown, fallback?: string): string | undefined {
 }
 
 export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionInfo, "sideEffect">; schema?: unknown; input: unknown; mode: Mode; rules?: PermissionRule[]; host?: string; hooks?: AgentHooks; run: Run; signal?: AbortSignal }): Promise<GateResult> {
-  const call: PreparedToolCall = { action: ctx.action, input: ctx.input, mode: ctx.mode, requiresApproval: false, risk: classifyActionRisk(ctx.action, ctx.info, ctx.input) };
+  // A script only looks and writes down: each change on its list comes through here again, with the risk of its own.
+  const riskOf = (input: unknown): RiskClass => (ctx.action === SCRIPT_ACTION ? "read" : classifyActionRisk(ctx.action, ctx.info, input));
+  const call: PreparedToolCall = { action: ctx.action, input: ctx.input, mode: ctx.mode, requiresApproval: false, risk: riskOf(ctx.input) };
   const deny = (reason: string): GateResult => ({ kind: "denied", call, reason });
   const policy = () => {
     const r = evaluatePermissionRules(ctx.rules, { action: call.action, input: call.input, host: permissionHost(call.input, ctx.host) });
@@ -51,7 +54,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     const repaired = coerceArguments(call.input, ctx.schema);
     if (validateArguments(repaired, ctx.schema)) {
       call.input = repaired;
-      call.risk = classifyActionRisk(call.action, ctx.info, call.input);
+      call.risk = riskOf(call.input);
     }
   }
   const originalDenial = policy();
@@ -65,7 +68,7 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     if (h?.decision === "deny") return deny(h.reason ? `${h.hookId ? "Stopped by an automatic check" : "Blocked by a hook"}: ${h.reason}` : `A hook blocked ${call.action}.`);
     if (h?.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; call.mustAsk = true; }
     if (h?.input !== undefined) call.input = h.input;
-    call.risk = classifyActionRisk(call.action, ctx.info, call.input);
+    call.risk = riskOf(call.input);
     if (ctx.hooks?.beforeToolCall && !validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
     const rewrittenDenial = policy();
     if (rewrittenDenial) return deny(rewrittenDenial);
@@ -86,3 +89,5 @@ export function virtualActionId(name: string): string {
   const ids: Record<string, string> = { agent_status: "agent.status.v1", agent_cancel: "agent.cancel.v1", agent_send: "agent.send.v1", agent_wait: "agent.wait.v1", delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", start_plan: "agent.plan.start.v1", check_plan: "agent.plan.check.v1", submit_task_graph: "agent.task_graph.submit.v1", submit_review: "agent.review.submit.v1" };
   return ids[name] ?? `agent.${name.replace(/_/g, ".")}.v1`;
 }
+
+export const SCRIPT_ACTION = virtualActionId(RUN_SCRIPT);
