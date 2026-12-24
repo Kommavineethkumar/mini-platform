@@ -104,6 +104,9 @@ export function parseDay(words: string, today: string): string | null {
   }
   return null;
 }
+/** "24/7", "1.5" and "2/2" are often not dates, so without "due" before them they are not read as one. */
+const barePair = (words: string): boolean => /^\d{1,2}[./]\d{1,2}$/.test(words.trim());
+const maybeNot = (words: string) => ({ hint: `“${words.trim()}” may not be a date, so it stays in the title. Write “due” before it if it is.` });
 const twoDays = (words: string): boolean => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(words.trim());
 
 /** "Fri, Mar 13", with the year when it is another one. */
@@ -125,12 +128,14 @@ function takeDue(text: string, today: string): Taken<{ day: string }> {
   const said = /^(?:.*[\s,;(–—|-])?((?:due|by)\b:?\s*(?:on\s+)?([^@()]{2,28}?)\)?[.;]?)$/iu.exec(text);
   if (said?.[1] && said[2]) {
     const day = parseDay(said[2], today), at = text.length - said[1].length;
+    if (day && at > 0 && /^by/i.test(said[1]) && barePair(said[2])) return maybeNot(said[2]);
     if (day && at > 0) { const c = cut(text, at); if (c.text) return { ...c, day }; }
     if (at > 0 && twoDays(said[2])) return { hint: `“${said[2].trim()}” could be two dates, so it stays in the title.` };
   }
   // A date with no word before it, set apart by a comma, a dash or a bracket: "Send the slides, 5 Mar".
   const apart = /^.*(?:[,;(–—|]|\s-)\s*([^@(),;]{2,24}?)\)?$/u.exec(text);
   const loose = apart?.[1] ? parseDay(apart[1], today) : null;
+  if (apart?.[1] && loose && barePair(apart[1])) return maybeNot(apart[1]);
   if (apart?.[1] && loose) { const c = cut(text, text.length - (/\)$/.test(text) ? 1 : 0) - apart[1].length); if (c.text) return { ...c, day: loose }; }
   const bare = /(\S+)\s+(\d{4}-\d{2}-\d{2})$/.exec(text);
   const day = bare?.[2] ? parseDay(bare[2], today) : null;
@@ -196,6 +201,7 @@ export function putBack(row: ListRow, part: "who" | "due"): ListRow {
   return words === undefined ? row : { ...row, title: `${row.title}${words}`.slice(0, LIST_TITLE_MAX), [part]: null };
 }
 
-/** A row as a line again, with what was edited in it, so going back to the text loses nothing. */
+/** A row as a line again, with what was edited in it, so going back to the text loses nothing: a long line keeps all its words after a new title. */
 export const rowLine = (row: ListRow, was: ListRow | undefined): string =>
-  was && was.title === row.title && was.who === row.who && was.due === row.due ? row.line : `${row.done ? "[x] " : ""}${row.title}${row.who?.words ?? ""}${row.due?.words ?? ""}`;
+  was && was.title === row.title && was.who === row.who && was.due === row.due ? row.line
+    : `${row.done ? "[x] " : ""}${row.title}${row.notes ? `: ${row.notes}` : `${row.who?.words ?? ""}${row.due?.words ?? ""}`}`;

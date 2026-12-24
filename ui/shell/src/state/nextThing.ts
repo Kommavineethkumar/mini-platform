@@ -7,7 +7,7 @@
 // this device and does the one press. Candidates, strongest first:
 //   - meeting  an event on Schedule starting within 30 minutes (or that began up to 10 minutes ago): its room, when a room's
 //              name is in the title, or Schedule beside Notes searched for the title (Mise en place's desk for it).
-//   - draft    a Cairn stone left in an editing pane (Notes, an editor) that you have not been back to: pick it up.
+//   - draft    a Cairn stone left in an editing pane (Notes, an editor) that you have not been back to: continue it.
 //   - room     a room you keep opening near this hour (Mise en place's habit rule over Rooms' visits).
 //   - desk     an arrangement you keep having near this hour, from Tape's moments and Journal's entries.
 //   - tab      the tab Gravity says you keep coming back to, when you have been away from it for a while.
@@ -100,6 +100,8 @@ export interface NextInput {
   state: NextState;
   /** Mise en place's "Never for this" rules (`event:<title words>`, `room:<id>`). */
   miseNever: readonly string[];
+  /** Mise en place's answers that still hold ("Not now", or set up already): proposal key to when each runs out. */
+  miseSnoozed: Readonly<Record<string, number>>;
   /** The view can open here. */
   available: (appId: string, viewId: string) => boolean;
   /** The screen already shows this arrangement. */
@@ -155,7 +157,8 @@ function meetings(i: NextInput): NextThing[] {
     // A private event is not named on the start page, and its title would be searched for on screen: never offered.
     if (e.private || !e.title.trim() || e.start > i.now + LEAD_MS || e.start < i.now - LATE_MS) continue;
     const rule = `event:${norm(e.title)}`;
-    if (never.has(rule)) continue;
+    // Turned away (or set up) on Mise en place's card: the same meeting does not come back on this one.
+    if (never.has(rule) || (i.miseSnoozed[`event:${e.id}:${e.start}`] ?? 0) > i.now) continue;
     const room = i.rooms.find((r) => titleFitsRoom(e.title, r.name) && !never.has(`room:${r.id}`));
     if (room && room.id === i.roomId) continue; // already in its room
     const layout = room ? null : eventLayout(e, i.available);
@@ -182,7 +185,7 @@ function drafts(i: NextInput): NextThing[] {
     const hours = age / 3_600_000;
     out.push({
       kind: "draft", key: `stone:${s.id}`, rule: `draft:${s.appId}:${norm(s.title)}`,
-      title: `Pick up ${s.title}`,
+      title: `Continue ${s.title}`,
       because: `Because you left ${s.title} in ${s.app} ${whenWords(s.createdAt, i.now, i.time)} and haven't been back to it.`,
       act: { kind: "stone", stoneId: s.id },
       score: Math.max(600, Math.round(800 - hours * 5)), until: i.now + ITEM_SNOOZE_MS,
@@ -196,7 +199,7 @@ function roomHabits(i: NextInput): NextThing[] {
   const wd = WEEKDAYS[new Date(i.now).getDay()]!;
   const out: NextThing[] = [];
   for (const r of i.rooms) {
-    if (r.id === i.roomId || never.has(`room:${r.id}`)) continue;
+    if (r.id === i.roomId || never.has(`room:${r.id}`) || (i.miseSnoozed[`habit:${r.id}:${dayKey(i.now)}`] ?? 0) > i.now) continue;
     const h = habitOf(r.visits, i.now);
     if (!h) continue;
     const weekday = h.weekdayDays >= HABIT_WEEKDAY_DAYS;
@@ -242,7 +245,7 @@ function deskHabits(i: NextInput): NextThing[] {
     const at = i.time(atMinute(i.now, usual));
     out.push({
       kind: "desk", key: `desk:${sig}:${dayKey(i.now)}`, rule: `desk:${sig}`,
-      title: `Set out ${apps}`,
+      title: `Open ${apps}`,
       because: weekday ? `Because you usually have ${apps} on ${WEEKDAYS[wd]}s around ${at}.` : `Because you have ${apps} most days around ${at}.`,
       act: latest.ref.kind === "moment" ? { kind: "moment", momentId: latest.ref.id } : { kind: "journal", entryId: latest.ref.id },
       score: 400 + same * 20 + any * 5,
@@ -292,9 +295,9 @@ export const nextThing = (i: NextInput): NextThing | null => rankNext(i)[0] ?? n
 export function doWords(t: Pick<NextThing, "kind">): string {
   switch (t.kind) {
     case "meeting": return "Open";
-    case "draft": return "Pick it up";
+    case "draft": return "Continue";
     case "room": return "Open the room";
-    case "desk": return "Set it out";
+    case "desk": return "Open";
     case "tab": return "Go back";
   }
 }
@@ -303,9 +306,9 @@ export function doWords(t: Pick<NextThing, "kind">): string {
 export function opensWords(t: Pick<NextThing, "act">, appName: (appId: string) => string): string {
   const a = t.act;
   const what = a.kind === "layout" ? `Opens ${besideWords([...(a.layout.panes ?? [])].sort((x, y) => x.col - y.col).map((p) => appName(p.appId)))}.`
-    : a.kind === "room" ? "Opens the room as it keeps itself."
+    : a.kind === "room" ? "Opens the room as you left it."
     : a.kind === "stone" ? "Reopens the pane where you left it."
-    : a.kind === "moment" || a.kind === "journal" ? "Puts those panes out; one undo puts yours back."
+    : a.kind === "moment" || a.kind === "journal" ? "Opens those panes; one undo puts yours back."
     : `Shows the tab in ${appName(a.appId)}.`;
   return `${what} Nothing is sent or run.`;
 }

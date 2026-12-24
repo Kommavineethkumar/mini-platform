@@ -4,6 +4,7 @@
 // subscription) stays in App, which owns the selection and the editor it has to keep consistent.
 import { CollabConflictError, mini, type MiniCollab } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { CHAT_BOARD_TITLE, isChatBoard } from "./chatBoard";
 import { CANVAS_ROOM, ROOM_MAX, conversion, fullMessage, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import { emptyHistory, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
@@ -12,8 +13,10 @@ import { unraf } from "./useDrawLoop";
 
 /** What the hook needs from the app. Refs are shared with it; setters are the app's own state. */
 export interface BoardRoomHost {
-  /** The copy board to open (a personal room on this device), or null for the shared canvas. */
+  /** The copy or chat's board to open (a personal room on this device), or null for the shared canvas. */
   copyBoard: string | null;
+  /** Waited for before a board opens: a chat's board may be open off screen in this view (chatBoards.ts). */
+  makeWay?: (board: string | null) => Promise<void>;
   collabApi: () => MiniCollab | undefined;
   explain: (e: unknown) => string;
   store: { current: Layout };
@@ -125,6 +128,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       h.selRef.current = []; h.setSelectionState([]); h.setEditing(null);
       h.invalidate();
       try {
+        if (h.makeWay && copyBoard) { await h.makeWay(copyBoard); if (gen !== openGen.current) return; }
         // A copy board is the person's own room on this device, whatever scope the pane is in.
         const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
@@ -136,7 +140,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
         h.store.current = new Layout(reread(r));
         h.setError(null);
         h.setRoom(r); h.setRoomBoard(copyBoard);
-        try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        try { mini.ui.setTitle("Canvas", isChatBoard(copyBoard) ? CHAT_BOARD_TITLE : copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         h.invalidate();
       } catch (e) {
         if (gen === openGen.current) { failedOpen = true; setCanRetry(true); h.setError(h.explain(e)); }

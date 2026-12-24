@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerBlocks, askProblem, bytesOf, chatForGlance, GLANCE_BUILD_MAX, GLANCE_CHAT_BYTES, GLANCE_TURN_TEXT_MAX, GLANCE_TURNS_MAX, parseAskText, type GlanceTurn } from "./glanceChat";
+import { answerBlocks, askProblem, bytesOf, chatForGlance, closeOpenMarks, GLANCE_BUILD_MAX, GLANCE_CHAT_BYTES, GLANCE_TURN_TEXT_MAX, GLANCE_TURNS_MAX, parseAskText, type GlanceTurn } from "./glanceChat";
 
 const turn = (i: number, text = `t${i}`): GlanceTurn => ({ id: `${i}`, who: i % 2 ? "mini" : "you", text });
 
@@ -45,6 +45,14 @@ describe("an answer's plain shapes", () => {
   });
   it("keeps markup as words and an unclosed fence as code", () => {
     expect(answerBlocks("<img src=x>")).toEqual([{ kind: "p", parts: [{ text: "<img src=x>" }] }]);
+    // Every cut of an answer that is being written reads without a mark that is still open.
+    const whole = "Three things.\n\n1. **Open day:** held `until` Friday.\n2. **Print:** see [the page](https://x.example/y)";
+    for (let i = 1; i <= whole.length; i++) {
+      const cut = answerBlocks(closeOpenMarks(whole.slice(0, i))).flatMap((x) => ("parts" in x ? x.parts : [])).map((x) => x.text).join("|");
+      expect(cut, whole.slice(0, i)).not.toMatch(/[*`[\]]|https|\(/);
+    }
+    expect(closeOpenMarks(whole)).toBe(whole);
+    expect(closeOpenMarks("```\na = b[1")).toBe("```\na = b[1");
     expect(answerBlocks("```\nopen")).toEqual([{ kind: "code", text: "open" }]);
   });
 });

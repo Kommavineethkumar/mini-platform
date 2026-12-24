@@ -90,6 +90,8 @@ export interface DeskInput {
   now: number;
   /** The one next thing, which has its own card (null when there is none, or its card would not show). */
   next: NextThing | null;
+  /** The event another card on the page already offers (Mise en place's): never a second row. */
+  offered?: string | null;
   /** Schedule's next events (empty when Schedule is missing, or titles must not show). */
   events: readonly MiseEvent[];
   /** Cairn's stones (empty with Cairn off). */
@@ -235,6 +237,7 @@ export function deskObjects(i: DeskInput): DeskObject[] {
   const shown = new Set<string>();
   const met = meetingOf(i.next);
   if (met) shown.add(met);
+  if (i.offered) shown.add(i.offered);
   const first = todaysNext(i.events, i.now);
   const today = first && !shown.has(first.id) ? [first] : [];
   for (const e of today) shown.add(e.id);

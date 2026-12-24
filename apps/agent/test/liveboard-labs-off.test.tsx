@@ -269,7 +269,7 @@ describe.each(OFF)("the Agent's view, %s", (_name, settings) => {
     expect(el.innerHTML).toBe("");
     expect(views).toEqual([]);
     expect(boardPhase(stripRun(c.state))).toBe("none");
-    expect(boardControls(run)).toMatchObject({ draw: false, close: false, continueFrom: false });
+    expect(boardControls(run)).toMatchObject({ open: false, continueFrom: false });
   });
 
   it("'Continue from this board' is refused and draws nothing, and the board's controls are not offered", async () => {

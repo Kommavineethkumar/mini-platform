@@ -10,7 +10,7 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { launcher } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
-import { LAST_APP, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, SIDEBAR_GO, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
@@ -197,6 +197,10 @@ describe("a forwarded run key", () => {
     expect(posted.map((m) => JSON.parse(m))).toEqual([{ type: "runtime.focus", windowId: "main" }]);
     expect(runPageRunKey(STACK)).toBe(true);
     expect(posted).toHaveLength(1);
+    // Into the sidebar: the window takes the keyboard as well.
+    expect(runPageRunKey("Ctrl+Shift+`")).toBe(true);
+    expect(run.mock.calls.at(-1)?.[0]).toBe(SIDEBAR_GO);
+    expect(posted).toHaveLength(2);
     vi.unstubAllGlobals();
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
     expect(runPageRunKey("Ctrl+`")).toBe(false);

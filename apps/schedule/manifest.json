@@ -422,6 +422,7 @@
       "refreshSec": 60,
       "placements": [
         "sidebar",
+        "menubar",
         "dashboard"
       ],
       "privacy": "private",

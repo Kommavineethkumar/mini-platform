@@ -103,6 +103,18 @@ describe("on", () => {
     expect(whens()).toEqual([span(at(10, 50), at(11, 15))]);
   });
 
+  it("shows only the next of several while a block runs, and the rest on a press", async () => {
+    await mount();
+    await press("Plan a few blocks"); await add("One"); await add("Two"); await add("Three"); await add("Four");
+    await press("Start first block");
+    expect(rows()).toEqual(["Two"]);
+    await press("Show 2 more");
+    expect(rows()).toEqual(["Two", "Three", "Four"]);
+    expect(document.activeElement?.textContent).toBe("Show fewer");
+    await press("Show fewer");
+    expect(rows()).toEqual(["Two"]);
+  });
+
   it("follows the clock while it waits", async () => {
     await mount();
     await press("Plan a few blocks"); await add("One"); await add("Two");

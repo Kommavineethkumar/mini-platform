@@ -11,7 +11,7 @@ import { deriveCaps } from "../src/core/app/permissions";
 import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
-import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
+import { appWorkerSource, surfaceManifest, surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
@@ -111,6 +111,8 @@ describe("reading the jobs of a page", () => {
     for (const code of ['document.title = "x";', "window.x = 1;", 'alert("x");', "setInterval(f, 1);", "await mini.fs.read('a');", 'new Intl.RelativeTimeFormat("en");', 'd.toLocaleString("en", { dateStyle: "medium" });']) {
       expect(messages(page(block(code))), code).toContain('The job "daily-summary" uses');
     }
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" }); return f.format(1);')))).toContain("leave it out; style, currency");
+    expect(messages(page(block('const f = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }); return f.format(1);')))).toBe("");
     expect(messages(page(block('// document.title\nreturn "Read the document. window. alert(now)";')))).toBe("");
   });
 
@@ -129,6 +131,10 @@ describe("reading the jobs of a page", () => {
     expect(caps.sites).toEqual(["api.example.org"]);
     expect(usedActions(html).ids).toEqual(["notes.list.v1"]);
     expect(surfacesOf(html).widget).toBe(true);
+  });
+
+  it("is the first thing said about the app before it is added", () => {
+    expect(surfaceNotes({ html: page(TABLES + block(), 'mini.table("leads").all(); localStorage.setItem("app:widget", "1");') })[0]).toContain("It works by itself, also while it is closed");
   });
 
   it("gives a job the kit helpers it calls", () => {
