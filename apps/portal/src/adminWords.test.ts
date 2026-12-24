@@ -19,6 +19,20 @@ describe("activity words", () => {
     expect(auditAbout(row({ targetKind: "listing", detail: { packageId: "dev.a.b", version: "0.1.0" } }), () => "Standup")).toBe("Standup 0.1.0");
     expect(auditAbout(row({ targetKind: "agent_request" }))).toBe("Agent request");
   });
+  it("names the person, workspace or project recorded by id alone", () => {
+    const names: Record<string, string> = { "user:usr_1": "Sara Okafor", "workspace:ws_1": "Design" };
+    const known = (kind: string, id: string) => names[`${kind}:${id}`] ?? "";
+    const about = (o: Partial<AuditRow>) => auditAbout(row(o), undefined, known);
+    expect(about({ action: "member.remove", targetKind: "user", targetId: "usr_1", detail: { tokensRevoked: 2 } })).toBe("Sara Okafor");
+    expect(about({ action: "workspace.members", targetKind: "workspace", targetId: "ws_1", detail: { userId: "usr_1", role: "admin" } })).toBe("Sara Okafor · Design");
+    expect(about({ action: "workspace.update", targetKind: "workspace", targetId: "ws_1" })).toBe("Design");
+    expect(about({ action: "device.approve", targetKind: "device", targetId: "dev_1", detail: { userId: "usr_1" } })).toBe("Sara Okafor’s device");
+    // Nobody the session knows: the kind of thing, never the id.
+    expect(about({ action: "member.remove", targetKind: "user", targetId: "usr_9" })).toBe("User");
+    expect(about({ action: "device.approve", targetKind: "device", targetId: "dev_1", detail: { userId: "usr_9" } })).toBe("Device");
+    // A recorded name wins: it is what the thing was called then.
+    expect(about({ targetKind: "workspace", targetId: "ws_1", detail: { name: "Old design" } })).toBe("Old design");
+  });
   it("is relative for a day, then dated", () => {
     const now = Date.UTC(2026, 11, 24, 12);
     expect(whenWords(now - 5 * 60_000, now)).toBe("5 min ago");

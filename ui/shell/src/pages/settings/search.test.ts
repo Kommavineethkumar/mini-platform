@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { markRange, ROW_IDS, SECTION_KEYWORDS, searchSettings, stepIndex } from "./search";
+import { sectionEntries } from "./nav";
+import { closeness, markRange, nearSettings, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -86,6 +87,10 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "api key")[0]).toMatchObject({ value: "models", row: "add-provider" });
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
     expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
+  });
+  it("finds Find by key in Shortcuts", () => {
+    const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
+    for (const w of ["find by key", "what a key does"]) expect(searchSettings(keys, w)[0], w).toMatchObject({ value: "shortcuts", row: "find-action" });
   });
   it("finds the Add server row from Slack and Figma", () => {
     const tools = [{ value: "mcp-servers", label: "Tools for the agent", icon: "server" }];
@@ -180,6 +185,40 @@ describe("the tips switch covers the first-week steps", () => {
     const all = [...SECTIONS];
     for (const q of ["first week", "suggested steps", "command bar suggestions"]) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value: "general", row: "tips" });
+    }
+  });
+});
+
+describe("close matches", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
+  it("counts typing slips: a letter missing, added, changed or swapped with the next", () => {
+    expect(["passwrd", "passsword", "paszword", "passwrod"].map((w) => slips(w, "password"))).toEqual([1, 1, 1, 1]);
+    expect(slips("", "abc")).toBe(3);
+    expect(closeness("voice", "voice")).toBe(1);
+    expect(closeness("notif", "notifications")).toBeGreaterThan(closeness("micorphone", "microphone"));
+    expect(closeness("cat", "car")).toBe(0); // a short word has to be typed right
+    expect(closeness("bluetooth", "slate")).toBe(0);
+  });
+  it("offers the setting that was meant", () => {
+    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"], ["turn off notifications", "notifications", undefined]] as const) {
+      expect(searchSettings(all, q), q).toEqual([]);
+      const first = nearSettings(all, q)[0];
+      expect([first?.value, first?.row], q).toEqual([value, row]);
+    }
+  });
+  it("offers a few at most, each row once, and nothing for words close to no setting", () => {
+    const near = nearSettings(all, "change the wallpaper color");
+    expect(near.length).toBeLessThanOrEqual(4);
+    expect(new Set(near.map((h) => `${h.value} ${h.row}`)).size).toBe(near.length);
+    for (const q of ["qqqzzz", "bluetooth", "the", "", "?!"]) expect(nearSettings(all, q), q).toEqual([]);
+  });
+  it("puts everyday settings before labs that are as close", () => {
+    const near = nearSettings(all, "passwrod").map((h) => h.value);
+    expect(near.slice(0, 3)).not.toContain("labs");
+  });
+  it("finds everyday words for settings that go by another name", () => {
+    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"]] as const) {
+      expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
     }
   });
 });

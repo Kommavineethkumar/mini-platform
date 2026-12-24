@@ -11,9 +11,9 @@ A few words used throughout. A **session** is one board with its own room. Its *
 The first screen is headed `Creative`, with `Live sessions in <project or workspace>` under it (`Live sessions on this device` in a personal workspace).
 
 - **Sections.** `On now` (sessions from the Schedule whose time is now), `Coming up` (soonest first) and `Earlier` (most recent first). A session started here has no times and counts from when it was made.
-- **Rows.** Each row shows the title, the kind with its icon, and when. A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. The `x` at the end of a row removes it from the list; view-only members have no `x`.
+- **Rows.** Each row shows the title, the kind with its icon, and when: a planned session says `In 12 min` with its times once it starts within the hour, before that `Today`, `Tomorrow` or its date (the exact date is in the tooltip). A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. The `x` at the end of a row removes it from the list; view-only members have no `x`.
 - **Long lists.** A section shows 8 rows, then `Show N more`. Once the list holds more than 8 sessions a `Search sessions` field appears. It matches every word of the query in a title, in any order, ignoring case and accents; a search that leaves 16 rows or fewer shows them all. Escape clears it.
-- **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`; pressing `Open session` with the field empty uses it. The kind last chosen is remembered on this device.
+- **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`; pressing `Open session` with the field empty uses it. The kind last chosen is remembered on this device. N outside a field goes to the title, which shows a small `N` while it is empty.
 - **Keyboard shortcuts.** The keyboard button in the header, or `?` outside a field, opens a sheet listing this screen's keys.
 - **An empty list.** `No sessions yet` offers four start cards, one per kind (`Open Brainstorm` and so on). One press starts a session of that kind, with the title typed above, or with the suggested title. The keyboard starts in the title field.
 - **When a start fails.** `Could not start. Try again.` shows beside the form, with a second sentence when the cause is known (offline, no access, or a list that takes no more sessions). What was typed stays.
@@ -42,12 +42,14 @@ Each kind has three lanes, and a card always starts in the first:
 | Build session | To build, Building, Done |
 | Review | Works well, Questions, To change |
 
-- **Adding.** Each lane has an add field at its foot (`Add an idea` and so on). Enter adds the card and keeps the keyboard in the field; Shift+Enter starts a new line. The field grows to about six lines. A card holds up to 500 characters, and the field counts down from 20 left. Pasting 2 to 10 lines offers `Add N cards`, one card per line.
+- **Adding.** Each lane has an add field at its foot (`Add an idea` and so on). Enter adds the card and keeps the keyboard in the field; Shift+Enter starts a new line. The field grows to about six lines. A card holds up to 500 characters, and the field counts down from 20 left. Pasting 2 to 10 lines offers `Add N cards`, one card per line. Words typed and not added yet are still in the field when you go to the list, or to another session, and come back.
 - **First cards.** While the board has no cards, some lanes offer suggested first cards (for a brainstorm, `What if we…?`). One press adds it as an ordinary card. Once the board has a card, an empty lane shows one quiet line saying what belongs in it.
 - **On a card.** Its label, if it has one, the author, the vote button with its count, and the card's `⋯` menu. Marks may show: `On screen`, `New` (someone else just added it, for 3 seconds), `Moved here`, `Top` (the clear leader by votes in a lane of 3 cards or more) and `Saved`. A long card folds behind `Show more`.
 - **The card menu.** Who voted (`Voted by Asha, Ben and 4 others`), then `Put on screen` or `Take off screen` (the host, while the session runs), `Edit`, `Label`, `Move to <lane>` for each other lane, and `Delete`.
 - **Labels.** A card can carry one label: `Idea`, `Question`, `Risk` or `Action`. It shows at the top of the card as a small chip with its icon and word (colour is never the only signal). `Label` in the card menu opens the four labels and `No label` in place, with `Back`; L on a card steps to the next label and, after `Action`, back to none. The summary and the recap name each card's label. Cards written before labels existed have none.
+- **Keys.** With the keyboard on a card, 1, 2 or 3 moves it to that lane, and Delete deletes it (see [Keyboard](#keyboard)).
 - **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard. A deleted card, whoever deleted it, folds away where it stood (it fades and shrinks a little) while the cards under it close the gap; a card moved to another lane does not. A picture of the card does this, so nothing in it can be pressed or is read out, and when more than 3 cards go at once they simply go.
+- **Finding a card.** Once the board holds more than 12 cards, a `Find a card` search shows over the lanes (S goes to it), with a chip for each label in use and its count. It matches every word in a card's text or its writer's name, in any order, ignoring case and accents. The lanes then show only the cards that match, on your screen alone (`2 of 9` beside the lane, `3 of 24 cards match` under the search; `No matches in this lane` where there are none), and stacks lie flat. Enter goes to the first card found; Escape clears the words, then the label. A card you add meanwhile always shows. The recap and the summary stay whole.
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
 
 ### Voting
@@ -68,7 +70,7 @@ With `Within thumb reach` (Labs) on, a small dock at the foot of the screen hold
 ### Touch
 
 - When a finger is the only pointer (no mouse, trackpad or pen), cards are not draggable; the card menu's `Move to` moves them. With `Move cards by holding them` (Labs) on, holding a card carries it.
-- On a touch screen, every Creative control, the live bar's controls and the rows of the card, session and reactions menus are at least 44 by 44 px. The card menu button is always visible. In a narrow lane the vote and the menu move to their own line.
+- On a touch screen, every Creative control, the live bar's controls, the filter chips and the rows of the card, session and reactions menus are at least 44 by 44 px. The card menu button is always visible. In a narrow lane the vote and the menu move to their own line.
 - When the on-screen keyboard opens, the add field or the card being edited is scrolled back into sight.
 
 ### The live session
@@ -88,7 +90,7 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 
 ### Recap
 
-Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `And N more cards`), and the total. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
 
 ### Hand-offs to Canvas and Builder, and from them
 
@@ -273,6 +275,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 
 | Key | What it does |
 | --- | --- |
+| N | Go to the title in `New session`, to name one |
 | `/` | Go to `Search sessions` (only when the search shows) |
 | `?` | Show the keyboard shortcuts |
 | Escape | In the search, clear it |
@@ -284,6 +287,9 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Key | Where | What it does |
 | --- | --- | --- |
 | `/` | Anywhere outside a field | Go to the add field of the first lane shown |
+| S | Anywhere outside a field | Go to `Find a card` (only when it shows) |
+| Enter | `Find a card` | Go to the first card found |
+| Escape | `Find a card` | Clear the words, then the label |
 | `?` | Anywhere outside a field | Show the keyboard shortcuts (also in `More`) |
 | Enter | Add field or card edit | Add the card, or save the edit |
 | Shift+Enter | Add field or card edit | New line |
@@ -294,6 +300,8 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | V | On a card | Vote, or take your vote back |
 | E | On a card | Edit |
 | L | On a card | Next label: Idea, Question, Risk, Action, none |
+| `1`, `2`, `3` | On a card | Move it to the first, second or third lane; the keyboard goes with it |
+| Delete or Backspace | On a card | Delete it, with `Undo` for 6 seconds |
 | F | Anywhere outside a field, while a card is on screen | Open or close Full view |
 | Escape | Full view | Close it |
 | C | On a card, or anywhere outside a field (Comment pins, Labs) | Comment on the card, or start placing a comment pin |
@@ -303,13 +311,13 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Escape | While dragging a card | Put it back |
 | Escape | People | Return to what opened it |
 
-A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
+A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
 
 ## Rules for contributors
 
 Creative's tests hold most of these; keep them when changing it.
 
-- **Draft protection.** Never drop text a person typed. Card edits and renames are written with `room.patch(id, change, base)` against the value the edit started from, so a newer change by someone else is not overwritten. Open edits live in the session (`CardActions.kept` and `keep`), not in the card, so they outlive a move or a delete. Failed adds and orphaned edits go to the `Card draft` banner. Drafts are retired when the room is replaced, turns read-only, closes or loses access.
+- **Draft protection.** Never drop text a person typed. Card edits and renames are written with `room.patch(id, change, base)` against the value the edit started from, so a newer change by someone else is not overwritten. Open edits live in the session (`CardActions.kept` and `keep`), not in the card, so they outlive a move or a delete. Failed adds and orphaned edits go to the `Card draft` banner. Words in an add field outlive the session's screen: `App.tsx` keeps them (`unsent`, by session and lane, in memory only) until they are added, cleared, or the person or workspace changes. Drafts are retired when the room is replaced, turns read-only, closes or loses access.
 - **Focus never falls off the page.** Each screen calls `useKeepFocus(screen, recover)` (`src/keepFocus.ts`). When what had the keyboard leaves and nothing else took it, `recover` picks a sensible place nearby. A new thing that can take focus and then disappear needs a case there.
 - **Lists that reorder use `useFlipSettled`** (`src/flipSettled.ts`), not the kit's `useFlip` directly, so a card or row still playing its entrance is measured where it will rest.
 - **Notices at the top of a screen go in a `NoticeSlot`** (`src/undo.tsx`), so the screen eases down to make room and back up when the notice goes. One message at a time.
@@ -327,6 +335,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Opening a session, handover from other apps | `apps/creative/src/App.tsx`, `model.ts` (`parseParams`) |
 | The list of sessions, search, start cards | `apps/creative/src/Home.tsx`, `model.ts` |
 | Board, cards, drag, stage, Full view, recap | `apps/creative/src/Session.tsx`, `model.ts` |
+| Find a card | `apps/creative/src/FindCards.tsx`, `model.ts` (`findCards`), `Session.tsx` (`lanesFound`) |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
 | Save as file | `apps/creative/src/saveFile.ts` |

@@ -265,7 +265,7 @@ describe("the keyboard shortcuts sheet", () => {
     await key(document.body, "?");
     expect(sheet()).not.toBeNull();
     const keys = [...(sheet()?.querySelectorAll("kbd") ?? [])].map((k) => k.textContent);
-    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "Shift+Enter", "F2"]) expect(keys).toContain(k);
+    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "1", "2", "3", "Delete", "Shift+Enter", "F2"]) expect(keys).toContain(k);
     expect(sheet()?.querySelectorAll(".keys-row")).toHaveLength(SESSION_SHORTCUTS.flatMap((g) => g.rows).length);
     await key(must(sheet(), "sheet"), "Escape");
     expect(sheet()).toBeNull();

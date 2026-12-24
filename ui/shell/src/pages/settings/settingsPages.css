@@ -63,3 +63,9 @@
 .chan-add summary:hover .chan-open { background: var(--sel); }
 .chan-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) 0 var(--sp-4); }
 @media (forced-colors: active) { .relay-save { border: 1px solid CanvasText; } }
+
+/* Find more assistants: the search and how many match, over the rows; the rest of a long list is one press away. */
+.acp-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) 0; }
+.acp-count { font-size: var(--fs-sm); }
+.acp-count:empty { display: none; }
+.acp-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }

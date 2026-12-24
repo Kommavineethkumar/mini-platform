@@ -40,11 +40,24 @@ export function auditWords(action: string): string {
   return sentence(action.replace(/[._]+/g, " ").trim());
 }
 
-/** What an activity row was about: its name, or the kind of thing when it was recorded without one. Never a record id; `appName` names an app by its package. */
-export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) => id): string {
+/** True for the first word of a recorded action, or a recorded kind of target, that these pages have words for ("member", "device"). */
+export const isAuditNoun = (word: string): boolean => Object.hasOwn(NOUN, word);
+
+/** The name this page knows for a recorded person ("user"), workspace or project, or "" when it knows none. */
+export type AuditNames = (kind: string, id: string) => string;
+
+/** What an activity row was about: its name, or the kind of thing when it was recorded without one. Never a record id;
+ *  `appName` names an app by its package, `known` a person, workspace or project the portal recorded by id alone. */
+export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) => id, known: AuditNames = () => ""): string {
   const d = r.detail ?? {};
-  const name = auditTargetLabel(r) || [typeof d.packageId === "string" ? appName(d.packageId) : "", d.version].filter((v) => typeof v === "string" && v).join(" ");
-  return name || sentence(r.targetKind.replace(/_/g, " "));
+  const label = auditTargetLabel(r) || [typeof d.packageId === "string" ? appName(d.packageId) : "", d.version].filter((v) => typeof v === "string" && v).join(" ");
+  if (label) return label;
+  const name = known(r.targetKind, r.targetId);
+  const person = r.targetKind !== "user" && typeof d.userId === "string" ? known("user", d.userId) : "";
+  if (r.targetKind === "device" && person) return `${person}’s device`;
+  // Adding someone to a workspace or project is about both of them.
+  if (name) return person ? `${person} · ${name}` : name;
+  return sentence(r.targetKind.replace(/_/g, " "));
 }
 
 /** "12 min ago" on the day it happened, the date and time after that. */

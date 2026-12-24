@@ -167,30 +167,35 @@ it("validates and publishes the current Catalog package path before repaint", as
   }
 });
 
-it("does not carry Catalog rows from one status filter into another", async () => {
+it("shows one status at a time from chips with counts, without asking the portal again", async () => {
   fixture.isAdmin = true;
   const listing = {
-    id: "listing-1", packageId: "fixture-app", version: "1.0.0", name: "Old listing under All", scopeKind: "org",
+    id: "listing-1", packageId: "fixture-app", version: "1.0.0", name: "Approved listing", scopeKind: "org",
     scopeId: "fixture-org", status: "approved", availability: "available", requestedByName: "Fixture Author", requestedAt: 1,
   };
-  let release!: (rows: unknown[]) => void;
-  const held = new Promise<unknown[]>(resolve => { release = resolve; });
-  fixture.listings.mockImplementation((_org: string, status: string) => status === "pending" ? held : Promise.resolve([listing]));
+  fixture.listings.mockResolvedValue([
+    listing, { ...listing, id: "listing-2", name: "Pending listing", status: "pending" }, { ...listing, id: "listing-3", name: "Returned listing", status: "rejected", requestedByName: "Rosa" },
+  ]);
   const root = document.body.appendChild(document.createElement("div"));
-  const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(b => b.textContent?.trim() === name);
+  const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Status"] button')];
+  const chip = (name: string) => chips().find(b => b.textContent?.startsWith(name));
+  const rows = () => [...root.querySelectorAll('table[aria-label="Catalog listings"] tbody tr')].map(r => r.textContent ?? "");
   try {
     await act(async () => render(<Catalog />, root));
-    await vi.waitFor(() => expect(root.textContent).toContain("Old listing under All"));
-    expect(filter("Pending")).toBeDefined();
-    await act(() => filter("Pending")?.click());
-    expect(filter("Pending")?.getAttribute("aria-selected")).toBe("true");
-    expect(root.textContent).not.toContain("Old listing under All");
-    expect(root.textContent).not.toContain("No pending listings");
-    release([{ ...listing, id: "listing-2", name: "Pending listing", status: "pending" }]);
-    await vi.waitFor(() => expect(root.textContent).toContain("Pending listing"));
-    expect(root.textContent).not.toContain("Old listing under All");
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    // Statuses nothing has are not offered, and "Sent back" is what the status pill calls it.
+    expect(chips().map(b => b.textContent)).toEqual(["All3", "Pending1", "Approved1", "Sent back1"]);
+    await act(() => chip("Pending")?.click());
+    expect(chip("Pending")?.getAttribute("aria-pressed")).toBe("true");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain("Pending listing");
+    expect(fixture.listings).toHaveBeenCalledTimes(1);
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "listing search");
+    await act(() => { search.value = "rosa"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain("No listings match");
+    await act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Show all apps")?.click());
+    expect(rows()).toHaveLength(3);
   } finally {
-    release([]);
     await act(() => render(null, root));
     root.remove();
   }

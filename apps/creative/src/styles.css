@@ -124,7 +124,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .filter-chip[aria-pressed="true"] { border-color: transparent; background: var(--k-wash, var(--sel)); color: var(--k-ink, var(--ink)); }
 .creative-app .filter-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .creative-app .filter-chip .n { font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
-.creative-app .session-search:focus-within .search-key { opacity: 0; }
+.creative-app .session-search:focus-within .search-key, .creative-app .new:focus-within .new-key { opacity: 0; }
+/* Find a card, over the lanes of a big session: the search, a chip for each label in use and how many match, in one row. */
+.creative-app .card-find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; }
+.creative-app .card-find-field { flex: 0 1 32ch; min-width: 0; }
+.creative-app .card-find-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.creative-app .card-find-count { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.creative-app .card-find:focus-within .search-key { opacity: 0; }
+/* Both searches are pills, as the chips beside them are. */
+.creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
@@ -134,6 +142,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .session-meta { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .session-meta .when { overflow: hidden; text-overflow: ellipsis; }
+/* Starting within the hour: its words ("In 12 min") stand out from the later ones without a colour of their own. */
+.creative-app .session-meta .when.soon { color: var(--ink); font-weight: var(--fw-semibold); }
 /* A kind said as a chip: its icon and its word on the kind's wash. */
 .creative-app .kind-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The four kinds on an empty list: what each is for, one line each, and one press starts a session of that kind.
@@ -345,6 +355,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
 .creative-app .card-text-toggle { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; transition: color var(--dur-fast) var(--ease); }
+.creative-app .card-find .card-text-toggle { align-self: center; }
 .creative-app .card-text-toggle:hover { color: var(--ink); }
 .creative-app .card-text-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) { .creative-app .card-text-toggle { transition: none; animation: none; } }
@@ -393,6 +404,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card:hover .card-more, .creative-app .card:focus-within .card-more, .creative-app .card.menu-open .card-more { opacity: 1; }
 @media (hover: none) { .creative-app .card-more { opacity: 1; } }
 .creative-app .lane-empty { padding-block: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
+/* It fills the lane, so the add field under it stays where it was while someone types in the search. */
+.creative-app .lane-empty.no-find { flex: 1; }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }
@@ -555,7 +568,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    the card, vote, tab or first-card button sinks a little while held (kit buttons already do). */
 @media (pointer: coarse) {
   .creative-app .vote, .creative-app .starter, .creative-app .recap-toggle { min-height: 44px; }
-  .creative-app .card-text-toggle { min-height: 44px; }
+  .creative-app .card-text-toggle, .creative-app .filter-chip { min-height: 44px; }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }
@@ -743,7 +756,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-picks .recap-top { max-width: 60ch; }
 .creative-app .recap-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .creative-app .recap-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start; gap: var(--sp-25) var(--sp-35); }
-.creative-app .recap-group-head { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-1); padding-bottom: var(--sp-05); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .recap-group-head { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1); padding-bottom: var(--sp-05); border-bottom: 1px solid var(--hair); }
+.creative-app .recap-group-head > h4 { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The copy button sits in the heading's line without making it taller, so headings of lanes with and without one line up. */
+.creative-app .recap-group-head > .ib { flex: none; margin-block: calc(-1 * var(--sp-1)); }
 .creative-app .recap-group-n { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .creative-app .recap-items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-app .recap-item { display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-05) var(--sp-2); }

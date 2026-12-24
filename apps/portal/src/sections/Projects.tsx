@@ -2,14 +2,15 @@
 // Team board. Counts come from the server's project summaries (`GET /workspaces/{ws}/projects/summary`) when the portal
 // has them, otherwise from one `GET /orgs/{o}/tasks` and one pass over it (projects.ts). Cards or a roadmap.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
+import { Button, Chip, ChipGroup, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { useChoice } from "../choice";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
@@ -32,9 +33,10 @@ export function openBoard(s: Session, where: { workspaceId: string; projectId?: 
   }
 }
 
-const SCOPES: { value: RowScope; label: string }[] = [{ value: "all", label: "All" }, { value: "mine", label: "Yours" }, { value: "attention", label: "Needs attention" }];
-const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
+const SCOPES: { value: RowScope; label: string }[] = [{ value: "all", label: "All" }, { value: "mine", label: "Yours" }, { value: "attention", label: "Needs attention" }, { value: "overdue", label: "With overdue tasks" }];
+const SORTS: { value: RowSort; label: string }[] = [{ value: "attention", label: "Needs attention first" }, { value: "date", label: "Next date first" }, { value: "name", label: "By name" }, { value: "progress", label: "Least done first" }];
 type View = "cards" | "roadmap";
+const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
@@ -75,13 +77,20 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
-  const [sort, setSort] = useState<RowSort>("attention");
-  const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
+  // The page comes back the way it was left: cards or roadmap, and the order of the cards.
+  const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
+  const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
+  const counts = useMemo(() => scopeCounts(all, { q: typed, workspace: ws }), [all, typed, ws]);
+  // A chip that would show nothing, or "Yours" when everything here is yours, is not a choice.
+  const chips = SCOPES.filter(({ value }) => value === "all" || value === scope || (counts[value] > 0 && !(value === "mine" && counts.mine === counts.all)));
+  const manyWorkspaces = s.org.workspaces.length > 1;
+  // What the closed fold is set to, so an order picked last week is not a surprise.
+  const filterWords = [manyWorkspaces ? s.org.workspaces.find((w) => bare(w.id) === bare(ws))?.name ?? "Every workspace" : "", view === "cards" ? SORTS.find((o) => o.value === sort)?.label ?? "" : ""].filter(Boolean).join(" · ");
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const missingTaskList = tasks.data === undefined;
@@ -107,10 +116,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
-        {/* The other counts show only when they say something: a zero is not news. */}
+        {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
-        {!unknownTotals && sum.attention > 0 && <StatCard n={sum.attention} label="Need attention" loading={false} tone="warn" />}
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
@@ -122,13 +130,15 @@ function ScopedProjects({ session: s }: { session: Session }) {
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
         <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
       </div>
-      <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
+      {chips.length > 1 && <ChipGroup label="Show">
+        {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
+      </ChipGroup>}
+      {filterWords && <Fold id="projects-filters" title="Filters" sub={filterWords} autoOpen={!!ws}>
         <div class="portal-toolbar">
-          <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-          {s.org.workspaces.length > 1 && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
+          {manyWorkspaces && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
           {view === "cards" && <Select<RowSort> ariaLabel="Sort projects" width={190} value={sort} options={SORTS} onChange={setSort} />}
         </div>
-      </Fold>
+      </Fold>}
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
@@ -170,7 +180,7 @@ export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
   return t ? list.filter((n) => n.scopeName.toLowerCase().includes(t)) : list;
 }
 
-function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" | "warn" }) {
+function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" }) {
   return (
     <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}>
       <Stat n={<span class="num" style={{ color: tone ? `var(--${tone}-ink)` : undefined }}>{loading ? "–" : n}</span>} label={label} size={22} />
@@ -202,8 +212,9 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
-        {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}
-        {(row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0)) && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {/* Health worked out from tasks says nothing about a board with none ("No tasks yet" under the bar is the fact), or
+            about a project that is closed: its status pill is. */}
+        {(row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0 && !isClosed(row))) && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
       {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
