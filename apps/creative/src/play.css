@@ -65,6 +65,8 @@
 /* ---------------------------------------------------------------- the tray of waves */
 
 .creative-app .play-tray { position: fixed; inset-inline-start: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; } /* style-ok: the tray sits over the board, below dialogs and menus */
+/* On a phone with the dock (Labs) at the foot, the notes stand above it, level with the Comment pill, not behind it. */
+.creative-app:has(.thumb-dock) .play-tray { bottom: calc(var(--safe-bottom, 0px) + var(--sp-10) + var(--sp-10)); }
 .creative-app .play-note { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: calc(var(--sp-1) + 1px) calc(var(--sp-15) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow, none); animation: play-note-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .play-note-hand { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-round); background: color-mix(in oklab, var(--peer, var(--accent)) 22%, var(--raised)); }
 .creative-app .play-note-wave { display: inline-block; transform-origin: 70% 80%; animation: play-wave calc(var(--dur-loop) * .8) var(--ease-in-out) both; }
