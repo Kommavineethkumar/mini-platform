@@ -211,6 +211,7 @@ export function RunResult({ run }: { run: RunRecord }) {
       </div>
       {run.steps.map((s, i) => <div key={i}>{stepLine(s)}</div>)}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
+      {run.text?.trim() && <div><Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button></div>}
       {run.status === "handoff" && run.prompt && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>

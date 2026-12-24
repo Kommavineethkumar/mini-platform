@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // The plan and close-out forms with Schedule, Focus and Board beside them: what is offered, what a press does, and that
-// typing, planning and closing work as before without them.
+// typing, planning, moving and closing work as before without them.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const DAY = "2026-03-10", other = "2026-03-11";
+const DAY = "2026-03-10", tomorrow = "2026-03-11", later = "2026-03-16";
 const m = vi.hoisted(() => ({
   ctx: { workspace: "local:one" } as Record<string, unknown>, params: {} as Record<string, unknown>, handlers: {} as Record<string, ((arg?: unknown) => void)[]>,
   here: [] as string[], hours: [] as Record<string, unknown>[], answers: {} as Record<string, unknown>, calls: [] as [string, Record<string, unknown>][],
@@ -64,6 +64,10 @@ it("starts at the next open hour, says what is in the way of a taken one, and pl
   await type(intention(), "Launch plan");
   await submit(intention());
   expect(sent("capital.hour.plan.v1")).toMatchObject([{ intention: "Launch plan", startTime: "10:00", date: DAY }]);
+  // Ready for the next one: the words go, the offered tasks stay shut, and the time goes on past the event.
+  expect(intention().value).toBe("");
+  expect(document.activeElement).toBe(intention());
+  expect(options()).toEqual([]);
   expect(time()).toBe("11:00");
 });
 
@@ -72,11 +76,15 @@ it("moves to the open hour with one press, and reads another day when the date c
   await type(field("input[type=time]"), "10:00");
   await act(() => button("Use 11:00").click());
   expect(time()).toBe("11:00");
-  m.answers[SCHEDULE] = { events: [{ title: "A private event", busy: true, start: `${other}T11:00`, end: `${other}T12:00` }] };
-  await type(field("input[type=date]"), other);
+  m.answers[SCHEDULE] = { events: [{ title: "A private event", busy: true, start: `${later}T09:00`, end: `${later}T10:00` }] };
+  await type(field("input[type=date]"), later);
   await settle();
-  expect(sent(SCHEDULE).at(-1)).toMatchObject({ from: other, to: other });
-  expect(field(".in-the-way p").textContent).toBe("Something on your schedule is 11:00 to 12:00.");
+  // Today and tomorrow are read together when the pane opens, another day when it is chosen.
+  expect(sent(SCHEDULE)).toEqual([{ from: DAY, to: tomorrow, limit: 100 }, { from: later, to: later, limit: 100 }]);
+  await type(field("input[type=time]"), "09:30");
+  expect(field(".in-the-way p").textContent).toBe("Something on your schedule is 09:00 to 10:00.");
+  await act(() => button("Use 10:00").click());
+  expect(time()).toBe("10:00");
 });
 
 it("offers the tasks due soonest in the empty field, then the ones that match, and picks with the keyboard", async () => {
@@ -129,7 +137,7 @@ it("picks with the mouse and keeps the focus in the field", async () => {
 it("is the same plain form with none of the apps here, and asks none of them", async () => {
   m.here = [];
   await open();
-  expect(time()).toBe("09:30");
+  expect(time()).toBe("10:00");
   await act(() => intention().focus());
   await type(intention(), "a");
   expect(intention().hasAttribute("role")).toBe(false);
@@ -147,9 +155,8 @@ it("lands from Focus on the close-out with its suggestion, puts it in only when 
   const words = "Focus: Launch plan, 45 min. Meeting: Design review. In Done, changed in this hour: Tidy the folder.";
   const box = () => field("#close-activity");
   expect(document.activeElement).toBe(box());
-  expect(field(".close-what").textContent).toBe("10:00 · Launch plan");
   expect(field(".hour-known p").textContent).toBe(words);
-  expect(box().value).toBe("");
+  expect(box().value).toBe("Launch plan");
   await type(box(), "Went well");
   expect(box().value).toBe("Went well");
   await act(() => button("Use this").click());
@@ -163,6 +170,41 @@ it("lands from Focus on the close-out with its suggestion, puts it in only when 
   expect(host.querySelector("#close-activity")).toBeNull();
 });
 
+it("opens a hand-off that arrives before the hours are read, and not one already closed out", async () => {
+  vi.setSystemTime(at("11:05"));
+  m.hours = [{ id: "h1", date: DAY, startTime: "10:00", intention: "Launch plan", status: "planned", category: "Learning" }];
+  m.params.closeHourId = "h1";
+  await open();
+  await settle();
+  expect(field("#close-activity").value).toBe("Launch plan");
+  expect(field(".hour-known p").textContent).toContain("Meeting: Design review.");
+  await submit(field("#close-activity"));
+  act(() => render(null, host));
+  await open();
+  expect(host.querySelector("#close-activity")).toBeNull();
+});
+
+it("does not open a cancelled hand-off again on the way back to Today", async () => {
+  m.hours = [{ id: "h1", date: DAY, startTime: "08:00", intention: "Launch plan", status: "planned" }];
+  m.params.closeHourId = "h1";
+  await open();
+  await act(async () => button("Cancel").click());
+  await act(async () => button("Backlog").click());
+  await act(async () => button("Today").click());
+  expect(host.querySelector("#close-activity")).toBeNull();
+});
+
+it("moves an hour past what Schedule holds, today and tomorrow", async () => {
+  m.hours = [{ id: "h1", date: DAY, startTime: "09:00", intention: "Launch plan", status: "planned", updatedAt: "x" }];
+  m.answers[SCHEDULE] = { events: [{ title: "Design review", start: `${DAY}T10:00`, end: `${DAY}T10:45` }, { title: "Stand-up", start: `${tomorrow}T09:15`, end: `${tomorrow}T09:30` }] };
+  await open();
+  const items = async () => { await act(async () => button("More for Launch plan").click()); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
+  const [today, next] = await items();
+  expect([today.textContent, next.textContent]).toEqual(["Move to 11:00", "Move to tomorrow"]);
+  await act(async () => next.click());
+  expect(sent("capital.hour.restore.v1")).toMatchObject([{ hour: { id: "h1", date: tomorrow, startTime: "10:00" }, expectedUpdatedAt: "x" }]);
+});
+
 it("offers what the others know when one app fails, and a suggestion does not follow to another hour", async () => {
   vi.setSystemTime(at("12:05"));
   m.hours = [{ id: "h1", date: DAY, startTime: "10:00", intention: "Early", status: "planned" }, { id: "h2", date: DAY, startTime: "08:00", intention: "Quiet", status: "planned" }];
@@ -171,10 +213,10 @@ it("offers what the others know when one app fails, and a suggestion does not fo
   await act(async () => button("Close out Early").click());
   await settle();
   await act(() => button("Use this").click());
-  expect(field("#close-activity").value).toBe("Meeting: Design review. In Done, changed in this hour: Tidy the folder.");
+  expect(field("#close-activity").value).toBe("Early. Meeting: Design review. In Done, changed in this hour: Tidy the folder.");
   await act(async () => button("Close out Quiet").click());
   await settle();
-  expect(field("#close-activity").value).toBe("");
+  expect(field("#close-activity").value).toBe("Quiet");
   expect(host.querySelector(".hour-known")).toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });

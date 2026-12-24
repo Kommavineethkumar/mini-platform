@@ -5,13 +5,16 @@ import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
+import { sentKey } from "./board/send";
 import { ALL_NOTES_ROW, onlyOpenIds, withOpenRows } from "./openRow";
 import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
+import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -440,8 +443,9 @@ async function forgetSpot(ctx: WorkerCtx, id: string) {
   try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
 }
 
-/** Baton (labs): a note deleted for good takes the Agent's edits its pane was holding with it. */
+/** A note deleted for good takes with it the Agent's edits its pane was holding (Baton, labs) and what it sent to Board. */
 async function forgetHeld(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: sentKey(id) }); } catch (e) { ctx.log("board record not removed", String((e as Error)?.message ?? e)); }
   try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
 }
 
@@ -479,8 +483,19 @@ async function publishSidebar(ctx: WorkerCtx) {
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
+/** What a meeting's notes read and write through (meeting/serve.ts): the same notes, versions and rows as every action here. */
+const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
+  read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
+  keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
+  publish: () => publishSidebar(ctx),
+});
+
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
+/** The most ticked to-dos one answer holds. */
+const TICKED_MOST = 100;
+/** The notes looked into for them, the latest changed first. */
+const TICKED_NOTES = 60;
 
 export default defineWorker<NotesActions>({
   async "notes.create.v1"(input, ctx) {
@@ -549,6 +564,29 @@ export default defineWorker<NotesActions>({
     });
     all.sort((a, b) => a.due.localeCompare(b.due));
     return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
+  },
+  "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
+  "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
+  /** To-dos ticked since a moment, as far as the notes' kept versions prove it (todos/ticked.ts), for Check-ins to offer. Read only. */
+  async "notes.todos.ticked.v1"(input, ctx) {
+    const since = input?.since;
+    if (typeof since !== "number" || !Number.isFinite(since) || since < 0) throw new Error('"since" must be a time in milliseconds');
+    const today = dayOf(new Date()), read = manyReader(ctx);
+    const all: TickedTodo[] = [];
+    // Only the notes that can hold one are kept while the library is read, newest first; then their versions are read.
+    const mine: Pick<Note, "id" | "text" | "updatedAt">[] = [];
+    await eachWindow(read, await opening(ctx), (rows) => {
+      for (const { value: n } of rows) if (isNote(n) && !isTrashed(n) && mayHoldTicked(n, since)) mine.push({ id: n.id, text: n.text, updatedAt: n.updatedAt });
+      mine.sort((a, b) => b.updatedAt - a.updatedAt).splice(TICKED_NOTES);
+    });
+    for (let i = 0; i < mine.length; i += MANY_BATCH) {
+      const window = mine.slice(i, i + MANY_BATCH), kept = await read(window.map((n) => REV_PREFIX + n.id));
+      for (const n of window) {
+        const list = kept.get(REV_PREFIX + n.id), found = Array.isArray(list) ? tickedSince(n, list as Revision[], since, today) : [];
+        all.push(...found);
+      }
+    }
+    return { todos: all.slice(0, TICKED_MOST), more: all.length > TICKED_MOST };
   },
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");

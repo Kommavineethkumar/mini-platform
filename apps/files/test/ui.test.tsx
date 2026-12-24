@@ -2506,7 +2506,7 @@ describe("Checkpoints rewind", () => {
     await type(field, "renamed.md");
     await click(byText("Rename"));
     await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
-    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
+    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.", "Undo");
   });
 
   it("tells Mini's window the person's rename, paths only, for the Editor's makers and Copy links (Kin)", async () => {

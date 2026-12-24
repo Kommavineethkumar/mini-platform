@@ -67,11 +67,13 @@ export function wordsOf(c: CopiedShapes): string {
 /** Whether two pieces of clipboard text say the same: a clipboard may write its line ends another way. */
 export const sameWords = (a: string, b: string): boolean => a.replace(/\r\n?/g, "\n").trim() === b.replace(/\r\n?/g, "\n").trim();
 
-/** "Copied 1 shape." Lines are counted only when there is nothing else. */
-export function copiedWords(c: CopiedShapes): string {
+/** "1 shape", "3 shapes". Lines are counted only when there is nothing else. */
+export function countWords(c: CopiedShapes): string {
   const boxes = c.top.filter((id) => !isConnector(c.doc.get(id))).length, n = boxes || c.top.length;
-  return `Copied ${n} ${n === 1 ? "shape" : "shapes"}.`;
+  return `${n} ${n === 1 ? "shape" : "shapes"}`;
 }
+/** "Copied 1 shape." */
+export const copiedWords = (c: CopiedShapes): string => `Copied ${countWords(c)}.`;
 
 /**
  * The edit that puts a copy on the board with its middle at `at`: new shapes in front, each in the frame under its own

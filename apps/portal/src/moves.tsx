@@ -4,9 +4,41 @@
 // All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types.
 import type { ComponentChildren, JSX, Ref, RefObject } from "preact";
 import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
-import { SETTLE_SM, markActed, personActed, settle, useBump, useListMotion } from "@mini/kit";
+import { SETTLE_SM, afterUnfold, beforeUnfold, markActed, personActed, settle, useBump, useListMotion, type Unfold } from "@mini/kit";
 
 type BoxProps = Omit<JSX.HTMLAttributes<HTMLElement>, "ref" | "rows"> & { children?: ComponentChildren };
+
+/**
+ * Slides what stands around `ref` on the page, at every level of it, when a press made `ref` taller or shorter: `state` names what
+ * it holds. The places are read while the old content is still there, as `useListMotion` reads its rows. `fresh` fades in what is new.
+ */
+function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string, fresh: boolean, on = true): void {
+  const last = useRef(state);
+  const before = useRef<Unfold | null>(null);
+  if (on && state !== last.current && !before.current && ref.current) {
+    before.current = beforeUnfold(ref.current, !state);
+    // What `ref` itself holds has motion of its own.
+    for (const el of before.current?.stood.keys() ?? []) if (ref.current.contains(el)) before.current?.stood.delete(el);
+  }
+  useLayoutEffect(() => {
+    last.current = state;
+    const was = before.current, el = ref.current;
+    before.current = null;
+    if (was && el) afterUnfold({ ...was, open: !!state }, fresh ? [...el.children] as HTMLElement[] : []);
+  }, [state]);
+}
+
+/**
+ * A part of a page that a press shows, takes away or replaces: a field a choice asks for, a form behind a button, the button that
+ * saves. `shows` names what it holds ("" is nothing). What appears fades in, and what stands under it slides the distance it was
+ * pushed. It draws no box of its own, so it adds no gap while it is empty. Put one inside another only when the inner one's change
+ * is not the outer one's.
+ */
+export function Reveal({ shows, children }: { shows: string; children?: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMakesRoom(ref, shows, true);
+  return <div ref={ref} class="portal-reveal">{children}</div>;
+}
 
 /**
  * The element around a list whose rows can be followed: one that is decided or removed fades where it stood, the others
@@ -26,11 +58,16 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", withi
 }) {
   const ref = useRef<HTMLElement>(null);
   useListMotion(within ?? ref, keys, { selector: rows, view, layout });
+  // What stands under the list, anywhere on the page, follows a row that made it longer or shorter. Another view settles as a whole.
+  const viewed = useRef(view);
+  const same = viewed.current === view;
+  useLayoutEffect(() => { viewed.current = view; }, [view]);
+  useMakesRoom(ref, `${view ?? ""}\u0002${layout ?? ""}\u0002${keys.join("\u0001")}`, false, same);
   const Tag = as as "div";
   return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
 }
 
-/** `Rows` around a kit Table. A table row that leaves cannot fade (out of flow its cells lose their widths); the rest close the gap. */
+/** `Rows` around a kit Table. */
 export function TableRows({ keys, view, under, children }: {
   keys: readonly string[]; view?: string; children?: ComponentChildren;
   /** What sits under the table and follows it: the box that holds both, and a selector for it. */

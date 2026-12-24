@@ -4,9 +4,10 @@ import { listEvents } from "../../schedule/src/agentEvents";
 import type { Stored } from "../../schedule/src/model";
 import type { Row } from "../src/core";
 import { hourSuggestion, withSuggestion } from "../src/day/closing";
-import { dueWords, inTheWay, matchTasks, nextOpenHour } from "../src/day/planning";
+import { dueWords, inTheWay, matchTasks } from "../src/day/planning";
 import { type BoardTask, readBoard, readEvents } from "../src/day/read";
 import { ask, askEvents, askFocus, askTasks, type DaySources } from "../src/day/sources";
+import { freeTime } from "../src/planTimes";
 
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
 
@@ -21,21 +22,20 @@ const board = (tasks: unknown[], over = {}) => ({ board: { columns: [{ id: "todo
 const block = (title: string, completedAt: string, focusedMin: number, over = {}) => ({ id: completedAt, title, startedAt: "", completedAt: new Date(ms(completedAt)).toISOString(), focusedMin, ...over });
 
 describe("the next open hour", () => {
-  const plan = { date: DAY, today: DAY, now: ms("09:10"), hours: [] as Row[], events: readEvents(schedule(event("Design review", "10:00", "10:45"))) };
-  it("steps over an event and Capital's own hours, on the hour or the half hour", () => {
-    expect(nextOpenHour({ ...plan, events: [] })).toBe("09:30");
-    expect(nextOpenHour(plan)).toBe("11:00");
-    expect(nextOpenHour({ ...plan, hours: [hour("11:00")] })).toBe("12:00");
-    expect(nextOpenHour({ ...plan, hours: [hour("11:00", { date: "2026-03-11" })] })).toBe("11:00");
+  const events = readEvents(schedule(event("Design review", "10:00", "10:45"), event("Lunch", "12:30", "13:00"))), now = new Date(ms("09:10"));
+  it("steps over an event and Capital's own hours", () => {
+    expect(freeTime([], DAY, now, { events })).toBe("11:00");
+    expect(freeTime([hour("11:00")], DAY, now, { events })).toBe("13:00");
+    expect(freeTime([hour("11:00")], DAY, now, { events, except: "h-11:00" })).toBe("11:00");
+    expect(freeTime([], "2026-03-11", now, { events })).toBe("09:00");
   });
-  it("starts another day at nine, and a time looked past at that time", () => {
-    expect(nextOpenHour({ ...plan, today: "2026-03-09", events: [] })).toBe("09:00");
-    expect(nextOpenHour({ ...plan, from: "10:00" })).toBe("11:00");
+  it("looks on from a chosen time, and never at one that is over today", () => {
+    expect(freeTime([], DAY, now, { events, from: "11:30" })).toBe("13:00");
+    expect(freeTime([], DAY, now, { events, from: "07:00" })).toBe("11:00");
+    expect(freeTime([], "2026-03-11", now, { events, from: "07:00" })).toBe("07:00");
   });
-  it("still names a time when the rest of the day is full or over", () => {
-    const events = readEvents(schedule(event("Offsite", "09:00", "23:59")));
-    expect(nextOpenHour({ ...plan, events })).toBe("09:30");
-    expect(nextOpenHour({ ...plan, now: ms("23:40"), events: [] })).toBe("23:00");
+  it("has none when events fill the rest of the day", () => {
+    expect(freeTime([], DAY, now, { events: readEvents(schedule(event("Offsite", "09:00", "23:59"))) })).toBeNull();
   });
 });
 
@@ -55,6 +55,10 @@ describe("what is in the way", () => {
   it("counts the others, and leaves out an event that lasts the whole day", () => {
     expect(way("10:00", schedule(event("Design review", "10:00", "10:45"), event("Call", "10:30", "11:00")))).toBe("Design review is 10:00 to 10:45, and 1 more event is in that hour.");
     expect(way("10:00", schedule(event("Conference", "00:00", "23:00")))).toBe("");
+  });
+  it("leaves out a teammate's event that Schedule says is not the person's", () => {
+    const out = { events: [{ title: "Their review", start: `${DAY}T10:00`, end: `${DAY}T10:45`, yours: false }, { title: "My review", start: `${DAY}T10:15`, end: `${DAY}T10:45`, yours: true }] };
+    expect(way("10:00", out)).toBe("My review is 10:15 to 10:45.");
   });
   it("names an hour already planned in Capital", () => {
     expect(way("10:30", null, [hour("10:00")])).toBe("Launch plan is already planned for 10:00.");
@@ -140,28 +144,28 @@ describe("asking the other apps", () => {
   };
   it("sends days, counts and \"me\", and nothing else", async () => {
     const { src, invoke } = source(all);
-    await askEvents(src, DAY);
+    await askEvents(src, DAY, "2026-03-11");
     await askTasks(src, true);
     await askTasks(src, false);
     await askFocus(src, ms("10:00"), ms("11:00"));
     expect(invoke.mock.calls).toEqual([
-      ["schedule.events.list.v1", { from: DAY, to: DAY, limit: 100 }],
+      ["schedule.events.list.v1", { from: DAY, to: "2026-03-11", limit: 100 }],
       ["teamboard.tasks.list.v1", { limit: 500 }],
       ["teamboard.tasks.list.v1", { limit: 500, assignee: "me" }],
       ["focus.digest.list.v1", { sinceDays: 1, limit: 100 }],
     ]);
   });
   it("does not call an app that is not here, or any when that cannot be told", async () => {
-    for (const ids of [[], null]) { const { src, invoke } = source(ids); expect(await askEvents(src, DAY)).toBeNull(); expect(invoke).not.toHaveBeenCalled(); }
+    for (const ids of [[], null]) { const { src, invoke } = source(ids); expect(await askEvents(src, DAY, DAY)).toBeNull(); expect(invoke).not.toHaveBeenCalled(); }
   });
   it("is null for an app that refuses or is too slow", async () => {
-    expect(await askEvents(source(all, async () => { throw new Error("no"); }).src, DAY)).toBeNull();
+    expect(await askEvents(source(all, async () => { throw new Error("no"); }).src, DAY, DAY)).toBeNull();
     expect(await ask(source(all, () => new Promise(() => {})).src, "schedule.events.list.v1", {}, 10)).toBeNull();
   });
   it("drops an answer that comes after the workspace changed", async () => {
     let finish!: (v: unknown) => void;
     const { src, at, invoke } = source(all, () => new Promise((r) => { finish = r; }));
-    const asked = askEvents(src, DAY);
+    const asked = askEvents(src, DAY, DAY);
     await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
     at.workspace = "local:two";
     finish({ events: [1] });

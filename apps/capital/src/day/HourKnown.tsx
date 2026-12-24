@@ -10,8 +10,8 @@ function QuietLine({ kind, words, action, onAction }: { kind: string; words: str
 }
 
 /** Said under the plan form, with the next open hour one press away. The hour can still be planned as it is. */
-export const InTheWay = ({ words, open, onUse }: { words: string; open: string; onUse?: () => void }) =>
-  <QuietLine kind="in-the-way" words={words} action={`Use ${open}`} onAction={onUse}/>;
+export const InTheWay = ({ words, open, onUse }: { words: string; open: string | null; onUse: (time: string) => void }) =>
+  <QuietLine kind="in-the-way" words={words} action={`Use ${open}`} onAction={open === null ? undefined : () => onUse(open)}/>;
 
 /** Offered under "Actual activity", and put there only when it is pressed. */
 export const HourKnown = ({ words, onUse }: { words: string; onUse: () => void }) =>

@@ -39,8 +39,8 @@ export async function ask(src: DaySources, action: string, input: object, waitMs
   return src.workspace() === workspace ? (out ?? null) : null;
 }
 
-/** Events that touch one local day. */
-export const askEvents = (src: DaySources, day: string) => ask(src, EVENTS_ACTION, { from: day, to: day, limit: EVENTS_ASKED });
+/** Events that touch the local days `from` to `to`. */
+export const askEvents = (src: DaySources, from: string, to: string) => ask(src, EVENTS_ACTION, { from, to, limit: EVENTS_ASKED });
 /** The board's tasks. On a team's board only the person's own; a personal board is all theirs, assigned to nobody. */
 export const askTasks = (src: DaySources, personal: boolean) => ask(src, TASKS_ACTION, { limit: TASKS_ASKED, ...(personal ? {} : { assignee: "me" }) });
 /** Focus blocks finished since `since`; null when that is further back than Focus looks. */

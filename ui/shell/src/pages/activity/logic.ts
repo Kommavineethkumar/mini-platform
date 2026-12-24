@@ -56,6 +56,15 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
   return { actions, allowed, denied, runs };
 }
 
+/** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
+export function mostActive(events: readonly ActivityEvent[], range: RangeKey, max = 4, now = Date.now()): { appId: string; count: number; share: number }[] {
+  const since = sinceFor(range, now);
+  const counts = new Map<string, number>();
+  for (const e of events) if (e.appId && e.at >= since) counts.set(e.appId, (counts.get(e.appId) ?? 0) + 1);
+  const top = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
+  return top.map(([appId, count]) => ({ appId, count, share: count / (top[0]?.[1] ?? 1) }));
+}
+
 // ---------------------------------------------------------------- filters
 
 /**

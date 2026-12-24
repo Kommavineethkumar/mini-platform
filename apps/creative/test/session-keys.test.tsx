@@ -262,6 +262,47 @@ describe("keyboard on cards", () => {
     expect(document.activeElement).toBe(card("Second idea"));
   });
 
+  describe("Ctrl+C on a card", () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    const nav = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    beforeEach(() => { writeText.mockReset(); Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } }); });
+    afterEach(() => { if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard"); });
+    const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+
+    it.each([false, true])("copies its words and says so (view only: %s)", async (readOnly: boolean) => {
+      fx.room = Object.assign(fakeRoom(board()), { readOnly });
+      await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const c = card("Second idea");
+      await focus(c);
+      expect(c.getAttribute("aria-keyshortcuts")).toContain("Control+C");
+      // A plain C is not a card key: Comment pins has it.
+      await key(c, "c");
+      expect(writeText).not.toHaveBeenCalled();
+      await key(c, "c", { ctrlKey: true });
+      await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Second idea");
+      expect(c.querySelector(".saved-mark")?.textContent).toBe("Copied");
+      expect(said()).toBe("Copied Second idea");
+      expect(document.activeElement).toBe(c);
+    });
+
+    it("leaves selected words to the browser, and says when the clipboard refuses", async () => {
+      await open(board());
+      const c = card("First idea");
+      await focus(c);
+      const picked = vi.spyOn(globalThis, "getSelection").mockReturnValue({ toString: () => "idea" } as Selection);
+      await key(c, "c", { ctrlKey: true });
+      expect(writeText).not.toHaveBeenCalled();
+      picked.mockRestore();
+      writeText.mockRejectedValueOnce(new Error("Not allowed"));
+      await key(c, "c", { ctrlKey: true });
+      await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      expect(root.querySelector('.creative-error-slot')?.textContent).toContain("The card could not be copied");
+      expect(c.querySelector(".saved-mark")).toBeNull();
+    });
+  });
+
   it("shows the keys line after a card is reached from the keyboard, and hides it on pointer use", async () => {
     await open(board());
     const line = () => root.querySelector(".keys-line");

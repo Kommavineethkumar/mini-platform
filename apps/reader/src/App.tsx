@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -19,8 +19,10 @@ import { CopySourceError, ReaderSession, type DocState } from "./session";
 import { copyHeld, libraryTarget } from "./accessTaken";
 import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
+import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
 import { useOpenPdfs } from "./useOpenPdfs";
+import { openRowId } from "./openPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
@@ -29,6 +31,8 @@ import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
+import { selectedParagraphs } from "./view/copySelection";
+import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { useReaderLabs } from "./labs/useReaderLabs";
@@ -89,6 +93,8 @@ function selectedTextOnPage(stage: HTMLElement | null, page: number): string {
   return anchor && stage.contains(anchor) && anchor === owningPage(selection.focusNode) && anchor.dataset.page === String(page)
     ? String(selection).trim() : "";
 }
+/** The Reader's setting "Copy text as paragraphs": on unless the person turned it off. */
+const paragraphsOn = () => { try { return (mini.settings as { copyParagraphs?: unknown } | undefined)?.copyParagraphs !== false; } catch { return true; } };
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 /** The Portal as the signed-in person, when this workspace has an account; null keeps Reader a plain PDF reader. */
@@ -511,6 +517,7 @@ export function App() {
     toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
+    leaving: (page: number) => jump.leave(page),
     view: () => effectiveView(prefsRef.current.view, widthRef.current),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
@@ -636,6 +643,8 @@ export function App() {
   const shownZoom = view === "page" && measuredZoom?.gen === s.generation ? measuredZoom.zoom : null;
 
   const go = useCallback((n: number) => session.goto(n), []);
+  // The way back after a jump (jumpBack.ts). Turning pages is not one; every other move by a press says so first.
+  const jump = useJumpBack({ session, view: () => ui.current.view(), pages: pagesHandle, stage: scroller, block: blockTarget, say: (t) => say(t) });
 
   // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
@@ -804,6 +813,20 @@ export function App() {
     document.addEventListener("selectionchange", onSel);
     return () => { clearTimeout(t); document.removeEventListener("selectionchange", onSel); };
   }, []);
+  // Copying from a page gives paragraphs, not a break at the end of every line (view/copyText.ts). Asked at each copy, so the
+  // setting applies at once; the reading view's own copy is right already.
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || !e.clipboardData || isTyping(e.target) || !paragraphsOn()) return;
+      const text = selectedParagraphs(scroller.current, session.state.model ?? session.state.preview);
+      if (text === null) return;
+      e.clipboardData.setData("text/plain", text);
+      e.clipboardData.setData("text/html", copyHtml(text));
+      e.preventDefault();
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, []);
   const activeReview = ready && review && review.generation === s.generation ? review : null;
   const visibleReviewView = useRef<ReviewView>();
   visibleReviewView.current = activeReview?.view;
@@ -921,6 +944,7 @@ export function App() {
   };
   const gotoMatchingPage = (note: Note, page: number) => {
     if (matchingPage(note) !== page) return;
+    jump.leave(page);
     blockTarget.current = null;
     session.goto(page);
     setReview(current => current && current.view === activeReview?.view && current.inexact ? { ...current, inexact: null } : current);
@@ -928,6 +952,7 @@ export function App() {
 
   const placeReviewReference = (ref: ReviewRef, generation: number) => {
     const at = locate(session.state.model, ref);
+    jump.leave(at.page);
     blockTarget.current = at.blockId ?? null;
     session.goto(at.page);
     setReview((r) => r?.generation === generation
@@ -1011,7 +1036,7 @@ export function App() {
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
   useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
-  const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
+  const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
     if (!hit) return false;
@@ -1049,6 +1074,7 @@ export function App() {
   useEffect(() => {
     const g = pf.go;
     if (!g || !pageFindOn) return;
+    jump.leave(g.page, "find");
     pagesHandle.current?.showMark?.(g.page);
     observePage(g.page);
   }, [pf.go]);
@@ -1091,6 +1117,8 @@ export function App() {
     // The reading view scrolls continuously, so it steps as a scrolling mode does.
     return stepPage(v.page, dir, v.pages, ui.current.view() === "page" ? v.scroll : "vertical", v.spread);
   };
+  /** A move to a page by its number, a contents entry, a thumbnail or Home and End. The next or previous one is turning pages. */
+  const jumpTo = (n: number) => { if (n !== stepTo(1) && n !== stepTo(-1)) jump.leave(n); go(n); };
   const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
@@ -1184,7 +1212,8 @@ export function App() {
     const c = citation(s.title, model, s.page, sel || undefined);
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
     // person presses Save there (notesHandoff.ts).
-    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, sel, model.pages[s.page - 1]?.text ?? "", c.text);
+    const chosen = (sel && paragraphsOn() && selectedParagraphs(scroller.current, model)) || sel;
+    const handoff = shareText({ title: s.title, path: s.path, page: s.page }, chosen, model.pages[s.page - 1]?.text ?? "", c.text);
     notesPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");
@@ -1248,8 +1277,9 @@ export function App() {
   const commands: Record<CommandId, () => void> = {
     next: () => go(stepTo(1)),
     prev: () => go(stepTo(-1)),
-    first: () => go(1),
-    last: () => go(session.state.pages),
+    first: () => jumpTo(1),
+    last: () => jumpTo(session.state.pages),
+    goBack: jump.back,
     gotoPage: () => { reveal(true); pageInput.current?.focus(); },
     toggleView,
     cycleMode,
@@ -1317,6 +1347,7 @@ export function App() {
     // wheel's page turn does. Through `session.goto` the point on the page would be lost.
     goto: (page, pos) => {
       if (session.doc !== doc || !pagesHandle.current) return;
+      jump.leave(page);
       pagesHandle.current.scrollToPage(page, pos);
       observePage(page);
     },
@@ -1356,7 +1387,7 @@ export function App() {
   };
   const onSidePage = (n: number) => {
     if (s.generation !== session.state.generation || session.state.status !== "ready") return;
-    go(n);
+    jumpTo(n);
     narrowClose();
   };
   // Both views share the Pages panel; it is mounted only while its tab is open.
@@ -1453,7 +1484,7 @@ export function App() {
       {ready && !presenting && (
         <Bar hidden={barHidden} onReveal={() => reveal()} page={s.page} pages={s.pages} view={view} prefs={prefs} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
           zoomOpen={popover === "zoom"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
-          onChange={change} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
+          onChange={change} canReflow={!s.textless} onPage={jumpTo} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} pageInput={pageInput}
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
@@ -1601,7 +1632,7 @@ export function App() {
         </aside>
       ))}
       {ready && !presenting && study.open && !visibleReviewTools && (
-        <StudyPanel api={study} title={s.title || s.name} onGoChapter={go} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
+        <StudyPanel api={study} title={s.title || s.name} onGoChapter={jumpTo} review={recall.on ? { due: recall.due, start: () => { if (ui.current.view() !== "page") change({ view: "page" }); recall.start(); } } : null}
           onClose={() => { study.setOpen(false); scroller.current?.focus({ preventScroll: true }); }} />
       )}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760}
@@ -1650,6 +1681,9 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
+      {ready && !presenting && jump.page !== null && !labs.back && !recall.round && (
+        <JumpBackButton api={jump} label={pageLabels?.[jump.page - 1] || String(jump.page)} after={() => scroller.current?.focus({ preventScroll: true })} />
+      )}
       {ready && !presenting && s.pages > 1 && (
         <p class="readleft" data-mini-region="reading-progress" data-mini-region-label="Reading progress">
           {readPercent(s.page, s.pages)} read{wordsLeft && timeLeft(wordsLeft[s.page - 1] ?? 0) ? ` · ${timeLeft(wordsLeft[s.page - 1] ?? 0)}` : ""}
@@ -1707,6 +1741,9 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
   const moreOpen = useRef(false);
   if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
+  // In a project (labs): its PDFs first. A PDF's row in the sidebar goes by its path when it is pinned, else by `openRowId`.
+  const project = useProjectHere();
+  const { inside, rest } = inProjectFirst(recent, project, (d) => (project?.ids.has(d.path) ? d.path : openRowId(d.path)));
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell && <h1 class="sr">Open a PDF</h1>}
@@ -1725,12 +1762,12 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
-      {recent.length > 0 && (
-        <section aria-label="Continue reading">
-          <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" title={d.path} onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">Page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span></button></li>)}</ul>
+      {[{ label: project && inProjectLabel(project), docs: inside }, { label: "Continue reading", docs: rest }].map(({ label, docs }) => label && docs.length > 0 && (
+        <section key={label} aria-label={label}>
+          <h2>{docs === inside && <><i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" /> </>}{label}</h2>
+          <ul class="recent">{docs.map((d) => <li key={d.path}><button type="button" title={d.path} onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">Page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span></button></li>)}</ul>
         </section>
-      )}
+      ))}
       <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">

@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
+  ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
   ".mini-hovercard[data-wide]{width: 320px;}",
   ".mini-pagecopy{flex: none;overflow: hidden;contain: strict;pointer-events: none;user-select: none;border-radius: var(--r-xs);}",
@@ -168,6 +170,13 @@ const ADDED_RULES: readonly string[] = [
   ".versions{list-style: none;margin: 0;padding: 0;display: grid;gap: var(--sp-35);}",
   ".versions-head{display: flex;align-items: center;justify-content: space-between;gap: var(--sp-2);margin-bottom: var(--sp-1);color: var(--ink2);font-size: var(--fs-sm);}",
   ".versions-text{margin: 0;padding: var(--sp-2) var(--sp-3);border: 1px solid var(--hair);border-radius: var(--r-md);color: var(--ink);white-space: pre-wrap;overflow-wrap: anywhere;max-height: 12em;overflow: auto;}",
+  // Pour's open sheet lies over the app and under its dialogs (pour.css).
+  ".pour-dock:is([data-open], [data-thirsty]){z-index: calc(var(--z-dialog-scrim) - 1);}",
+  // A Trail chip darkens under the pointer, from its own fill (trail.css).
+  "button.mini-trail-chip:not([data-here]):hover{background: color-mix(in srgb, var(--fill2), var(--ink) 8%);}",
+  "button.mini-trail-chip:not([data-here]):active{background: color-mix(in srgb, var(--fill2), var(--ink) 14%);}",
+  // Long names wrap in the workspace pop-over (tokens.css).
+  ".collab-pop{overflow-wrap: anywhere;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

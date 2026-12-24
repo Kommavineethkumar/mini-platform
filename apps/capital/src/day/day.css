@@ -19,9 +19,8 @@
 /* The line about the time sits under the whole row of fields, and right under the time once they stack or More options is open. */
 .in-the-way { order: 1; }
 form:has(> .set-disc[open]) > .in-the-way { order: 0; }
-.close-what { margin: calc(-1 * var(--sp-2)) 0 var(--sp-3); font-size: var(--fs-body); }
 .close-activity { grid-column: 1 / -1; }
-@media (max-width: 460px) { .in-the-way { order: 0; } }
+@media (max-width: 890px) { .in-the-way { order: 0; } } /* style-ok: where the form no longer fits its four parts on one row */
 @media (forced-colors: active) {
   .intent-tasks { border: 1px solid CanvasText; }
   .intent-task[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }

@@ -22,7 +22,7 @@ import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
-import { Session } from "./Session";
+import { Session, unfinishedIn, type CardDraft } from "./Session";
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
@@ -58,6 +58,8 @@ export function App() {
   // Words typed in a lane's add field and not added yet, by session and lane: they are there again when the person comes back
   // to the session. Kept in this view's memory only, for this person in this workspace.
   const unsent = useRef(new Map<string, string>());
+  // The same for a card's edit that was not saved, by session and card.
+  const unsaved = useRef(new Map<string, CardDraft>());
   const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
   // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
@@ -89,6 +91,7 @@ export function App() {
         offerReturnPress.current = null;
         setOfferReturnProblem(undefined);
         unsent.current.clear();
+        unsaved.current.clear();
       }
       scope = next;
       setOpen(current => current?.scope === key ? current : null);
@@ -349,7 +352,7 @@ export function App() {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
         ...(origin.back ? { back: origin.back } : {}),
       }}
-      trail={kept.length ? kept : undefined} unsent={unsent.current}
+      trail={kept.length ? kept : undefined} unsent={unsent.current} unsaved={unsaved.current}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
@@ -365,6 +368,7 @@ export function App() {
     {offerSheet}
     {startingNow}
     <Home ahead={aheadOn ? <LiveTickets st={ahead} onGo={goLive} listedNow={listedNow} canPlan={!list.readOnly} /> : undefined} aheadSessions={aheadOn ? aheadSessions : undefined}
+      unfinished={unfinishedIn(unsent.current, unsaved.current)}
       room={index.room} problem={handoffProblem} onDismissProblem={() => setHandoffProblem(undefined)} state={list} error={index.error} now={now} refused={refused}
       back={open ? open.opening.session : back?.session} backTo={open ? undefined : back?.to}
       revealCappedReturn={!open && !offer && back?.listVisit === listVisit}

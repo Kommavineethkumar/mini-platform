@@ -28,7 +28,7 @@ export function BuilderDialog() {
     return (
       <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
         footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
-        <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
+        <p data-testid="builder-launch" style={{ margin: 0 }}>Launch the Builder in a new pane.</p>
       </Dialog>
     );
   }

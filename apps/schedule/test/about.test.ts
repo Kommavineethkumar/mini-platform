@@ -1,0 +1,173 @@
+// What an event was set aside for (`about`): what may be kept, what keeps it, who may set it and take it back, and what
+// another app can open Schedule with.
+import { describe, expect, it, vi } from "vitest";
+import { CollabConflictError } from "@mini/sdk";
+import { aboutSaid, dayAsked, mayAskAbout, planAsked, planDraft, plannedFor } from "../src/about";
+import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
+import { draftOf, eventOf } from "../src/form";
+import { parseIcs, planImport, toIcs } from "../src/ics";
+import { addDays, dayKey, eventProblem, isAbout, moved, resized, shiftSeries, skipDay, withoutAbout, type ScheduleEvent } from "../src/model";
+import { PLANNED_NOTE, taskBlock } from "../src/river";
+
+const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
+const me = { id: "u1", name: "Rico" };
+const BOARD = "dev.mini.teamboard";
+const about = { app: BOARD, task: "t1", title: "Write the launch post" };
+const block: ScheduleEvent = { title: "Write the launch post", kind: "build", start: at(6, 14), end: at(6, 15), host: me, attendees: [], about };
+
+describe("the field", () => {
+  it("is a small, checked record; an event without it is as before", () => {
+    expect(eventProblem(block)).toBeNull();
+    expect(eventProblem(withoutAbout(block))).toBeNull();
+    expect(withoutAbout(block)).not.toHaveProperty("about");
+    for (const bad of [null, "t1", {}, { ...about, app: "board" }, { ...about, app: "../x.y" }, { ...about, task: "" }, { ...about, task: "a b" }, { ...about, task: "x".repeat(201) }, { ...about, title: " " }, { ...about, title: "x".repeat(121) }]) {
+      expect(isAbout(bad), JSON.stringify(bad)).toBe(false);
+      expect(eventProblem({ ...block, about: bad })).toBe("What this event is for is not valid.");
+    }
+  });
+
+  it("stays through an edit, a move, a new length, a repeat and a skipped day", () => {
+    const edited = eventOf({ ...draftOf(block, "me"), title: "Launch post, second half", start: "15:00", end: "16:30" }, me, [], block);
+    expect(edited).toMatchObject({ title: "Launch post, second half", start: at(6, 15), about });
+    expect(moved(block, at(7, 0), 9 * 60).about).toEqual(about);
+    expect(resized(block, 16 * 60).about).toEqual(about);
+    const weekly = { ...block, repeat: "weekly" as const };
+    expect(shiftSeries(weekly, block, { start: at(7, 9), end: at(7, 10) }).about).toEqual(about);
+    expect(skipDay(weekly, "2024-02-13")?.about).toEqual(about);
+  });
+
+  it("is not in a calendar file, and reading that file back leaves the event as it is", () => {
+    const text = toIcs([{ id: "e1", value: block }], { now: at(5, 9) });
+    expect(text).not.toMatch(/teamboard|t1\b/);
+    const read = parseIcs(text, { host: me });
+    if ("problem" in read) throw new Error(read.problem);
+    expect(planImport(read.events, () => block)).toMatchObject({ add: [], same: 1, changed: [] });
+  });
+
+  it("is on the block the River plans from a Board task", () => {
+    const span = { from: 9 * 60, to: 10 * 60 };
+    expect(taskBlock({ title: " Write the launch post ", open: { app: BOARD, view: "main", params: { task: "t1" } } }, me, at(6, 0), span)).toMatchObject({ about, notes: PLANNED_NOTE });
+    expect(taskBlock({ title: "Other" }, me, at(6, 0), span)).not.toHaveProperty("about");
+  });
+});
+
+describe("plannedFor", () => {
+  const events = [
+    { id: "later", value: { ...block, start: at(8, 9), end: at(8, 10) }, private: true, readOnly: false },
+    { id: "on-now", value: { ...block, start: at(5, 9), end: at(5, 10) }, private: true, readOnly: false },
+    { id: "over", value: { ...block, start: at(5, 8), end: at(5, 9) }, private: true, readOnly: false },
+    { id: "other-app", value: { ...block, about: { ...about, app: "dev.mini.notes" } }, private: true, readOnly: false },
+    { id: "plain", value: withoutAbout(block), private: true, readOnly: false },
+    { id: "shared", value: block, private: false, readOnly: false },
+  ];
+  it("lists what is on now or still to come, soonest first, for the tasks named", () => {
+    expect(plannedFor(events, { app: BOARD, tasks: ["t1"] }, at(5, 9, 30)).events.map((e) => e.eventId)).toEqual(["on-now", "later"]);
+    expect(plannedFor(events, { app: BOARD, tasks: ["t9"] }, at(5, 9, 30))).toEqual({ events: [] });
+    expect(plannedFor(events, { app: BOARD, tasks: "t1" }, at(5, 9, 30))).toEqual({ events: [] });
+  });
+  it("gives a few times of a repeating event, not a year of them", () => {
+    const daily = [{ id: "d", value: { ...block, repeat: "daily" as const }, private: true, readOnly: false }];
+    expect(plannedFor(daily, { app: BOARD, tasks: ["t1"] }, at(5, 9)).events).toHaveLength(10);
+  });
+  it("is for the app itself and the person", () => {
+    expect(mayAskAbout({ kind: "app", appId: BOARD }, BOARD)).toBe(true);
+    expect(mayAskAbout({ kind: "user" }, BOARD)).toBe(true);
+    expect(mayAskAbout({ kind: "app", appId: "dev.mini.agent" }, BOARD)).toBe(false);
+    expect(mayAskAbout({ kind: "user" }, BOARD, "run_1")).toBe(false);
+    expect(mayAskAbout(undefined, BOARD)).toBe(false);
+    expect(mayAskAbout({ kind: "app" }, undefined)).toBe(false);
+  });
+});
+
+describe("adding one for a task", () => {
+  const NOW = at(5, 9, 30);
+  const ask = { title: "Write the launch post", date: "2024-02-06", time: "14:00", minutes: 60, about };
+  const rooms = (rows: { id: string; value: ScheduleEvent; seq: number }[] = []) => {
+    const room = { entries: () => rows.map((r) => ({ ...r, by: "u1", at: 0 })), update: vi.fn(async (id: string, value: ScheduleEvent) => { rows.push({ id, value, seq: 7 }); return { id, value, seq: 7, by: "u1", at: 0 }; }) };
+    const d: AskDeps = { me, now: NOW, remindersOn: true, inScope: () => true, newId: () => "new-1", plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "workspace", roomReadOnly: false }, roomFor: (own) => (own ? room : null) };
+    return { room, d };
+  };
+
+  it("keeps what it is for on a build session, and answers with the version an undo needs", async () => {
+    const { room, d } = rooms();
+    expect(await createAsked(ask, d)).toMatchObject({ created: true, id: "new-1", version: 7, where: "Only me" });
+    expect(room.update).toHaveBeenCalledExactlyOnceWith("new-1", block, { ifSeq: 0 });
+    // The same press again adds nothing.
+    expect(await createAsked(ask, d)).toMatchObject({ created: false, id: "new-1" });
+    expect(room.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take an event the person made themselves for the planned one", async () => {
+    const { room, d } = rooms([{ id: "own", value: withoutAbout(block), seq: 1 }]);
+    expect(await createAsked(ask, d)).toMatchObject({ created: true });
+    expect(room.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets an app speak only for itself, and nobody else at all", () => {
+    expect(aboutRefused(ask, { kind: "app", appId: BOARD })).toBeNull();
+    for (const actor of [{ kind: "app", appId: "dev.mini.notes" }, { kind: "user" }, { kind: "agent" }, undefined]) expect(aboutRefused(ask, actor)).toContain("Only an app");
+    expect(aboutRefused({ ...ask, about: { app: BOARD } }, { kind: "app", appId: BOARD })).toContain("Only an app");
+    expect(aboutRefused({ ...ask, about: undefined }, { kind: "agent" })).toBeNull();
+    expect(eventFromAsk({ ...ask, about: { ...about, title: "x".repeat(300) } }, NOW, me)).toMatchObject({ value: { about: { title: "x".repeat(120) } } });
+  });
+});
+
+describe("taking it back", () => {
+  const room = (seq = 7, over: Partial<{ value: ScheduleEvent; pending: true }> = {}) => {
+    const remove = vi.fn(async () => {});
+    return { remove, entries: () => [{ id: "e1", value: block, seq, by: "u1", at: 0, ...over }] } satisfies UndoRoom;
+  };
+  it("removes the event only while it is as it was added", async () => {
+    const same = room();
+    expect(await undoAsked({ id: "e1", version: 7 }, BOARD, same)).toEqual({ removed: true });
+    expect(same.remove).toHaveBeenCalledExactlyOnceWith("e1", { ifSeq: 7 });
+    const changed = room(8);
+    expect(await undoAsked({ id: "e1", version: 7 }, BOARD, changed)).toMatchObject({ removed: false, message: expect.stringContaining("changed after it was added") });
+    expect(changed.remove).not.toHaveBeenCalled();
+  });
+  it("cannot reach another app's event, one the person made, or one that is gone", async () => {
+    for (const [r, app, id] of [[room(), "dev.mini.notes", "e1"], [room(7, { value: withoutAbout(block) }), BOARD, "e1"], [room(), BOARD, "e2"]] as const) {
+      expect(await undoAsked({ id, version: 7 }, app, r)).toEqual({ removed: false, message: "That event is no longer on your schedule." });
+      expect(r.remove).not.toHaveBeenCalled();
+    }
+    expect((await undoAsked({ id: "e1", version: 7 }, BOARD, null)).removed).toBe(false);
+  });
+  it("says so in words when the change is refused, and never the error's own text", async () => {
+    const late = { ...room(), remove: vi.fn(async () => { throw new CollabConflictError({ id: "e1", value: block, seq: 8, by: "u1", at: 0 }); }) };
+    expect((await undoAsked({ id: "e1", version: 7 }, BOARD, late)).message).toContain("changed after it was added");
+    const off = { ...room(), remove: vi.fn(async () => { throw new Error("secret /Users/me"); }) };
+    expect((await undoAsked({ id: "e1", version: 7 }, BOARD, off)).message).toBe("Could not take that event off your schedule. Try again.");
+  });
+  it("is answered to an app only, once the screen is ready", async () => {
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" })).message).toContain("Only the app");
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).message).toContain("still opening");
+    bindUndoer(async (_input, app) => ({ removed: app === BOARD }));
+    expect(await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).toEqual({ removed: true });
+    bindUndoer(null);
+  });
+});
+
+describe("what Schedule is opened with", () => {
+  const now = at(5, 9, 10);
+  it("shows a day that was just asked for, and not one from a restored window", () => {
+    expect(dayAsked({ day: "2024-02-14", at: now }, now)).toBe(at(14, 0));
+    for (const p of [{ day: "2024-02-14" }, { day: "2024-02-14", at: now - 10 * 60_000 }, { day: "2024-02-31", at: now }, { day: 5, at: now }, null]) expect(dayAsked(p, now)).toBeNull();
+  });
+  it("fills in the form for a task: its title, the time and the length, as an Only me build session", () => {
+    const got = planAsked({ planFor: { ...about, minutes: 120, start: "2024-02-06T14:00" }, at: now }, now);
+    expect(got).toEqual({ about, minutes: 120, start: at(6, 14) });
+    if (!got) throw new Error("no plan");
+    expect(planDraft(got, now, "me")).toMatchObject({ title: about.title, kind: "build", date: "2024-02-06", start: "14:00", end: "16:00", visibility: "me" });
+  });
+  it("starts at the next half hour without a usable time, and refuses what is not a task", () => {
+    expect(planAsked({ planFor: about, at: now }, now)).toMatchObject({ start: at(5, 9, 30), minutes: 60 });
+    expect(planAsked({ planFor: { ...about, start: "2024-02-01T09:00", minutes: 9000 }, at: now }, now)).toMatchObject({ start: at(5, 9, 30), minutes: 60 });
+    for (const p of [{ planFor: about }, { planFor: { ...about, task: 4 }, at: now }, { planFor: "t1", at: now }, { plan: { title: "Jam" }, at: now }]) expect(planAsked(p, now)).toBeNull();
+  });
+  it("names the app only when it knows it", () => {
+    expect(aboutSaid(about)).toBe("For a task on Board:");
+    expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
+    expect(aboutSaid(undefined)).toBeNull();
+    expect(dayKey(addDays(at(5, 0), 1))).toBe("2024-02-06");
+  });
+});

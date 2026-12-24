@@ -30,13 +30,13 @@ const DAY_LONG_MS = 20 * HOUR_MS;
 /** `title` is "" for an event only the person can see: Schedule sends its time and no words. */
 export interface DayEvent { title: string; start: number; end: number }
 
-/** The events of `schedule.events.list.v1`, soonest first; none when the answer is not one. */
+/** The events of `schedule.events.list.v1`, soonest first, without those Schedule says are not the person's; none when the answer is not one. */
 export function readEvents(out: unknown): DayEvent[] {
   const events = rec(out)?.events;
   if (!Array.isArray(events)) return [];
   return events.flatMap((x): DayEvent[] => {
     const e = rec(x), start = localTime(e?.start), end = localTime(e?.end);
-    if (!e || start === null || end === null || end <= start || end - start >= DAY_LONG_MS) return [];
+    if (!e || e.yours === false || start === null || end === null || end <= start || end - start >= DAY_LONG_MS) return [];
     return [{ title: e.busy === true ? "" : line(e.title), start, end }];
   }).sort((a, b) => a.start - b.start || a.end - b.end);
 }

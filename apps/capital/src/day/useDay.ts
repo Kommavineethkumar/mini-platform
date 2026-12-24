@@ -12,37 +12,38 @@ import { hourStart } from "../todayGlanceModel";
 
 /** Coming back twice within this long reads once. */
 const AGAIN_MS = 3000;
-/** A form left on screen this long is looked at again when the person goes to it. */
+/** What was read this long ago is read again when the person uses the pane. */
 const STALE_MS = 60000;
 
 /**
- * The moment the forms last looked at the day: when they opened, and each time the person comes back to the pane. The second
- * value looks again when that was a while ago, for a pane that never went away.
+ * The moment Today last looked at the other apps: when it opened, each time the person comes back to the pane, and when they go
+ * to a field or a button after a while, for a pane that never went away.
  */
-export function useLookedAt(): [number, () => void] {
+export function useLookedAt(): number {
   const [at, setAt] = useState(() => Date.now());
-  const again = (after: number) => setAt((was) => { const now = Date.now(); return Math.abs(now - was) < after ? was : now; });
   useEffect(() => {
-    const back = () => again(AGAIN_MS);
+    const again = (after: number) => setAt((was) => { const now = Date.now(); return Math.abs(now - was) < after ? was : now; });
+    const back = () => again(AGAIN_MS), used = () => again(STALE_MS);
     let off: (() => void) | undefined;
     try { off = mini.on?.("visibility", (visible) => { if (visible) back(); }); } catch { /* not hosted */ }
     window.addEventListener("focus", back);
-    return () => { off?.(); window.removeEventListener("focus", back); };
+    window.addEventListener("focusin", used);
+    return () => { off?.(); window.removeEventListener("focus", back); window.removeEventListener("focusin", used); };
   }, []);
-  return [at, () => again(STALE_MS)];
+  return at;
 }
 
 const NO_EVENTS: DayEvent[] = [], NO_TASKS: BoardTask[] = [];
 
 // In each effect below the key says what to read, and lookedAt is only why it reads again.
-/** The events of `date` on Schedule; none until they are read, or when Schedule is not here. */
-export function useDayEvents(date: string, lookedAt: number): DayEvent[] {
-  const workspace = mini.context?.workspace, key = `${workspace}|${date}`;
+/** The events of the days `from` to `to` on Schedule; none until they are read, while `from` is not a day, or when Schedule is not here. */
+export function useDayEvents(from: string, to: string, lookedAt: number): DayEvent[] {
+  const workspace = mini.context?.workspace, key = `${workspace}|${from}|${to}`;
   const [read, setRead] = useState<{ key: string; events: DayEvent[] } | null>(null);
   useEffect(() => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return;
     let live = true;
-    void askEvents(miniSources, date).then((out) => { if (live) setRead({ key, events: readEvents(out) }); });
+    void askEvents(miniSources, from, to).then((out) => { if (live) setRead({ key, events: readEvents(out) }); });
     return () => { live = false; };
   }, [key, lookedAt]);
   return read?.key === key ? read.events : NO_EVENTS;
@@ -61,16 +62,16 @@ export function useBoardTasks(lookedAt: number): BoardTask[] {
 }
 
 /** The suggestion for the hour being closed; "" while there is none. */
-export function useHourSuggestion(hour: Row | undefined, lookedAt: number): string {
-  const start = hour ? hourStart(hour) : null;
-  const key = hour && start !== null ? `${mini.context?.workspace}|${hour.id}|${start}` : "";
+export function useHourSuggestion(hour: Row, lookedAt: number): string {
+  const start = hourStart(hour);
+  const key = start !== null ? `${mini.context?.workspace}|${hour.id}|${start}` : "";
   const [read, setRead] = useState<{ key: string; words: string } | null>(null);
   useEffect(() => {
-    if (!key || !hour || start === null) return;
+    if (start === null) return;
     let live = true;
     const now = Date.now();
     // All three before anything is offered, so the words never change under a press; each gives up on its own (WAIT_MS).
-    void Promise.all([askFocus(miniSources, start, now), askEvents(miniSources, String(hour.date)), askTasks(miniSources, !isTeamWorkspace(mini.context))])
+    void Promise.all([askFocus(miniSources, start, now), askEvents(miniSources, String(hour.date), String(hour.date)), askTasks(miniSources, !isTeamWorkspace(mini.context))])
       .then(([focus, schedule, board]) => { if (live) setRead({ key, words: hourSuggestion(hour, { focus, schedule, board }, now) }); });
     return () => { live = false; };
   }, [key, lookedAt]);

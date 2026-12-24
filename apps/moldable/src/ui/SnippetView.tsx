@@ -21,6 +21,7 @@ interface Props {
   onRun(): void;
   onInspect(value: unknown): void;
   onMove(by: -1 | 1): void;
+  onDuplicate(): void;
   onDelete(): void;
   onOpenTitle(title: string): void;
 }
@@ -31,7 +32,7 @@ export function SnippetView(p: Props) {
   const canUp = p.index > 0;
   const canDown = p.index < p.count - 1;
   return (
-    <section class="sf-snip" tabIndex={-1} aria-label={`${KIND[s.kind]} snippet ${p.index + 1} of ${p.count}`}>
+    <section class={`sf-snip ${s.kind}`} tabIndex={-1} aria-label={`${KIND[s.kind]} snippet ${p.index + 1} of ${p.count}`}>
       <header class="sf-snip-head">
         {code && <span class="sf-kind">{KIND[s.kind]}</span>}
         {code && <Button size="sm" icon="play" onClick={p.onRun} disabled={p.run?.state === "running"}>Run</Button>}
@@ -41,7 +42,8 @@ export function SnippetView(p: Props) {
               <>
                 {canUp && <MenuItem icon="up" onClick={() => { close(); p.onMove(-1); }}>Move up</MenuItem>}
                 {canDown && <MenuItem icon="down" onClick={() => { close(); p.onMove(1); }}>Move down</MenuItem>}
-                {(canUp || canDown) && <MenuSep />}
+                <MenuItem icon="copy" onClick={() => { close(); p.onDuplicate(); }}>Duplicate</MenuItem>
+                <MenuSep />
                 <MenuItem icon="trash" danger onClick={() => { close(); p.onDelete(); }}>Delete snippet</MenuItem>
               </>
             )}
