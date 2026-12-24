@@ -64,20 +64,24 @@ import f59 from "./dev.mini.schedule/3-detail.svg?raw";
 import f60 from "./dev.mini.schedule/4-detail.svg?raw";
 import f61 from "./dev.mini.schedule/5-accent.svg?raw";
 import f62 from "./dev.mini.sysmon/1-body.svg?raw";
-import f63 from "./dev.mini.teamboard/1-back.svg?raw";
-import f64 from "./dev.mini.teamboard/2-body.svg?raw";
-import f65 from "./dev.mini.teamboard/3-body2.svg?raw";
-import f66 from "./dev.mini.terminal/1-body.svg?raw";
-import f67 from "./dev.mini.terminal/2-detail.svg?raw";
-import f68 from "./dev.mini.theme-dusk/1-body.svg?raw";
-import f69 from "./dev.mini.theme-dusk/2-detail.svg?raw";
-import f70 from "./dev.mini.theme-dusk/3-accent.svg?raw";
-import f71 from "./dev.mini.vault/1-body.svg?raw";
-import f72 from "./dev.mini.vault/2-detail.svg?raw";
-import f73 from "./dev.mini.vault/3-detail.svg?raw";
-import f74 from "./dev.mini.vault/4-accent.svg?raw";
-import f75 from "./dev.mini.voice/1-back.svg?raw";
-import f76 from "./dev.mini.voice/2-body.svg?raw";
+import f63 from "./dev.mini.tables/1-back.svg?raw";
+import f64 from "./dev.mini.tables/2-body.svg?raw";
+import f65 from "./dev.mini.tables/3-detail.svg?raw";
+import f66 from "./dev.mini.tables/4-accent.svg?raw";
+import f67 from "./dev.mini.teamboard/1-back.svg?raw";
+import f68 from "./dev.mini.teamboard/2-body.svg?raw";
+import f69 from "./dev.mini.teamboard/3-body2.svg?raw";
+import f70 from "./dev.mini.terminal/1-body.svg?raw";
+import f71 from "./dev.mini.terminal/2-detail.svg?raw";
+import f72 from "./dev.mini.theme-dusk/1-body.svg?raw";
+import f73 from "./dev.mini.theme-dusk/2-detail.svg?raw";
+import f74 from "./dev.mini.theme-dusk/3-accent.svg?raw";
+import f75 from "./dev.mini.vault/1-body.svg?raw";
+import f76 from "./dev.mini.vault/2-detail.svg?raw";
+import f77 from "./dev.mini.vault/3-detail.svg?raw";
+import f78 from "./dev.mini.vault/4-accent.svg?raw";
+import f79 from "./dev.mini.voice/1-back.svg?raw";
+import f80 from "./dev.mini.voice/2-body.svg?raw";
 
 /** Each app's icon in this pack cut into layers, back first, as SVG text, by app id. */
 export const LAYERS: Readonly<Record<string, readonly string[]>> = {
@@ -103,9 +107,10 @@ export const LAYERS: Readonly<Record<string, readonly string[]>> = {
   "dev.mini.remote": [f54, f55, f56],
   "dev.mini.schedule": [f57, f58, f59, f60, f61],
   "dev.mini.sysmon": [f62],
-  "dev.mini.teamboard": [f63, f64, f65],
-  "dev.mini.terminal": [f66, f67],
-  "dev.mini.theme-dusk": [f68, f69, f70],
-  "dev.mini.vault": [f71, f72, f73, f74],
-  "dev.mini.voice": [f75, f76],
+  "dev.mini.tables": [f63, f64, f65, f66],
+  "dev.mini.teamboard": [f67, f68, f69],
+  "dev.mini.terminal": [f70, f71],
+  "dev.mini.theme-dusk": [f72, f73, f74],
+  "dev.mini.vault": [f75, f76, f77, f78],
+  "dev.mini.voice": [f79, f80],
 };

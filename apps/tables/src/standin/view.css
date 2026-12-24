@@ -1,0 +1,7 @@
+.si-grid { height: 100%; overflow: auto; font-size: var(--fs-body); }
+.si-grid table { border-collapse: collapse; }
+.si-grid th { position: sticky; top: 0; background: var(--ground); text-align: left; }
+.si-grid th button, .si-grid td button { display: block; width: 100%; min-width: 90px; min-height: var(--row); padding: 0 var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; }
+.si-grid th button { color: var(--muted); font-weight: var(--fw-medium); }
+.si-grid td { border-bottom: 1px solid var(--hair); }
+.si-grid td input { width: 100%; border: 0; font: inherit; }
