@@ -392,6 +392,13 @@ describe("showing an app to the team", () => {
     await until("it to be cleared at Asha's", () => !asha.button("Clear…"));
     await press(ben.button("Try it together"));
     expect(line(ben)).toMatch(/^What you type in it stays here/);
+    // Asha is still trying it when it is no longer shown: nothing she adds after that is left behind in the team's room.
+    const key = (await openTeamApps(team.person("ua", "Asha")) as TeamApps).list()[0].key;
+    await act(async () => { await (await openTeamApps(team.person("ua", "Asha")) as TeamApps).takeBack(key); });
+    await until("it to be over", () => /^What you type in it stays here/.test(line(asha) ?? ""));
+    expect(asha.button("Try it together")).toBeUndefined();
+    await say(asha, { type: "try-put", table: "tasks", id: "2", record: { id: "2", title: "Left behind" } });
+    expect([...team.rooms].filter(([name]) => name.startsWith("team-try-")).map(([, r]) => r.size)).toEqual([0]);
   });
   it("hands the app over: a teammate carries on with it and what was open, and theirs takes its place", async () => {
     const { team, asha } = await shown();
