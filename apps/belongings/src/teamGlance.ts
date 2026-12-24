@@ -1,12 +1,12 @@
 // What the team shares where Belongings is not open: the launcher's "Find a belonging", the "Coming up" widget, and an agent that is asked
-// who has the camera. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
+// who has the camera. All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. Pure.
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { careText, dueText, nextCare, OFTEN } from "./care";
 import { lostText, seenText } from "./check";
 import { addDays, dateText, fullDate } from "./days";
 import { type Booking, booked, bookedOn, faultText, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
 import { recallText } from "./recall";
-import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { type Copy, TEAM_WORDS } from "@mini/sdk/teamCopy";
 import { together } from "./together";
 
 const APP = "dev.mini.belongings";
