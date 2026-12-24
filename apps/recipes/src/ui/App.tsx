@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
+import { type DeletedItem, UNDO } from "../recentlyDeleted";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
 import { type ForThing, inputsWith, readForThing, starterFor } from "../forThing";
@@ -25,13 +26,13 @@ import { RoutineViewSwitch, Week, useRoutineWeek } from "./Week";
 import { isSlashToFocus } from "./slash";
 import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
+import { RecentlyDeleted, putBackLine } from "./RecentlyDeleted";
 import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
 import { withIntentThing } from "./intentThing";
 
 type Tab = "recipes" | "routines";
-/** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
-export const UNDO = "Undo";
+export { UNDO };
 type Panel =
   | { kind: "none" }
   | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string> }
@@ -101,12 +102,31 @@ export function App() {
   const ideas = useLab("labsRecipeIdeas");
   const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  // The routine deleted last from its row, for the toast's Undo (flow AGT-64). Only the latest delete can be undone, once.
-  const deleted = useRef<DeletedRoutine | null>(null);
+  // What was deleted last, for the toast's Undo (flow AGT-64): a routine as its row had it, or the name of what Recipes keeps
+  // (../recentlyDeleted.ts). Only the latest delete can be undone from the toast, once; the rest are under More.
+  const deleted = useRef<DeletedRoutine | Pick<DeletedItem, "kind" | "id"> | null>(null);
+  const [showDeleted, setShowDeleted] = useState(false);
+  // "Recently deleted…" is under More only when there is something in it.
+  const [anyDeleted, setAnyDeleted] = useState(false);
+  useEffect(() => {
+    if (!d.recipes || !d.routines) return;
+    let live = true;
+    Promise.resolve().then(() => api.deleted({ recipes: d.recipes ?? [], routines: d.routines ?? [] })).then((x) => { if (live) setAnyDeleted(x.length > 0); }, () => undefined);
+    return () => { live = false; };
+  }, [d.recipes, d.routines]);
   const undoDelete = async () => {
     const d = deleted.current;
     if (!d) return;
     deleted.current = null;
+    if ("kind" in d) {
+      try {
+        const item = (await api.deleted()).find((x) => x.kind === d.kind && x.id === d.id);
+        if (!item) throw new Error("It is no longer kept.");
+        mini.ui.toast(putBackLine(item, await api.putBack(item)));
+      } catch (e) { mini.ui.toastError(`Could not put it back: ${explain(e)}`); }
+      await refresh.current();
+      return;
+    }
     try {
       await api.restoreRoutine(d);
       mini.ui.toast(`Restored “${d.routine.label}”`);
@@ -298,6 +318,7 @@ export function App() {
           {headMenu && (
             <Popover x={headMenu.x} y={headMenu.y} width={HEAD_MENU_WIDTH} label="More" onClose={() => setHeadMenu(null)}>
               <MenuItem icon="agent" onClick={() => { setHeadMenu(null); setPanel({ kind: "heartbeat" }); }}>Continue a chat on a schedule…</MenuItem>
+              {anyDeleted && <MenuItem icon="clock" onClick={() => { setHeadMenu(null); setShowDeleted(true); }}>Recently deleted…</MenuItem>}
               {files.on && <MenuItem icon="upload" onClick={() => { setHeadMenu(null); files.choose(); }}>Open a recipe file…</MenuItem>}
             </Popover>
           )}
@@ -368,7 +389,7 @@ export function App() {
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
           onDraft={(form) => drafts.changed(panel.key, form && { recipeId: panel.id, form, title: form.title.trim() || (panel.id && find(panel.id)?.title) || "New recipe" })}
           onClose={() => { drafts.drop(panel.key); setAsking(false); close(); }}
-          onDeleted={() => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
+          onDeleted={() => { if (panel.id) deleted.current = { kind: "recipe", id: panel.id }; drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? { kind: "none" } : current); }}
           onSaved={(r) => { drafts.drop(panel.key); void d.refresh(); setPanel(current => current === panel ? (panel.thing ? onThing(r, panel.thing) : { kind: "detail", id: r.id }) : current); }} />
       )}
       {panel.kind === "heartbeat" && (
@@ -377,8 +398,9 @@ export function App() {
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
-          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { deleted.current = { kind: "routine", id }; }} />
       )}
+      {showDeleted && <RecentlyDeleted onClose={() => setShowDeleted(false)} onPutBack={() => void d.refresh()} />}
     </div>
   );
 }
