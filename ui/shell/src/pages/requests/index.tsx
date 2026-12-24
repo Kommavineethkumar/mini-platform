@@ -5,10 +5,12 @@
 // ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
 // Round two hundred and ninety-eight: each read is merged into the requests the page holds (`mergeRequests`), so a request it showed
 // stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
+// The request shown stays the one shown until the person answers it, picks another, or changes the tab or a filter: the list is in
+// the order of what expires first, so "the first one" is another request as soon as one that expires sooner arrives (`open`).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
-import type { ApprovalRequest } from "@mini/types";
+import { OVERLAY_COORD_MAX, type ApprovalRequest } from "@mini/types";
 import { useBump, Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
@@ -21,14 +23,15 @@ import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
-import { RadioChoices } from "../../frame/ApprovalCard";
+import { RadioChoices, useClickGuard } from "../../frame/ApprovalCard";
 import { PANE_TRUST_BUTTON } from "../settings/trustForApp";
 import { LeashStrip } from "../settings/LeashStrip";
 import { hostLedgerLines } from "../settings/trustLogic";
+import { setKeepClear } from "../../state/keepClear";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { decideRefusal, detailMasked, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { cardFor, decideRefusal, detailMasked, requestStainHint, type DecideRefusal } from "../../state/trustModel";
 import { summaryShown } from "../../state/summaryShown";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
@@ -77,7 +80,17 @@ export function RequestsPage(props: PageProps) {
   const groups = allGroups.map((g) => ({ ...g, items: filterRequests(g.items, filter, names) })).filter((g) => g.items.length > 0);
   const rows = tab === "waiting" ? shownPending : groups.flatMap((g) => g.items);
   const filtered = Object.keys(filter).length > 0;
-  const current = all.find((r) => r.id === sel) ?? rows[0];
+  // The requests the person answered here.
+  const answered = useRef(new Set<string>());
+  // The request on screen, picked or not. It stays when others arrive ahead of it, and when it ends by itself (then it says how it
+  // ended and has no buttons): another one never takes its place under a press aimed at it. Only the person moves on (`letGo`), and
+  // the first of the list is shown then, past one just answered that the host's list still has as waiting. An answer that lands once
+  // the person has picked another leaves that one be.
+  const open = useRef<string>();
+  const letGo = () => { open.current = undefined; setSel(undefined); };
+  const isAnswered = (r: ApprovalRequest) => r.status === "pending" && answered.current.has(r.id);
+  const current = all.find((r) => r.id === sel) ?? (open.current !== undefined ? all.find((r) => r.id === open.current) : rows.find((r) => !isAnswered(r)));
+  if (current) open.current = current.id;
   // Below NARROW_PX (a third or half pane, a phone) there is no room for two columns: the page shows the list, and a
   // picked request replaces it with a Back control (B13).
   const box = useRef<HTMLDivElement>(null);
@@ -91,7 +104,6 @@ export function RequestsPage(props: PageProps) {
   const fill = useRowFill(rows.length, `${tab}|${showList}`, routeId !== undefined, filter);
   // The request the person answered leaves the list where it stood and the ones under it close up; Waiting or Decided, or a filter,
   // picked settles the list as a whole. A request that arrives or runs out by itself moves nothing.
-  const answered = useRef(new Set<string>());
   const listBox = useRef<HTMLDivElement>(null);
   const ids = rows.map((r) => r.id);
   const view = JSON.stringify([tab, filter]);
@@ -157,13 +169,13 @@ export function RequestsPage(props: PageProps) {
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             {pending.length > 0 && <span ref={count} style={{ display: "inline-flex" }}><Badge>{pendingCountLabel(pending.length)}<span class="sr-only"> waiting</span></Badge></span>}
             <span style={{ flex: 1 }} />
-            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
+            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); letGo(); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
           {chips.length > 0 && <div class="rq-filters" style={{ padding: "0 var(--sp-4) var(--sp-2)" }}>
             <ChipGroup label="Filter requests">
               <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
               {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
-                label={`${FACET_LABEL[c.kind]}: ${c.label}, ${c.count}`} onClick={() => { setFilter(toggleFacet(filter, c)); setSel(undefined); }}>{FACET_LABEL[c.kind]}: {c.label}</Chip>)}
+                label={`${FACET_LABEL[c.kind]}: ${c.label}, ${c.count}`} onClick={() => { setFilter(toggleFacet(filter, c)); letGo(); }}>{FACET_LABEL[c.kind]}: {c.label}</Chip>)}
             </ChipGroup>
           </div>}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }} {...fill.listProps}>
@@ -191,9 +203,9 @@ export function RequestsPage(props: PageProps) {
           {narrow && <div ref={backBox} style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           <RequestsLeash />
           {current
-            ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); focusFrom.current = current.id; setSel(undefined); void list.reload(); }} />
-            : (tab === "waiting" ? pending.length > 0 : allGroups.length > 0) && <Settled on={chosen} style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></Settled>}
+            ? <Detail key={current.id} settle={chosen} follows={next} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
+                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); if (open.current === current.id) { focusFrom.current = current.id; letGo(); } void list.reload(); }} />
+            : (tab === "waiting" ? pending.some((r) => !isAnswered(r)) : allGroups.length > 0) && <Settled on={chosen} style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></Settled>}
         </div>}
       </div>
     </Page>
@@ -303,7 +315,7 @@ function exactTitle(r: ApprovalRequest): string | undefined {
 }
 const detailRow = ([a, b]: [string, string]): [string, ComponentChildren] => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>];
 
-function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
+function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean; /** Mounted in the place of the request just answered, read once as it mounts. */ follows?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
@@ -331,7 +343,24 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
     decisionBar.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   }, [moreWays]);
   const act = useAction();
+  // The click-through guard of Mini's own approval card (TRUST-SPEC 5.10): a button that allows waits half a second once the request
+  // comes into view, and again when what it asks for changes in place. Where this request took the place of the one just answered,
+  // every button waits as it appears, so the second press of a double click never answers a request nobody has read.
+  const armed = useClickGuard(useMemo(() => cardFor(r), [r]));
+  const [taking] = useState(() => !!follows);
+  const settled = useRef(false);
+  if (armed) settled.current = true;
+  const held = (deny: boolean) => !armed && (!deny || (taking && !settled.current));
   const canDecide = decidable(r, now);
+  // Mini's notices rest above the bar with the buttons, so "Allowed once" never lies over the next request's own.
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const box = () => { const b = el.getBoundingClientRect(); return { left: b.left, top: b.top, width: b.width, height: b.height, scale: 1 }; };
+    setKeepClear(`requests:${r.id}`, { rects: [{ x: 0, y: 0, w: OVERLAY_COORD_MAX, h: OVERLAY_COORD_MAX }], frame: el, box, shown: () => el.isConnected });
+    return () => setKeepClear(`requests:${r.id}`, null);
+  }, [r.id, r.status]);
   const routed = r.routedTo !== "user";
   const st = statusPill(r);
   const q = questionOf(r);
@@ -414,7 +443,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
           </div>
         )}
 
-        {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} error={act.error}
+        {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} waits={held(false)} cancelWaits={held(true)} error={act.error}
           onAnswer={(a) => void act.run(() => api.decide(r.id, "answer", undefined, undefined, a)).then((x) => { if (x) onDecided("Answered"); })}
           onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
         {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
@@ -453,7 +482,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
       </div>
 
       {r.status === "pending" && (
-        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
+        <div ref={bar} style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Mini asks you this, not the app or page.</span>
           {canDecide && r.kind === "question" ? null : canDecide
             ? <div ref={decisionBar} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
@@ -462,9 +491,9 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
                 const extra = all.filter((d) => !main.includes(d));
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
-                  {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
+                  {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy || held(false)} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
                   {/* The further ways settle in as they are asked for; the choices that were there keep their places at the end of the bar. */}
-                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} class={extra.includes(d) ? "mini-settle-sm" : undefined} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} class={extra.includes(d) ? "mini-settle-sm" : undefined} kind={d.primary ? "primary" : ""} disabled={act.busy || held(d.decision === "deny")} onClick={() => decide(d)}>{d.label}</Button>)}
                 </>;
               })()}</div>
             : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
@@ -526,7 +555,7 @@ function InstallAskLines({ ask }: { ask: NonNullable<ReturnType<typeof installAs
 }
 
 /** Answer form for a `question` request: choices, optional free text (never for passwords), and Done / Cancel for tab hand-offs. */
-function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<ReturnType<typeof questionOf>>; busy: boolean; error: unknown; onAnswer: (a: NonNullable<ReturnType<typeof buildAnswer>["answer"]>) => void; onCancel: () => void }) {
+function QuestionForm({ q, busy, waits, cancelWaits, error, onAnswer, onCancel }: { q: NonNullable<ReturnType<typeof questionOf>>; busy: boolean; /** The click-through guard: the answer, and Cancel, wait a moment. */ waits: boolean; cancelWaits: boolean; error: unknown; onAnswer: (a: NonNullable<ReturnType<typeof buildAnswer>["answer"]>) => void; onCancel: () => void }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
@@ -547,13 +576,13 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         <RadioChoices label="Choices" class="ac-choices" itemClass="ac-choice" value={choice}
           onChange={(id) => { setChoice(id); setProblem(undefined); }} items={shown.choices.map((c) => ({ value: c.id, face: c.label }))} />
       )}
-      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setProblem(undefined); }} placeholder="Type here" onEnter={send}
+      {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setProblem(undefined); }} placeholder="Type here" onEnter={() => { if (!waits) send(); }}
         hint={looksSecret(text) ? <span style={{ color: "var(--danger-ink)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
       <ErrorNote error={problem} />
       <ErrorNote error={error as any} />
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
-        <Button disabled={busy} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>
-        <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
+        <Button disabled={busy || cancelWaits} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>
+        <Button kind="primary" disabled={busy || waits} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </div>
       {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
     </div>
