@@ -38,7 +38,7 @@ time come in as arguments).
 
 | File | Exports |
 | --- | --- |
-| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[]): string` (4.0, folded, one file) |
+| `core/vcard.ts` | `readVcard(text, fileName): FileRead`; `writeVcard(people: Contact[]): string` (3.0, which Apple, Google and Outlook all read; folded, one file) |
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
 | `core/clean.ts` | `cleanDraft(value: unknown): Draft` (checks every field, throws a plain sentence); `emptyDraft(name?): Draft`; `newId(random: () => number): string` |
