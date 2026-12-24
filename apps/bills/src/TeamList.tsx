@@ -108,7 +108,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const needs = (r: Row) => {
-    const { name } = r.sub, words = [offerText(r, me).replace(/\.$/, ""), r.where === "decide" ? `keep or cancel it ${byText(r.by, today)}` : r.where === "cancel" ? `to be cancelled ${byText(r.by, today)}` : "", useText(r)];
+    const { name } = r.sub, words = [offerText(r, me).replace(/\.$/, ""), r.where === "decide" ? `keep or cancel it ${byText(r.by, today)}` : r.where === "cancel" ? `to be cancelled ${byText(r.by, today)}` : howOften(r.sub), r.where === "running" ? useText(r) : ""];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={name} aria-label={spokenDates([name, spoken(r), ...words].filter(Boolean).join(", "))} sub={line(words)} actions={price(r)} />
