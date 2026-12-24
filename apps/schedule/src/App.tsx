@@ -874,7 +874,7 @@ export function App() {
     if (own ? rs.readOnly : !privateRoom || ps.readOnly) { setNotice("Your Only me events are not available right now, so time for that task was not planned."); return; }
     setOpen({ mode: "new", id: crypto.randomUUID(), draft: planDraft(planAsk, now, own ? "everyone" : "me"), about: planAsk.about });
   }, [planAsk, room, rs.status, rs.readOnly, privateRoom, ps.readOnly, privateRecovery, open]);
-  // Text sent from another app (sharedEvent.ts): the New event form with the day, the time and the words filled in, for this person
+  // Text sent from another app (textEvent.ts): the New event form with the day, the time and the words filled in, for this person
   // alone where Only me events are kept. A form that is open is finished first, and nothing is saved until Save.
   const [sentText, setSentText] = useState<SharedText | null>(null);
   useEffect(() => { try { return mini.onViewParams((p, h) => { const sent = h.resume ? null : readShared(p); if (sent) setSentText(sent); }); } catch { return undefined; } }, []);
@@ -886,9 +886,9 @@ export function App() {
     const onlyMe = !own && !!privateRoom && !ps.readOnly;
     if (!onlyMe && rs.readOnly) { setNotice("Your role cannot add events to this schedule, so what was sent was not added."); return; }
     const { draft, exact } = sharedDraft(sentText, newDraft(now, undefined, onlyMe ? "me" : "everyone"), { now, weekStart });
-    openShared.current(draft, exact);
+    openSent.current(draft, exact);
   }, [sentText, room, rs.status, rs.readOnly, privateRoom, ps.readOnly, privateRecovery, open]);
-  const openShared = useRef<(draft: Draft, exact: boolean) => void>(() => {});
+  const openSent = useRef<(draft: Draft, exact: boolean) => void>(() => {});
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
     <ErrorNote error={openFailure.message} />
     {openFailure.retry && <Button size="sm" kind="primary" onClick={openFailure.retry}>Retry opening Schedule</Button>}
@@ -919,7 +919,7 @@ export function App() {
   /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
   const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
   const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
-  openShared.current = openNew;
+  openSent.current = openNew;
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();

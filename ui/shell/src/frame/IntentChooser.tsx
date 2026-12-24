@@ -103,7 +103,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
         toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
       } else if (h.kind === "action") {
         const context = contexts.peek()?.active;
-        void import("./palette/sentMade").then((m) => m.sayMade(h, r.output, context)).catch(() => toast(`${label}.`, { icon: "check", ...open }));
+        void import("./palette/sentMade").then((m) => m.sayMade(h, r.output, context, made)).catch(() => toast(`${label}.`, { icon: "check", ...open }));
       }
     } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
     else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });

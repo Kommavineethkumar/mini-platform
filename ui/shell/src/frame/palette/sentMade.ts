@@ -9,14 +9,14 @@ import { undoOf } from "./barUndo";
 
 const ELSEWHERE = "It is in another workspace. Go back there first.";
 
-/** `context`: where it was made. Open and Undo work there only. */
-export async function sayMade(h: Pick<IntentHandler, "appId" | "appName">, output: unknown, context: Context | undefined): Promise<void> {
+/** `context`: where it was made. Open and Undo work there only. `made`: the view the app's handler says shows it (bridge `r.open`). */
+export async function sayMade(h: Pick<IntentHandler, "appId" | "appName">, output: unknown, context: Context | undefined, made?: { view?: string; params?: Record<string, unknown> }): Promise<void> {
   const ws = activeWorkspaceId.peek();
   const here = () => { const same = activeWorkspaceId.peek() === ws; if (!same) toast(ELSEWHERE, { icon: "warn" }); return same; };
-  const params = madeParams(h.appId, output), hint = undoOf(output);
+  const params = made?.params ?? madeParams(h.appId, output), hint = undoOf(output);
   // Only one of the same app's own actions may take it back, and never one that sends data out.
   const back = hint && (await api.actions().catch((): ActionInfo[] => [])).find((a) => a.id === hint.action && a.appId === h.appId && a.sideEffect !== "external");
-  const open = { label: "Open", run: () => { if (here()) { openView({ appId: h.appId, ...(params ? { params } : {}) }); focusFrontView(); } } };
+  const open = { label: "Open", run: () => { if (here()) { openView({ appId: h.appId, ...(made?.view ? { viewId: made.view } : {}), ...(params ? { params } : {}), ...(made ? { placement: "beside" as const } : {}) }); focusFrontView(); } } };
   const text = `Sent to ${h.appName}.`;
   if (!hint || !back) { toast(text, { icon: "check", action: open.label, onAction: open.run }); return; }
   let used = false;
