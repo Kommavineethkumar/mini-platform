@@ -7,6 +7,9 @@ type Phase = "planned" | "uncertain" | "confirmed";
 type Entry = { operation: string; phase: Phase };
 export type InviteBatch = { v: 1; binding: string; batch: string; entries: Entry[] };
 
+/** Nothing in it is left to check: every invitation was confirmed, or was never made. The next batch may take its place. */
+export const settledBatch = (b: InviteBatch): boolean => b.entries.every(e => e.phase !== "uncertain");
+
 const CAP = 100;
 const id = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,160}$/.test(v);
 const workspace = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.:/-]{1,240}$/.test(v);
@@ -79,7 +82,8 @@ export function inviteBatchJournal(kv: Storage, scope: InviteBatchScope) {
     /** Save suspicion BEFORE an explicit create, then only the winning view may send. A crash after
      * this write makes the entry check-only, even if the HTTP request had not actually left. */
     beforeCreate: (expected: InviteBatch, operation: string) => advance(expected, operation, "planned", "uncertain"),
-    /** Only the original sending view may use this, when it knows it never called create for this reservation. */
+    /** Only the original sending view may use this, when it knows it never called create for this reservation, or the portal
+     * answered it with a plain no, so nothing was made. */
     notDispatched: (expected: InviteBatch, operation: string) => advance(expected, operation, "uncertain", "planned"),
     /** Call only after the exact operation was confirmed by Portal. Does not expose the returned code. */
     confirmed: (expected: InviteBatch, operation: string) => advance(expected, operation, "uncertain", "confirmed"),
