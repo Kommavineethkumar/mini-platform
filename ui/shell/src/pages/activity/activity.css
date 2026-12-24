@@ -6,5 +6,5 @@
 .act-top button[aria-pressed="true"] { background: var(--fill2); font-weight: var(--fw-medium); }
 .act-top .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-top .count { color: var(--muted); }
-.act-top .bar { grid-column: 2 / -1; height: 3px; margin-top: var(--sp-1); border-radius: 2px; background: linear-gradient(var(--muted), var(--muted)) no-repeat left / var(--share) 100%, var(--hair); }
+.act-top .bar { grid-column: 2 / -1; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: linear-gradient(var(--muted), var(--muted)) no-repeat left / var(--share) 100%, var(--hair); }
 .act-pair { display: grid; align-content: start; gap: var(--sp-4); }
