@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -23,7 +23,7 @@ vi.mock("@mini/sdk", () => {
   return { mini: {
     call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -52,7 +52,7 @@ async function open(side?: "Yours" | "Shared"): Promise<void> { await act(async 
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = h.host.clock.install();
-  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.did.mockClear();
+  team.reset(); team.say(team.scope()); Object.assign(h, { collab: team.collab, title: "", refuse: null }); h.listeners.clear(); h.show.mockClear(); h.linkable.mockClear(); h.did.mockClear();
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -149,6 +149,42 @@ describe("whose dishes", () => {
     expect(text()).toContain("This is not among the shared dishes any more");
     await press("Go to the shared dishes");
     expect(text()).toContain("A cookbook for all of you");
+  });
+});
+
+describe("linked to something in another app", () => {
+  const link = async (key: string): Promise<void> => { await act(async () => { h.open?.(key); }); await settle(); };
+  it("opens the person's own dish from its link, and tells Mini which one can be linked", async () => {
+    const { dish: { id } } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { name: "Onion tart", steps: ["Bake it."] });
+    await dish("a1");
+    await act(async () => { render(<App />, root); });
+    expect(text()).not.toContain("Onion tart");
+    await link(`mine:${id}`);
+    expect(text()).toContain("Bake it.");
+    expect(h.linkable).toHaveBeenLastCalledWith({ key: `mine:${id}`, title: "Onion tart" });
+    expect(h.show.mock.calls.filter(([item]) => item)).toEqual([]);
+    await press("All dishes");
+    expect(h.linkable).toHaveBeenLastCalledWith(null);
+    await link("dish:a1");
+    expect(text()).toContain("Wash the lentils.");
+    expect(h.linkable).toHaveBeenLastCalledWith(null);
+  });
+  it("says so when it is gone, and never takes one of the team's for it", async () => {
+    await dish("a1"); await run("cookbook.dish.add.v1", { name: "Onion tart" });
+    await open("Yours");
+    await link("mine:a1");
+    expect(text()).toContain("That dish is not there any more."); expect(text()).not.toContain("Wash the lentils.");
+    expect(rows()).toEqual(["Onion tart"]);
+  });
+  it("asks before it leaves a dish that is being written", async () => {
+    const { dish: { id } } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { name: "Onion tart", steps: ["Bake it."] });
+    await open("Yours"); await press("Add dish");
+    const name = find("Name") as HTMLInputElement;
+    await act(async () => { name.value = "Soup"; name.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+    await link(`mine:${id}`);
+    expect(text()).toContain("Leave without saving?"); expect(text()).not.toContain("Bake it.");
+    await press("Discard");
+    expect(text()).toContain("Bake it.");
   });
 });
 

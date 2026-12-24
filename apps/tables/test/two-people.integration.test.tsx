@@ -95,6 +95,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one table, two people in it and one who
     expect([...document.querySelectorAll("[role=menuitem]")].some((m) => m.textContent?.includes("Take it off"))).toBe(false);
     await ben.press("More");
     await until("no menu", () => !document.querySelector("[role=menuitem]"));
+    // Ben, who did not share it, gives it a better name, and the others have it.
+    await ben.press("More"); await inMenu("Rename");
+    const name = await until("the name's field", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
+    name.value = "Trip costs in May"; name.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 40));
+    await inDialog("Rename");
+    for (const p of [asha, vic]) await p.says("Trip costs in May");
     await asha.press("More"); await inMenu("Take it off"); await inDialog("Take it off");
     for (const p of [ben, vic]) await p.says("Somebody may have taken it off.");
     const left = await vic.mini.collab.room("tables", { presenceMs: 0 });
