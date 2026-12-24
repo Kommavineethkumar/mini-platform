@@ -67,7 +67,7 @@ import {
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
-  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
+  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown, withoutPutHere,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
 import { useGravitySoon } from "./gravitySoon";
@@ -705,8 +705,8 @@ export function App() {
     [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus();
   }, [anchor]);
   const overlays = useMemo<OverlayItem[]>(
-    () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (i.source !== "notes" || labs.noteTodos) && (!q || i.title.toLowerCase().includes(q))),
-    [gathered, shownSources, labs.noteTodos, q],
+    () => withoutPutHere(gathered?.items ?? [], stored).filter((i) => shownSources[i.source] && (i.source !== "notes" || labs.noteTodos) && (!q || i.title.toLowerCase().includes(q))),
+    [gathered, stored, shownSources, labs.noteTodos, q],
   );
   const todayStart = startOfDay(now);
   const todayOccurrences = useMemo(

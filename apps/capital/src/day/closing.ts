@@ -8,7 +8,7 @@
 //             "In Done, changed in this hour" and nothing stronger (as the Dashboard's wrapup.ts says it).
 import type { Row } from "../core";
 import { hourStart } from "../todayGlanceModel";
-import { HOUR_MS, line, listed, readBoard, readEvents, rec } from "./read";
+import { type DayEvent, HOUR_MS, line, listed, readBoard, readEvents, rec } from "./read";
 
 /** The three answers as they came; null for an app that is not here or did not answer. */
 export interface HourAnswers { focus: unknown; schedule: unknown; board: unknown }
@@ -40,7 +40,9 @@ export function hourSuggestion(hour: Row, answers: HourAnswers, now: number): st
   const start = hourStart(hour);
   if (start === null) return "";
   const end = start + HOUR_MS;
-  const met = unique(readEvents(answers.schedule).filter((e) => e.title && e.start < end && e.end > start && e.start <= now).map((e) => inline(e.title)));
+  // The event of the hour itself (onSchedule.ts) says nothing that the hour does not.
+  const own = (e: DayEvent) => e.start === start && e.end === end && e.title === line(line(hour.intention, 120));
+  const met = unique(readEvents(answers.schedule).filter((e) => e.title && !own(e) && e.start < end && e.end > start && e.start <= now).map((e) => inline(e.title)));
   const board = readBoard(answers.board);
   const done = unique((board?.tasks ?? []).filter((t) => t.done && t.changed >= start && t.changed < end).map((t) => inline(line(t.title))));
   return [

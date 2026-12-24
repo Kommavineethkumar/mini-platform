@@ -25,3 +25,14 @@ form:has(> .set-disc[open]) > .in-the-way { order: 0; }
   .intent-tasks { border: 1px solid CanvasText; }
   .intent-task[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+
+/* The day's events from Schedule in the timeline: one muted line each, lighter than an hour and in line with its words. */
+.day-event {
+  display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; margin: 0; padding: var(--sp-1) var(--sp-2); text-align: start; white-space: normal;
+  border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
+}
+.day-event:hover:not(:disabled) { color: var(--ink); background: var(--hover); box-shadow: none; }
+.day-event > svg { flex: none; align-self: center; }
+.day-event-t { min-width: 0; overflow-wrap: anywhere; }
+.day-event-when { white-space: nowrap; }
+.day-event + article { border-top: 0; }
