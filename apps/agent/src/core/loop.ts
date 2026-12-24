@@ -3815,8 +3815,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Whether it is time to compact: at the person's mark, inside a long turn too, or at Mini's own. */
   const compactDue = (): boolean => {
     const mark = tunes && markCompactions < MAX_MARK_COMPACTIONS ? conv!.tune?.compactAt : undefined, used = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage);
-    if (settleAfter !== undefined) return false;
     if (mark === undefined) return compactions < MAX_AUTO_COMPACTIONS && opts.autoCompact !== false && compactable(conv!.history) && shouldCompact(used, opts.contextWindow, AUTO_COMPACT_AT);
+    if (settleAfter !== undefined) return false;
     // Smaller than it was, by the provider's own count: something else made room since.
     if (lastUsage && used < (conv!.tune?.floor ?? 0)) setFloor(used);
     const floor = conv!.tune?.floor;
