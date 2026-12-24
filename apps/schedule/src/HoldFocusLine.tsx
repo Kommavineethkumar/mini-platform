@@ -29,10 +29,12 @@ export interface HoldFocusProps {
   /** Where a held block is written now: the Only me room, or the schedule itself when it is a local one. Null when neither is open. */
   roomNow: () => Room | null;
   /** Another line has the place above the grid. This one gives way, unless it has something to say about its own last press. */
+  quiet?: boolean;
+  /** That line, when it is drawn in this place. */
   instead?: ComponentChildren;
 }
 
-export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, instead }: HoldFocusProps) {
+export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, othersSeeBusy, now, hour12, roomNow, quiet, instead }: HoldFocusProps) {
   const [held, setHeld] = useState<Held | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,7 +98,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
     return { held: null, note: `Took “${FOCUS_TITLE}” back off, ${h.when}.` };
   }, "The block could not be taken back");
 
-  if (instead && !held && !note) return <>{instead}</>;
+  if (quiet && !held && !note) return <>{instead}</>;
   // A week that has passed has nothing left to hold.
   if (!held && !note && weekEnd <= today) return null;
   return (

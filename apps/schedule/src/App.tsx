@@ -1468,7 +1468,8 @@ export function App() {
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
   // One line above the grid at a time: what a search found, then tasks with no time, then time to hold. None beside the panel.
   const fitSays = fitShown && !fit.open && eventsRead && elsewhereFound.length === 0 ? fitLineSays(fit, now, fitWeek) : null;
-  const lineInstead = elsewhereFound.length > 0 || (fitShown && fit.open) ? <></> : fitSays && <FitLine fit={fit} says={fitSays} />;
+  const lineTaken = elsewhereFound.length > 0 || (fitShown && fit.open) || fitSays !== null;
+  const fitLine = fitSays && <FitLine fit={fit} says={fitSays} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
@@ -1720,9 +1721,9 @@ export function App() {
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} instead={lineInstead} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} />
           )}
-          {!holdShown && lineInstead}
+          {!holdShown && fitLine}
           <div class="grid-side">
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
