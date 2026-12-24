@@ -162,7 +162,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
               {note && <Note icon="clock">{note}</Note>}
               {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
               {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
-              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
+              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty" sub="Files added to it in the knowledge repository show up here after the next refresh." /> : (
                 <>
                   {t.folders.length > 0 && (
                     <ul class="portal-list" aria-label="Folders">

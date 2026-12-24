@@ -93,7 +93,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
                 ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: removeButton }] : []),
               ]} /></div>
             )}
-            {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No members yet.</div>}
+            {members.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{editable && available.length > 0 ? "No members yet. Choose the first person below." : "No members yet."}</div>}
             {editable && !available.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Everyone is already here.</div>}
             {editable && available.length > 0 && (
               <div class="adm-add portal-addseat">
