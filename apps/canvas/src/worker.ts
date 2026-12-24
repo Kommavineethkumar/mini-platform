@@ -2,7 +2,8 @@
 // same `storage.kv` keys the app writes through its collab room (see widgets.ts). It never reads or writes the shared room's server.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { chatBoard, chatBooks, chatPast } from "./chatBoard";
+import { chatBoard } from "./chatBoard";
+import { chatRooms, goneKey } from "./chatGone";
 import { READ_CAP, boardPrefixes, boardsWidget, summarizeBoard, type Board, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = {
@@ -16,12 +17,12 @@ const DELETE_MAX = 500;
 /** Everything this device keeps of a deleted chat's board: the board, the live board's books for it and its kept moments. */
 async function forgetChatBoard(ctx: WorkerCtx, board: string): Promise<boolean> {
   let forgotten = false;
-  for (const room of [chatBooks(board), chatPast(board), board]) {
-    const prefix = `collab/v1/p/${room}/`;
+  for (const prefix of chatRooms(board)) {
     const keys = ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? []).filter((k) => k.startsWith(prefix));
     for (let i = 0; i < keys.length; i += DELETE_MAX) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(i, i + DELETE_MAX) });
     forgotten ||= keys.length > 0;
   }
+  await ctx.cap("storage.kv", "set", { key: goneKey(board), value: Date.now() }); // a pane that still shows it may write it again
   return forgotten;
 }
 
