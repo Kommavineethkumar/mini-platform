@@ -390,7 +390,7 @@ interface Cell { text: string; from: number; to: number }
 
 /** Columns kept apart by a stretch that is blank in the headings and in every row. */
 function inGaps(head: Grid, words: Word[], dashes: Word[] | null, first: number, until: number, at: (i: number) => Grid | null, budget: { left: number }, caps: boolean): Found | null {
-  const runOf = (w: Word) => (dashes && dashes.length > 1 ? dashes.findLastIndex((d) => d.from <= w.from) : 0);
+  const runOf = (w: Word) => (dashes && dashes.length > 1 ? dashes.filter((d) => d.from <= w.from).length - 1 : 0);
   const gaps: Gap[] = [];
   for (const [k, w] of words.entries()) {
     const next = words[k + 1];

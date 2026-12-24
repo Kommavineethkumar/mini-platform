@@ -36,6 +36,7 @@ import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./se
 import { resolvePath, type FileLink } from "./shellint";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
+import { useRunCard, type RunCardApp } from "./runcard/useRunCard";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
@@ -475,6 +476,8 @@ export function App() {
   const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: A card for the last command (runcard/). */
+  const runCard = useRef<RunCardApp | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1406,6 +1409,7 @@ export function App() {
       setups.current?.refresh();
       scripts.current?.refresh();
       sayIt.current?.refresh();
+      runCard.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
@@ -1725,11 +1729,17 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
+  const showStart = () => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); };
+  const about = useRunCard({
+    settings: () => settingsRef.current, activeId, run, now: clock, session: (id) => live.current.get(id), again: (id) => { void runAgain(id); }, ask: (id) => { last.ask(id); },
+    showStart: () => { if (activeId) showTerminal(activeId); showStart(); },
+  });
+  runCard.current = about;
   const actions = (
     <>
       {pill && (
-        <button type="button" class="cmdpill" title={`${pill.tip}. Show where it started.`} aria-label={`${pill.tip}. Show where it started`}
-          onClick={() => { const l = activeLive(); if (l && !l.showLastCommand()) mini.ui.toast("That command has scrolled out of the terminal"); l?.focus(); }}>
+        <button type="button" class="cmdpill" title={`${pill.tip}. ${about.on ? "See more about it" : "Show where it started"}.`} aria-label={`${pill.tip}. ${about.on ? "See more about it" : "Show where it started"}`}
+          {...(about.on ? { "aria-haspopup": "dialog" as const, "aria-expanded": about.open } : {})} onClick={(e) => { if (!about.press(e.currentTarget)) showStart(); }}>
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
       )}
@@ -1999,6 +2009,7 @@ export function App() {
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {about.row(() => setMoreMenu(null))}
             {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
@@ -2017,6 +2028,8 @@ export function App() {
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
         </Popover>
       )}
+
+      {about.card}
 
       {tabMenu && menuTab && (
         <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">

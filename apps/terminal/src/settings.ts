@@ -54,6 +54,8 @@ export interface TermSettings {
   labsScripts: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
+  labsRunCard: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -101,6 +103,7 @@ export const DEFAULTS: TermSettings = {
   labsSetups: false,
   labsScripts: false,
   labsSayIt: false,
+  labsRunCard: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -205,6 +208,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
