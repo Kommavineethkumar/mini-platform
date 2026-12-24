@@ -298,7 +298,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
-  wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
+  wrapup: "A late afternoon card that lists what got done and moves what did not to tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
   calmboard: "Softens the widgets that say the same as when you last looked.",
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
