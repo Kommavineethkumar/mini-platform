@@ -548,6 +548,7 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `note` | string | At most 2000 characters. |
 | `movePlan` | boolean | True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates. |
 | `moveOnly` | list of strings | With movePlan, the ids of the only things to move. Left out: everything that can move. |
+| `onSchedule` | boolean | For an undo: its days go back on their Schedule, which the change took them off. |
 
 **What comes back**
 

@@ -19044,14 +19044,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.76.0",
-    "sha256": "f33f022cf09fa9b8b0f604164aaf16ac31a2d7960cff0fa028fbddd5ddf09e03",
-    "size": 1834998,
+    "version": "1.77.0",
+    "sha256": "1b4df96471faf19cd047071f72faa6c0407b354fba744d15c94249ef99bc29af",
+    "size": 1678867,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.76.0",
+      "version": "1.77.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22963,7 +22963,7 @@
         {
           "id": "browser.page.snooze.v1",
           "title": "Snooze a link",
-          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+          "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
           "input": {
             "type": "object",
             "properties": {
@@ -22975,7 +22975,35 @@
               "until": {
                 "type": "string",
                 "maxLength": 40,
-                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year."
+                "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time."
+              },
+              "repeat": {
+                "type": "object",
+                "description": "Only when it should come back again and again",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -23029,6 +23057,34 @@
               "was": {
                 "type": "string",
                 "description": "The time it had before, to put back"
+              },
+              "wasRepeat": {
+                "type": "object",
+                "description": "The rule it had before, to put back",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "description": "HH:MM, 24-hour, in the person's own time"
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "Days of the week, 0 is Sunday. None: every day"
+                  },
+                  "monthDay": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "Once a month on this day. Never beside days"
+                  }
+                },
+                "required": [
+                  "at"
+                ]
               }
             },
             "required": [
@@ -24999,6 +25055,27 @@
           "default": false
         },
         {
+          "key": "labsEditWords",
+          "type": "boolean",
+          "title": "Labs: Change the words on your page",
+          "description": "On a page you are building, served from this computer, right-click words and choose Change these words, or start it from the page menu. Type where the words stand; Enter writes them into the file that has them, with Undo. When your code has them in several places, or not at all, nothing is written and Mini shows you the code. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPageLook",
+          "type": "boolean",
+          "title": "Labs: Change how it looks",
+          "description": "On a page you are building, served from this computer, right-click a part and choose Change how this looks, or start it from the page menu. A small card has its colors, text size, room and corners; the page changes as you press, with every part that looks the same. Keep writes it into your style sheet, or into the Tailwind classes in your code, with Undo. When Mini isn't sure where that is, nothing is written. No model is asked. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPartCode",
+          "type": "boolean",
+          "title": "Labs: Open the code for this part",
+          "description": "On a page you are building, served from this computer, press the code button beside the address and then any part of the page. The Editor opens beside it at the lines that draw that part, and a small card says where it is styled and where its words come from. Nothing is sent anywhere, and what you typed into the page is not read. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsPractice",
           "type": "boolean",
           "title": "Labs: Practice copy",
@@ -25158,6 +25235,14 @@
       ],
       "minHost": "0.1.0",
       "provides": [
+        {
+          "id": "coding.page",
+          "version": "1.1.0"
+        },
+        {
+          "id": "coding.look",
+          "version": "1.0.0"
+        },
         {
           "id": "kept.items",
           "version": "1.2.0",
@@ -100555,14 +100640,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.22.1",
-    "sha256": "bcc310314f9a6f365ceffb5ad618babdff4c4de87a00e54d1ca3bdd288d40602",
-    "size": 410299,
+    "version": "0.23.0",
+    "sha256": "1ca968b8266d5e74084fe6d57d703e5f9c88fc382c8dffc8ed3cf80f09868e67",
+    "size": 335299,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102391,6 +102476,10 @@
                   "type": "string"
                 },
                 "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+              },
+              "onSchedule": {
+                "type": "boolean",
+                "description": "For an undo: its days go back on their Schedule, which the change took them off"
               }
             },
             "required": [

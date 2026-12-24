@@ -3,18 +3,19 @@
 // words stay and the second one is told, with theirs in hand (`lost`). Nothing here is answered to an agent or a model.
 import { peerHue } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
+import { usePast } from "@mini/past";
 import type { FileSheet, RowSort } from "@mini/tables";
 import type { GridLive, GridPeer } from "@mini/tables/view";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { dayFirst } from "./api";
 import { newKey, text as cleaned } from "./made";
 import { find, newTable, order, withChanges } from "./parts";
-import { badRow, betweenMany, CAP, idOf, inOrder, type Listed, type Placed, roomOf, rowFits, rowKey, type TeamRow, withCell } from "./teamTables";
+import { badRemoved, badRow, betweenMany, CAP, idOf, inOrder, type Listed, pastOf, type Placed, roomOf, rowFits, rowKey, type TeamRow, toKeep, withCell } from "./teamTables";
 import { codeOf, roomWords, useTeamRoom } from "./useTeamRoom";
 
 type Cell = { id: string; col: string; was: string; now: string };
 /** What the person did, to take back: only where it is still as they left it. */
-type Step = { kind: "cells"; cells: Cell[]; added: Placed[] } | { kind: "removed"; rows: Placed[] };
+type Step = { kind: "cells"; cells: Cell[]; added: Placed[] } | { kind: "removed"; rows: Placed[]; /** What the copies of them are kept under. */ kept: string[] };
 /** Words that did not get in, and what can be done with them. */
 export interface Lost { key: number; title: string; words: string; again?: { label: string; act: () => void } }
 export type Said = { toast: (text: string) => void; undo: (text: string, act: () => void) => void; did: (words: string) => void };
@@ -25,6 +26,8 @@ const equal = (a: TeamRow, b: TeamRow) => { const k = Object.keys(a); return k.l
 
 export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
   const { room, rs, unopened, retry } = useTeamRoom<TeamRow>(roomOf(table.id), team.key, badRow, true);
+  // What anybody removes is kept beside the table for 30 days. A removal never waits for that copy.
+  const past = usePast<Placed[]>(room ?? null, { valid: badRemoved, same: () => false, name: pastOf(table.id) });
   const [, paint] = useReducer((n: number) => n + 1, 0);
   const me = team.self?.id ?? "";
 
@@ -108,8 +111,14 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
   const did = (s: Step) => { steps.current = [...steps.current, s].slice(-KEEP); paint(0); };
 
   const nowOf = (id: string): TeamRow | undefined => now.current.room?.get(rowKey(id))?.value;
+  // One object for as long as the past is: what is in it is read when it is asked for.
+  const removed = useMemo(() => past && {
+    get state() { return past.state; }, get canWrite() { return past.canWrite; }, open: past.open, back: past.back, forget: past.forget,
+    deleted: () => past.deleted(() => false).filter((g) => g.value.some((r) => !nowOf(r.id))),
+  }, [past]);
   const last = (): string => now.current.placed.at(-1)?.row.o ?? "";
-  const full = (more: number): boolean => { if (now.current.placed.length + more <= CAP.rows) return false; say.toast(`A team’s table can have at most ${CAP.rows.toLocaleString("en-US")} rows, so nothing was added.`); return true; };
+  const tooMany = (more: number): string => (now.current.placed.length + more <= CAP.rows ? "" : `A team’s table can have at most ${CAP.rows.toLocaleString("en-US")} rows, so nothing was added.`);
+  const full = (more: number): boolean => { const why = tooMany(more); if (why) say.toast(why); return !!why; };
   /** New rows, with the numbers the grid gave them where it did. */
   const add = async (rows: Placed[], wantedNumbers: (number | undefined)[] = []): Promise<boolean> => {
     const { room } = now.current;
@@ -157,7 +166,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     try {
       if (step.kind === "removed") {
         const gone = step.rows.filter((r) => !nowOf(r.id));
-        if (gone.length && await add(gone)) done = gone.length;
+        if (gone.length && await add(gone)) { done = gone.length; for (const of of step.kept) void past?.back(of); }
       } else {
         const byRow = new Map<string, TeamRow>();
         for (const c of step.cells) { const row = byRow.get(c.id) ?? nowOf(c.id); if (row && (row[c.col] ?? "") === c.now) { byRow.set(c.id, withCell(row, c.col, c.was)); done++; } }
@@ -211,11 +220,21 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       say.did("added a row");
       return numberOf(row.id);
     })()),
+    /** What was removed and can come back; undefined where nothing is kept. It is gone as long as one of its rows is. */
+    removed,
+    /** Puts removed rows where they were, those that are still gone. It rejects with words for the person. */
+    async bringBack(rows: readonly Placed[]): Promise<void> {
+      const gone = rows.filter((r) => !nowOf(r.id)), why = tooMany(gone.length);
+      if (why) throw new Error(why);
+      try { if (gone.length && !(await add(gone))) throw new Error("no room"); } catch (e) { throw new Error(`${roomWords(e)} Nothing was brought back.`); }
+      if (gone.length) say.did(`brought back ${many(gone.length, "row")}`);
+    },
     removeRows: (numbers: number[]): Promise<void> => track((async () => {
       const { room, placed } = now.current, gone = new Set(numbers.map((n) => ids.current.get(n))), rows = placed.filter((p) => gone.has(p.id));
       if (!room || !rows.length) return;
       try { await room.batch(rows.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))); } catch (e) { say.toast(`${roomWords(e)} Nothing was removed.`); return; }
-      const step: Step = { kind: "removed", rows };
+      const kept = toKeep(rows).map((some) => { const of = newKey(); void past?.keep(of, some).catch(() => { /* there is Undo, and one thing less in the list */ }); return of; });
+      const step: Step = { kind: "removed", rows, kept };
       did(step);
       say.did(`removed ${many(rows.length, "row")}`);
       say.undo(`Removed ${many(rows.length, "row")}`, () => void undo(step));
