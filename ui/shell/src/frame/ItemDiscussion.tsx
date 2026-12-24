@@ -4,9 +4,10 @@
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Empty, ErrorNote, Icon, IconButton, Radio, Segmented, StatePanel, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import { mentionPeople, mentionQuery, segments, suggest, type Person } from "@mini/sdk/conversations";
 import { parseAddress, type Message } from "@mini/types";
+import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
@@ -17,11 +18,12 @@ import { openUrl } from "../state/openUrl";
 import { findPeople } from "../state/sharedLayouts";
 import { sharedViews } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
+import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
-const FIRST = ["textarea:not([disabled])", 'input[type="search"]', ".idisc-row", "button"];
+const FIRST = ["textarea:not([disabled])", 'input[type="search"]', ".idisc-list .mini-lr", "button"];
 const appName = (id: string): string => appById.value.get(id)?.manifest.name ?? "an app that is not here";
 
 export function ItemDiscussion() {
@@ -92,7 +94,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.with && <div class="idisc-with"><Icon name="users" size={13} /><span>{withWords(entry.with, me)}</span></div>}
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{entry.resolved.by.id === me ? "You resolved this" : `Resolved by ${entry.resolved.by.name}`}</span></div>}
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && <Button size="sm" icon="users" haspopup="dialog" onClick={() => setHand(true)}>Hand over…</Button>}
+          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => setHand(true)}>Hand over…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" kind="ghost" onClick={() => { openItemOf(item); }}>{`Open in ${app}`}</Button>}
@@ -154,7 +156,7 @@ function Log({ t, again }: { t: Thread; again: () => void }) {
         atFoot.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR;
         if (atFoot.current && below) setBelow(false);
       }}>
-        {t.error && <div class="idisc-old"><ErrorNote error={`This may not be up to date. ${t.error}`} quiet /><Button size="sm" onClick={again}>Try again</Button></div>}
+        {t.error && <div class="sheet-old" role="status"><span>{`This may not be up to date. ${t.error}`}</span><Button size="sm" onClick={again}>Try again</Button></div>}
         {t.more && <div class="idisc-old">
           {older === "failed" && <span class="idisc-quiet" role="alert">Older comments did not load.</span>}
           <Button size="sm" kind="ghost" busy={older === "busy"} disabled={older === "busy"} onClick={() => void more()}>{older === "failed" ? "Try again" : "Show older comments"}</Button>
@@ -381,25 +383,25 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
             : !rows.length ? (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
-              : <ul>{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <ListRow key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
+              : <ul class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
         {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
       </div>
     </>
   );
 }
 
-function ListRow({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
+function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" class="idisc-row" onClick={onOpen}>
-        <span class="idisc-dot" data-on={unread ? "" : undefined} aria-hidden="true" />
-        <span class="idisc-rowt">
-          <span class="idisc-cut idisc-who">{e.title}</span>
-          <span class="idisc-cut idisc-quiet">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name} at ${saidAt(e.lastAt, now)}`}</span>
-          {e.with && <span class="idisc-cut idisc-quiet" data-me={e.with.to.id === me ? "" : undefined}>{withWords(e.with, me)}</span>}
-        </span>
-        <span class="idisc-n"><Icon name="chat" size={13} /><span aria-hidden="true">{e.count}</span><span class="sr-only">{`, ${e.count} ${e.count === 1 ? "comment" : "comments"}${unread ? `, ${unread} unread` : ""}`}</span></span>
-      </button>
+      <ListRow size="lg" lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={onOpen}
+        sub={<>
+          {e.with && <span class="sheet-line" data-me={e.with.to.id === me ? "" : undefined}>{withWords(e.with, me)}</span>}
+          <span class="sheet-line">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name} at ${saidAt(e.lastAt, now)}`}</span>
+        </>}
+        trail={<>
+          {unread > 0 && <span class="idisc-dot" aria-hidden="true" />}
+          <span class="idisc-n"><Icon name="chat" size={13} /><span aria-hidden="true">{e.count}</span><span class="sr-only">{`, ${e.count} ${e.count === 1 ? "comment" : "comments"}${unread ? `, ${unread} unread` : ""}`}</span></span>
+        </>} />
     </li>
   );
 }
