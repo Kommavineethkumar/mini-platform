@@ -73,6 +73,8 @@ export interface TeamComment {
   to?: string;
   /** The maker has dealt with it. */
   done: boolean;
+  /** The version that it was done in, when the maker said so. */
+  doneIn?: number;
   waiting?: true;
 }
 /** Whether a teammate thinks that a version is good as it is. Each person has one answer for each app: a new one takes its place. */
@@ -103,7 +105,7 @@ export interface TeamApps extends TeamAsks {
   reply(app: Pick<TeamApp, "key" | "number" | "version">, to: TeamComment, text: string): Promise<void>;
   unsay(id: string): Promise<void>;
   /** The maker has dealt with a comment, or has not after all. */
-  setDone(id: string, done: boolean): Promise<void>;
+  setDone(id: string, done: boolean, number?: number): Promise<void>;
   /** What each teammate thinks of an app, oldest first. */
   answers(key: string): TeamAnswer[];
   /** Say that this version looks good or needs changes; null takes the answer back. */
@@ -118,7 +120,7 @@ export interface TeamApps extends TeamAsks {
 
 interface CardValue { v: 1; name: string; about: string; by: string; number: number; version: string; sum: string; pieces: number; question?: string; changed?: string; mark?: AppMark; of?: TeamBase }
 interface CommentValue { v: 1; app: string; text: string; by: string; number: number; version: string; part?: TeamPart; to?: string }
-interface DoneValue { v: 1; app: string }
+interface DoneValue { v: 1; app: string; number?: number }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
 type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue;
@@ -158,7 +160,7 @@ function readComment(raw: unknown): CommentValue | undefined {
   const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
   return text ? { v: 1, app: raw.app, text, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version, ...(part ? { part } : {}), ...(to ? { to } : {}) } : undefined;
 }
-const readDone = (raw: unknown): DoneValue | undefined => (isRecord(raw) && raw.v === 1 && typeof raw.app === "string" ? { v: 1, app: raw.app } : undefined);
+const readDone = (raw: unknown): DoneValue | undefined => (isRecord(raw) && raw.v === 1 && typeof raw.app === "string" ? { v: 1, app: raw.app, ...(raw.number === undefined ? {} : { number: readNumber(raw.number) }) } : undefined);
 const readAnswer = (raw: unknown): AnswerValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.good === "boolean" && typeof raw.version === "string" && SHA.test(raw.version)
     ? { v: 1, app: raw.app, good: raw.good, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version } : undefined;
@@ -295,20 +297,20 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       return room.entries().flatMap((e): TeamComment[] => {
         const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
         if (!c || c.app !== key) return [];
-        const done = room.get(doneId(e.id, key));
+        const tick = room.get(doneId(e.id, key)), done = tick?.by === maker ? readDone(tick.value) : undefined;
         return [{
           id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
-          ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), done: done?.by === maker, ...(e.pending ? { waiting: true as const } : {}),
+          ...(c.part ? { part: c.part } : {}), ...(c.to ? { to: c.to } : {}), done: Boolean(done), ...(done?.number ? { doneIn: done.number } : {}), ...(e.pending ? { waiting: true as const } : {}),
         }];
       }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     },
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
     reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
     async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
-    async setDone(id, done) {
+    async setDone(id, done, number) {
       const app = own(room.get(id), readComment)?.app;
       if (!app || ownerOf(app) !== me) return;
-      await run(() => (done ? room.update(doneId(id, app), { v: 1, app }) : room.remove(doneId(id, app))));
+      await run(() => (done ? room.update(doneId(id, app), { v: 1, app, ...(number ? { number } : {}) }) : room.remove(doneId(id, app))));
     },
     answers: (key) => room.entries().flatMap((e): TeamAnswer[] => {
       const a = e.id.startsWith("answer~") ? own(e, readAnswer) : undefined;
