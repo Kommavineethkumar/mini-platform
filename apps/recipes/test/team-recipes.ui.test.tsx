@@ -1090,7 +1090,7 @@ it("clearing an answer leaves the keyboard in the sheet", async () => {
   await edit({ prompt: "Sum it up" });
   await press("Suggest changes…");
   await press("Send changes", dialog());
-  net.put("usr_sam", ANSWERED, { v: 1, kind: "answer", to: (net.entries.get(SUGGESTED)?.value as { id: string }).id, did: "declined" });
+  net.put("usr_sam", ANSWERED, { v: 1, kind: "answer", to: (net.entries.get(SUGGESTED)?.value as { id: string } | undefined)?.id, did: "declined" });
   await settle();
   const clear = buttons(sheet()).find((b) => b.textContent === "Clear");
   await act(() => { clear?.focus(); clear?.click(); });
