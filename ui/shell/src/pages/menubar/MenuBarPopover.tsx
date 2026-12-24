@@ -11,9 +11,10 @@ import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
+import { forgetPicture, picturePending } from "../../state/screenPicture";
 import type { Attachment } from "./attach";
 import { AskBox } from "./AskBox";
-import { ControlPanel } from "./ControlPanel";
+import { Apps, ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import type { MiniMood } from "./MiniFace";
@@ -71,7 +72,8 @@ function useFit(root: { current: HTMLDivElement | null }, on: boolean) {
     const measure = () => {
       const body = el.querySelector<HTMLElement>(".mb-body"), flow = el.querySelector<HTMLElement>(".mb-flow");
       if (!body || !flow) return;
-      const h = Math.ceil(el.offsetHeight - body.clientHeight + flow.offsetHeight);
+      // `scrollHeight`: something tall just arrived (a picture in the box) and does not fit the window as it is.
+      const h = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight) - body.clientHeight + flow.offsetHeight);
       if (Math.abs(h - last) < 2) return;
       last = h;
       sizeMenubarPopover(h);
@@ -163,7 +165,7 @@ export function MenuBarPopover() {
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
   // What was copied may be private: a lock puts it away, as it does what was asked.
-  useEffect(() => { if (locked) setFiles([]); }, [locked]);
+  useEffect(() => { if (locked) { setFiles([]); forgetPicture(); } }, [locked]);
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
@@ -253,10 +255,13 @@ export function MenuBarPopover() {
 
   // Opening shows a conversation that is still going or just ended, and puts the keyboard on the first thing that needs the person,
   // else in the box.
+  const aside = useRef(false);
   useEffect(() => {
-    if (!shown) return;
+    // Only stepping aside for a picture for the box: it comes back to the view the person left, whatever that was.
+    if (!shown) { aside.current = picturePending.peek(); return; }
     const c = glance.peek()?.chat;
-    if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
+    if (aside.current) aside.current = false;
+    else if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
     const t = requestAnimationFrame(() => (root.current?.querySelector<HTMLElement>("[data-needs]") ?? input.current ?? root.current?.querySelector<HTMLElement>(".mb-tile"))?.focus());
     return () => cancelAnimationFrame(t);
   }, [shown]);
@@ -355,6 +360,7 @@ export function MenuBarPopover() {
           <ControlPanel model={model} paused={paused ? pauseLeft(snap.pausedUntil, Date.now()) : ""} modes={modes} onWrite={write} />
           <NeedsYou model={model} />
           <WorkingNow model={model} />
+          {model.apps && <Apps apps={model.apps} />}
         </Body>
       ) : (
         <>

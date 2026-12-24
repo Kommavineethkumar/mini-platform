@@ -28,6 +28,12 @@ describe("the first line of a note", () => {
 });
 
 describe("inline Markdown", () => {
+  it("offers nothing to press where a note link or a tag leads nowhere, as in Trash", async () => {
+    const md = await draw("See [[Weekly plan|the plan]] #Home/now-.");
+    expect(md.textContent).toBe("See the plan #Home/now-.");
+    expect(md.querySelector("button, .md-wiki, [title]")).toBeNull();
+    expect(md.querySelector(".md-tag")?.textContent).toBe("#Home/now");
+  });
   it("reads underscores as bold and emphasis, never inside a word", async () => {
     const md = await draw("a __bold__ and _soft_ word, snake_case_name, __init__.py, (_so_) and _ alone _");
     expect([...md.querySelectorAll("strong")].map((e) => e.textContent)).toEqual(["bold"]);

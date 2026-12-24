@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const kit = join(here, "../../kit/src");
 const css = [...readCssTree(kit).map((c) => ({ ...c, f: `kit/${c.f}` })), ...readCssTree(here).map((c) => ({ ...c, f: `shell/${c.f}` }))];
 
-// A frame pack owns its own feel and this project does not change the other packs; their disabled opacities are a follow-up.
+// The frame packs (Poster, Matte...) dim by the same token as the rest; this is where their stylesheets are read from.
 const PACK_DIR = "shell/frame/frames/";
 // `file: selector` of a rule that dims something that is not a control (a placeholder, a preview, a drag ghost), each with what it is.
 const KEEPS: string[] = [];
@@ -55,11 +55,10 @@ function missingRows(records: { f: string; text: string }[]): string[] {
   return REQUIRED.filter((r) => !have.has(r));
 }
 
-/** `file: selector` for every disabled rule (outside the packs) whose `opacity` is neither the token nor an undim value. */
+/** `file: selector` for every disabled rule whose `opacity` is neither the token nor an undim value. */
 function cssOffenders(records: { f: string; text: string }[]): string[] {
   const out: string[] = [];
   for (const { f, text } of records) {
-    if (f.startsWith(PACK_DIR)) continue;
     for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const sel = norm(m[1] ?? "");
       if (!DISABLED.test(withoutNot(sel)) || KEEPS.includes(`${f}: ${sel}`)) continue;
@@ -96,7 +95,6 @@ const DECIMAL = /(?<![\w.])0?\.\d+/;
 function inlineOffenders(records: { f: string; text: string }[]): string[] {
   const out: string[] = [];
   for (const { f, text } of records) {
-    if (f.startsWith(PACK_DIR)) continue;
     text.split("\n").forEach((line, i) => {
       const bad = [...line.matchAll(EXPR)].some((m) => {
         const expr = m[1] ?? "";
@@ -109,9 +107,9 @@ function inlineOffenders(records: { f: string; text: string }[]): string[] {
 }
 
 describe("one disabled opacity", () => {
-  it("--op-disabled is .65 on :root: the least that keeps a disabled control's text readable (kit disabledRead.test.ts)", () => {
+  it("--op-disabled is .66 on :root: the least that keeps a disabled control's text readable (kit disabledRead.test.ts)", () => {
     const tokens = readFileSync(join(kit, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(tokens).toMatch(/:root\s*\{[^}]*--op-disabled:\s*0?\.65\s*;/);
+    expect(tokens).toMatch(/:root\s*\{[^}]*--op-disabled:\s*0?\.66\s*;/);
   });
 
   it("every CSS rule that dims a disabled control declares opacity: var(--op-disabled)", () => {
@@ -141,7 +139,7 @@ describe("one disabled opacity", () => {
     expect(cssOffenders([{ f: "shell/pages/themes/themes.css", text: ".th-use:disabled { opacity: 1; }" }])).toEqual([]);
     expect(run(".x:disabled { color: red; }")).toEqual([]);
     expect(run(".x.disabledish { opacity: .5; }")).toEqual([]);
-    expect(cssOffenders([{ f: `${PACK_DIR}p/p.css`, text: ".x:disabled { opacity: .5; }" }])).toEqual([]);
+    expect(cssOffenders([{ f: `${PACK_DIR}p/p.css`, text: ".x:disabled { opacity: .5; }" }])).toHaveLength(1);
 
     const inline = (line: string) => inlineOffenders([{ f: "kit/x.tsx", text: line }]);
     expect(inline("<i style={{ opacity: props.disabled ? 0.55 : 1 }} />")).toEqual(["kit/x.tsx:1"]);

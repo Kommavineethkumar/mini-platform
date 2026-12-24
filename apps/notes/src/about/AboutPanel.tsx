@@ -15,6 +15,7 @@ import type { KeptItem } from "@mini/sdk/kept";
 import type { KeptGroup } from "../kept/about";
 import { KeptGroups } from "../kept/KeptGroups";
 import { keptClient } from "../kept/host";
+import { countWords } from "../shelf/model";
 import "./about.css";
 
 export const ABOUT_VIEW = "about";
@@ -174,14 +175,17 @@ export function AboutPanel() {
     }
   };
 
-  const slow = useDelayed(loading && !loaded);
+  const sections = loaded && loaded.for === subject ? loaded.sections : null;
+  const others = kept?.for === subject ? kept.groups : [];
+  const bare = !sections?.length && !teamSections.length && !others.length;
+  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive. Until
+  // then the panel says it is still looking: Notes alone having nothing would leave it blank.
+  const nothing = !!sections && bare && kept?.for === subject && kept.settled;
+  const looking = !!subject && !error && bare && !nothing;
+  const slow = useDelayed(looking);
 
   if (!subject) return <NoSubject onPick={setSubject} />;
 
-  const sections = loaded?.for === subject ? loaded.sections : null;
-  const others = kept?.for === subject ? kept.groups : [];
-  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive.
-  const nothing = !!sections && !sections.length && !teamSections.length && !others.length && kept?.for === subject && kept.settled;
   const words = EMPTY_WORDS[subject.kind];
   return (
     <div class="notes about mini-root">
@@ -197,13 +201,13 @@ export function AboutPanel() {
       </header>
       <div class="about-body" ref={body} aria-busy={loading && !sections ? "true" : undefined}>
         {error && <div class="about-error"><ErrorNote error={error} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-        {!sections && !error && slow && <div class="about-wait" role="status" aria-label="Looking in Notes"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
+        {looking && slow && <div class="about-wait" role="status" aria-label={sections ? "Asking other apps" : "Looking in Notes"}>{[60, 45, 70].map((w) => <div key={w} class="about-wait-row"><Skeleton width={`${w}%`} height={11} /><Skeleton height={9} /></div>)}</div>}
         {nothing && !error && <Empty icon="note" title={words.title} sub={words.sub} />}
         {sections?.map((sec) => (
           <section key={sec.id} class="about-sec" aria-labelledby={`about-${sec.id}`}>
-            <h3 id={`about-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h3>
+            <h3 id={`about-${sec.id}`} class="cap">{sec.title} <span class="num">{countWords(sec.total)}</span></h3>
             {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
-            {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
+            {sec.total > sec.notes.length && <p class="about-more">{`and ${countWords(sec.total - sec.notes.length)} more`}</p>}
           </section>
         ))}
         {team && teamSections.length > 0 && (
@@ -211,9 +215,9 @@ export function AboutPanel() {
             <h3 id="about-team-head" class="about-app-head"><Icon name="users" size={14} /><span class="name">{`In ${team.name}`}</span></h3>
             {teamSections.map((sec) => (
               <section key={sec.id} class="about-sec" aria-labelledby={`about-team-${sec.id}`}>
-                <h4 id={`about-team-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h4>
+                <h4 id={`about-team-${sec.id}`} class="cap">{sec.title} <span class="num">{countWords(sec.total)}</span></h4>
                 {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
-                {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
+                {sec.total > sec.notes.length && <p class="about-more">{`and ${countWords(sec.total - sec.notes.length)} more`}</p>}
               </section>
             ))}
           </section>

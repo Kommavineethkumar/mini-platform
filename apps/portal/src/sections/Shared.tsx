@@ -17,6 +17,7 @@ import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
+import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -37,7 +38,9 @@ export function Shared() {
       <PageHead title="Shared" sub="Pages, snapshots, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
       <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
+      <Panel shows={tab}>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      </Panel>
     </Page>
   );
 }
@@ -162,6 +165,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
       if (!(await confirmDialog({ signal: review.signal, title: m.kind === "page" ? `Take down “${m.title}”?` : `Delete “${m.title}”?`, body: m.kind === "page" ? "Nobody will be able to open this page. The note it came from is not changed. This cannot be undone." : "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: m.kind === "page" ? "Take down" : "Delete snapshot" })) || !current()) return false;
       await api.deleteSnapshot(org, m.id, s.account);
       if (!current()) return true;
+      answered();
       setOlder(x => x.filter(i => i.id !== m.id));
       setOpenId(id => id === m.id ? null : id);
       await res.reload();
@@ -181,7 +185,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
         empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
         {() => (
           <>
-            <ul class="portal-list" aria-label="Shared snapshots">
+            <Rows keys={items.map((m) => m.id)} class="portal-list" aria-label="Shared snapshots">
               {items.map((m) => (
                 <li key={m.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
@@ -195,7 +199,7 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
                   {canDeleteSnapshot(m, s.me.user.id, s.org) && <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />}
                 </li>
               ))}
-            </ul>
+            </Rows>
             <div class="muted" role="status">
               {olderReceipt === "added" ? "Older snapshots added to this list." : olderReceipt === "none" ? "No additional snapshots to show from this check." : null}
             </div>
@@ -449,7 +453,7 @@ function Skills() {
           <Async res={res} rows={4} isEmpty={(d) => !d || d.length === 0}
             empty={<EmptyState icon="book" title={kind === "org" ? "No team skills yet" : `No skills for ${where.replace(/^(Workspace|Project) · /, "")} yet`} sub="A skill is a set of Markdown instructions every member's agent can use, such as how your team writes release notes." action={publisher ? <Button kind="primary" onClick={() => setEditing({})}>Write the first skill</Button> : undefined} />}>
             {() => shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No skills match “{q}”.</div> : (
-              <ul class="portal-list" aria-label={`Team skills, ${where}`}>
+              <Rows keys={shown.map((k) => k.name)} view={scopeKey} class="portal-list" aria-label={`Team skills, ${where}`}>
                 {shown.map((k) => (
                   <li key={k.name} class="portal-row">
                     <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
@@ -466,7 +470,7 @@ function Skills() {
                     </button>
                   </li>
                 ))}
-              </ul>
+              </Rows>
             )}
           </Async>
         </>}

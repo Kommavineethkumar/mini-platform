@@ -93,7 +93,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
     ) : <>
       <p>From the saved note revision you’re viewing. Copy one title to paste into Team Board.</p>
       {items.length > MAX_CHOICES && <p>Showing the first {MAX_CHOICES} titles that fit on Team Board.</p>}
-      <select ref={chooser} aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={!!working} onChange={event => {
+      <select ref={chooser} class="inp" aria-label="Unchecked item" style={{ maxWidth: "100%" }} value={line ?? ""} disabled={!!working} onChange={event => {
         if (busy.current || !current(visible)) return;
         const value = Number(event.currentTarget.value);
         chosen.current = visible.items.some(item => item.line === value) ? value : undefined;
@@ -102,7 +102,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
         <option value="">Choose an item</option>
         {visible.items.map(item => <option key={item.line} value={item.line}>Line {item.line}: {item.text}</option>)}
       </select>
-      {selected && <p>{selected.text}</p>}
+      {selected && <p class="task-title">{selected.text}</p>}
       <button type="button" class="btn sm" disabled={!selected || working === "pointer"} aria-disabled={working === "keyboard" ? "true" : undefined}
         aria-busy={working ? "true" : undefined} style={working === "keyboard" ? { opacity: "var(--op-disabled)", cursor: "progress" } : undefined}
         onClick={event => {

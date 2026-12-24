@@ -10,7 +10,7 @@ import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { applyChanges, cleanChanges, type Change } from "./molds";
-import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef } from "./views";
+import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
 /**
  * `changes`: changes the person accepted by talking (Moldable by talking, core/molds.ts). They are data, applied in order to
@@ -44,6 +44,7 @@ export class Session {
   readonly examples = new Examples();
   private readonly play: Interpreter;
   private readonly tools = new Map<string, Tool>();
+  private readonly plain = new WeakMap<ViewSpec, ViewSpec>();
   private readonly listeners = new Set<() => void>();
   private out = { printed: [] as string[], inspected: [] as unknown[] };
   private origin: string | undefined;
@@ -134,13 +135,20 @@ export class Session {
     }
   }
 
+  /** The view `spec` was built as, before the changes accepted by talking; itself when it had none. */
+  plainOf(spec: ViewSpec): ViewSpec { return this.plain.get(spec) ?? spec; }
+
   private registerView(toolId: string, { title, priority, when, build }: ViewArgs): void {
     const def: ViewDef = {
       id: `tool:${toolId}`, title, priority, origin: "tool",
       when: (v) => (when ? !!when(v) : true),
       // The changes are read when the view builds, so accepting or undoing one shows at the next build.
       build: (v) => {
-        const shape = (x: unknown) => applyChanges(asSpec(x), this.tools.get(toolId)?.changes);
+        const shape = (x: unknown) => {
+          const plain = asSpec(x), spec = applyChanges(plain, this.tools.get(toolId)?.changes);
+          this.plain.set(spec, plain);
+          return spec;
+        };
         const r = build(v);
         return r instanceof Promise ? r.then(shape) : shape(r);
       },

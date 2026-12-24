@@ -101,12 +101,15 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
   let last: HTMLElement | null = null;
   let fromSidebar = false;
   let place: Place | null = null;
+  /** The control that has focus shows the ring, so the one that follows it does too (after a click neither does). */
+  let ring = false;
   let queued = false;
   const onFocusIn = (e: FocusEvent) => {
     const t = e.target;
     if (!(t instanceof HTMLElement) || t === document.body) return;
     last = t;
     noteFocus(t);
+    ring = t.matches(":focus-visible");
     // A row's menu opened from the sidebar still belongs to that row: "Close" in it takes the row away, and the menu with it.
     if (fromSidebar && t.closest(".mini-menu")) return;
     fromSidebar = !!t.closest(".sidebar");
@@ -134,7 +137,7 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     // It was in the sidebar and the sidebar still shows (a row was closed or moved, it folded to a rail): stay there.
     const row = fromSidebar && place ? placeNow(place) : null;
     const side = row ?? (fromSidebar ? firstStop(document.querySelector(".sidebar")) : null);
-    if (side) { side.focus({ preventScroll: true }); if (row) row.scrollIntoView?.({ block: "nearest" }); }
+    if (side) { side.focus({ preventScroll: true, ...(ring ? { focusVisible: true } : {}) }); if (row) row.scrollIntoView?.({ block: "nearest" }); }
     else toFront(Date.now() + FRONT_VIEW_WAIT_MS);
   };
   const watch = new MutationObserver(() => {

@@ -9,6 +9,7 @@ import { toPortalError } from "../host";
 import { Note, toast, useBusy, useResource } from "../kitx";
 import { noticeFromError, noticeHeadline, noticeMeta, noticeRequested } from "../projectaccess";
 import type { AccessNotice } from "../types";
+import { answered, Arrive, Rows } from "../moves";
 
 const KIND_WORD = { project: "Project", workspace: "Workspace" } as const;
 
@@ -27,7 +28,7 @@ export function NoticeCard({ n, onChanged }: { n: AccessNotice; onChanged?: () =
       await wrap(async () => {
         try {
           await work();
-          if (current()) { toast(done); onChanged?.(); }
+          if (current()) { toast(done); answered(); onChanged?.(); }
         } catch (e) {
           if (current()) toast(toPortalError(e).message, "error");
         }
@@ -76,7 +77,7 @@ export function NoticeRow({ n, onChanged }: { n: AccessNotice; onChanged: () => 
     <div class="pt-notice-row">
       <ListRow icon="lock" title={n.scopeName} sub={`${KIND_WORD[n.scopeKind] ?? "Project"} · You lost access${noticeRequested(n) ? " · Request sent" : ""}`}
         trail={<Chip tone="danger" size="sm">Removed</Chip>} selected={open} aria-expanded={open} onClick={() => setOpen(!open)} />
-      {open && <NoticeCard n={n} onChanged={onChanged} />}
+      {open && <Arrive><NoticeCard n={n} onChanged={onChanged} /></Arrive>}
     </div>
   );
 }
@@ -115,9 +116,9 @@ export function AccessNotices() {
     <Section title="Access you no longer have" sub="Open one to ask to be let back in, or dismiss it.">
       {showChecking ? <p role="status">Checking access notices…</p>
         : error && <Note icon="warn">Could not check access notices. <LinkButton onClick={retry}>Retry access notices</LinkButton></Note>}
-      {list.length > 0 && <ul class="portal-list" aria-label="Access you no longer have">
+      {list.length > 0 && <Rows keys={list.map((n) => n.id)} class="portal-list" aria-label="Access you no longer have">
         <NoticeItems list={list} onChanged={reload} />
-      </ul>}
+      </Rows>}
     </Section>
   );
 }
