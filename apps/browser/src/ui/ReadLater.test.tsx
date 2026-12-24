@@ -18,8 +18,8 @@ const item = (n: number, extra: Partial<LaterItem> = {}): LaterItem => ({ id: `l
 const seed = async (...items: LaterItem[]) => { await mini.kv.set(KV.readLater, { v: 1, items }); await act(async () => { await loadReadLater(); }); };
 const stored = async () => need(await mini.kv.get<LaterList>(KV.readLater), "the stored list").items;
 let root: HTMLElement;
-const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn();
-const show = () => act(async () => { render(h(ReadLaterPage, { viewerId: "v", onOpen, onOpenBackground, onOpenBeside }), root); await wait(20); });
+const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn(), onOpenTeam = vi.fn();
+const show = () => act(async () => { render(h(ReadLaterPage, { viewerId: "v", onOpen, onOpenBackground, onOpenBeside, onOpenTeam }), root); await wait(20); });
 const titles = () => [...root.querySelectorAll(".rl-row .ti")].map((el) => el.textContent);
 const button = (label: string) => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string) => { await act(async () => { const b = button(label); b.focus(); b.click(); await wait(); }); };

@@ -13,10 +13,11 @@ export function suggestTo(draft: Pick<Draft, "fromTeam">, list: readonly TeamApp
   return from ? list.find((a) => a.key === from && !a.mine) : undefined;
 }
 
-/** What the copy started from. Once the maker has used a version of it, the next one starts from there. */
+/** What the copy started from. Once the maker has used a version of it, the next one starts from there; not when they put it together
+ *  with changes of their own, which the copy does not have. */
 export const baseOf = (draft: Pick<Draft, "fromTeam">, shown?: Pick<TeamApp, "of" | "used">): TeamBase | undefined => {
   const base = shown?.of ?? draft.fromTeam;
-  return base && shown?.used ? { app: base.app, number: shown.used.number, version: shown.used.version } : base;
+  return base && shown?.used && !shown.used.both ? { app: base.app, number: shown.used.number, version: shown.used.version } : base;
 };
 
 /** What the person asked for after version `since`, as a first note to the others: theirs to change before anything is sent. A copy
@@ -50,13 +51,14 @@ export function asksMore(suggested: TeamPage, now: TeamPage): string {
   return asksSentence(more);
 }
 
-/** The maker's app with the suggested version as its next one. Its name, icon and what it says it is stay the maker's. */
-export async function withSuggested(draft: Draft, from: Pick<TeamApp, "by" | "question">, page: TeamPage): Promise<Draft> {
+/** The maker's app with the suggested version as its next one, or with `page` that has both's changes (core/teamMerge.ts). Its name, icon
+ *  and what it says it is stay the maker's. */
+export async function withSuggested(draft: Draft, from: Pick<TeamApp, "by" | "question">, page: TeamPage, both = false): Promise<Draft> {
   if (!draft.app) throw new Error("There is no app to put this version in.");
   const { name, description, icon, drawn } = draft.app.header, { drawn: _theirs, ...header } = page.header;
   const app = await commit(draft.app, {
     html: page.html, header: { ...header, name, description, icon, ...(drawn ? { drawn } : {}) }, status: "done",
-    ask: `Use the version that ${from.by} suggested.`, say: `${from.question ? `${from.by} says: ${from.question}\n\n` : ""}Undo brings back the version you had.`,
+    ask: both ? `Add what ${from.by} changed to my version.` : `Use the version that ${from.by} suggested.`, say: `${from.question ? `${from.by} says: ${from.question}\n\n` : ""}${both ? "What you changed is still in it. " : ""}Undo brings back the version you had.`,
   });
   return withApp(draft, app);
 }

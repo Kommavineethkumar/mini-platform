@@ -502,11 +502,11 @@ Today this works only for Mini's own apps: Notes (collection `notes`) and the Ag
 
 ## storage.person
 
-Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
+Key-value storage that follows the person into every workspace, namespaced per app only. It has the same `get`, `getMany`, `set`, `delete` and `list` as `storage.kv`, plus `contexts`. Not granted automatically: the person approves it. Only your own app can use it.
 
 | Op | Args | Result |
 | --- | --- | --- |
-| `get`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
+| `get`, `getMany`, `set`, `delete`, `list` | as `storage.kv` (`set` also takes `aboutMe?`) | as `storage.kv` |
 | `contexts` | none | `{active, workspaces}` (ids and names only) |
 
 A key is 1 to 512 bytes and a value is up to 1 MiB. Data from an organisation's workspace stays there: a `set` made in one is refused unless you pass `aboutMe: true`, meaning the person said "remember this about me". Reads and deletes always work.
