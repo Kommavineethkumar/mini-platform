@@ -287,7 +287,7 @@ describe("a teammate", () => {
     await says("You will book it");
   });
   it("lets the first of two who say it at once book it, also from the menu", async () => {
-    const { booking } = await run(asha.host, "booking.add", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" });
+    const { booking } = await asha.host.run(worker, "trips.booking.add.v1", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" }) as { booking: { id: string } };
     await ashaShares();
     await open(team.person("u2", "Ben"));
     await says("Also in Mini HQ");
