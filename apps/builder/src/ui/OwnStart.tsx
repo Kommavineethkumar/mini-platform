@@ -25,7 +25,7 @@ export function useOwnStart(p: OwnStartProps | undefined): { entry: ComponentChi
     entry: p.prominent ? (
       <div class="bd-sheet-in" data-prominent="">
         <Icon name="list" size={20} />
-        <p><b>Or start with your own list</b><span class="muted small">Say what it is a list of and what to keep of each, and it is an app.</span></p>
+        <p><b>Start with your own list</b><span class="muted small">Say what it is a list of and what to keep of each, and it is an app.</span></p>
         {button}
       </div>
     ) : <div class="bd-sheet-in">{button}</div>,

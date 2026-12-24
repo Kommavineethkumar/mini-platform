@@ -18,7 +18,7 @@ import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
 import { REPLACE_LOSSES, acceptedIds, existingText, keptLines, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
-import { addedLines, confirmCopy, forWhom, needsConsent } from "./installSteps";
+import { addedLines, confirmCopy, forWhom, forYou, needsConsent } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
@@ -142,7 +142,7 @@ export function InstallFlow(props: {
   useEffect(() => { if (fixed && !pressFirst && !confirming) void start(); }, []);
 
   if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
-  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
+  if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} about={target.about} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
@@ -212,7 +212,7 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo || alone ? "For you only." : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog title={fixed && act.error ? `Couldn’t ${target.updating ? "update" : "install"} ${target.name}` : fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : target.shared ? `Shared by ${target.shared.by}` : solo || alone ? "For you only." : fixed ? `Stays installed for ${forYou(scopeLabel(fixed, tree))}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
@@ -356,6 +356,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 
 /** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
  *  the heading margin and display face it would otherwise take from the kit. */
+const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
 export function ReviewDialog(props: {
@@ -411,7 +412,7 @@ export function ReviewDialog(props: {
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
-        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {forWhom(where)}</span>}
+        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {forYou(where)}</span>}
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
         {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
         {/* A stale offer cannot be accepted: its button stays, plain and disabled, so "Check for updates" is the one default. */}
@@ -460,8 +461,16 @@ export function ReviewDialog(props: {
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
-          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={REVIEW_LIST}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+        </div>
+      )}
+      {review.downloads && (
+        <div data-testid="downloads-review">
+          <h3 class="cap" style={CAP_HEADING}>Mini downloads this once</h3>
+          <ul style={REVIEW_LIST}>
+            {review.downloads.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>
       )}
@@ -503,17 +512,19 @@ export function FourCells({ cells, testid = "review-cells", label = "The request
 const autoReach = (app: InstalledApp): string[] => (app?.manifest?.capabilities ?? []).map((c) => c.id).filter((id) => AUTO_GRANTED.has(id));
 
 /**
- * The installed screen (LIB-03, LIB-05), with the "What it can touch" lab: the app is ready, for whom, and in one line what
- * it can reach. Open is offered once the app is in the shell's list with a view to open; nothing else happens on its own.
+ * The installed screen (LIB-03, LIB-05), with the "What it can touch" lab: the app is ready, for whom, what it is good for, and
+ * in one line what it can reach. What it added (screens, a widget, a background part) is one press away. Open is offered once
+ * the app is in the shell's list with a view to open; nothing else happens on its own.
  */
-export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
+export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]; /** What it does, in its own words: the reason to open it. */ about?: string; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
   const { app } = props;
   const name = app?.manifest?.name || props.name;
   const shell = app?.id ? appById.value.get(app.id) : undefined;
   const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
-  const scope = app?.scope ? forWhom(scopeLabel(app.scope, props.tree)) : undefined;
+  const scope = app?.scope ? forYou(scopeLabel(app.scope, props.tree)) : undefined;
+  const about = props.about?.trim() || app?.manifest?.description?.trim();
   const added = props.plain ? [] : addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
@@ -524,16 +535,15 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
       <div data-testid="install-ready" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <AppIcon appId={app?.id} name={name} category={app?.manifest?.category} size={44} />
         <div style={{ flex: 1, minWidth: 0, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-          <span>{reachSentence(props.reach)}</span>
-          <span class="muted">{openable ? "Open it here or from the launcher. " : ""}You can take any of it back on its Library page.</span>
+          {about && <span class="lib-ready-about">{about}</span>}
+          <span class={about ? "muted" : undefined}>{reachSentence(props.reach)} You can change that in its settings, in the Library.</span>
         </div>
       </div>
       {app?.id && <TurnOnBackground appId={app.id} />}
       {added.length > 0 && (
-        <div data-testid="install-added">
-          <div class="cap">What it added</div>
-          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
-        </div>
+        <details class="set-disc lib-tech" data-testid="install-added"><summary>What it added</summary>
+          <ul style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
+        </details>
       )}
     </Dialog>
   );
@@ -574,7 +584,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
 export function InstallingDialog(props: { name: string; version?: string; where: string; updating?: boolean }) {
   const verb = props.updating ? "Updating" : "Installing";
   return (
-    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed for" : "For"} ${forWhom(props.where)}`} width={440} onClose={() => {}}>
+    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed for" : "For"} ${forYou(props.where)}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
         <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>

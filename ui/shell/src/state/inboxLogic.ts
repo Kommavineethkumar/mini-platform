@@ -4,7 +4,7 @@
 
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
-import { askedOf, handedOver, outcomeOf, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
+import { askedOf, handedOver, isQuestion, outcomeOf, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
@@ -88,8 +88,11 @@ export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   }
 }
 
-/** Good news that asks for nothing: a teammate has what this person handed them. It is in the list, and says nothing aloud. */
-export const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
+/** Good news that asks for nothing: a teammate has what this person handed them. */
+const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
+/** Quiet news arrives as read: it is in the list under Earlier, and is not counted, said aloud or part of a catch-up. */
+export const hush = (items: readonly InboxItem[], me: string | undefined): InboxItem[] =>
+  items.map((it) => (it.note.readAt === null && quiet(it.note, me) ? { ...it, note: { ...it.note, readAt: it.note.createdAt } } : it));
 
 /** What this Mini knows that the notification does not say: an app's own name, and the name of the item a discussion is about. */
 export interface NoteWords {
@@ -145,8 +148,8 @@ export function sameWork(items: readonly InboxItem[], key: string): InboxItem[] 
 /** What the badge counts: pieces of work with something unread, so three mentions in one thread count once. */
 export const unreadCount = (items: readonly InboxItem[]): number => new Set(items.filter((it) => it.note.readAt === null).map(workKey)).size;
 
-/** "Inbox", "Inbox, 3 unread" — the button's accessible name. */
-export const inboxLabel = (unread: number): string => (unread > 0 ? `Inbox, ${unread} unread` : "Inbox");
+/** "Inbox", "Inbox, 3 unread" — the button's accessible name; "3 waiting on you" where the bell counts only that. */
+export const inboxLabel = (unread: number, waiting = false): string => (unread > 0 ? `Inbox, ${unread} ${waiting ? "waiting on you" : "unread"}` : "Inbox");
 
 /** The count shown on the badge: `99+` past 99, nothing at 0. */
 export const badgeText = (unread: number): string => (unread <= 0 ? "" : unread > 99 ? "99+" : String(unread));
@@ -197,14 +200,16 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const fresh = all.filter((i) => i.note.readAt === null);
   // What a teammate has or finished since is with them: an older "gave back" under it asks for nothing any more.
   const settled = all.find((i) => { const n = i.note; return !isAppNotification(n) && ["taken", "finished"].includes(outcomeOf(n, words?.me?.(i.account))?.came ?? ""); });
-  const given = fresh.find((i) => waitsOnMe(i.note, words?.me?.(i.account)) && !(settled && settled.note.createdAt > i.note.createdAt));
+  const open = fresh.filter((i) => !(settled && settled.note.createdAt > i.note.createdAt));
+  // A question waits too, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
+  const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && isQuestion(i.note));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
   const me = words?.me?.(item.account);
   const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
   const came = isAppNotification(n) ? undefined : outcomeOf(n, me)?.came;
   const asks = isAppNotification(n) ? undefined : askedOf(n, me)?.asks;
-  const action = came ? CAME[came] : asks ? ASKS[asks] : !isAppNotification(n) && handedOver(n, me) ? "handed you" : did;
+  const action = came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = noteTitle(item, words);
   const where = placeText(tree, item);
@@ -240,6 +245,12 @@ export function group(tree: ContextsTree | null, items: readonly InboxItem[], no
     ...(fresh.length ? [{ id: "new" as const, label: "New", items: fresh }] : []),
     ...(earlier.length ? [{ id: "earlier" as const, label: "Earlier", items: earlier }] : []),
   ];
+}
+
+/** What is under "Waiting on you" of these, with everything else about the same work. */
+export function waiting(items: readonly InboxItem[], words?: NoteWords): InboxItem[] {
+  const keys = new Set(group(null, items, 0, words).filter((g) => g.id === "yours").flatMap((g) => g.items).flatMap((v) => v.keys));
+  return items.filter((i) => keys.has(i.key));
 }
 
 /** The rows in the order they are drawn (what arrow keys walk). */

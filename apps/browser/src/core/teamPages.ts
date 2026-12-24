@@ -142,12 +142,12 @@ export const markedReads = (old: TeamReads | undefined, me: Person, id: string, 
 };
 
 export const teamPageName = (r: Pick<TeamPage, "title" | "url">): string => r.title || displayUrl(r.url) || r.url;
-/** "Read by Ben", "Read by Ben and Asha", "Read by Ben, Asha and 3 others". Empty when nobody has. */
-export function readersWords(readers: readonly Person[]): string {
-  const names = readers.map((p) => p.name || "Someone");
-  if (!names.length) return "";
-  if (names.length === 1) return `Read by ${names[0]}`;
-  if (names.length === 2) return `Read by ${names[0]} and ${names[1]}`;
-  if (names.length === 3) return `Read by ${names[0]}, ${names[1]} and ${names[2]}`;
-  return `Read by ${names[0]}, ${names[1]} and ${names.length - 2} others`;
+/** "Ben", "Ben and Asha", "Ben, Asha and Vic", "Ben, Asha and 3 others". Empty for nobody. */
+export function peopleWords(names: readonly string[]): string {
+  const [a = "", b, c] = names;
+  if (!b) return a;
+  if (!c) return `${a} and ${b}`;
+  return names.length === 3 ? `${a}, ${b} and ${c}` : `${a}, ${b} and ${names.length - 2} others`;
 }
+/** "Read by Ben and Asha". Empty when nobody has. */
+export const readersWords = (readers: readonly Person[]): string => (readers.length ? `Read by ${peopleWords(readers.map((p) => p.name || "Someone"))}` : "");

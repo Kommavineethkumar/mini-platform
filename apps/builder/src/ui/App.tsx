@@ -122,12 +122,13 @@ import type { TeamApp, TeamApps, TeamComment, TeamPage } from "../core/teamApps"
 import type { TeamAsk } from "../core/teamAsks";
 import type { OwnVersion } from "./TeamAppView";
 import { beforePublish } from "../core/teamAnswers";
-import { changeAsk, openComments } from "../core/teamTodo";
+import { askedSince, changeAsk, openComments } from "../core/teamTodo";
+import { reworded, type TeamWords, wordsAsk } from "../core/teamWords";
 import { withoutHanded } from "../core/teamHand";
 import { teamKeyFor } from "../core/app/team";
 import { otherPreferred } from "../core/teamPicks";
 import { IN_LINE_ASK, keepsLine } from "../core/teamRules";
-import { baseOf, keptPage, newSince, suggestTo, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
+import { aheadOf, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
 import type { AppHeader } from "../core/app/format";
 import type { OwnApp } from "../core/ready/own";
 import type { SheetPlan, SheetRows } from "../core/fromSheet";
@@ -349,6 +350,8 @@ export interface Host extends TeamHost {
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
 /** Words that fill Start's box: a prompt from Canvas or Creative, or an app an agent asked for (`project`: built in that draft). */
+/** How many of the newest apps are looked through for a copy of a teammate's. */
+const COPIES_LOOKED_AT = 30;
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[] };
 
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
@@ -956,7 +959,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const engine = await loadEngine();
-    const catalog = readCatalog(loadedActions);
+    const catalog = readCatalog(loadedActions, base.id);
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
     clearTimeout(watchDone.current);
     if (watchLab) showWatch([], "running");
@@ -1326,6 +1329,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  /** Words that a teammate suggests go into the page as they are, one after the other when several are pressed. False: the page has no
+   *  such words any more, or a change is being made to it. */
+  const wordsLast = useRef<Promise<unknown>>(Promise.resolve());
+  const putWords = (w: TeamWords): Promise<boolean> => {
+    const put = async () => {
+      const base = currentDraft.current, html = base?.app && !runCtl.current ? reworded(base.app.html, w) : null;
+      if (!base?.app || html === null) return false;
+      const app = await commit(base.app, { html, ask: wordsAsk(w), say: RETEXT_SAY, status: "done" });
+      if (currentDraft.current !== base || runCtl.current) return false;
+      setProblem(undefined);
+      update(withApp(base, app));
+      return true;
+    };
+    const next = wordsLast.current.then(put, put);
+    wordsLast.current = next;
+    return next;
+  };
   const stop = () => {
     const ctl = runCtl.current;
     runCtl.current = null;
@@ -1553,16 +1573,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const { team } = teamUi;
   teamNow.current = team;
   const origin = team && !draft.visual ? suggestTo(draft, team.list()) : undefined;
-  // A copy, and the version of the maker's app that it has everything of; `originNewer` when the maker shows another by now.
-  const originBase = origin && baseOf(draft, teamUi.card), originNewer = Boolean(origin && originBase?.version !== origin.version && draft.app?.turns[draft.app.head]?.sha !== origin.version);
-  const showToTeam = async (question: string, suggest: boolean, changed: string, answered: string[], beside?: number) => {
+  // A copy, and the version of the maker's app that it has everything of; `originNewer` when the maker shows another by now. Once
+  // the maker used what the copy suggested, it can be ahead of what the team has: then there is nothing to bring into it.
+  const originBase = origin && baseOf(draft, teamUi.card), originBehind = Boolean(origin && aheadOf(draft, origin, teamUi.card)), originNewer = Boolean(origin && !originBehind && originBase?.version !== origin.version && draft.app?.turns[draft.app.head]?.sha !== origin.version);
+  // What the person said they would do about that app, in a copy of it.
+  const doing = origin && team ? team.comments(origin.key).filter((c) => c.work?.mine) : [];
+  const showToTeam = async (question: string, suggest: boolean, changed: string, answered: string[], beside?: number): Promise<string | undefined> => {
     const d = currentDraft.current;
     if (!team || !d?.app || !d.projectId) throw new Error("There is no app to show yet.");
     const { header, html, head } = d.app, of = suggest ? baseOf(d, teamUi.card) : undefined;
     const second = beside === undefined ? undefined : beside > head ? goForwardTo(d.app, beside) : goTo(d.app, beside), other = second && second.head === beside ? { number: beside + 1, page: { header: second.header, html: second.html } } : undefined;
     await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), ...(other ? { other } : {}), page: { header, html } });
-    // Said once the team has the version, so nobody reads of one that did not go.
-    for (const id of answered) await team.setDone(id, true, head + 1);
+    const has = suggest && answered.length ? team.list().find((a) => a.key === team.keyOf(d.projectId ?? "")) : undefined;
+    if (has) try { await team.madeWork(doing.filter((c) => answered.includes(c.id)), has); } catch { return "Your version is suggested, but which comments it answers did not go along. Say it in a reply."; }
+    // A version that the maker used and undid since is one to try and use again: what the team has now is without it.
+    if (!suggest) for (const a of team.suggested(team.keyOf(d.projectId))) if (a.used && takenOut(d.app, a.used)) void team.dropUsed(a).catch(() => { /* said as before, until the next version is shown */ });
+    // Said once the team has the version, so nobody reads of one that did not go. The version is there, whatever happens to these.
+    if (!suggest) try { for (const id of answered) await team.setDone(id, true, head + 1); } catch { return `Version ${head + 1} is shown, but not every comment it answers could be marked as done. Mark them below.`; }
+    return undefined;
   };
   const copyTeamApp = async (from: TeamApp, page: TeamPage, carry?: { records?: string }) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your own app. Make the copy when that is done.");
@@ -1582,6 +1610,36 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await copyTeamApp(from, page, records ? { records } : {});
     if (open.length) { setSide("chat"); fillBox(changeAsk(open)); }
   };
+  /** What a comment on a teammate's app asks for, in the person's own copy: the one that is open, the newest that they have, or a new one. */
+  const doComment = async (from: TeamApp, page: TeamPage, c: TeamComment) => {
+    if (runCtl.current) throw new Error("Builder is still making a change to your own app. Do this when that is done.");
+    const first = !c.work?.mine;
+    await team?.takeWork(c);
+    try {
+      let copy = currentDraft.current?.fromTeam?.app === from.key ? currentDraft.current.projectId : undefined;
+      if (!copy) for (const a of [...await host.store.projects()].sort((x, y) => y.updatedAt - x.updatedAt).slice(0, COPIES_LOOKED_AT)) {
+        const kept = await host.store.project(a.id).catch(() => undefined);
+        if (kept?.app && kept.fromTeam?.app === from.key) { copy = a.id; break; }
+      }
+      if (copy) {
+        if (currentDraft.current?.projectId !== copy || !working) await openApp(copy);
+        setTeamKey(null);
+      } else await copyTeamApp(from, page);
+    } catch (e) { if (first) await team?.leaveWork(c.id).catch(() => {}); throw e; }
+    const asked = currentDraft.current?.app;
+    // Gone on with: what was asked for already is not asked for twice.
+    if (first && c.words && await putWords(c.words)) { setSide("chat"); return; }
+    if (first || !askedSince(asked, { number: 1, version: "" }, [c]).size) { setSide("chat"); fillBox(changeAsk([c])); }
+  };
+  /** A comment on the person's own app goes into the box, as a change to ask for. */
+  const changeTeam = (c: TeamComment) => { setTeamKey(null); setTeamDialog(null); setSide("chat"); fillBox(changeAsk([c])); };
+  /** What it suggests to say goes straight in. Where that isn't in the page as it was, it is a change like any other. */
+  const wordsIn = async (c: TeamComment) => {
+    if (runCtl.current) throw new Error("Builder is still making a change to this app. Do this when that is done.");
+    if (!c.words || !(await putWords(c.words))) changeTeam(c);
+  };
+  /** The comments whose words the app has, since the version that the team knows. */
+  const worded = teamUi.card ? askedSince(draft.app, teamUi.card, teamUi.comments.filter((c) => c.words && !c.done)) : undefined;
   const handOver = async (note: string) => {
     const d = currentDraft.current, key = teamUi.card?.key;
     if (key && d?.app) await team?.offerHand(key, note, teamKeyFor(d, (await import("../core/app/surfaces")).surfacesOf(d.app.html)));
@@ -1630,11 +1688,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // The app has it, whether or not its maker's thanks arrives.
     void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
+  // Nothing that was open for one workspace or project stays open for another.
+  useEffect(() => { if (!team) setTeamDialog(null); }, [team]);
   // From a suggested version the way back is the app it is for, unless that is the person's own.
   const teamFrom = teamKey ? team?.list().find((a) => a.key === teamKey)?.of?.app : undefined;
   const teamParent = teamFrom ? team?.list().find((a) => a.key === teamFrom && !a.mine) : undefined;
   const teamOpen = teamDialog !== null && teamDialog === draft.projectId && working && !teamKey;
-  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length, teamUi.answers.at(-1)?.at, teamUi.suggested[0]?.at, teamUi.card?.used?.at]);
+  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length, teamUi.answers.at(-1)?.at, teamUi.suggested[0]?.at, teamUi.card?.used?.at, teamUi.picks.map((p) => p.at).join(), teamUi.hand?.next?.at]);
   // A teammate's app is seen while it is on screen, with whatever is said there meanwhile.
   useEffect(() => { if (teamKey && team) teamUi.read(teamKey); });
   const teamShelfMod = useLazy(loadTeamShelf, atStart && Boolean(team?.list().length));
@@ -1936,7 +1996,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       await host.store.remove(id);
       const rows = await keptRows.drop(id);
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
-      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}` });
+      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
   };
@@ -2146,8 +2206,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
         {teamViewMod && team
-          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} together={teamWith && teamKey === teamLook} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onCarry={carryTeamApp} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && originBase.app === teamKey ? { copy: originBase } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
-              {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: (c: TeamComment) => { setTeamKey(null); setSide("chat"); fillBox(changeAsk([c])); } } : {})} />
+          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} together={teamWith && teamKey === teamLook} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onCarry={carryTeamApp} onDo={doComment} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && !originBehind && originBase.app === teamKey ? { copy: originBase } : {})} {...(apps && !apps.some((a) => team.keyOf(a.id) === teamKey) ? { onStop: (a: TeamApp) => team.takeBack(a.key) } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
+              {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: changeTeam, onWords: wordsIn, worded } : {})} />
           : <Loading what="Getting your team's apps…" />}
       </div>
     );
@@ -2202,7 +2262,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             startTyped.current.set(startKey, ""); startTyped.current.set(id, text);
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
-          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
+          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
@@ -2231,7 +2291,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const versionNow = (draft.app?.head ?? -1) + 1;
     const live = liveLine(draft);
     // What the team thinks of the version on screen, for the person about to publish it.
-    const teamWord = beforePublish(teamUi.answers, draft.app?.turns[draft.app.head]?.sha ?? "") ?? otherPreferred(teamUi.picks, draft.app?.turns[draft.app.head]?.sha);
+    const teamWord = beforePublish(teamUi.answers, draft.app?.turns[draft.app.head]?.sha ?? "") ?? otherPreferred(teamUi.picks, draft.app?.turns[draft.app.head]?.sha, teamUi.card);
     const askInBox = (ask: string) => { setSide("chat"); fillBox(ask); };
     const versions = draft.app?.turns.length ?? 0;
     const askFor = (words: string) => { fillBox(words); };
@@ -2421,10 +2481,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {rulesWindow}
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
-            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card.number) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
-            onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) } } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
+            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
+            onHand={handOver} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
-            onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }}
+            onChange={(list: TeamComment[]) => { setTeamDialog(null); askInBox(changeAsk(list)); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}

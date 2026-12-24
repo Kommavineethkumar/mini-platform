@@ -121,16 +121,16 @@ describe("save", () => {
 
   it("saves as before from an unlisted site, with no site, or with a lookalike host", async () => {
     const e = make(listed("shop.example.com"));
-    expect((await e.save(note("The office is in Chennai"), ctx, agent(["docs.test"]))).status).toBe("saved");
+    expect((await e.save(note("The office is in Chennai"), ctx, { ...agent(["docs.test"]), said: ["The office is in Chennai"] })).status).toBe("saved");
     expect((await e.save(note("The printer is on floor two"), ctx, agent())).status).toBe("saved");
-    expect((await e.save(note("The canteen opens at noon"), ctx, agent(["shop-example.com"]))).status).toBe("saved");
+    expect((await e.save(note("The canteen opens at noon"), ctx, { ...agent(["shop-example.com"]), said: ["The canteen opens at noon"] })).status).toBe("saved");
   });
 
   it("sees a listed site among several, including the fourth or later", async () => {
     const e = make(listed("shop.example.com"));
     const r = await e.save(note("The vault code rotates monthly"), ctx, agent(["a.test", "b.test", "c.test", "d.test", "shop.example.com"]));
     expect(r).toMatchObject({ status: "refused", code: "declined", reason: SHOP });
-    const ok = await e.save(note("The vault tour is on Friday"), ctx, agent(["a.test", "b.test", "c.test", "d.test", "e.test"]));
+    const ok = await e.save(note("The vault tour is on Friday"), ctx, { ...agent(["a.test", "b.test", "c.test", "d.test", "e.test"]), said: ["The vault tour is on Friday"] });
     expect(ok.status).toBe("saved");
     expect(ok.item?.source.web).toEqual(["a.test", "b.test", "c.test"]);
   });
@@ -146,11 +146,11 @@ describe("save", () => {
   it("takes a changed config on the next save", async () => {
     let cfg = DEFAULT_MEMORY_CONFIG;
     const e = make(() => cfg);
-    expect((await e.save(note("First note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("saved");
+    expect((await e.save(note("First note about the shop"), ctx, { ...agent(["shop.example.com"]), said: ["First note about the shop"] })).status).toBe("saved");
     cfg = listed("shop.example.com");
     expect((await e.save(note("Second note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("refused");
     cfg = DEFAULT_MEMORY_CONFIG;
-    expect((await e.save(note("Third note about the shop"), ctx, agent(["shop.example.com"]))).status).toBe("saved");
+    expect((await e.save(note("Third note about the shop"), ctx, { ...agent(["shop.example.com"]), said: ["Third note about the shop"] })).status).toBe("saved");
   });
 });
 
@@ -179,7 +179,7 @@ describe("the Dream pass", () => {
     let cfg = DEFAULT_MEMORY_CONFIG;
     const e = make(() => cfg);
     const save = async (text: string, web: string[]) => {
-      const r = await e.save(note(text), ctx, agent(web));
+      const r = await e.save(note(text), ctx, { ...agent(web), said: [text] });
       if (r.status !== "saved" || !r.item) throw new Error(`Expected the note to be saved, got ${r.status}.`);
       return r.item;
     };
