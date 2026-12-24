@@ -177,6 +177,9 @@ const ADDED_RULES: readonly string[] = [
   "button.mini-trail-chip:not([data-here]):active{background: color-mix(in srgb, var(--fill2), var(--ink) 14%);}",
   // Long names wrap in the workspace pop-over (tokens.css).
   ".collab-pop{overflow-wrap: anywhere;}",
+  // Droplet's glass is solid where nothing blurs what is behind it (droplet.css).
+  ':root:where([data-platform="linux"]) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}',
+  '@media (max-resolution: 1.49dppx){:root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
