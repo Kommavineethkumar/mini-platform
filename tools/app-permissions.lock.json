@@ -363,7 +363,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "activity.read": {},
       "condense": {},

@@ -39424,14 +39424,14 @@
   },
   {
     "packageId": "dev.mini.platform",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "32167747c68a30506dbed4c53bfd38ad2781036dbba09ebf0e90929e859c12aa",
     "size": 19494,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
       "name": "Platform tools",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -40526,6 +40526,12 @@
                   "number",
                   "null"
                 ]
+              },
+              "every": {
+                "type": "string"
+              },
+              "daily": {
+                "type": "string"
               }
             },
             "required": [
@@ -40567,6 +40573,12 @@
                         "number",
                         "null"
                       ]
+                    },
+                    "every": {
+                      "type": "string"
+                    },
+                    "daily": {
+                      "type": "string"
                     }
                   },
                   "required": [
