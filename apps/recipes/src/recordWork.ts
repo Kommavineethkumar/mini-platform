@@ -57,7 +57,7 @@ export async function lookAndRun(ctx: WorkerCtx, r: Routine, d: RecordDeps, fire
     state = found.state;
     if (found.many && !fire.takes) state = { ...state, waiting: [...state.waiting, {}] };
     await d.kv.set(ctx, key, state);
-    if (found.many && fire.takes) return fire.say(`${found.many} ${start.many} at once, so nothing was run for each of them. That is most often an import. ${start.kind === "due" ? "You can run the recipe yourself for one of them." : "It goes on with the next one."}`);
+    if (found.many && fire.takes) return fire.say(`${found.many} ${start.many} at once, most often an import, so it ran for none of them. ${start.kind === "due" ? "You can run the recipe yourself for one of them." : "It goes on with the next one."}`);
   } catch (e) {
     if (codeOf(e) !== "not_found") throw e;
     const why = `${start.app} isn’t here, or no longer keeps ${start.many}.`;
@@ -84,8 +84,8 @@ export async function lookAndRun(ctx: WorkerCtx, r: Routine, d: RecordDeps, fire
 export const sentRecord = (start: RecordStart, payload: Record<string, string>): SentEvent => ({ event: RECORD, payload, from: `app:${start.appId}`, by: `app:${start.appId}`, at: Date.now() });
 
 /** Keeps what a recipe's own step changed in a table, so that no look takes it for something that happened (recordLook.ts). */
-export async function noteOwnChange(ctx: WorkerCtx, kv: RecordDeps["kv"], action: string, output: unknown, from: number): Promise<void> {
-  const now = Date.now(), did = ownChange(action, output, from, now);
+export async function noteOwnChange(ctx: WorkerCtx, kv: RecordDeps["kv"], action: string, input: Record<string, unknown>, output: unknown, from: number): Promise<void> {
+  const now = Date.now(), did = ownChange(action, input, output, from, now);
   if (!did) return;
   try { await kv.set(ctx, OWN_KEY + did.list, keepOwn([...((await kv.get<OwnChange[]>(ctx, OWN_KEY + did.list)) ?? []), did.change], now)); } catch (e) { ctx.log("own change not kept", String(e)); }
 }

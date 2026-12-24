@@ -5,7 +5,7 @@ import type { Recipe, RecipeInput, RecipeStep } from "./core";
 import { type MadeTable, an, upper } from "./made";
 import type { RoutineStart } from "./offer";
 import { RECORD } from "./events";
-import { type RecordStart, overIn, oversOf, recordStart, recordWhen } from "./recordStart";
+import { AHEAD, type RecordStart, overIn, oversOf, recordStart, recordWhen } from "./recordStart";
 
 const BOARD = "dev.mini.teamboard", NOTES = "dev.mini.notes", MINI = "dev.mini.platform";
 const TASK = "teamboard.task.create.v1", APPEND = "notes.append.v1", TELL = "platform.notify.v1", LIST = "recipes.text.list.v1";
@@ -13,7 +13,7 @@ const TASK = "teamboard.task.create.v1", APPEND = "notes.append.v1", TELL = "pla
 export interface MadeIdea { key: string; appId: string; app: string; /** "When a customer’s stage becomes “Won”, add a task to Board." */ says: string; recipe: Recipe; start: RoutineStart }
 
 const input = (name: string, label: string, more: Partial<RecipeInput> = {}): RecipeInput => ({ name, label, type: "text", required: true, ...more });
-const recipeOf = (r: Pick<Recipe, "title" | "description" | "icon" | "inputs" | "apps"> & { steps: RecipeStep[] }): Recipe =>
+const recipeOf = (r: Pick<Recipe, "title" | "description" | "icon" | "inputs" | "apps"> & Partial<Pick<Recipe, "mode">> & { steps: RecipeStep[] }): Recipe =>
   ({ id: "", category: "other", mode: "ask", prompt: "", actions: [...new Set(r.steps.map((s) => s.action))], ...r, title: r.title.slice(0, 80) });
 const onRecord = (record: RecordStart, eventInputs: Record<string, string>): RoutineStart => ({ event: RECORD, record, eventInputs });
 
@@ -27,17 +27,18 @@ export function ideasFor(t: MadeTable, has: (action: string) => boolean): MadeId
     add("follow", `When ${recordWhen(becomes)}, add a task to Board to follow up.`, recipeOf({
       title: `Follow up with ${an(t.one)}`, description: `Adds a task to Board for ${an(t.one)} in ${t.app}.`, icon: "kanban", apps: [t.appId, BOARD],
       inputs: [input("task", "Task", { default: "Follow up" }), who],
-      steps: [{ label: "Add a task to Board", action: TASK, input: { title: "{{task}}: {{name}}", notes: `From ${t.app}, {{today}}.` } }],
+      // Board is shared with a workspace, so adding to it by itself needs Full; the step below is all this recipe may do.
+      mode: "full", steps: [{ label: "Add a task to Board", action: TASK, input: { title: "{{task}}: {{name}}", notes: `From ${t.app}, {{today}}.` } }],
     }), onRecord(becomes, title));
   }
 
-  const due = recordStart(t, "due");
-  if (due?.field && has(TELL)) {
-    const f = t.fields.find((x) => x.name === due.field), day = { ...due, days: 1 };
+  const due = recordStart(t, "due"), when = t.fields.find((x) => x.name === due?.field);
+  if (due?.field && when && AHEAD.test(when.words) && has(TELL)) {
+    const f = when, day = { ...due, days: 1 };
     add("due", `When ${recordWhen(day)}, tell me.`, recipeOf({
-      title: `Tell me about ${an(t.one)}’s ${f?.words ?? "date"}`, description: `Shows a short message about ${an(t.one)} in ${t.app}.`, icon: "bell", apps: [t.appId, MINI],
-      inputs: [who, input("day", upper(f?.words ?? "Date"))],
-      steps: [{ label: "Show a message", action: TELL, input: { text: `{{name}}: ${f?.words ?? "date"} {{day}}` } }],
+      title: `Tell me about ${t.many} the day before`, description: `Shows a short message about ${an(t.one)} in ${t.app}.`, icon: "bell", apps: [t.appId, MINI],
+      inputs: [who, input("day", upper(f.words))],
+      steps: [{ label: "Show a message", action: TELL, input: { text: `{{name}}: ${f.words} on {{day}}` } }],
     }), onRecord(day, { ...title, day: due.field }));
   }
 
@@ -56,7 +57,7 @@ export function ideasFor(t: MadeTable, has: (action: string) => boolean): MadeId
     }), { schedule: { kind: "days", days: [5], at: "16:00" } });
   }
 
-  if (!becomes && has(TELL)) {
+  if (!becomes && !t.fields.some((f) => f.type === "link") && has(TELL)) { // what belongs to another record is kept while looking at it
     const added = recordStart(t, "added");
     if (added) add("added", `When ${recordWhen(added)}, tell me.`, recipeOf({
       title: `Tell me about a new ${t.one}`, description: `Shows a short message when ${an(t.one)} is added to ${t.app}.`, icon: "bell", apps: [t.appId, MINI],

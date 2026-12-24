@@ -37,8 +37,8 @@ export interface LookState {
 }
 export interface Look { state: LookState; /** Too many at once: nothing was started, and this many were left. */ many?: number }
 
-/** A change made by a recipe's step: one record, or for an import whatever changed while it ran. */
-export interface OwnChange { id?: string; from: number; to: number }
+/** A change made by a recipe's step: one record, or for an import whatever changed while it ran. `set`: for a change, the fields it gave. */
+export interface OwnChange { id?: string; from: number; to: number; set?: string[] }
 
 export interface LookDeps {
   now: number;
@@ -75,7 +75,14 @@ async function readBack(d: LookDeps, by: "createdAt" | "updatedAt", since: numbe
 const valueOf = (v: unknown): string => (v === true ? YES : v === false ? NO : typeof v === "string" ? v : "");
 export const dayAt = (ms: number, tz: number): string => new Date(ms + tz * 60_000).toISOString().slice(0, 10);
 const dayPlus = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-const byRecipe = (r: Row, own: readonly OwnChange[]): boolean => own.some((o) => (o.id === undefined ? r.updatedAt >= o.from && r.updatedAt <= o.to : o.id === r.id && r.updatedAt <= o.to));
+/**
+ * Did a recipe do this? A step that changed something else of the record (its date, when the stage is waited for) did not, so another
+ * routine that waits for the person's change still sees it.
+ */
+const byRecipe = (r: Row, s: RecordStart, own: readonly OwnChange[]): boolean => {
+  const at = s.kind === "added" ? r.createdAt : r.updatedAt;
+  return own.some((o) => !(o.set && (s.kind === "added" || !o.set.includes(String(s.field)))) && at <= o.to && (o.id === undefined ? at >= o.from : o.id === r.id));
+};
 
 /** How the table is now, from when a start is saved or switched on: only what happens after this counts. */
 export async function firstLook(start: RecordStart, d: LookDeps, before?: LookState | null): Promise<LookState> {
@@ -130,9 +137,9 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     const known = new Set(before.known);
     for (const r of rows.reverse()) {
       if (s.kind === "added") {
-        if (!known.has(r.id) && !byRecipe({ ...r, updatedAt: r.createdAt }, d.own)) fresh.push(r);
+        if (!known.has(r.id) && !byRecipe(r, s, d.own)) fresh.push(r);
       } else if (valueOf(r[String(s.field)]) === s.value) {
-        if (!known.has(r.id) && !byRecipe(r, d.own)) fresh.push(r);
+        if (!known.has(r.id) && !byRecipe(r, s, d.own)) fresh.push(r);
         known.add(r.id);
       } else known.delete(r.id);
       state.mark = Math.max(state.mark, r[by]);
@@ -154,12 +161,12 @@ export function nextRun(state: LookState, tz: number, now: number): { state: Loo
 
 const CHANGES = /^(.+\..+)\.(add|update|import|change-shared)\.v1$/;
 /** What a step of a recipe changed, for the looks at that table. Undefined for an action that is not of a table. */
-export function ownChange(action: string, output: unknown, from: number, to: number): { list: string; change: OwnChange } | undefined {
+export function ownChange(action: string, input: Readonly<Record<string, unknown>>, output: unknown, from: number, to: number): { list: string; change: OwnChange } | undefined {
   const m = CHANGES.exec(action);
   if (!m) return undefined;
   const item = (output as { item?: { id?: unknown; updatedAt?: unknown } } | null)?.item;
   const id = m[2] !== "import" && typeof item?.id === "string" ? item.id : undefined;
-  return { list: `${m[1]}.list.v1`, change: { ...(id ? { id } : {}), from, to: Math.max(to, typeof item?.updatedAt === "number" ? item.updatedAt : 0) } };
+  return { list: `${m[1]}.list.v1`, change: { ...(id ? { id } : {}), ...(m[2] === "update" ? { set: Object.keys(input).filter((k) => k !== "id") } : {}), from, to: Math.max(to, typeof item?.updatedAt === "number" ? item.updatedAt : 0) } };
 }
 /** The changes worth keeping: a look comes every few minutes, a shared one's teammate much later. */
 export const keepOwn = (list: readonly OwnChange[], now: number): OwnChange[] => list.filter((o) => now - o.to < 2 * DAY_MS).slice(-300);

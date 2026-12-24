@@ -4,10 +4,10 @@ import { AppIcon, Icon, Select, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { type MadeTable, upper } from "../made";
+import { madeIcon } from "./madeIcon";
 import { DAYS_BEFORE, LOOK_EVERY, MOST_AT_ONCE, type RecordKind, type RecordStart, YES, canBeDue, canBecome, daysWords, recordLabel, recordStart, valuesOf } from "../recordStart";
 
 const KINDS: readonly RecordKind[] = ["added", "becomes", "due"];
-export const madeIcon = (appId: string): string => `${mini.isReady ? mini.hostUrl : ""}/api/v1/apps/${encodeURIComponent(appId)}/icon`;
 const rowsOf = (tables: readonly MadeTable[]) => tables.flatMap((t) => KINDS.flatMap((kind) => { const start = recordStart(t, kind); return start ? [{ t, start, label: recordLabel(t, kind) }] : []; }));
 export const recordRowCount = (tables: readonly MadeTable[]): number => rowsOf(tables).length;
 

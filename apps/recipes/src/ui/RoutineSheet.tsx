@@ -261,17 +261,16 @@ export function RoutineSheet({ recipe, unsaved, routine, presetInputs, start, te
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
       {label.trim() !== routine?.label && label.trim() && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
+      {unsaved && <div class="rc-group"><div class="cap">What it does</div><StepsPreview recipe={recipe} /></div>}
       <WhenSwitch value={when} onChange={pickWhen} />
       {onEvent ? <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} made={made.length || record ? { count: recordRowCount(made), ...(trigger === RECORD && record ? { now: `${record.app} · ${table ? recordLabel(table, record.kind) : record.one}` } : {}), finds: (q) => findsRecords(made, q), rows: (q, done) => <RecordRows tables={made} q={q} value={trigger === RECORD ? record : undefined} onPick={(r) => { pickRecord(r); done(); }} /> } : undefined} />{trigger === RECORD && record && <RecordFields value={record} table={actions.length ? table : table ?? { ...record, fields: [] }} onChange={pickRecord} />}{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}{trigger !== RECORD && <BurstLine event={trigger} cooldown={cooldown} />}
-        {!routine && notify === WHEN_NEEDED && <div class="rc-sub">You hear from it only when it needs you. Change “When done” under More options.</div>}</div> : <ScheduleFields s={sched} />}
+        {!routine && !unsaved && notify === WHEN_NEEDED && <div class="rc-sub">You hear from it only when it needs you. Change “When done” under More options.</div>}</div> : <ScheduleFields s={sched} />}
       {!routine && <RunBeside team={team} recipe={recipe} />}
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div>
         {onEvent ? <EventInputs recipe={recipe} event={waitsFor} fill={fill} gives={givesOfNow()} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
           : <InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={composing} />}
       </div>}
-
-      {unsaved && <div class="rc-group"><div class="cap">What it does</div><StepsPreview recipe={recipe} /></div>}
 
       <OnlyMe recipe={recipe} event={trigger} />
 
@@ -282,7 +281,7 @@ export function RoutineSheet({ recipe, unsaved, routine, presetInputs, start, te
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">
-          <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={setCatchUp} respectFocus={respectFocus} setRespectFocus={setRespectFocus} focusNoun="run" trigger={trigger} setTrigger={pickEvent} cooldown={cooldown} setCooldown={setCooldown} />
+          <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={setCatchUp} respectFocus={respectFocus} setRespectFocus={setRespectFocus} focusNoun="run" trigger={trigger === RECORD ? "" : trigger} setTrigger={pickEvent} cooldown={cooldown} setCooldown={setCooldown} />
           <div class="rc-group">
             <div class="cap">Trigger a Bot after it runs (optional)</div>
             <BotPicker label="Bot to trigger" value={bot.id} savedTitle={bot.title} optional onChange={(id, title) => setBot({ id, title })} />

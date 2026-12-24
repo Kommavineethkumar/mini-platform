@@ -30,6 +30,9 @@ export const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(
 export const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const an = (word: string): string => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
 
+/** "nextStep" is "next step"; "contactNext", as some apps write it, "next contact". */
+const wordsOf = (name: string): string => lower(appLine(keyLabel(name))).replace(/^(\w+) next$/, "next $1");
+
 /** Every table a recipe can start on or work with, by app name. */
 export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
   const out: MadeTable[] = [];
@@ -45,7 +48,7 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
       // a field with the name of a record's own time hides it, so such a table can't be watched
       if (!NAME.test(name) || typeof type !== "string" || !TYPES.has(type)) return [];
       const choices = type === "choice" && isRecord(takes[name]) && Array.isArray(takes[name].enum) ? takes[name].enum.filter((o): o is string => typeof o === "string").slice(0, 24) : undefined;
-      return [{ name, words: lower(appLine(keyLabel(name))), type: type as MadeType, ...(choices ? { options: choices } : {}) }];
+      return [{ name, words: wordsOf(name), type: type as MadeType, ...(choices ? { options: choices } : {}) }];
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
     out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields });

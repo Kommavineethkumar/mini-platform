@@ -110,14 +110,14 @@ const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
  * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
  */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, source = "another recipe"): string | null {
   for (const i of r.inputs) {
     if (fill[i.name] === undefined) continue;
     const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
       if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.`;
+      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from ${source}. Write it here instead.`;
       from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }

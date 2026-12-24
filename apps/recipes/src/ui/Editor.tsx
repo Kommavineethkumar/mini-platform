@@ -13,7 +13,7 @@ import { useHeld } from "./drafts";
 import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
 import { StepFail } from "./StepFail";
 import { madeTables, madeTitle } from "../made";
-import { madeIcon } from "./RecordWhen";
+import { madeIcon } from "./madeIcon";
 import { StepMore } from "./StepMore";
 import type { StepWhen } from "../stepEach";
 import { useLab } from "./useLab";

@@ -1137,7 +1137,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
       const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars }), from = Date.now();
       // a run that a step asks for starts nothing that waits for it: this recipe could be one of those (chain.ts)
       if (RUNS_ONE.has(step.action)) (input as Record<string, unknown>).alone = true;
-      return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input).then(async (out) => { await noteOwnChange(ctx, kv, step.action, out, from); return out; })), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
+      return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input).then(async (out) => { await noteOwnChange(ctx, kv, step.action, input as Record<string, unknown>, out, from); return out; })), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
     };
     if (step.each) {
       if (!Array.isArray(gate.list)) {

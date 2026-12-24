@@ -1,10 +1,11 @@
-import { Badge, Button, Field, Icon, Pill } from "@mini/kit";
+import { AppIcon, Badge, Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, APP_INFO, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
+import { madeIcon } from "./madeIcon";
 import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
 import { focusFell, useRowKeys } from "./focus";
@@ -179,7 +180,7 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, 
       {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
-        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}>{APP_INFO[a] ? <Icon name={info.icon} size={13} /> : <AppIcon src={madeIcon(a)} size={16} />}</span>;
       })}
       {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
       {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}

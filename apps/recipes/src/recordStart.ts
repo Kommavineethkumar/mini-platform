@@ -37,6 +37,8 @@ export const valuesOf = (f: MadeField | undefined): { value: string; label: stri
 
 /** Words that say the thing is over: such a one is not told of when its day comes. */
 const OVER = /^(?:done|won|lost|finished|closed|complete[d]?|published|cancel+ed|paid|returned|bought|hired|rejected|declined|approved|read|resolved|archived)$/i;
+/** A date still to come, not the day something was done. */
+export const AHEAD = /\b(?:due|next|until|by|goes|out|deadline|follow|again|renew\w*|expir\w*|remind\w*|starts?|ends?|back|birthday|visit|appointment|return|launch|when)\b/i;
 /** Every choice of a field that says so: "Won" and "Lost". */
 export const oversOf = (f: MadeField | undefined): string[] => (f?.options ?? []).filter((o) => OVER.test(o));
 /** The one a person most likely waits for. */
@@ -53,7 +55,7 @@ export function recordStart(t: MadeTable, kind: RecordKind): RecordStart | null 
     if (!f) return null;
     return { ...base, field: f.name, value: f.type === "yesno" ? YES : f.options?.find((o) => REACHED.test(o)) ?? f.options?.[f.options.length - 1] ?? "" };
   }
-  const f = canBeDue(t)[0];
+  const dates = canBeDue(t), f = dates.find((x) => AHEAD.test(x.words)) ?? dates[0];
   if (!f) return null;
   const but = overIn(t, true);
   return { ...base, field: f.name, days: 0, at: "09:00", ...(but ? { but } : {}) };
@@ -102,24 +104,32 @@ export const sameWatch = (a: RecordStart, b: RecordStart): boolean => a.list ===
 
 const fieldWords = (r: RecordStart, name = r.field): string => r.fields.find((f) => f.name === name)?.words ?? "date";
 const isYesNo = (r: RecordStart, name = r.field): boolean => r.fields.find((f) => f.name === name)?.type === "yesno";
-const nearDay = (r: RecordStart): string => { const n = r.days ?? 0; return n === 0 ? "is today" : n === 1 ? "is tomorrow" : n < 0 ? (n === -1 ? "was yesterday" : `was ${-n} days ago`) : `is in ${n === 7 ? "a week" : n === 14 ? "2 weeks" : `${n} days`}`; };
+const nearDay = (n: number): string => (n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n < 0 ? `${-n} days ago` : n === 7 ? "in a week" : n === 14 ? "in 2 weeks" : `in ${n} days`);
+/** A date named by what happens on it: "goes out", "closes". "due" is said as "is due". */
+const HAPPENS = /^(?:goes|comes|starts|ends|expires|returns|closes|renews|opens|leaves|arrives)\b/i;
+const isDue = (words: string): boolean => /^due$/i.test(words);
 
 /** After "When": "a customer is added", "a customer’s stage becomes “Won”". */
 export function recordWhen(r: RecordStart): string {
   if (r.kind === "added") return `${an(r.one)} is added`;
   const its = `${an(r.one)}’s ${fieldWords(r)}`;
   if (r.kind === "becomes") return isYesNo(r) ? `${its} becomes ${r.value === YES ? "yes" : "no"}` : `${its} becomes “${appLine(r.value)}”`;
-  return `${its} ${nearDay(r)}`;
+  const words = fieldWords(r), days = r.days ?? 0;
+  if (isDue(words)) return `${an(r.one)} ${days < 0 ? "was" : "is"} due ${nearDay(days)}`;
+  if (HAPPENS.test(words)) return days < 0 ? `the day ${an(r.one)} ${words} was ${nearDay(days)}` : `${an(r.one)} ${words} ${nearDay(days)}`;
+  return `${its} ${days < 0 ? "was" : "is"} ${nearDay(days)}`;
 }
 /** The same once it has happened. */
 export function recordPast(r: RecordStart): string {
   if (r.kind === "added") return `${an(r.one)} was added`;
-  return recordWhen(r).replace(" becomes ", " became ").replace(/ is (today|tomorrow|in )/, " was $1");
+  return recordWhen(r).replace(" becomes ", " became ").replace(/ is ((?:due )?(?:today|tomorrow|in ))/, " was $1");
 }
 /** One row in the list of things to wait for. */
 export const recordLabel = (t: MadeTable, kind: RecordKind): string => {
   const s = recordStart(t, kind), a = an(t.one).replace(/^a/, "A");
   if (!s || kind === "added") return `${a} is added`;
+  const words = fieldWords(s);
+  if (kind === "due" && canBeDue(t).length === 1 && (isDue(words) || HAPPENS.test(words))) return isDue(words) ? `${a} is due` : `${a} ${words}`;
   return kind === "becomes" ? (canBecome(t).length === 1 ? `${a}’s ${fieldWords(s)} changes to…` : `${a} changes to…`) : canBeDue(t).length === 1 ? `${a}’s ${fieldWords(s)} comes` : `${a}’s day comes`;
 };
 
@@ -129,7 +139,7 @@ const FITS: Partial<Record<MadeType, EventThing["types"]>> = { url: ["url", "tex
 /** This start as an event like the others, so the same picker, the same quoting and the same refusals work for it (events.ts). */
 export function recordEvent(r: RecordStart, may = true): KnownEvent {
   const things = [...r.fields.filter((f) => f.name === r.title), ...r.fields.filter((f) => f.name !== r.title)]
-    .map((f): EventThing => ({ key: f.name, types: FITS[f.type] ?? ["text"], use: `the ${r.one}’s ${f.words}`, ...(f.type === "url" ? { max: 2048 } : {}) }));
+    .map((f): EventThing => ({ key: f.name, types: FITS[f.type] ?? ["text"], use: HAPPENS.test(f.words) ? `the day the ${r.one} ${f.words}` : `the ${r.one}’s ${isDue(f.words) ? "due date" : f.words}`, ...(f.type === "url" ? { max: 2048 } : {}) }));
   return {
     appId: r.appId, app: r.app, label: recordWhen(r).replace(/^a/, "A"), when: recordWhen(r), past: recordPast(r), things, cooldown: 0,
     // Recipes tells its own steps' changes from the person's (recordLook.ts), but not the ones an agent part makes.

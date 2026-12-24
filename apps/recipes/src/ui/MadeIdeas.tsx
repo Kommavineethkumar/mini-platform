@@ -1,13 +1,13 @@
 // Above the recipes, once there is an app the person made: what Recipes could do with it (../madeIdeas.ts). A press opens it filled in
 // and not saved; what is put away stays away on this device.
-import { AppIcon, Button } from "@mini/kit";
+import { AppIcon, LinkButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Recipe } from "../core";
 import { madeTables } from "../made";
 import { type MadeIdea, madeIdeas } from "../madeIdeas";
 import type { ActionInfo } from "./api";
-import { madeIcon } from "./RecordWhen";
+import { madeIcon } from "./madeIcon";
 
 const AWAY = "made-ideas-away";
 
@@ -23,8 +23,8 @@ export function MadeIdeas({ recipes, actions, onOpen }: { recipes: readonly Reci
     void mini.kv.set(AWAY, next).catch(() => undefined);
   };
   return (
-    <section class="rc-made" aria-label="For the apps you made" data-mini-region="made-ideas" data-mini-region-label="For the apps you made">
-      <div class="rc-made-head"><span class="cap">For the apps you made</span><Button size="sm" kind="ghost" onClick={hide} label="Hide these ideas">Hide</Button></div>
+    <section class="rc-made" aria-labelledby="rc-made-h" data-mini-region="made-ideas" data-mini-region-label="For the apps you made">
+      <div class="rc-sec-h"><h2 id="rc-made-h">For the apps you made</h2><LinkButton label="Hide ideas for the apps you made" title="Do not suggest recipes for these apps again" onClick={hide}>Hide</LinkButton></div>
       <ul class="rc-made-list">
         {ideas.map((i) => (
           <li key={i.key}>
