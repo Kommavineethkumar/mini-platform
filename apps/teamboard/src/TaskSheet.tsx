@@ -7,7 +7,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
+import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, TextArea, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -58,6 +58,7 @@ import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick
 import { taskBack, taskFocus, taskShare } from "./sendTo";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
+import { WHY_MAX } from "./forms";
 import type { DeletedTask, PersonalHeld } from "./personal";
 
 const NEW_AGENT = "agent:+new";
@@ -99,7 +100,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   canApprove?: boolean;
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void;
   /** `was` is the task with its comments, when this board can put it back. */
-  onDeleted: (id: string, was?: DeletedTask) => void;
+  /** `no`: it was a teammate's request, turned down with this reason or none. */
+  onDeleted: (id: string, was?: DeletedTask, no?: string) => void;
   /** This person saved another status here: the task as it is now, and the column it left. */
   onMoved?: (from: string, t: Task) => void;
   onReviewCompletion?: (column: string) => void;
@@ -324,6 +326,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
   deleteScopeRef.current = deleteScope;
   const deleteRequest = useRef(0);
   const sendingDelete = useRef(false);
+  // A teammate's request is turned down rather than deleted: the same step, and they are told why.
+  const refusing = !!asked && task.createdBy.id !== meId, [why, setWhy] = useState("");
   const deletionHere = deletion?.scope === deleteScope ? deletion : undefined;
   const currentDeletion = (generation: number) => sheet.open && deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
     mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === deleteContextProject;
@@ -742,7 +746,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
       let was: DeletedTask | undefined;
       if (personal) was = (await api.deleteTask(task.id) as { was?: DeletedTask } | undefined)?.was;
       else await api.deleteReviewedTask!(task.id, review!.reviewedDeletion);
-      if (currentDeletion(generation)) { setDeletion(undefined); if (was) onDeleted(task.id, was); else onDeleted(task.id); }
+      if (currentDeletion(generation)) { setDeletion(undefined); if (was) onDeleted(task.id, was); else if (refusing) onDeleted(task.id, undefined, why.trim()); else onDeleted(task.id); }
     } catch (e) {
       if (!currentDeletion(generation)) return;
       const issue = e as { code?: string; status?: number };
@@ -1091,7 +1095,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
-              {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}><span class="ts-delete">Delete</span></Button>}
+              {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}><span class="ts-delete">{refusing ? "Turn down" : "Delete"}</span></Button>}
               <span class="grow" />
               {run}
               {moreButton}
@@ -1302,17 +1306,21 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
           onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />
       )}
       {deletionHere && (
-        <Dialog title="Delete this task?" sub={deletionHere.review?.title ?? (personal ? task.title : undefined)} width={420}
+        <Dialog title={refusing ? "Turn down this request?" : "Delete this task?"} sub={deletionHere.review?.title ?? (personal ? task.title : undefined)} width={420}
           onClose={deletionHere.phase === "sending" ? undefined : cancelDelete}
           footer={<><Button disabled={deletionHere.phase === "sending"} onClick={cancelDelete}>
             {deletionHere.phase === "expired" || deletionHere.phase === "unknown" ? "Close review" : "Cancel"}</Button>
             {(deletionHere.phase === "ready" || deletionHere.phase === "sending") &&
               <Button kind="danger" icon="trash" disabled={deletionHere.phase === "sending"} onClick={() => void remove()}>
-                {deletionHere.phase === "sending" ? "Deleting…" : personal ? "Delete" : "Delete task"}</Button>}</>}>
+                {refusing ? (deletionHere.phase === "sending" ? "Turning down…" : "Turn down") : deletionHere.phase === "sending" ? "Deleting…" : personal ? "Delete" : "Delete task"}</Button>}</>}>
           {deletionHere.phase === "loading" ? <p role="status">Checking the current shared task…</p>
             : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
             : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
             : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments. You can undo this for a moment afterwards.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
+            : refusing ? <div class="ts-refuse">
+                <TextArea label={`Why? ${task.createdBy.name} is told (optional)`} value={why} rows={3} maxLength={WHY_MAX} disabled={deletionHere.phase === "sending"} placeholder="We can’t fit it in this month. Ask again in February." hint="Everyone who can open this board can read it too." onInput={setWhy} />
+                <p class="muted">The task goes off the board for everyone{deletionHere.review?.commentCount ? `, with its ${deletionHere.review.commentCount === 1 ? "comment" : `${deletionHere.review.commentCount} comments`}` : ""}, and is not counted as done. {data.can.restore ? "Anyone who can edit the board can bring it back for 30 days." : ""}</p>
+              </div>
             : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.{" "}
                 {data.can.restore ? "Anyone who can edit the board can bring it back for 30 days. " : ""}Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>
