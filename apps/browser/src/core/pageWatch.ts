@@ -28,7 +28,7 @@ const TOLD_MS = 14 * 86_400_000, MAX_TOLD = 200, MAX_MAYBE = 200;
 
 /** Control characters and runs of space out, then cut: page text goes into messages as one plain line. */
 export const plain = (s: string, max: number): string => {
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, " ").replace(/\s+/g, " ").trim();
+  const t = s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 

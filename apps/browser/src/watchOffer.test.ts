@@ -8,7 +8,7 @@ beforeEach(() => openView.mockClear());
 
 it("hands the page to Recipes, where the watch is set up", () => {
   expect(offerWatch(tab())).toBe(true);
-  expect(openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { tab: "routines", watch: { url: "https://a.example/x", title: "A page" } } });
+  expect(openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { tab: "routines", watch: { url: "https://a.example/x", title: "A page", at: expect.any(Number) } } });
 });
 
 it("refuses a private tab, an agent's tab and anything that is not a web page", () => {

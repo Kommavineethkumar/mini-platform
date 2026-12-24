@@ -9,6 +9,6 @@ export const canWatch = (tab: Tab | null | undefined): tab is Tab => !!tab && !t
 
 export function offerWatch(tab: Tab | null | undefined): boolean {
   if (!canWatch(tab)) return false;
-  mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { tab: "routines", watch: { url: tab.url, title: tab.name || tab.title } } });
+  mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { tab: "routines", watch: { url: tab.url, title: tab.name || tab.title, at: Date.now() } } });
   return true;
 }
