@@ -699,7 +699,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // While a first build runs with the planned steps on, the name the model planned stands in until the app has its own.
   const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? (running?.steps?.plan?.name ?? "New app") : b.title);
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
-  const shownTitle = useSettled(activeTitle, 300, () => false);
+  // Start is not one app's screen, so it does not carry the name of the last one.
+  const shownTitle = useSettled(atStart ? "Your apps" : activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);

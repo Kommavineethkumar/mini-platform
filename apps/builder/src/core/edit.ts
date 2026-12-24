@@ -1,5 +1,6 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveVisual } from "./visual";
+import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
@@ -76,6 +77,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
   };
 }
 

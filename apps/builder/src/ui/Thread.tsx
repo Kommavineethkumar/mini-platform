@@ -323,7 +323,7 @@ const FOLD_FROM = 7;
  */
 export function foldedTurns(count: number, head: number): number {
   if (count < FOLD_FROM) return 0;
-  return Math.max(0, Math.min(count - SHOWN_TURNS, head < 0 ? 0 : head));
+  return Math.min(count - SHOWN_TURNS, Math.max(0, head));
 }
 
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
