@@ -154,13 +154,25 @@ pub fn ask_permission() -> bool {
 /// Open the list in System Settings where the person lets Mini record the screen.
 pub fn open_permission_settings() {
     #[cfg(target_os = "macos")]
-    {
-        const PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
-        match std::process::Command::new("/usr/bin/open").arg(PANE).spawn() {
-            // Reaped off the main thread: `open` ends at once.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(e) => tracing::warn!("could not open System Settings: {e}"),
-        }
+    open_pane("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+}
+
+/// Open the list where the person lets Mini use the microphone. Linux has none: any app may.
+pub fn open_microphone_settings() {
+    #[cfg(target_os = "macos")]
+    open_pane("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+    #[cfg(windows)]
+    if let Err(e) = crate::win::open_external("ms-settings:privacy-microphone") {
+        tracing::warn!("could not open the microphone settings: {e}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_pane(pane: &str) {
+    match std::process::Command::new("/usr/bin/open").arg(pane).spawn() {
+        // Reaped off the main thread: `open` ends at once.
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => tracing::warn!("could not open System Settings: {e}"),
     }
 }
 

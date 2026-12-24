@@ -93,4 +93,5 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Open a pane as its own app": "lab-fledge",
   "Opening and icon animation": "lab-unfold",
   "Screen pictures on Windows": "lab-winpicture",
+  "Widgets at a glance": "lab-widgetglance",
 };

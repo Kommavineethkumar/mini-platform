@@ -20,7 +20,8 @@ pub const MAX_TRANSFER_VIEWS: usize = 4;
 /// `runtime.send`, `glass` and `glance` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers,
 /// [`crate::glass::MAX_PANELS`] panels, or a glance model with the conversation held in the menu bar.
 const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
-/// A `glance.act` that asks Mini's agent something may carry what the person copied (`act.files`, base64; the shell keeps them
+/// A `glance.act` with what the person said in the menu bar window (`act.said`, `GLANCE_CLIP_B64` in ui/shell/src/state/glanceModel.ts) may
+/// be this long. So may one that asks Mini's agent something: it may carry what the person copied (`act.files`, base64; the shell keeps them
 /// under `GLANCE_FILES_B64` in ui/shell/src/state/glanceFiles.ts). Nothing else may be this long.
 const MAX_ASK_BODY: usize = 2 * 1024 * 1024;
 /// How such a message starts, as the shell writes it: a longer message that starts any other way is refused unread.
@@ -500,6 +501,11 @@ pub enum ShellIpc {
     MenubarKeep,
     /// `{type:"menubar.hold", on}`: a picture or copied text waits in the window's box, unsent; while it does, the closed window is not let go.
     MenubarHold { on: bool },
+    /// `{type:"menubar.asking", on}`: the window asked for the microphone, and the system may put its question in front of it. That takes the
+    /// keyboard, which is no reason to close.
+    MenubarAsking { on: bool },
+    /// `{type:"menubar.mic.settings"}`: show where the system lets Mini use the microphone.
+    MenubarMicSettings,
     /// `{type:"menubar.unfolding"}`: the page has drawn the first frames of its opening, so the window may be seen.
     MenubarUnfolding,
     /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
@@ -633,6 +639,8 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
         | ShellIpc::MenubarHold { .. }
+        | ShellIpc::MenubarAsking { .. }
+        | ShellIpc::MenubarMicSettings
         | ShellIpc::MenubarUnfolding
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
@@ -708,6 +716,8 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
         ShellIpc::MenubarHold { .. } => "menubar.hold",
+        ShellIpc::MenubarAsking { .. } => "menubar.asking",
+        ShellIpc::MenubarMicSettings => "menubar.mic.settings",
         ShellIpc::MenubarUnfolding => "menubar.unfolding",
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
@@ -1062,9 +1072,15 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
     Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
 }
 
-/// Whether a `glance.act` is a message to Mini's agent that carries files; its other parts still have to be small.
+/// Whether a `glance.act` is a message to Mini's agent that carries files, or what the person just said in the menu bar window; its other
+/// parts still have to be small.
 fn ask_with_files(v: &Value) -> bool {
     let Some(act) = v.get("act") else { return false };
+    if act.get("kind").and_then(Value::as_str) == Some("mic") {
+        let Some(said) = act.get("said").and_then(Value::as_object) else { return false };
+        let audio = said.get("audio").and_then(Value::as_str).map_or(0, str::len);
+        return said.get("op").and_then(Value::as_str) == Some("clip") && v.to_string().len().saturating_sub(audio) <= MAX_BODY;
+    }
     let Some(files) = act.get("files").and_then(Value::as_array) else { return false };
     let text = act.get("text").and_then(Value::as_str).map_or(0, str::len);
     act.get("kind").and_then(Value::as_str) == Some("ask") && act.get("to").and_then(Value::as_str) == Some("agent") && !files.is_empty() && text <= MAX_BODY
@@ -1288,6 +1304,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
         Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
         Some("menubar.hold") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarHold { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
+        Some("menubar.asking") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarAsking { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
+        Some("menubar.mic.settings") => Ok(ShellIpc::MenubarMicSettings),
         Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
         Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
         Some("menubar.size") => {
@@ -1651,6 +1669,10 @@ mod tests {
         assert_eq!(open_envelope(&serde_json::json!({ "n": nonce, "m": big }).to_string(), &nonce).as_deref(), Some(big.as_str()));
         assert!(parse(&msg(ask("agent", vec![file(MAX_ASK_BODY)]))).is_err(), "over the limit");
         assert!(parse(&msg(ask("notes", vec![file(20_000)]))).is_err(), "only the agent takes files");
+        let mic = |op: &str, pad: usize| serde_json::json!({ "kind": "mic", "id": "m1", "said": { "op": op, "mime": "audio/webm", "audio": "A".repeat(600_000), "x": "p".repeat(pad) } });
+        assert!(matches!(parse(&msg(mic("clip", 0))).unwrap(), ShellIpc::GlanceAct { .. }), "what the person said");
+        assert!(parse(&msg(mic("level", 0))).is_err());
+        assert!(parse(&msg(mic("clip", 20_000))).is_err(), "only the recording is long");
         assert!(parse(&msg(serde_json::json!({ "kind": "decide", "id": "r1", "decision": "allow", "files": [file(20_000)] }))).is_err());
         assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x".repeat(20_000), "files": [file(4)] }))).is_err(), "the words stay short");
         assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x", "files": [], "pad": "p".repeat(20_000) }))).is_err());
@@ -2001,6 +2023,9 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
         assert_eq!(parse(r#"{"type":"menubar.hold","on":true}"#).unwrap(), ShellIpc::MenubarHold { on: true });
         assert!(parse(r#"{"type":"menubar.hold"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.asking","on":false}"#).unwrap(), ShellIpc::MenubarAsking { on: false });
+        assert!(parse(r#"{"type":"menubar.asking"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"menubar.mic.settings"}"#).unwrap(), ShellIpc::MenubarMicSettings);
         assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
         assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
         assert_eq!(
@@ -2204,6 +2229,8 @@ mod tests {
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
             ShellIpc::MenubarHold { on: true },
+            ShellIpc::MenubarAsking { on: true },
+            ShellIpc::MenubarMicSettings,
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
@@ -2338,6 +2365,8 @@ mod tests {
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
             ShellIpc::MenubarHold { on: true },
+            ShellIpc::MenubarAsking { on: true },
+            ShellIpc::MenubarMicSettings,
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },

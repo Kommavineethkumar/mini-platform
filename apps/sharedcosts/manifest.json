@@ -2,13 +2,12 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.2.0",
+ "version": "0.3.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
  },
- "description": "Write down who paid what in a group, and see who owes whom with the fewest payments.",
- "audience": "person",
+ "description": "Write down who paid what in a group, and see who owes whom with the fewest payments. Keep a group to yourself, or share it with your workspace.",
  "icon": "icon.svg",
  "category": "productivity",
  "kind": "app",
@@ -32,7 +31,7 @@
  "capabilities": [
   {
    "id": "storage.kv",
-   "reason": "Keep your groups and their costs, on this computer"
+   "reason": "Keep your groups and their costs on this computer. Only a group you share goes to your workspace"
   },
   {
    "id": "actions.invoke",
@@ -110,6 +109,7 @@
    "refreshSec": 300,
    "placements": [
     "sidebar",
+    "menubar",
     "dashboard"
    ],
    "privacy": "private",
@@ -205,11 +205,36 @@
         },
         "mine": {
          "type": "string",
-         "description": "The same in words"
+         "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
         },
         "intoSpending": {
          "type": "string",
          "description": "The person's shares are written into the Spending app, for costs from this day on"
+        },
+        "shared": {
+         "type": "object",
+         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+         "properties": {
+          "with": {
+           "type": "string"
+          },
+          "by": {
+           "type": "string"
+          },
+          "mine": {
+           "type": "boolean",
+           "description": "The person shared it themselves"
+          },
+          "notRead": {
+           "type": "boolean",
+           "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+          }
+         },
+         "required": [
+          "with",
+          "by",
+          "mine"
+         ]
         }
        },
        "required": [
@@ -304,7 +329,7 @@
         },
         "me": {
          "type": "boolean",
-         "description": "The person who keeps the group"
+         "description": "The person using Mini here"
         },
         "balance": {
          "type": "number",
@@ -317,6 +342,10 @@
         "entries": {
          "type": "integer",
          "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
         }
        },
        "required": [
@@ -359,6 +388,31 @@
      "intoSpending": {
       "type": "string",
       "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
+      ]
      }
     },
     "required": [
@@ -433,7 +487,7 @@
         },
         "me": {
          "type": "boolean",
-         "description": "The person who keeps the group"
+         "description": "The person using Mini here"
         },
         "balance": {
          "type": "number",
@@ -446,6 +500,10 @@
         "entries": {
          "type": "integer",
          "description": "Costs and payments they are in"
+        },
+        "linked": {
+         "type": "boolean",
+         "description": "In a shared group: a teammate said that this is them"
         }
        },
        "required": [
@@ -585,6 +643,10 @@
         "inSpending": {
          "type": "boolean",
          "description": "True when the person's share was written into the Spending app"
+        },
+        "addedBy": {
+         "type": "string",
+         "description": "The teammate who wrote it down, when that was not the person"
         }
        },
        "required": [
@@ -612,6 +674,31 @@
      "intoSpending": {
       "type": "string",
       "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "shared": {
+      "type": "object",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "properties": {
+       "with": {
+        "type": "string"
+       },
+       "by": {
+        "type": "string"
+       },
+       "mine": {
+        "type": "boolean",
+        "description": "The person shared it themselves"
+       },
+       "notRead": {
+        "type": "boolean",
+        "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+       }
+      },
+      "required": [
+       "with",
+       "by",
+       "mine"
+      ]
      }
     },
     "required": [
@@ -796,7 +883,7 @@
   {
    "id": "sharedcosts.cost.add.v1",
    "title": "Add a cost",
-   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody.",
+   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
    "input": {
     "type": "object",
     "properties": {
@@ -822,7 +909,7 @@
      },
      "paidBy": {
       "type": "string",
-      "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "paid": {
       "type": "array",
@@ -1013,6 +1100,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -1069,11 +1160,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -1162,7 +1278,7 @@
      },
      "paidBy": {
       "type": "string",
-      "description": "Who paid it all, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "paid": {
       "type": "array",
@@ -1352,6 +1468,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -1408,11 +1528,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -1475,7 +1620,7 @@
   {
    "id": "sharedcosts.payment.add.v1",
    "title": "Record a payment",
-   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money.",
+   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
    "input": {
     "type": "object",
     "properties": {
@@ -1485,7 +1630,7 @@
      },
      "from": {
       "type": "string",
-      "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "to": {
       "type": "string",
@@ -1613,6 +1758,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -1669,11 +1818,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -1746,7 +1920,7 @@
      },
      "from": {
       "type": "string",
-      "description": "Who paid, by name. “Me” is the person who keeps the group. Without it, Me."
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
      },
      "to": {
       "type": "string",
@@ -1873,6 +2047,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -1929,11 +2107,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2110,6 +2313,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -2166,11 +2373,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2347,6 +2579,10 @@
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
+       },
+       "addedBy": {
+        "type": "string",
+        "description": "The teammate who wrote it down, when that was not the person"
        }
       },
       "required": [
@@ -2403,11 +2639,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2542,11 +2803,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2680,11 +2966,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2804,11 +3115,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -2928,11 +3264,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -3062,11 +3423,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
@@ -3191,11 +3577,36 @@
        },
        "mine": {
         "type": "string",
-        "description": "The same in words"
+        "description": "The same in words. In a shared group it can say that the person has not said who they are in it: myBalance is 0 then and means nothing"
        },
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "shared": {
+        "type": "object",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "properties": {
+         "with": {
+          "type": "string"
+         },
+         "by": {
+          "type": "string"
+         },
+         "mine": {
+          "type": "boolean",
+          "description": "The person shared it themselves"
+         },
+         "notRead": {
+          "type": "boolean",
+          "description": "Its costs are not on this computer yet, so nothing here says who owes what"
+         }
+        },
+        "required": [
+         "with",
+         "by",
+         "mine"
+        ]
        }
       },
       "required": [
