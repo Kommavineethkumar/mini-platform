@@ -486,7 +486,7 @@ Added 2026-12-24 (`apps/recipes/src/teamRuns.ts`, `ui/Runners.tsx`). Someone who
 
 ### Covering for whoever runs a shared recipe
 
-Added 2026-12-24, Recipes 1.28.0 (`apps/recipes/src/teamCover.ts`, `ui/Cover.tsx`, `ui/CoverSheet.tsx`). The one who runs a shared recipe asks for cover until a day, a teammate runs it meanwhile, and everyone reads who runs it now and until when. The rules hold for any work that repeats by itself on one person's computer.
+Added 2026-12-24, Recipes 1.29.0 (`apps/recipes/src/teamCover.ts`, `ui/Cover.tsx`, `ui/CoverSheet.tsx`). The one who runs a shared recipe asks for cover until a day, a teammate runs it meanwhile, and everyone reads who runs it now and until when. The rules hold for any work that repeats by itself on one person's computer.
 
 - **Three presses, each on its own person's Mini.** Ask ("Ask for cover…"), yes ("Say yes and turn it on"), and "Skip mine until…" by the one who asked. In that order there is no moment at which nobody runs it. Between the last two both do, and both are told so until the press. Nobody's schedule changes from afar. "Offer to cover…" comes before an ask and turns nothing on.
 - **One instant ends both.** `until` is the start of the day the asker chose, where they are, and `day` beside it is what people read. The cover's routine starts nothing from then on (`Routine.endsAt`) and goes off by itself; the asker's skips what is due before it (`skipUntil`). So a run belongs to one of them in every time zone, with neither connected. A run that the covering computer slept through is not made up for after the end, and its history says so.
