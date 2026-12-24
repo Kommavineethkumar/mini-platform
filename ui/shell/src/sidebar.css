@@ -194,7 +194,6 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 @keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
 :root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
-.sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
