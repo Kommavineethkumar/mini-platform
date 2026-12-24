@@ -52,6 +52,12 @@ describe("an app and a teammate's version of it", () => {
     const two = await commit(one, { html: page("A", "c"), ask: "Two", status: "done", at: 2 });
     expect(together(two, await snapshotSha(page("A", "b")), { html: page("B", "b"), header: HEADER })).toMatchObject({ page: { header: { permissions: [] } } });
   });
+  it("go together from a page that is not among the app's own versions, and then nothing that either asks for is left out", async () => {
+    const mine = await app(page("A", "b"), page("A", "mine"), { ...HEADER, permissions: ["notify"] }), old = page("Older", "b");
+    const since = await snapshotSha(old), theirs = { html: page("A", "b", "more();"), header: { ...HEADER, permissions: ["storage.kv" as const] } };
+    expect(together(mine.app, since, theirs)).toBe("gone");
+    expect(together(mine.app, since, theirs, old)).toMatchObject({ page: { html: page("A", "mine", "more();"), header: { permissions: ["notify", "storage.kv"] } } });
+  });
   it("say why there is no such page", async () => {
     const mine = await app(page("A", "b"), page("A", "mine"));
     expect(together(mine.app, mine.since, { html: page("A", "theirs"), header: HEADER })).toBe("same");

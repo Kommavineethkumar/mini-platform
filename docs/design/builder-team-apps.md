@@ -40,7 +40,12 @@ It is there where Builder is open in a workspace or project, and nothing about i
    switch also has **Both**: the app with what each of them changed, to try and then to use with **Use both**. When they changed the
    same part there is no such version; the screen says so, and that the maker's changes are not in the suggested one. The teammate reads "Asha used the version you suggested", and what they suggest next
    starts from there. A copy can also be shown as an app of its own.
-9. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+9. A copy hears of the maker's newer version: "Asha shows version 5 of Habits, which you copied", with what is new in it. **See it**
+   opens that version beside the copy, with the same switch. **Use both** puts what the maker changed into the copy and keeps what was
+   changed there; **Use this version** takes the maker's as it is. Either is the next version in the copy's own chat, Undo takes it out
+   again, and what is suggested after it starts from there. The line shows once; **Suggest to Asha…** goes on saying which version the
+   copy has and which one Asha shows.
+10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
 
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
@@ -80,6 +85,8 @@ to a teammate. Only an app that its maker shows is ever named there.
 - The team has one version of each app at a time, and one suggested version from each copy.
 - Two people's changes go together line by line, from the version that both started from. Lines that both changed, or that lie beside
   each other, and a name that both added, are not put together: nothing is guessed. That the two work well together is not checked, so
-  the screen asks the maker to try it first. When the version that both started from is no longer among the maker's, there is only
-  the suggested version to use.
+  the screen asks people to try it first. When the version that both started from is no longer kept, there is only the other person's
+  version to use. A copy keeps one page of the maker's beside its own versions, the last that it took in.
+- A copy that took in a version doesn't know what the maker's app asked for then. When the next one is put together with it, everything
+  that either asks for stays, also what one of them took away.
 - Someone who may arrange a workspace can remove any entry in its rooms, as in every room.

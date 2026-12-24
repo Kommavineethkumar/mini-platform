@@ -47,7 +47,7 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
     );
     // Others hear at once that the person left, and not when they have been silent for a while.
     return () => { wanted = false; if (live) opened?.setPresence({ live: null }); opened?.close(); };
-  }, [place, attempt]);
+  }, [name, place, attempt]);
   const rs = useCollabRoom<T, never>(room);
   // Mini closes a room when the workspace changes. Back in the same one before this page drew, it is opened again.
   const again = unopened || (!!room && rs.status === "closed");
