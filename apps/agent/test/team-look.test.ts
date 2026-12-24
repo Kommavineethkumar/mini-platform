@@ -23,12 +23,13 @@ async function deskOf(who: Person): Promise<Desk> {
   return { open: opens(who), list: await opens(who)(CHATS_ROOM, checkChat) as ListRoom, device: deviceFor(who.kv as unknown as DeviceKv, who.scope.workspaceId, who.scope.key), scopeKey: who.scope.key, me: { id: who.id, name: who.name }, signal: new AbortController().signal };
 }
 const says = (...texts: string[]): SharedTurn[] => texts.map((t, i) => ({ who: i % 2 ? "agent" : "person", text: t }));
-const share = async (title: string, turns: SharedTurn[], over: Partial<Parcel> = {}) => { const c = await shareChat(mine, { title, note: "", turns, mine: { chat: "c1", sent: turns.map((_, i) => `t${i}`), kept: [] }, ...over }); await calm(); return c; };
+let chats = 0;
+const share = async (title: string, turns: SharedTurn[], over: Partial<Parcel> = {}) => { const c = await shareChat(mine, { title, note: "", turns, mine: { chat: `c${++chats}`, sent: turns.map((_, i) => `t${i}`), kept: [] }, ...over }); await calm(); return c; };
 const window_ = (who: Person) => teamChatsFor({ collab: who.collab, kv: who.kv, context: { workspace: "acc_1/ws_1" } } as never, "dev.mini.agent");
 const look = (who: Person, ask: LookAsk, chat = "mine", scope: { workspace?: string; project?: string } = PLACE) => window_(who).look(ask, { chat, scope });
 const list = (l: Look) => { if (l.is !== "list") throw new Error(l.is); return l; };
 
-beforeEach(async () => { team = teamRooms(); amy = team.person("usr_amy", "Amy"); ben = team.person("usr_ben", "Ben"); mine = await deskOf(amy); });
+beforeEach(async () => { chats = 0; team = teamRooms(); amy = team.person("usr_amy", "Amy"); ben = team.person("usr_ben", "Ben"); mine = await deskOf(amy); });
 
 describe("a look", () => {
   it("lists what is shared, finds words inside the messages, and reads one", async () => {

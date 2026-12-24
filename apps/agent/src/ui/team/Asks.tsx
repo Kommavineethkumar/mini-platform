@@ -27,7 +27,9 @@ export function AskRow({ desk, ask, now, picked, onPick }: { desk: AskDesk; ask:
   </button></li>;
 }
 
-export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Controller; door: Door; desk: AskDesk; ask: TeamAsk; when: (at: number) => string; back?: (() => void) | undefined; onOpenChat: (id?: string) => void }) {
+export const Unsent = ({ text }: { text: string }) => <div class="tc-share"><p class="tc-note" role="status">This wasn't sent. Copy it if you want to keep it.</p><p class="tc-plain">{text}</p></div>;
+
+export function AskPane({ c, door, desk, ask, when, back, onOpenChat, onTyped }: { c: Controller; door: Door; desk: AskDesk; ask: TeamAsk; when: (at: number) => string; back?: (() => void) | undefined; onOpenChat: (id?: string) => void; /** What is written here and not sent. */ onTyped: (text: string) => void }) {
   const mine = ask.by.id === desk.me?.id, open = ask.closed === undefined, said = own(desk, ask), live = desk.state === "live";
   const [picks, setPicks] = useState<readonly number[]>(said?.picks ?? []);
   const [text, setText] = useState(said?.text ?? "");
@@ -54,6 +56,9 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
   };
   const same = !!said && text.trim() === (said.text ?? "") && [...picks].sort().join() === [...(said.picks ?? [])].sort().join();
   const pick = (i: number) => setPicks((now) => !ask.many ? [i] : now.includes(i) ? now.filter((x) => x !== i) : [...now, i].sort((a, b) => a - b));
+  // The question can be closed or taken down while someone answers it. Their words stay then, to be copied.
+  const unsent = mine || text.trim() === (said?.text ?? "") ? "" : text.trim();
+  useEffect(() => onTyped(unsent), [unsent]);
   const answers = !mine && open && !desk.readOnly, chat = mine ? door.asks[ask.id]?.chat : undefined;
   return <>
     <header class="tc-title">
@@ -80,6 +85,7 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
       <div class="tc-send"><Button type="submit" kind="primary" disabled={busy || !live || same || (!text.trim() && !picks.length)}>{busy ? "Sending…" : said ? "Change answer" : "Send answer"}</Button>
         <p class="tc-says">{ask.by.name} {said ? "" : "is told in their inbox, and "}decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
     </form>}
+    {!answers && unsent && <Unsent text={unsent} />}
     <div ref={room} class="ag-room">{ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
       <ul ref={list} class="tc-tips">{ask.replies.map((r) => <li key={r.id} data-flip-key={r.id} class="tc-tip">
         <Avatar name={r.by.name} size={24} />

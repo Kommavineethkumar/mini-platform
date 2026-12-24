@@ -10,19 +10,21 @@ import { answerMark, type Checks, namesOf } from "../../core/team/checks";
 import { shareWords } from "../../core/team/jobs";
 import type { Hit } from "../../core/team/search";
 import { filterChats, isOver, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
+import type { Part } from "../../core/team/parts";
 import type { Tip } from "../../core/team/tips";
+import { MAX_TOLD } from "../../core/team/watch";
 import type { Controller } from "../controller";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
 import { useActedSettle } from "../motion";
-import { AskPane, AskRow } from "./Asks";
+import { AskPane, AskRow, Unsent } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
 import { AnswerActs, type Checking, WrongDialog } from "./Checks";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
-import { PartLine } from "./Parts";
+import { DoneDialog, PartLine } from "./Parts";
 import { endDay, ShareChat } from "./ShareChat";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
@@ -98,6 +100,10 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const was = useRef<{ id: string; title: string; until?: number }>();
   if (chat) was.current = chat;
   else if (ask) was.current = { id: ask.id, title: askTitle(ask) };
+  // Someone who writes about a chat keeps their words when it is no longer shared, and closes them by hand.
+  const [writing, setWriting] = useState<SharedChat>();
+  const read = chat ?? (writing?.id === pick ? writing : undefined);
+  const typed = useRef<{ id: string; text: string }>(), left = typed.current?.id === pick ? typed.current?.text : undefined;
   const busy = rows.filter((r) => host.doing(r)?.is === "working").length;
   const known = state === "live" || state === "offline";
   const some = rows.length + asks.length > 0, asksKnown = desk.state === "live" || desk.state === "offline" || desk.state === "failed";
@@ -194,9 +200,9 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   </ul>
                 </div>}
                 {(!narrow || detail) && <section ref={pane} tabIndex={-1} class="tc-pane" aria-label={item?.title ?? (asked ? "Question" : "Shared chat")}>
-                  {chat ? <Reader key={chat.id} c={c} host={host} chat={chat} found={inside.hits.get(chat.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
-                    : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} />
-                    : gone && asked ? <EmptyPanel fill icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
+                  {read ? <Reader key={read.id} c={c} host={host} chat={read} onWriting={setWriting} found={inside.hits.get(read.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
+                    : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} onTyped={(text) => { typed.current = { id: ask.id, text }; }} />
+                    : gone && asked ? <><EmptyPanel fill={!left} icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />{left && <Unsent text={left} />}</>
                     : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={over ? `${was.current?.title} was shared for a while, and that time is over.` : was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
                       : asked ? <EmptyPanel fill kind="loading" title="Opening the question" /> : <EmptyPanel fill icon="chat" title={asks.length ? "Choose something to read" : "Choose a chat to read"} body={asks.length ? "Pick any question or chat in the list." : "Pick any chat in the list."} />}
                 </section>}
@@ -210,7 +216,7 @@ const carriedMark = (host: TeamHost, chat: SharedChat) => { const last = host.on
 
 type Opened = { kind: "reading" } | { kind: "ready"; copy: SharedCopy; since: number | undefined } | { kind: "failed"; message: string };
 
-function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; /** The message a search found. */ found: number | undefined; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
+function Reader({ c, host, chat, onWriting, found, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; /** Words for it are being written, or no longer. */ onWriting: (chat: SharedChat | undefined) => void; /** The message a search found. */ found: number | undefined; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
   const [own, setOwn] = useState<OwnState>();
@@ -287,7 +293,8 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     finally { if (alive.current) setTelling(false); }
   };
 
-  const watching = host.watchers(chat).some((p) => p.id === host.me?.id), [asked, setAsked] = useState(false);
+  const followers = host.watchers(chat), place = followers.findIndex((p) => p.id === host.me?.id), watching = place >= 0, late = (watching ? place : followers.length) >= MAX_TOLD;
+  const [asked, setAsked] = useState(false);
   const watch = async (on: boolean) => {
     setError("");
     setAsked(true);
@@ -332,6 +339,9 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
   const doubters = [...new Set(wrongs.flatMap((w) => w.by).map((k) => k.by.id === host.me?.id ? "You" : k.by.name))].sort((a, b) => Number(b === "You") - Number(a === "You"));
   const [to, setTo] = useState<{ at: number }>();
   const [wrong, setWrong] = useState<string>();
+  const [finished, setFinished] = useState<{ part: Part; text: string }>();
+  const writes = writing || wrong !== undefined || !!finished;
+  useEffect(() => { onWriting(writes ? chat : undefined); }, [writes, chat]);
   const hostNow = useRef(host);
   hostNow.current = host;
   const canCheck = !host.readOnly, checking = useMemo<Checking>(() => ({
@@ -368,7 +378,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
-    {may && !mine && <SettingRow first title="Tell me when this is updated" sub={`In your inbox, also while your Agent is closed. People in ${host.team} can see that you follow it.`} control={<Toggle on={watching} label="Tell me when this is updated" disabled={asked || !host.watchLive} onChange={(on) => void watch(on)} />} />}
+    {may && !mine && <SettingRow first title="Tell me when this is updated" sub={`${late ? `${MAX_TOLD} people who asked before you are told, and no more than that. You still see here when it is updated.` : "In your inbox, also while your Agent is closed."} People in ${host.team} can see that you follow it.`} control={<Toggle on={watching} label="Tell me when this is updated" disabled={asked || !host.watchLive} onChange={(on) => void watch(on)} />} />}
     {after.length > 0 && <section class="tc-stood" aria-label="Continued by">
       <h3>Continued by</h3>
       <ul class="tc-tips">{after.map(({ chat: next, at }) => <li key={next.id} class="tc-tip">
@@ -381,7 +391,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     </section>}
     <TipList host={host} chat={chat} now={now} mine={mine} checks={checks} canUse={!!here} onUse={use} onError={setError} />
     {opened.kind === "ready" ? <>
-      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onError={setError} />} /></section>}
+      {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onDone={(part, text) => setFinished({ part, text })} onError={setError} />} /></section>}
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
       {wrongs.length > 0 && <p class="tc-note"><Icon name="warn" size={13} /><span>{namesOf(doubters)} {doubters.length === 1 && doubters[0] !== "You" ? "says" : "say"} {wrongs.length === 1 ? "an answer here isn't" : `${wrongs.length} answers here aren't`} right. <LinkButton size="sm" onClick={() => setTo((was) => ({ at: (wrongs.find((w) => w.at > (was?.at ?? -1)) ?? wrongs[0])?.at ?? 0 }))}>{wrongs.length === 1 ? "Show it" : "Show the next one"}</LinkButton></span></p>}
       <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} to={to} checks={checks} checking={checking} onAsk={mine ? undefined : about} />
@@ -389,6 +399,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       : opened.kind === "reading" ? <Waiting class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></Waiting>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
     {wrong !== undefined && <WrongDialog host={host} chat={chat} answer={wrong} mine={mine} onClose={() => setWrong(undefined)} onDone={() => { setWrong(undefined); setTo({ at: copy?.turns.findIndex((t) => t.who === "agent" && t.text === wrong) ?? 0 }); }} />}
+    {finished && <DoneDialog host={host} chat={chat} part={finished.part} text={finished.text} onClose={() => setFinished(undefined)} />}
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
