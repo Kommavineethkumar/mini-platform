@@ -154,6 +154,7 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
     const page = doc.querySelector(".page") ?? doc.body;
     if (way.parentNode === (line ?? page)) return;
     if (line) {
+      // style-ok: only pushes it to the end of the line, by the kit's own step.
       way.style.cssText = "position:relative;left:var(--sp-2);margin-left:auto";
       line.append(way);
       return;
