@@ -168,9 +168,34 @@ function cellContent(text: string): ComponentChildren[] {
 
 interface Item { text: string; task?: boolean; children: ComponentChildren[] }
 
-const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
+const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginTop: 3, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", flex: "none" };
 
-/** A list from line `i`: items at its indent, deeper ones nested under the item before them. */
+/**
+ * The lines from `i` that belong to a list item at indent `base`: the ones indented under it, with the blank lines between
+ * them, and all of a code block that opens there. They come back without their shared indent, to be read as blocks.
+ */
+function itemBody(lines: string[], i: number, base: number): { body: string[]; next: number } {
+  const taken: string[] = [];
+  let pad = Number.POSITIVE_INFINITY;
+  while (i < lines.length) {
+    let j = i;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || lineIndent(lines[j]) < base + 2) break;
+    while (i < j) taken.push(lines[i++]);
+    pad = Math.min(pad, lineIndent(lines[i]));
+    const open = FENCE.exec(lines[i].trim());
+    taken.push(lines[i++]);
+    if (!open) continue;
+    while (i < lines.length) {
+      const line = lines[i++];
+      taken.push(line);
+      if (closes(line.trim(), open[1])) break;
+    }
+  }
+  return { body: taken.map((line) => dedent(line, pad)), next: i };
+}
+
+/** A list from line `i`: items at its indent, with what is indented under each one (lists, code, more text) inside it. */
 function list(lines: string[], start: number, depth: number, key: number): { node: ComponentChildren; next: number } {
   const first = LIST.exec(lines[start])!;
   const base = indentOf(first[1]);
@@ -221,10 +246,10 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
         it.task === undefined ? (
           <li key={j}>{inline(it.text)}{it.children}</li>
         ) : (
-          <li key={j} class={`md-task${it.task ? " done" : ""}`} style={{ listStyle: "none", marginLeft: -20 }}>
+          <li key={j} class={`md-task${it.task ? " done" : ""}`} >
             <span aria-hidden="true" style={{ ...taskBox, ...(it.task ? { background: "var(--ok-wash)", borderColor: "var(--ok-ink)", color: "var(--ok-ink)" } : {}) }}>{it.task && <Icon name="check" size={9} stroke={2} />}</span>
             <span class="visually-hidden">{it.task ? "Done: " : "To do: "}</span>
-            {inline(it.text)}{it.children}
+            <div class="md-task-body">{inline(it.text)}{it.children}</div>
           </li>
         ),
       )}
