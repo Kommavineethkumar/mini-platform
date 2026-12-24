@@ -448,6 +448,10 @@ export interface SlimTask {
   comments: number;
   createdBy: string;
   updatedAt: number;
+  /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
+  blocked?: boolean;
+  /** The titles of the open tasks it waits for. Left out when none is known. */
+  blockedBy?: string[];
 }
 
 /** A task as the list action returns it: a person's name, a bot's address, `agent:<name>` for a free-text agent. */
