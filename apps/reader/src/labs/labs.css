@@ -187,6 +187,9 @@ button.note-marker::after { content: ""; position: absolute; inset: -3px; border
 button.note-marker:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); /* style-ok: a halo says it can be pressed, not a raised surface */ }
 .note-marks .note-marker { position: absolute; right: 3px; pointer-events: auto; }
 .note-marker[data-current], .note[data-shown] .note-go .note-marker { background: var(--ink-read); color: var(--page-bg); }
+.note-marker[data-resolved]:not([data-current]) { border-color: var(--hair3); color: var(--muted); }
+.note-marks [data-resolved]:not([data-current]) .note-line { border-bottom-color: var(--hair3); }
+.reflow .note-words[data-resolved]:not([data-current]) { text-decoration-color: var(--hair3); }
 .note-marker-count { margin-left: var(--sp-05); font-weight: var(--fw-medium); }
 .note[data-shown] { border-color: var(--accent); }
 

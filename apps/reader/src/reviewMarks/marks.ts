@@ -14,6 +14,8 @@ export interface NoteMark {
   /** The passage's words, or null for notes on the page as a whole. */
   quote: string | null;
   notes: { id: string; author: string }[];
+  /** Every comment here is resolved: it is drawn quietly, and only while those are shown. */
+  resolved?: boolean;
 }
 export interface MarkIndex { all: readonly NoteMark[]; page(n: number): readonly NoteMark[]; of(noteId: string): NoteMark | undefined }
 
@@ -50,13 +52,24 @@ export function indexMarks(view: ReviewView, revision: number, hash: string, pag
   return { all, page: (n) => byPage.get(n) ?? NO_PAGE, of: (id) => byNote.get(id) };
 }
 
+/** The same marks with their numbers, once some comments are resolved: a mark whose comments all are is quiet, or not on the page. */
+export function withResolved(index: MarkIndex, resolved: ReadonlySet<string>, shown: boolean): MarkIndex {
+  if (!resolved.size) return index;
+  const quiet = (m: NoteMark) => m.notes.every((n) => resolved.has(n.id));
+  const all = index.all.flatMap((m) => (!quiet(m) ? m : shown ? { ...m, resolved: true } : []));
+  const byPage = new Map<number, NoteMark[]>();
+  for (const m of all) byPage.set(m.page, [...byPage.get(m.page) ?? [], m]);
+  // The panel numbers its comments by all of them.
+  return { all, page: (n) => byPage.get(n) ?? NO_PAGE, of: index.of };
+}
+
 /** A mark in words: "Mark 3, 2 comments from Asha and Ravi: “the passage”". */
 export function markWords(mark: NoteMark): string {
   const names = [...new Set(mark.notes.map((n) => n.author))];
   const who = names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} others` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   const what = mark.notes.length === 1 ? "comment" : `${mark.notes.length} comments`;
   const quote = mark.quote && (mark.quote.length > 80 ? `${mark.quote.slice(0, 79).trimEnd()}…` : mark.quote);
-  return `Mark ${mark.n}, ${what} from ${who}${quote ? `: “${quote}”` : ` on page ${mark.page}`}`;
+  return `Mark ${mark.n}, ${what} from ${who}${quote ? `: “${quote}”` : ` on page ${mark.page}`}${mark.resolved ? ", resolved" : ""}`;
 }
 
 /** True when the drawn page's own text holds the passage exactly once: only then is it sure what to underline. */

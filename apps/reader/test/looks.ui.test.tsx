@@ -194,18 +194,22 @@ describe("in the review panel", () => {
     await asha.says("Chen");
   });
 
-  it("goes from one open comment to the next, for whoever may revise", async () => {
+  it("goes from one open comment to the next, and back, whoever wrote them", async () => {
     portal.comment("figures", "Ben", 2);
     portal.comment("title", "Ben", 1);
-    portal.comment("done", "Ben", 1).replies.push({ id: "r", body: "Fixed", author: { id: "asha", name: "Asha" }, createdAt: 9, cites: { text: "" } });
+    portal.comment("done", "Ben", 1);
+    space.write(KEY, "asha", [{ op: "set", id: "done:review:done", value: { v: 1, state: "resolved", name: "Asha", replies: 0 } }]);
     const asha = await open(reviewMini(space, portal, "Asha")), ben = await open(reviewMini(space, portal, "Ben"));
-    await asha.press("Next open comment (2)");
+    await asha.says("2 open");
+    await asha.press("Next open comment");
     await asha.says("1 of 2: Ben, page 1");
     expect(asha.root.querySelector("[data-shown]")?.getAttribute("data-note")).toBe("title");
-    expect(document.activeElement?.textContent).toBe("Next open comment (2)"); // it can be pressed again
-    await asha.press("Next open comment (2)");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Next open comment"); // it can be pressed again
+    await asha.press("Next open comment");
     await asha.says("2 of 2: Ben, page 2");
-    expect(ben.button(/^Next open comment/)).toBeUndefined();
+    await asha.press("Previous open comment");
+    await asha.says("1 of 2: Ben, page 1");
+    await ben.says("2 open"); // the same for everyone
   });
 
   it("opens nothing with the switch off", async () => {

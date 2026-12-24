@@ -10,7 +10,9 @@ export type CommandId =
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
   | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
 /** A key that is not a command of the Reader's own: it works while presenting, with its lab on (stage/). */
-export type BindingId = CommandId | "blackScreen";
+export type BindingId = CommandId | "blackScreen" | CommentKeyId;
+/** With `labsReviewMarks` on and a review of the project in front open (tasks/). */
+export type CommentKeyId = "nextComment" | "prevComment";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding<Id extends BindingId = CommandId> {
   id: Id;
@@ -59,7 +61,12 @@ export const BINDINGS: readonly KeyBinding[] = [
 
 /** Labs, `labsPhonePresent`. Kept out of the table above, which is always live; the shortcuts sheet lists it while the lab is on. */
 export const BLACK_SCREEN: KeyBinding<"blackScreen"> = { id: "blackScreen", keys: ["b"], label: "Black screen while presenting", group: "View" };
-const keysOf = (id: BindingId): string[] => (id === BLACK_SCREEN.id ? BLACK_SCREEN : BINDINGS.find((x) => x.id === id))?.keys ?? [];
+/** Labs, `labsReviewMarks`: from one open comment of the review to the next. On the shortcuts sheet while they work. */
+export const COMMENT_KEYS: readonly KeyBinding<CommentKeyId>[] = [
+  { id: "nextComment", keys: ["."], label: "Next open comment", group: "Navigate" },
+  { id: "prevComment", keys: [","], label: "Previous open comment", group: "Navigate" },
+];
+const keysOf = (id: BindingId): string[] => (id === BLACK_SCREEN.id ? BLACK_SCREEN : [...BINDINGS, ...COMMENT_KEYS].find((x) => x.id === id))?.keys ?? [];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 
@@ -92,6 +99,10 @@ export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
   return null;
 }
 
+/** The key for the next or the previous open comment, for as long as a review has them. Plain keys, so not while typing. */
+export const matchCommentKey = (e: KeyLike, ctx: KeyContext): CommentKeyId | null =>
+  !ctx.ready || ctx.typing || ctx.presenting || e.altKey || e.ctrlKey || e.metaKey ? null : COMMENT_KEYS.find((b) => b.keys.includes(e.key))?.id ?? null;
+
 /** The `aria-keyshortcuts` value for a command, e.g. find → "Control+F Meta+F". */
 export function ariaKeys(id: CommandId): string {
   const b = BINDINGS.find((x) => x.id === id);
@@ -117,7 +128,7 @@ export function shownKeys(id: BindingId, platform?: PlatformKind): string[] {
 const SPOKEN: Record<string, string> = {
   ArrowRight: "Right arrow", ArrowLeft: "Left arrow", ArrowUp: "Up arrow", ArrowDown: "Down arrow",
   Home: "Home", End: "End", Escape: "Escape", PageUp: "Page up", PageDown: "Page down", Enter: "Enter", " ": "Space",
-  "+": "plus", "=": "equals", "-": "minus", _: "underscore", "?": "question mark", "[": "left bracket", "]": "right bracket", "/": "slash",
+  "+": "plus", "=": "equals", "-": "minus", _: "underscore", "?": "question mark", "[": "left bracket", "]": "right bracket", "/": "slash", ".": "full stop", ",": "comma",
 };
 
 /** The keys of a command in words a screen reader can say, in table order: "Shift R", "Right arrow", "Command F".

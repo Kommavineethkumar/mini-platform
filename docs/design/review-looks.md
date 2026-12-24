@@ -19,7 +19,10 @@ the review. No other names can be typed in. A day is optional. The dialog says w
 * for whoever is asked (and any other teammate who may write): *Looks good* and *Needs changes…*, for the revision on screen. An answer can be
   changed or taken back;
 * answers to earlier revisions, folded away: "For revision 1: Looks good";
-* for the person who fixes things: *Next open comment* with how many there are; *Change who is asked…* and *Close this round*.
+* for the person who asked: *Change who is asked…* and *Close this round*.
+
+How many comments are still open stands above them, for everyone ([review-tasks.md](review-tasks.md), "Finishing a comment"), and beside the
+person's own answer: "3 comments are still open." *Looks good* goes through all the same: a comment may be left for the next revision.
 
 **After.** When everybody asked says it looks good, the line says so and *Close this round* stands out. Pressing it is the only way a round
 closes. A closed round shows "Closed by Asha" and how it stood, and the person may *Ask again…*.
@@ -50,8 +53,7 @@ then by day), then rounds I asked for, then the rest, newest first. Five rows, t
   The newest one counts, so a manager can close or change a round someone else began.
 * `answer:<person>:<review>` holds one person's answers, one for each revision, with the revision's fingerprint. It counts only when that
   person wrote it. An answer whose fingerprint is not that revision's, or for a revision that does not exist, is passed over.
-* *Open* comments: the Portal keeps no "resolved". A comment is open for me until the last word on it is mine: I wrote the last reply. Comments
-  I wrote and nobody answered are not open. The panel says so.
+* *Open* comments are those nobody has resolved, the same for everybody ([review-tasks.md](review-tasks.md)).
 * Days are the reader's own calendar days.
 
 ## The 256 KB limit
@@ -66,7 +68,7 @@ read and the form filled in. Raising it needs both limits, the request size and 
 be asked, open comments. `test/looks.ui.test.tsx` runs two people's Readers over a fake room: asking, answering, changing, taking back, closing,
 a viewer, offline, full, hostile entries, another project, members that do not load, the start screen, the switch off.
 `test/looks.two-people.integration.test.tsx` does it with real Minis and a Portal (`MINI_E2E_BINARY`). `test/review-panel.test.tsx` covers the size
-message. Not looked at in a real window: the colours, the sticky *Next open comment* line and the layout at 360 px.
+message. Not looked at in a real window: the colours, the sticky line with the open comments and the layout at 360 px.
 
 ## Not done
 
