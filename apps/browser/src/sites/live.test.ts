@@ -30,6 +30,7 @@ const sleep = async (ms: number) => { now += ms; await Promise.resolve(); };
 const make = () => { const s = new Sites({ publish: (x: SitesState) => { heard.push(x.sites); }, now: () => now, sleep }); s.begin(); return s; };
 const settled = async () => { for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(20); };
 const page = (o: Record<string, unknown>) => { h.page = { born: 500, hot: 0, live: true, ready: true, moved: 0, uses: true, overlay: null, blank: false, ...o }; };
+const say = (e: Record<string, unknown>) => { for (const fn of h.on) fn(e); };
 const err = (text: string, line: number, ts: number) => ({ seq: ts, level: "error", text, source: `${O}/src/Plans.jsx`, line, ts });
 
 beforeEach(() => {
@@ -43,9 +44,9 @@ describe("the pages from this computer", () => {
     h.places = [{ file: "Plans.jsx", base: "/src/Plans.jsx", line: 10 }];
     const s = make(); await settled();
     expect(last()).toMatchObject({ id: "t1", address: "localhost:5173", busy: false, total: 1, errors: [{ words: "No beans", path: "/src/Plans.jsx", line: 10 }] });
-    h.log = []; h.on.forEach((fn) => fn({ id: "w1", event: "console", level: "error" })); await settled();
+    h.log = []; say({ id: "w1", event: "console", level: "error" }); await settled();
     expect(last().total).toBe(0);
-    s.close(); const n = heard.length; h.on.forEach((fn) => fn({ id: "w1", event: "loaded" })); await settled();
+    s.close(); const n = heard.length; say({ id: "w1", event: "loaded" }); await settled();
     expect(heard.length).toBe(n);
   });
 

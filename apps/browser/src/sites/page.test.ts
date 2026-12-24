@@ -3,7 +3,7 @@ import { siteScript } from "./live";
 
 type Look = { born: number; hot: number; live: boolean; ready: boolean; uses: boolean; moved: number; overlay: { words: string; place: string } | null; blank: boolean };
 // biome-ignore lint/security/noGlobalEval: the script runs as a page runs it
-const run = <T = Look>(ask: Record<string, unknown>): T => (0, eval)(siteScript(ask)) as T;
+const run = <T = Look>(ask: Record<string, unknown>): T => window.eval(siteScript(ask)) as T;
 const loaded = (...names: string[]) => vi.spyOn(performance, "getEntriesByType").mockReturnValue(names.map((name) => ({ name, startTime: 50 })) as unknown as PerformanceEntryList);
 
 beforeEach(() => { vi.stubGlobal("PerformanceObserver", class { observe() { throw new Error("none"); } }); document.body.innerHTML = "<p>Hello</p>"; });

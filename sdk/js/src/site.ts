@@ -75,7 +75,7 @@ export function fitSites(sites: readonly Site[]): SitesState {
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const text = (v: unknown, max: number): string | null => (typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").slice(0, max) : null);
 const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= min ? Math.min(v, max) : null);
-const pathIn = (v: unknown): string | null => (typeof v === "string" && !!v && v.length <= SITE_LIMITS.path && !/\p{Cc}/u.test(v) ? v : null);
+const pathIn = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= SITE_LIMITS.path && !/\p{Cc}/u.test(v) ? v : null);
 const MAX = Number.MAX_SAFE_INTEGER;
 const AFTER: readonly SiteAfter[] = ["updated", "loaded", "same", "waits"];
 

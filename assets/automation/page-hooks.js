@@ -175,17 +175,17 @@
       } catch (_e) { return Object.prototype.toString.call(a); }
     };
     // The first place a stack names from line `from` on: "name@url:line:col" (WebKit) or "at name (url:line:col)" (V8).
-    var placeIn = (stack, from, skip) => {
-      var lines = String(stack || '').split('\n');
-      for (var i = from; i < lines.length && i < 60; i++) {
-        var m = /(https?:[^\s)]+?|file:[^\s)]+?|blob:[^\s)]+?):(\d+):\d+\)?\s*$/.exec(lines[i]);
-        if (m && !(skip && skip.test(m[1]))) return { s: m[1], ln: parseInt(m[2], 10) };
+    const placeIn = (stack, from, skip) => {
+      const lines = String(stack || '').split('\n');
+      for (let i = from; i < lines.length && i < 60; i++) {
+        const m = /(https?:[^\s)]+?|file:[^\s)]+?|blob:[^\s)]+?):(\d+):\d+\)?\s*$/.exec(lines[i]);
+        if (m && !skip?.test(m[1])) return { s: m[1], ln: parseInt(m[2], 10) };
       }
       return null;
     };
-    var LIBRARY = /\/node_modules\/|\/@vite\/|\/@react-refresh/;
+    const LIBRARY = /\/node_modules\/|\/@vite\/|\/@react-refresh/;
     /** Where an error was made, past the libraries it went through; null when `e` is no error or says no place. */
-    var madeAt = (e) => { try { return e instanceof Error ? placeIn(e.stack, 0, LIBRARY) || placeIn(e.stack, 0) : null; } catch (_e) { return null; } };
+    const madeAt = (e) => { try { return e instanceof Error ? placeIn(e.stack, 0, LIBRARY) || placeIn(e.stack, 0) : null; } catch (_e) { return null; } };
     var where = () => {
       // The first frame outside this script.
       try { return placeIn(new Error().stack, 2) || { s: location.href, ln: 0 }; } catch (_e) { return { s: location.href, ln: 0 }; }
@@ -204,7 +204,7 @@
             text = args.map(show).join(' ');
           }
           // An error that is passed on says where it was made, which is where to look; the line that logs it does not.
-          var made = level === 'error' ? args.map(madeAt).find(Boolean) : null;
+          const made = level === 'error' ? args.map(madeAt).find(Boolean) : null;
           var w = made || ((level === 'error' || now() < attachedUntil) ? where() : { s: location.href, ln: 0 });
           emit({ k: 'c', l: level, t: clip(text, 2000), s: clip(w.s, 500), ln: w.ln });
         } catch (_e) { /* never break the page's logging */ }
@@ -220,7 +220,7 @@
     }, true);
     window.addEventListener('unhandledrejection', (e) => {
       try {
-        var made = madeAt(e.reason) || { s: location.href, ln: 0 };
+        const made = madeAt(e.reason) || { s: location.href, ln: 0 };
         emit({ k: 'c', l: 'error', t: clip(`Unhandled promise rejection: ${show(e.reason)}`, 2000), s: clip(made.s, 500), ln: made.ln });
       } catch (_x) { /* ignore */ }
     }, true);
