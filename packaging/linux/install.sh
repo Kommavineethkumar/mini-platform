@@ -48,13 +48,17 @@ check_libraries() {
   else say "  Install both from your distribution's package manager. The names vary: look for webkit2gtk 4.1 and gtk3."; fi
 }
 
-# How to start Mini. $1: the prefix. The line for the PATH is one to paste, for the shell the person uses.
+# How to start Mini. $1: the prefix. A desktop only watches the menu folders that were there when the person signed in,
+# so $new_menu (this install made the folder) adds a line. The line for the PATH is one to paste, for the shell the person uses.
 say_how_to_open() {
   say ""
   case ":$PATH:" in
-    *":$1/bin:"*) say "Open it from your applications menu, or type: mini"; return ;;
+    *":$1/bin:"*) name=mini ;;
+    *) name=$(short "$1/bin/mini") ;;
   esac
-  say "Open it from your applications menu, or type: $(short "$1/bin/mini")"
+  say "Open it from your applications menu, or type: $name"
+  [ -z "$new_menu" ] || say "If Mini is not in the menu yet, log out and in once."
+  [ "$name" != mini ] || return 0
   case $1 in
     *[!A-Za-z0-9/._+@,:=-]*) return ;;   # quoted differently in every shell: the full path above always works
     "$HOME"/*) dir="\$HOME${1#"$HOME"}/bin" ;;
@@ -149,6 +153,8 @@ else
   mkdir -p "$prefix/bin" 2>/dev/null && [ -w "$prefix/bin" ] || die "$(short "$prefix") cannot be written to. Use sudo, or pick another folder with --prefix."
   before=
   [ ! -e "$prefix/bin/mini" ] || before=1
+  new_menu=
+  [ -d "$prefix/share/applications" ] || new_menu=1
   for f in $files; do
     mkdir -p "$prefix/$(dirname "$f")"
     if [ "$f" = bin/mini ]; then

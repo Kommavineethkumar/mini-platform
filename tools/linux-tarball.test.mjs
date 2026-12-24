@@ -72,6 +72,8 @@ test("install.sh says where Mini is, how to open it and how to remove it", { ski
   assert.match(first, /type: ~\/\.local\/bin\/mini\n/);
   assert.match(first, /\n {2}echo 'export PATH="\$HOME\/\.local\/bin:\$PATH"' >> ~\/\.bashrc\n/);
   assert.doesNotMatch(first, /WebKitGTK/, "nothing is missing");
+  assert.match(first, /not in the menu yet, log out and in once/);
+  assert.doesNotMatch(run(), /log out/, "the desktop already watches the folder");
   assert.match(run([], { SHELL: "/usr/bin/zsh" }), /^Mini was updated in ~\/\.local\. If it is open, [\s\S]*>> ~\/\.zshrc\n/);
   assert.match(run([], { SHELL: "/usr/bin/fish" }), /\n {2}fish_add_path "\$HOME\/\.local\/bin"\n/);
   const onPath = run([], { PATH: `${home}/.local/bin:/usr/bin:/bin` });
