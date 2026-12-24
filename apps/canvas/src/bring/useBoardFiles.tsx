@@ -21,7 +21,7 @@ import { previewPng } from "../exportImage";
 import { type ExportScope, scopeIds } from "../exportScope";
 import { KIND_NAME, kindName } from "../kinds";
 import { type Doc, type DocOp, isConnector, type ShapeId } from "../model";
-import { openPictures } from "../pictures";
+import { openPictures, pictureOf } from "../pictures";
 import type { Palette } from "../render";
 import type { Layout } from "../spatial";
 import { BOARD_ENDING, NOT_IN_FILE, writeBoard } from "./boardFile";
@@ -39,6 +39,8 @@ export interface BoardFilesHost {
   own: string | null;
   /** Shapes can be put on it now. */
   editable: boolean;
+  /** Other people see it too. */
+  shared: boolean;
   /** Presenting, or looking at an earlier version. */
   hidden: boolean;
   /** Boards of the person's own can be made here. */
@@ -82,7 +84,7 @@ export function holds(doc: Doc): string {
 /** Each kind with how many there are, the most first. */
 export function kindsOf(doc: Doc): string[][] {
   const n = new Map<string, number>();
-  for (const s of doc.values()) { const name = isConnector(s) ? "Line" : Object.hasOwn(KIND_NAME, s.kind) ? kindName(s.kind) : "Shape from a newer Canvas"; n.set(name, (n.get(name) ?? 0) + 1); }
+  for (const s of doc.values()) { const name = isConnector(s) ? "Line" : pictureOf(s) ? "Picture" : Object.hasOwn(KIND_NAME, s.kind) ? kindName(s.kind) : "Shape from a newer Canvas"; n.set(name, (n.get(name) ?? 0) + 1); }
   return [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, k]) => [name, k.toLocaleString("en")]);
 }
 
@@ -90,7 +92,10 @@ export function kindsOf(doc: Doc): string[][] {
 export function foundOf(c: Chosen, where: Choices["where"], on: Doc): FoundBoard {
   const { read } = c, { doc } = read, free = capacity(on.size).max - on.size;
   const left = leftParts(read.left, LEFT_REASON(new Set(read.left.map((l) => l.reason))), ["shape", "shapes"]);
-  const same = { sample: kindsOf(doc), notes: read.notes, picture: c.picture, title: c.title, holds: holds(doc), ...left };
+  // The picture says it better; without one, what kinds there are.
+  const same = {
+    sample: c.picture ? [] : kindsOf(doc), notes: read.notes, picture: c.picture, title: c.title, holds: holds(doc), ...left,
+  };
   if (!doc.size) return { ...same, adds: 0, message: `${read.what}: there is nothing in it Canvas can draw.` };
   if (where === "here" && doc.size > free) return { ...same, adds: 0, message: `${read.what} with ${holds(doc)}. This board has room for ${amount(Math.max(0, free), "more shape", "more shapes")}.` };
   if (where === "here" && weightOf(on) + weightOf(doc) > BOARD_CHARS) return { ...same, adds: 0, message: `${read.what} with ${holds(doc)}. Its pictures are more than this board has room for.` };
@@ -106,7 +111,7 @@ export function useBoardFiles(host: BoardFilesHost): BoardFiles {
 
   const open = (files?: readonly File[]): void => {
     const h = live.current;
-    setAsked({ here: h.editable && (h.layout().doc.size === 0 || !h.canMake), ...(files?.length ? { files: files.map((file) => ({ file, path: file.name })) } : {}) });
+    setAsked({ here: h.editable && ((h.layout().doc.size === 0 && !h.shared) || !h.canMake), ...(files?.length ? { files: files.map((file) => ({ file, path: file.name })) } : {}) });
   };
   useBrought((take) => onBroughtFiles(mini, take), (files) => {
     const h = live.current;
@@ -158,14 +163,14 @@ export function useBoardFiles(host: BoardFilesHost): BoardFiles {
       h.offerUndo(`Added the board “${c.title}” with ${words}.`, () => live.current.remove(made));
       return;
     }
-    const on = h.board, { ops, ids } = besideOps(h.layout(), doc, h.nextId);
+    const on = h.board, bare = h.layout().doc.size === 0, { ops, ids } = besideOps(h.layout(), doc, h.nextId);
     if (on === null) throw new Error("This board is opening again. Try once more in a moment.");
     if ((await h.commit(ops)) !== "confirmed") throw new Error("Not everything could be added. Close this window and look at the board before you try again.");
     const now = live.current.layout().doc;
     await kv?.set(broughtKey(on), remember(ops.flatMap((o) => { const s = now.get(o.id); return s ? [[o.id, s] as const] : []; }), c.name, at, false));
     setAsked(null);
     live.current.show(ids);
-    h.offerUndo(`Added ${words} beside what was here.`, () => back(on));
+    h.offerUndo(bare ? `Added ${words}.` : `Added ${words} beside what was here.`, () => back(on));
   };
 
   const save = (scope: ExportScope): void => {
@@ -184,20 +189,22 @@ export function useBoardFiles(host: BoardFilesHost): BoardFiles {
     enabled: (ctx) => !ctx.presenting && !live.current.hidden && (live.current.editable || live.current.canMake), run: () => run.current(),
   }), []);
 
-  const both = host.editable && host.canMake;
+  const bare = host.layout().doc.size === 0;
+  // An empty board of the person's own is where it goes: there is nothing to ask. On one others see, there is.
+  const both = host.editable && host.canMake && (host.shared || !bare);
   const overlay = asked && can ? (
     <ImportWindow<Chosen, Choices, FoundBoard>
       title="Import a board" sub="See what it adds first. The file stays on this device." label="Board file" accept={ACCEPT} brought={asked.files}
       hint="Boards from Canvas, Excalidraw and draw.io, Mermaid diagrams, outlines, and sticky notes as CSV from Miro or FigJam."
       read={read} first={{ where: asked.here ? "here" : "new" }} look={async (c, { where }) => foundOf(c, where, live.current.layout().doc)}
-      choose={(_, c, set) => both && (
-        <div class="bring-ask">
+      choose={(f, c, set) => <>
+        {both && <div class="bring-ask">
           <span class="lbl" aria-hidden="true">Where it goes</span>
           <Segmented kind="choice" label="Where it goes" value={c.where} items={[{ value: "new", label: "A new board" }, { value: "here", label: "This board" }]} onChange={(v) => set({ where: v === "here" ? "here" : "new" })} />
-          <p class="muted">{c.where === "here" ? "It is put beside what is here. Nothing here moves." : "Nobody else sees a new board until you share it."}</p>
-        </div>
-      )}
-      adjust={(f) => f.picture && <img class="board-file-picture" src={f.picture} alt={`How “${f.title}” looks in Canvas`} />}
+          <p class="muted">{c.where === "here" ? `${bare ? "" : "It is put beside what is here. "}${host.shared ? "Everyone on this board sees it." : "Nothing here moves."}` : "Nobody else sees a new board until you share it."}</p>
+        </div>}
+        {f.picture && <img class="board-file-picture" decoding="sync" src={f.picture} alt={`How “${f.title}” looks in Canvas`} />}
+      </>}
       addLabel={(_, f) => `Add ${f.holds}`} add={add}
       {...(last ? { last: `${amount(last.shapes.length, "shape")} from ${last.name}, ${day(last.at)}`, onTakeBack: () => { setAsked(null); if (board !== null) void back(board).catch((e) => live.current.say(live.current.explain(e), false)); } } : {})}
       explain={host.explain} onClose={() => setAsked(null)} />

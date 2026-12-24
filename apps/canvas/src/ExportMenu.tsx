@@ -273,7 +273,7 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
   const deck = slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>;
   const toNotes = onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>{WRITE_UP_LABEL}</MenuItem>;
   const words = <>
-    {onSaveBoard && <MenuItem icon="download" disabled={!canExport || working !== null} onClick={saveBoard} sub="Opens in Canvas">Save as a board file</MenuItem>}
+    {onSaveBoard && <MenuItem icon="download" disabled={!canExport || working !== null} onClick={saveBoard}>Save as a board file</MenuItem>}
     <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
     {onCopyMermaid && <MenuItem icon="code" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
   </>;

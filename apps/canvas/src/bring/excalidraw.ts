@@ -137,7 +137,7 @@ export function readExcalidraw(v: unknown): ReadBoard {
   return {
     what: "Excalidraw drawing", title: title || null, doc: m.doc, pictures: m.pictures, left: [],
     notes: [
-      "Colours become the nearest ones Canvas has. The hand-drawn look and the fonts stay behind.",
+      "Colours become the nearest ones Canvas has, which has no yellow or orange. The hand-drawn look and the fonts stay behind.",
       ...(drawings.length ? [`What was drawn by hand comes along as ${drawings.length === 1 ? "a picture" : `${drawings.length.toLocaleString("en")} pictures`}.`] : []),
       ...(dropped ? [`There are more drawings by hand than one board holds. ${amount(dropped, "line is", "lines are")} left out.`] : []),
       ...said(bends, "bent arrow becomes straight.", "bent arrows become straight."),

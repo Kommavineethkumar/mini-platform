@@ -3202,7 +3202,7 @@ export function App() {
   // Boards in and out as files (bring/useBoardFiles.tsx).
   const filesReady = !!room && roomBoard === copyBoard && rs.status !== "loading";
   const boardFiles = useBoardFiles({
-    kv: kvApi, board: filesReady ? ownBoard ?? `${room.scope.key}|${copyBoard ?? ""}` : null, own: ownBoard, editable: filesReady && !readOnly, hidden: past.open || !!nav.presenting, canMake: boards.can,
+    kv: kvApi, board: filesReady ? ownBoard ?? `${room.scope.key}|${copyBoard ?? ""}` : null, own: ownBoard, shared: team && !ownBoard, editable: filesReady && !readOnly, hidden: past.open || !!nav.presenting, canMake: boards.can,
     title: () => boards.title || boardPlace(roomRef.current?.scope, copyBoard) || "Board", layout: () => store.current, nextId, commit: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     lay: boards.lay, remove: boards.remove, offerUndo: boards.offerUndo, show: (ids) => { const bounds = boundsOfAll(store.current, ids); if (bounds) showArrival({ top: ids, bounds }); }, say: sayDone, explain, palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null),
   });

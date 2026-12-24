@@ -8,7 +8,7 @@ import { type BoxShape, type Connector, type Shape, validShape } from "../../src
 const model = (cells: string) => `<mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" page="1" pageWidth="827"><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cells}</root></mxGraphModel>`;
 const mxfile = (...pages: [string, string][]) => `<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="app.diagrams.net" agent="Mozilla/5.0" version="24.7.5">${pages.map(([name, body], i) => `<diagram name="${name}" id="p${i}">${body}</diagram>`).join("")}</mxfile>`;
 const box = (id: string, value: string, style: string, x: number, y: number, w: number, h: number, parent = "1") => `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" parent="${parent}"><mxGeometry x="${x}" y="${y}" width="${w}" height="${h}" as="geometry"/></mxCell>`;
-const shapes = (doc: ReadonlyMap<string, Shape>) => [...doc.values()] as (BoxShape & Connector)[];
+const shapes = (doc: ReadonlyMap<string, Shape>) => [...doc.values()] as (Omit<BoxShape, "kind"> & Omit<Connector, "kind"> & { kind: string })[];
 const texted = (doc: ReadonlyMap<string, Shape>, text: string) => { const s = shapes(doc).find((x) => x.text === text); if (!s) throw new Error(`no ${text} in ${shapes(doc).map((x) => x.text).join("|")}`); return s; };
 const FLOW = model([
   box("a", "&lt;b&gt;Start&lt;/b&gt;&lt;br&gt;here &amp;amp; now", "rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;", 40, 40, 120, 60),
@@ -28,8 +28,8 @@ describe("a draw.io diagram", () => {
   it("becomes shapes with their words, frames and lines", async () => {
     const b = await readBoardText("Orders.drawio", mxfile(["Page-1", FLOW]));
     for (const [id, s] of b.doc) expect([id, validShape(id, s)]).toEqual([id, null]);
-    expect(texted(b.doc, "Start\nhere & now")).toMatchObject({ kind: "rect", x: 40, y: 40, w: 120, h: 60, fill: "accent", stroke: "accent", textSize: "small" });
-    expect(texted(b.doc, "Ready?")).toMatchObject({ kind: "diamond", fill: "progress" });
+    expect(texted(b.doc, "Start\nhere & now")).toMatchObject({ kind: "rect", x: 40, y: 40, w: 120, h: 60, fill: "progress", stroke: "progress", textSize: "small" });
+    expect(texted(b.doc, "Ready?")).toMatchObject({ kind: "diamond", fill: "accent" });
     expect(texted(b.doc, "Orders")).toMatchObject({ kind: "cylinder", fill: "neutral" });
     const team = texted(b.doc, "Team"), at = [...b.doc].find(([, s]) => s === team)?.[0];
     expect(team).toMatchObject({ kind: "frame", x: 40, y: 200, w: 300, h: 200 });
@@ -88,7 +88,7 @@ describe("a draw.io diagram", () => {
 
 it("a colour becomes the nearest one Canvas has", () => {
   const names = (list: string[]) => list.map((c) => fillFor(c, "none"));
-  expect(names(["#dae8fc", "#a5d8ff", "rgb(108, 142, 191)", "light-dark(#dae8fc, #1d293b)"])).toEqual(["accent", "accent", "accent", "accent"]);
-  expect(names(["#d5e8d4", "#b2f2bb", "#ffe6cc", "#fff2cc", "#ffec99", "#f8cecc", "#ffc9c9", "#e1d5e7", "#eebefa"])).toEqual(["ok", "ok", "progress", "progress", "progress", "danger", "danger", "private", "private"]);
+  expect(names(["#dae8fc", "#a5d8ff", "rgb(108, 142, 191)", "light-dark(#dae8fc, #1d293b)"])).toEqual(["progress", "progress", "progress", "progress"]);
+  expect(names(["#d5e8d4", "#b2f2bb", "#ffe6cc", "#fff2cc", "#ffec99", "#f8cecc", "#ffc9c9", "#e1d5e7", "#eebefa"])).toEqual(["ok", "ok", "accent", "accent", "accent", "danger", "danger", "private", "private"]);
   expect(names(["#fff", "#1e1e1e", "#f5f5f5", "white", "none", "transparent", "#00000000", "default", "url(x)"])).toEqual(["neutral", "neutral", "neutral", "neutral", "none", "none", "none", "none", "none"]);
 });

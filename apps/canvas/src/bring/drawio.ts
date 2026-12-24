@@ -137,7 +137,7 @@ export async function readDrawio(text: string): Promise<ReadBoard> {
     what: "draw.io diagram", title: filled.length === 1 && filled[0] && !/^page-\d+$/i.test(filled[0].name) ? filled[0].name || null : null, doc: m.doc, pictures: m.pictures, left: [],
     notes: [
       ...(filled.length > 1 ? [`Each of its ${filled.length} pages becomes a frame, side by side.`] : []),
-      "Colours become the nearest ones Canvas has. Fonts and shadows stay behind.",
+      "Colours become the nearest ones Canvas has, which has no yellow or orange. Fonts and shadows stay behind.",
       ...said(n.special, "shape Canvas has nothing like becomes a rectangle.", "shapes Canvas has nothing like become rectangles."),
       ...said(n.pictures, "picture is not in the file. An empty box stands in its place.", "pictures are not in the file. An empty box stands in the place of each."),
       ...said(n.bends, "line loses the bends it was given by hand.", "lines lose the bends they were given by hand."),

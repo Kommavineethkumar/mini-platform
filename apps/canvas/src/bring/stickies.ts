@@ -17,7 +17,7 @@ const COLOURS = ["color", "colour", "backgroundcolor", "fillcolor", "stickycolor
 const WHO = ["createdby", "author", "createdbyname", "modifiedby", "user", "votes", "tags"];
 const ROWS_MAX = 20_000;
 
-const COLOUR_WORDS: readonly (readonly [RegExp, Fill])[] = [[/yellow|orange|gold/i, "progress"], [/green|lime|teal/i, "ok"], [/blue|cyan/i, "accent"], [/red|pink/i, "danger"], [/purple|violet/i, "private"], [/gr[ae]y|white|black/i, "neutral"]];
+const COLOUR_WORDS: readonly (readonly [RegExp, Fill])[] = [[/yellow|orange|gold/i, "accent"], [/green|lime|teal/i, "ok"], [/blue|cyan/i, "progress"], [/red|pink/i, "danger"], [/purple|violet/i, "private"], [/gr[ae]y|white|black/i, "neutral"]];
 const colourOf = (raw: string): Fill => { const f = fillFor(raw, "progress"); return f === "none" ? "progress" : f !== "progress" ? f : COLOUR_WORDS.find(([re]) => re.test(raw))?.[1] ?? f; };
 
 interface Note { text: string; fill: Fill }

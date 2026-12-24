@@ -24,7 +24,7 @@ describe("sticky notes from a table", () => {
     const rows = Array.from({ length: 11 }, (_, i) => `${i % 2 ? "Later" : "Now"},Note ${i} ${"word ".repeat(i * 6)},${i % 2 ? "Blue" : "#d5e8d4"}`);
     const b = await readBoardText("x.csv", `Frame,Text,Color\n${rows.join("\n")}\n`), frames = boxes(b.doc).filter((s) => s.kind === "frame");
     expect(frames.map((f) => f.text)).toEqual(["Now", "Later"]);
-    expect(new Set(boxes(b.doc).filter((s) => s.kind === "sticky").map((s) => s.fill))).toEqual(new Set(["ok", "accent"]));
+    expect(new Set(boxes(b.doc).filter((s) => s.kind === "sticky").map((s) => s.fill))).toEqual(new Set(["ok", "progress"]));
     const layout = new Layout(b.doc), notes = [...b.doc.keys()].filter((id) => b.doc.get(id)?.kind === "sticky").map((id) => layout.bounds(id));
     for (const [i, p] of notes.entries()) for (const q of notes.slice(i + 1)) expect(!!p && !!q && p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h).toBe(false);
   });

@@ -39,9 +39,10 @@ export function fillFor(raw: unknown, otherwise: Fill): Fill {
   if (!(spread > GREY)) return "neutral";
   const turn = max === r ? ((g - b) / spread) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4, hue = (turn * 60 + 360) % 360;
   if (hue < 18 || hue >= 325) return "danger";
-  if (hue < 70) return "progress";
+  // Canvas has no yellow or orange. They take the colour of its own kind, so that they still stand apart from blue.
+  if (hue < 70) return "accent";
   if (hue < 172) return "ok";
-  return hue < 250 ? "accent" : "private";
+  return hue < 250 ? "progress" : "private";
 }
 
 /** A line's colour: a black or grey one is Canvas's usual line, which can be seen on either ground. */

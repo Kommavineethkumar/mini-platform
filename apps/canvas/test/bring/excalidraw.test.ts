@@ -7,7 +7,7 @@ const el = (o: Record<string, unknown>) => ({ angle: 0, strokeColor: "#1e1e1e", 
 const file = (elements: unknown[], more: object = {}) => JSON.stringify({ type: "excalidraw", version: 2, source: "https://excalidraw.com", elements, appState: { gridSize: 20, viewBackgroundColor: "#ffffff" }, files: {}, ...more });
 const read = (elements: unknown[], more?: object) => readBoardText("Flow.excalidraw", file(elements, more));
 const shapes = (doc: ReadonlyMap<string, Shape>) => [...doc.values()];
-const texted = (doc: ReadonlyMap<string, Shape>, text: string) => shapes(doc).find((s) => "text" in s && s.text === text) as BoxShape & Connector;
+const texted = (doc: ReadonlyMap<string, Shape>, text: string) => shapes(doc).find((s) => "text" in s && s.text === text) as Omit<BoxShape, "kind"> & Omit<Connector, "kind"> & { kind: string };
 
 describe("an Excalidraw drawing", () => {
   it("becomes shapes, frames and lines that stay tied to them", async () => {
@@ -26,7 +26,7 @@ describe("an Excalidraw drawing", () => {
     expect(b.doc.size).toBe(6);
     const [frame] = shapes(b.doc) as BoxShape[], page = texted(b.doc, "Open the page"), line = texted(b.doc, "next");
     expect(frame).toMatchObject({ kind: "frame", text: "Sign up", x: 100, y: 100, w: 600, h: 400 });
-    expect(page).toMatchObject({ kind: "rect", x: 20, y: 40, w: 160, h: 80, fill: "accent", stroke: "accent", parent: { id: "c:1" } });
+    expect(page).toMatchObject({ kind: "rect", x: 20, y: 40, w: 160, h: 80, fill: "progress", stroke: "progress", parent: { id: "c:1" } });
     expect(line).toMatchObject({ kind: "connector", from: { shape: "c:2" }, to: { shape: "c:3" }, line: "dashed", fromHead: "none", toHead: "arrow", route: "straight", stroke: "accent" });
     expect(shapes(b.doc).find((s) => s.kind === "ellipse")).toMatchObject({ rot: 1, fill: "danger" });
     expect(texted(b.doc, "Title")).toMatchObject({ kind: "text", textSize: "large", fill: "none" });
