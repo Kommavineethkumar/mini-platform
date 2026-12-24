@@ -285,6 +285,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 
 /* A line of code carries its own number, so the two stay side by side when a long line wraps. Only the parts near what is in sight are laid out (NumberedCode.tsx). */
 .numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+/* The gutter's line runs the whole height of the pane: the space over the first line and under the last is the text's own. */
+.numbered-code .code.lined { margin-block: calc(-1 * var(--sp-35)); padding-block: var(--sp-35); }
 .numbered-code .code-part { display: block; content-visibility: auto; }
 .numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
 .numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
