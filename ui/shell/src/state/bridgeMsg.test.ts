@@ -468,6 +468,13 @@ describe("collab and announce messages", () => {
     expect(m("collab.mode", { mode: "solo" })).toBeNull();
     expect(m("collab.mode")).toBeNull();
   });
+  it("collab.who keeps one plain line for the name and asks only on `true`", () => {
+    expect(m("collab.who")).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: " Price\n\u202elist ", ask: true })).toEqual({ type: "collab.who", item: "Price list", ask: true });
+    expect(m("collab.who", { item: "\u200b", ask: "yes" })).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: "x".repeat(400) })).toEqual({ type: "collab.who", item: "x".repeat(120) });
+    expect(m("collab.who", { item: 7 })).toEqual({ type: "collab.who" });
+  });
 
   it("announce takes up to 200 characters and a known priority", () => {
     expect(m("announce", { text: "Saved." })).toEqual({ type: "announce", text: "Saved.", priority: "polite" });

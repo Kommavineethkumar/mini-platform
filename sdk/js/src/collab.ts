@@ -172,6 +172,12 @@ export interface MiniCollab {
   room<T = unknown, A = unknown>(name: string, opts?: CollabRoomOptions<T>): Promise<CollabRoom<T, A>>;
   /** Ask the shell to show this app's personal copy, or the team's again. The shell answers with a new scope. */
   setMode(mode: "personal" | "team"): void;
+  /**
+   * Show Mini's own view of who can see and change what is here. `item`: the name of what is open, for the view's words. `ask`:
+   * somebody who can only look starts at the question to a person who can change that; Mini sends nothing until they press Send.
+   * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
+   */
+  who?(opts?: { item?: string; ask?: boolean }): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -2475,6 +2481,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     setMode(mode) {
       a.init();
       a.post("collab.mode", { mode });
+    },
+    who(opts = {}) {
+      a.init();
+      a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
     },
   };
 }

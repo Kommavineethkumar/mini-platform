@@ -245,6 +245,7 @@ export type AppMessage =
   | { type: "collab.local"; room: string; scopeKey: string; payload: Record<string, unknown> }
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
+  | { type: "collab.who"; item?: string; ask?: true }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
@@ -881,6 +882,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "collab.mode":
       return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;
+    case "collab.who": { // a name that cannot be shown reads as none: the view still says who can see the place
+      const item = typeof d.item === "string" ? [...d.item.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, 120).join("") : "";
+      return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
+    }
     case "announce": {
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
