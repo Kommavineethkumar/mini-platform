@@ -364,7 +364,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
-  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
+  :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: 0; border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
   /* The words under them fade out before the first button instead of being cut mid-letter. */
   :is(:is(.hist-rows, .bm-layout) .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .row { padding-right: 60px; /* style-ok: the width of its two buttons */ }
