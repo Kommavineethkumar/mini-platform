@@ -55,6 +55,8 @@ Give them the project folder in place of the empty one, and more time.
 - **You get:** the strongest coding agents, for people who already use them.
 - **It costs:** each person needs their own account and install. It builds apps but doesn't run them, so it needs way 1 as well.
 
+*Built after this page was written, tried only without a real account:* a chat in the Agent can be given a project folder, and Claude Code or Codex then works there for up to 30 minutes at a time. How it is held to the folder is in [AGENT_HARNESSES](../AGENT_HARNESSES.md#in-a-project-folder).
+
 ### 3. Bigger web apps only
 
 Builder writes many files in React with a database in the page.
