@@ -197,7 +197,7 @@ export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables wi
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
-Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given (a choice left out is its first word, so it never needs one):
+Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given, right after the type ("text!", "link!: clients"; a choice left out is its first word, so it never needs one):
 <script type="application/json" ${TABLES_ATTR}>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
