@@ -11,6 +11,7 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
+import { findMeeting, startMeeting, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, type DatedTodo } from "./todos/model";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
@@ -479,6 +480,13 @@ async function publishSidebar(ctx: WorkerCtx) {
   } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
+/** What a meeting's notes read and write through (meeting/serve.ts): the same notes, versions and rows as every action here. */
+const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
+  read: async (ids) => new Map([...await readMany(ctx, ids.map((id) => KEY_PREFIX + id))].flatMap(([key, n]) => (isNote(n) ? [[key.slice(KEY_PREFIX.length), n]] : []))),
+  keep: async (note, nextText) => { await revs.keep(ctx, note, nextText, ctx.context.workspace, true); },
+  publish: () => publishSidebar(ctx),
+});
+
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
 
@@ -550,6 +558,8 @@ export default defineWorker<NotesActions>({
     all.sort((a, b) => a.due.localeCompare(b.due));
     return { todos: all.slice(0, DATED_MOST), more: all.length > DATED_MOST };
   },
+  "notes.meeting.find.v1": (input, ctx) => findMeeting(input, ctx, meetingStore(ctx)),
+  "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   async "notes.update.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
     const id = requireId(input?.id);

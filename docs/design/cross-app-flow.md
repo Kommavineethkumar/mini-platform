@@ -151,6 +151,22 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Schedule and Notes: the notes of a meeting
+
+"Take notes" on an open event makes a note for that one occurrence in Notes, once, and opens it; "Open notes" opens the same one
+after. On for everyone, no Labs switch. The note is always the person's own, in Notes' storage on this device, also for a team's
+event, and the dialog says so before the press. Notes keeps which meeting has which note under `meeting.notes` in that workspace:
+event id and day, series, start, note id, the time it was made, newest 500; no title, name or words
+(`apps/notes/src/meeting/record.ts`). To-dos left open last time move only on that press and only when the dialog said so (`carry`);
+the note, last time's note and the record are one conditional write, and last time's note keeps an earlier version.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/meetingNotes.ts` `findNotes`, `TakeNotes.tsx` | an event opened in Schedule, and Schedule back in view with it open; only when the host lists both actions | `notes.meeting.find.v1` `{ key, series?, before }` - `key` the stored event's id, `@YYYY-MM-DD` after it for one time of a series, `me:` before it for an Only me event | Notes | the title, times, people, notes and link of the event | `apps/schedule/test/meeting-notes.test.ts`, `meeting-notes.ui.test.tsx` |
+| the answer: `apps/notes/src/meeting/serve.ts` `findMeeting` | the same | `{ note?: { noteId, openTodos }, last?: { noteId, day, openTodos, stays? } }`, re-checked by Schedule (`readFound`) | Schedule, or whoever calls the action | every word of a note, its title included; notes in Trash | `apps/notes/test/meeting.test.ts` |
+| `apps/schedule/src/meetingNotes.ts` `startNotes` (`meetingFacts`) | the button "Take notes" or "Open notes" in an event | `notes.meeting.start.v1` `{ key, series?, start, title, end, people[], agenda?, dayText, timeText, carry, expectedWorkspace }` - the event as it is saved, not what is typed in the form; `people` the names of the others, `agenda` the event's notes | Notes (writes a note on this device; nothing is shared or sent) | the join link, people's ids, the person's own name, whether it is live, other occurrences | `apps/schedule/test/meeting-notes.test.ts`, `meeting-notes.ui.test.tsx`; `apps/notes/test/meeting.test.ts` |
+| `apps/schedule/src/TakeNotes.tsx` | after "Take notes" or "Open notes"; "Open" beside last time | `openView` `{ app: "dev.mini.notes", view: "main", params: { noteId } }`; in a team space Notes shows the person's own notes for it, with a way back to the team's (`apps/notes/src/ui/useOwnNotes.tsx`) | Notes | anything but the note's id | `meeting-notes.ui.test.tsx`; `apps/notes/test/collab.ui.test.tsx` |
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.

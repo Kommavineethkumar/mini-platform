@@ -42,6 +42,8 @@ export const lab = {
   /** What other apps answer, and which apps are here. */
   call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => ({})),
   apps: [] as { id: string }[],
+  /** What the installed apps can do. */
+  actions: [] as { id: string }[],
   openView: vi.fn(),
   kind: "workspace",
   shared: new FakeRoom({}),
@@ -52,11 +54,13 @@ export const lab = {
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
     if (lab.kvFails) throw new Error("storage is off");
+    if (op === "list") return { actions: lab.actions };
     if (op === "set") { lab.kv.set(input.key, input.value); return {}; }
     return { value: lab.kv.get(input.key) };
   }),
 };
 
+const seen = new Set<(v: boolean) => void>();
 export const sdkMock = (real: object) => ({
   ...real,
   mini: {
@@ -65,7 +69,12 @@ export const sdkMock = (real: object) => ({
     onActive: () => () => {},
     get settings() { return lab.settings; },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
-      if (name === "visibility") { lab.onVisibility = cb as unknown as (v: boolean) => void; return () => { lab.onVisibility = undefined; }; }
+      if (name === "visibility") {
+        const listen = cb as unknown as (v: boolean) => void;
+        seen.add(listen);
+        lab.onVisibility = (v) => { for (const l of [...seen]) l(v); };
+        return () => { seen.delete(listen); if (!seen.size) lab.onVisibility = undefined; };
+      }
       if (name !== "settings") return () => {};
       lab.onSettings = cb;
       return () => { lab.onSettings = undefined; };
@@ -125,6 +134,7 @@ export function setUp(now: number, width = 1200) {
   lab.cap.mockClear();
   lab.call.mockReset().mockResolvedValue({});
   lab.apps = [];
+  lab.actions = [];
   lab.openView.mockReset();
   root = document.createElement("div");
   document.body.append(root);
