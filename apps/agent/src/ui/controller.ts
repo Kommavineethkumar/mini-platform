@@ -40,12 +40,9 @@ import { clearSelection, readSelection, writeSelection } from "./restore";
 import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
-<<<<<<< HEAD
 import { goesOnByItself } from "../core/after-restart";
-=======
 import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
 import { worksElsewhere } from "../core/worksIn";
->>>>>>> origin/main
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
