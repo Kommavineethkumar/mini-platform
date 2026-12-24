@@ -47,7 +47,8 @@ export function dueNote(due: string, today: string): string {
   if (due === today) return "Due today";
   if (due === addDays(today, 1)) return "Due tomorrow";
   const [y = 0, m = 1, d = 1] = due.split("-").map(Number);
-  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short" })}`;
+  // A picked task can be due weeks from now: a weekday alone would be read as the next one.
+  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], due <= addDays(today, DUE_DAYS) ? { weekday: "short" } : { month: "short", day: "numeric" })}`;
 }
 export const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
 

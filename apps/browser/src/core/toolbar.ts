@@ -54,6 +54,9 @@ export const COLLECT_ITEM = "menu:addToCollection";
 export const COLLECTIONS_ITEM = "menu:collections";
 export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Get one thing from this page (pageAnswer/ask.ts): the same row in the band's menu and the Browser's own. */
+export const ANSWER_ITEM = "menu:pageAnswer";
+export const ANSWER_LABEL = "Get one thing from this page…";
 /** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
 export const DATES_ITEM = "menu:dates";
 export const DATES_LABEL = "Add dates from this page…";
@@ -188,6 +191,8 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The page is the person's own and on the web (pageAnswer/ask.ts `canAsk`): the menu offers Get one thing from this page. */
+  pageAnswer?: boolean;
   /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
   dates?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
@@ -211,6 +216,8 @@ export interface ToolbarInput {
   /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
   repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
+  /** The sets of pages that open by themselves (core/pageSets.ts), and when each does next. */
+  sets?: { id: string; name: string; next: string }[];
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
   canCloseUnpinned?: boolean;
@@ -291,6 +298,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
 const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
@@ -328,6 +336,8 @@ const MENU_SNOOZE: readonly ToolbarMenuEntry[] = [
   { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
 ];
+/** Ask for a time at which pages open by themselves; `pageSet:<id>` opens the same dialog for a set there is. */
+const MENU_PAGE_SET: ToolbarMenuEntry = { id: "pageSet:new", label: "Open pages at a set time…", icon: "cal" };
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_5: ToolbarMenuEntry = { id: "s5", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
@@ -415,12 +425,15 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 
 /**
  * The shell takes a set number of rows and cuts the rest off the end. With nearly every Lab on, the last snoozed tabs give way: they
- * come back by themselves, and the sidebar lists them too.
+ * come back by themselves, and the sidebar lists them too. Then the rows for pages that open at a set time, which the command bar has.
  */
 function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
-  for (let k = m.length - 1; k >= 0 && m.length > TOOLBAR_LIMITS.menu; k--) if (m[k]?.id.startsWith("unsnooze:")) m.splice(k, 1);
-  // With none of them left, their name has nothing under it.
-  return m.some((e) => e.id.startsWith("unsnooze:")) ? m : m.filter((e) => e.id !== "g:snoozed");
+  for (const [rows, name] of [["unsnooze:", "g:snoozed"], ["pageSet:", "g:sets"]] as const) {
+    for (let k = m.length - 1; k >= 0 && m.length > TOOLBAR_LIMITS.menu; k--) if (m[k]?.id.startsWith(rows)) m.splice(k, 1);
+    // With none of them left, their name has nothing under it.
+    if (!m.some((e) => e.id.startsWith(rows))) m = m.filter((e) => e.id !== name);
+  }
+  return m;
 }
 
 /** The tools of each group that apply to this tab now, in the order the group lists them. */
@@ -434,7 +447,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     ],
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),
@@ -455,7 +468,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
-    snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats })),
+    snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats }), ...when(!i.sets?.length, MENU_PAGE_SET)),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
       ...when(own && i.partCode, MENU_PART_CODE), ...when(own && i.pageWords, MENU_PAGE_WORDS), ...when(own && i.pageLook, MENU_PAGE_LOOK),
@@ -492,6 +505,11 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.snoozed.length) {
     m.push({ id: "g:snoozed", kind: "title", fold: true, label: `Snoozed (${i.snoozed.length})`, icon: "clock" });
     for (const t of i.snoozed.slice(0, 6)) m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
+  }
+  if (i.sets?.length) {
+    m.push({ id: "g:sets", kind: "title", fold: true, label: `Opens by itself (${i.sets.length})`, icon: "clock" });
+    for (const set of i.sets) m.push({ id: `pageSet:${set.id}`, label: set.name.slice(0, 26), icon: "clock", sub: set.next });
+    m.push(MENU_PAGE_SET);
   }
   // It cannot be undone, so it never waits inside a group.
   if (i.hasPrivateTabs) m.push(MENU_SEP_6, MENU_CLOSE_PRIVATE);

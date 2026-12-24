@@ -8,14 +8,14 @@ import { runMayShare } from "./run-card";
 import type { Run } from "./types";
 
 /** The part of a run this reads. */
-export type KinRun = Pick<Run, "conversationId" | "context" | "steps"> & { rootConversationId?: string };
+export type KinRun = Pick<Run, "conversationId" | "context" | "steps" | "private"> & { rootConversationId?: string };
 
 
 /**
  * Whether what a run found or opened may name it outside its chat: not a run walled in a Room (Customs tags the run with its
  * Room; the hallway is no Room), and not one that touched a private tab or ran Incognito (any step that says so). Pure.
  */
-export function runMayName(run: Pick<KinRun, "context" | "steps">): boolean {
+export function runMayName(run: Pick<KinRun, "context" | "steps" | "private">): boolean {
   // The same rule as the found rows (core/run-card.ts), so a tab and a row never disagree.
   return runMayShare(run);
 }

@@ -23,7 +23,7 @@ extend an action in the same change, and correct the row here.
    person they have nothing.
 8. **Ids are kept.** A better name goes into the title and description. An action that is replaced keeps its id and still works.
 9. **Actions that only Mini or another app may call** (a scheduled tick, a feed for Schedule, the launcher) say so first in
-   their description, and are left out of the agent's tools (`apps/agent/src/core/not-for-agents.ts`).
+   their description, and name the action to use instead.
 
 ## The comparison
 
@@ -35,18 +35,18 @@ extend an action in the same change, and correct the row here.
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk | "Waits on" | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
-| Keep in touch | All of a person's page | Morning reminder on or off | being added |
-| Trips | A personal trip in full | Changes in a shared trip; morning reminder | reminder being added |
-| Cookbook | Dishes, week, shopping list | Shared week and shared shopping list; morning reminder | reminder being added |
-| Bills | All of a person's bills | Morning reminder; the team's list (keep, cancel, look after) | reminder being added |
+| Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
+| Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
+| Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
+| Bills | All of a person's bills, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer | Changes in a group shared with others | open |
-| Belongings | Things, loans, warranties | Morning reminder; photos from a file; the team's things | reminder being added |
-| Chores | A person's own chores | Morning reminder; a shared chore done or put off | being added |
-| Habits | A person's own habits | Evening reminder; habits kept together | reminder being added |
+| Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
+| Chores | A person's own chores, the morning reminder | A shared chore done or put off | open |
+| Habits | A person's own habits, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
-| Focus | Start, pause, extend, end, totals | Clear names (nine actions share one description); weekly goal | names being fixed |
-| Capital | Plan, tick off, backlog, agent tasks | Rename or move a planned hour; allowed words for its inputs | being added |
+| Focus | Start, pause, extend, end, totals | Weekly goal | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |

@@ -16,9 +16,9 @@ const saved = { id: "u1", health: "on_track", body: "## Completed\nShipped the s
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
 
 it.each([
-  ["Board is not installed", () => Promise.reject(new Error("No installed app provides teamboard.tasks.list.v1 here."))],
-  ["the Board load fails", () => Promise.reject(new Error("Board is unavailable."))],
-])("saved check-ins show when %s, and the board problem is reported", async (_case, fail) => {
+  ["Board is not installed", () => Promise.reject(new Error("No installed app provides teamboard.tasks.list.v1 here.")), "You can add it from the Library."],
+  ["the Board load fails", () => Promise.reject(new Error("Board is unavailable.")), "Board is unavailable."],
+])("saved check-ins show when %s, and the board problem is reported", async (_case, fail, said) => {
   mocks.store.set(key({ workspace: "local:one" } as never, "updates"), [saved]);
   mocks.call.mockImplementation(fail);
   await act(async () => { render(<App />, host); });
@@ -31,7 +31,8 @@ it.each([
   const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "[...host.querySelectorAll<HTMLElement>('.viewbar b");
   await act(async () => { gates.click(); });
   await settle();
-  expect(host.querySelector('[role="alert"]')?.textContent ?? host.textContent ?? "").toMatch(/teamboard\.tasks\.list\.v1|Board is unavailable/);
+  expect(host.querySelector('[role="alert"]')?.textContent ?? host.textContent ?? "").toContain(said);
+  expect(host.textContent).not.toContain("teamboard.");
 });
 
 function need<T>(v: T | null | undefined, what: string): T {

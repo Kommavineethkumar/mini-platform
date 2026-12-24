@@ -145,6 +145,8 @@ export function App() {
   const go = (to: Screen): void => { openers.current.push(openedFrom()); setTrail((t) => [...t, to]); setToasts([]); top(); };
   const back = (): void => {
     const from = openers.current.pop();
+    // What was taken out of a form goes back into that form only: its Undo leaves with it.
+    if (screen.at === "plan" || screen.at === "edit") setToasts([]);
     setTrail((t) => t.slice(0, -1));
     top();
     focusSoon(() => from?.(column.current) ?? column.current?.querySelector<HTMLElement>("h1[tabindex], [role=tab][aria-selected=true]"));
