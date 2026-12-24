@@ -78,11 +78,12 @@
     {
       "id": "next",
       "title": "Next trip",
-      "description": "Days to go, what is next on the plan and how far the packing is",
+      "description": "Days to go, what is next on the plan, and in the last days what still has to be packed, to tick off",
       "action": "trips.widget.next.v1",
       "sizes": [
         "s",
-        "m"
+        "m",
+        "l"
       ],
       "defaultSize": "m",
       "refreshSec": 600,
@@ -98,7 +99,9 @@
       "preview": {
         "kind": "list",
         "title": "Tuscany",
-        "subtitle": "In 9 days · 14 to 21 May",
+        "value": 9,
+        "unit": "days",
+        "subtitle": "days until Tuscany",
         "glance": {
           "text": "In 9 days",
           "icon": "map"
@@ -119,7 +122,14 @@
             "subtitle": "Fri 14 May, 20:00",
             "icon": "clock"
           }
-        ]
+        ],
+        "add": {
+          "id": "trips.packing.add.v1",
+          "label": "Add to the packing list",
+          "field": "item",
+          "placeholder": "Add something to pack",
+          "done": "On the packing list"
+        }
       }
     }
   ],
