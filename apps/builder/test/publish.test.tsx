@@ -170,6 +170,20 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(addRow()?.textContent?.trim()).toBe("Add to my Mini");
   });
 
+  it("shows the first three things an app does in Mini, and the rest on a press", async () => {
+    const busy = page.replace("</head>", `<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"name","fields":{"name":"text!"}}}</script></head>`)
+      .replace("</main>", `</main><script>mini.table("deals").all(); mini.inbox(function(){}); localStorage.setItem("app:widget","{}"); localStorage.setItem("app:reminders","[]");</script>`);
+    const app = await commit(undefined, { html: busy, header, ask: "Deals", status: "done", reply: "@@SAY done", at: 1 });
+    await mount({}, { ...(await appDraft()), ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Tally" });
+    await act(async () => { publishButton()?.click(); });
+    const lines = () => panel()?.querySelectorAll(".bd-about-rows > li:not(:has(button))").length;
+    expect(lines()).toBe(3);
+    const more = buttons(panel() ?? root).find((b) => /more things? it does in Mini/.test(b.textContent ?? ""));
+    expect(more).toBeTruthy();
+    await act(async () => { more?.click(); });
+    expect(lines()).toBeGreaterThan(3);
+  });
+
   it("an app that only keeps its own data gets the plain note", async () => {
     await mount();
     await act(async () => { publishButton()?.click(); });
