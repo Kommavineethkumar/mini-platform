@@ -7,8 +7,8 @@
 // - Pause: turn it back on. Resume: pause it again (the note on why Mini had paused it does not come back).
 // - Each carries the routine as the change left it (`expectedRoutine`: its `updatedAt` and whether it is on), and the
 //   action refuses once that differs, so a routine changed, edited, paused by Mini or switched since is left alone.
-// - None when nothing changed (pausing a paused routine, resuming one that was on). Running a recipe or a routine offers
-//   none: its steps may have reached other apps, and a run can't be taken back.
+// - None when nothing changed (pausing a paused routine, resuming one that was on). What a run
+//   answers the bar with is in typedResult.ts: its steps' own ways back.
 // Pure: the hint carries the routine's id, its time and on state, and its label in the title, nothing else.
 
 export interface RecipesUndo { action: string; input: Record<string, unknown>; title: string }
