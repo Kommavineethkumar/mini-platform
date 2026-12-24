@@ -77,6 +77,8 @@ export function ZipView(p: ZipViewProps) {
   useEffect(() => {
     if (!open || working) return;
     let live = true;
+    // After an unpacking or its undo the marks on the rows are no longer true.
+    if (p.ended) { setHere(undefined); setChecked(false); }
     const timer = setTimeout(() => { if (live) setChecked(true); }, WAIT_MS);
     (async () => {
       const now = await packSteps.names(beside).catch(() => []);
