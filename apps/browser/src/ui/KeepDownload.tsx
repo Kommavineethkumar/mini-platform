@@ -1,4 +1,4 @@
-// On a finished download's card and row (Labs, `labsDownloads`): one press that puts a copy in the workspace's folder and opens it in
+// On a finished download's card and row (`labsDownloads`): one press that puts a copy in the workspace's folder and opens it in
 // the app for it, where that copy goes said beneath, and another folder for it (../keepDownload.ts).
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, IconButton, useProjectHere } from "@mini/kit";

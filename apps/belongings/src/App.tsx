@@ -1,11 +1,12 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { belongings, explain } from "./api";
+import { belongings, copyText, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
@@ -20,6 +21,7 @@ import { sameHolder } from "./recall";
 import { someText } from "./together";
 import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
+import { teamListText } from "./teamList";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { keepers } from "./keeper";
 import { type Start, ThingForm } from "./ThingForm";
@@ -84,6 +86,8 @@ export function App() {
   const [onTeam, setOnTeam] = useState(false), [sharedKey, setSharedKey] = useState<string | null>(null);
   /** A teammate's link, or a thing chosen in the launcher, that waits for the list. */
   const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
+  /** One of the person's own things, from what it is linked to in another app: it waits for the list too. */
+  const [wanted, setWanted] = useState<string | null>(null);
   const toastId = useRef(0);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false);
   const close = () => setDialog(null);
@@ -119,7 +123,15 @@ export function App() {
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setOnTeam(false); setSharedKey(null); }), []);
   // The thing on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own never is.
   useEffect(() => { mini.shared?.show(openShared ? { key: openShared.key, title: openShared.item.name } : null); }, [openShared?.key, openShared?.item.name]);
-  useEffect(() => mini.shared?.onOpen(setSent), []);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id !== null) setWanted(id); else setSent(key); }), []);
+  useEffect(() => {
+    if (!wanted || !list) return;
+    setWanted(null);
+    if (!list.things.some((t) => t.id === wanted)) { failed(new Error("That thing is not there any more.")); return; }
+    setOnTeam(false);
+    setOpenId(wanted);
+  }, [wanted, list]);
   useEffect(() => {
     if (!sent || !list) return;
     if (team && shared.state === "opening") return;
@@ -250,6 +262,10 @@ export function App() {
   const onShared = {
     onOpen: (r: SharedRow, keyboard: boolean) => openTeams(r.key, keyboard),
     onAdd: () => setDialog({ kind: "tell" }), onRemind: () => setDialog({ kind: "morning" }),
+    onCopy: () => void attempt(async () => {
+      if (!(await copyText(teamListText(team ?? "the team", shared.rows, today)))) throw new Error("The list could not be copied from this window.");
+      say("Copied as text");
+    }),
     onTake: (r: SharedRow) => quick(() => shared.take(r), `You have it: ${named(r)}${then(r)}`),
     onUnbook: (r: SharedRow, b: Booking) => quick(() => shared.unbook(r, b), `No longer booked ${spanText(b, today)}: ${named(r)}`),
     onBack: (r: SharedRow) => quick(() => shared.returned(r), `Back: ${named(r)}`),
@@ -323,7 +339,7 @@ export function App() {
   return (
     <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <ErrorNote error={error} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" level={2} title="Your things could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="bl-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <div ref={first} class="bl-main">
           {team && <Segmented label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "Yours" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
@@ -340,13 +356,13 @@ export function App() {
             </header>
             {(searching || list.places.length > 1 || chips.length > 0) && <div class="bl-filters">
               {searching && <Field ariaLabel="Search your things" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
-              {list.places.length > 1 && <Select ariaLabel="Place" width={140} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
+              {list.places.length > 1 && <Select ariaLabel="Place" width={textPx(140)} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
               {chips.length > 0 && <ChipGroup label="Show only">{chips.map(([f, words]) => <Chip key={f} pressed={filter === f} count={list.counts[f]} onClick={() => setFilter(filter === f ? undefined : f)}>{words}</Chip>)}</ChipGroup>}
             </div>}
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
             {shown.length === 0
-              ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
+              ? <EmptyPanel size="compact" icon="search" announce title={query.trim() ? `Nothing fits “${query.trim()}”` : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
             {example && <ExampleLine onRemove={() => void remove(example)} />}
           </>}

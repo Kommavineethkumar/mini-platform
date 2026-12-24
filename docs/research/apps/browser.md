@@ -15,7 +15,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`, `startWidgets` (true: show up to four Dashboard widgets in one row at the foot of the new tab page, never in a private tab; off hides the row and the Browser stops asking the Dashboard; the label reads "Show Dashboard widgets on new tabs"). When the Dashboard says it has widgets but none is fresh (`stale`), one quiet line in the row's place, "Open Dashboard to bring your widgets back here", opens the Dashboard instead; never in a private or agent tab.
 
 - The new tab page (`src/ui/Pages.tsx` `StartPage`) has one place to start and one list. From the top: the search, the only raised thing on the page (`/` puts the caret in it); **New for you** (`src/ui/StartUpdates.tsx`), drawn only while there is news; one list with a tab for each kind of page that has any, the project's, Recent, Bookmarks, Read later and Recently closed, opened on the one looked at last (`browser.startPick`); a line for each live walkthrough that can be joined now; and the Dashboard row. A private tab shows Bookmarks alone, and an agent's tab none of the project, Read later, Recently closed, news or Dashboard.
-- **New for you** takes its rows from `src/startUpdates.ts`. Whatever finds news calls `putStartUpdates("<its name>", rows)` with its whole list, and with an empty one when nothing is left; a row says the page, what is new in a few words and when, and has its own way to open and to clear it. The Browser itself puts pages back from Snooze there, and the team's news is the last row. Three rows, then "Show all". News that comes while the page is open waits behind "Show 1 update" under the search, so nothing moves under the pointer.
+- **New for you** takes its rows from `src/startUpdates.ts`. Whatever finds news calls `putStartUpdates("<its name>", rows)` with its whole list, and with an empty one when nothing is left; a row says the page, what is new in a few words and when, and has its own way to open and to clear it. The Browser itself puts pages back from Snooze there, and the watched pages that changed (`src/updatesView.ts`, the same news and the same "seen" as the sidebar and the Dashboard: `docs/design/page-updates.md`), and the team's news is the last row. Three rows, then "Show all". News that comes while the page is open waits behind "Show 1 update" under the search, so nothing moves under the pointer.
 
 ### 1.2 What works today
 
@@ -24,6 +24,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 | Tabs | open, close, activate, pin, group, move, sleep, snooze, private, agent tabs with a control state | `src/core/tabs.ts` (reducer), `src/core/types.ts` |
 | Sleep | idle tabs sleep after the setting; click wakes them | `tabsToSleep` in `src/core/tabs.ts`; `sleepTab` in `src/pages.ts` |
 | Snooze | Tonight, Tomorrow, Next week; a per-minute schedule wakes tabs even with the view closed | `src/core/snooze.ts`, `src/worker.ts` |
+| Pages at a set time | A tab group's pages open by themselves at a time, loaded just before ([page-sets.md](../../design/page-sets.md)) | `src/core/pageSets.ts`, `src/pageSets.ts`, `src/ui/PageSetDialog.tsx` |
 | Omnibox | suggestions from open tabs, bookmarks, history, search; Enter opens, Alt+Enter opens beside, Cmd/Ctrl+Enter asks the Agent | `src/ui/Omnibox.tsx`, `src/core/suggest.ts` |
 | Ask the Agent | opens the Agent panel with the page or article as params (a view open, not an intent) | `src/ui/Main.tsx` (`ask`) |
 | Find | Cmd+F with count and next/previous | `src/pages.ts` (`findIn`), `src/ui/Main.tsx` |
@@ -52,7 +53,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - The browser declares `roles: ["desktop"]`; the Chromium pack declares desktop and server.
 
 ### 1.4 Chromium engine pack (`apps/browser-chromium`)
-- `manifest.json`: id `dev.mini.engine.chromium` 0.2.0, Chrome for Testing 157.0.8103.38, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
+- `manifest.json`: id `dev.mini.engine.chromium` 0.3.1, Chrome for Testing 159.0.8154.112, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
 - `src/main.tsx` is a status and download view. `src/input.ts` converts DOM mouse, wheel, key and IME events into the contract's input shapes.
 - Downloads are denied in phase 1 (CONTRACT section 3.6). No extensions.
 

@@ -1023,7 +1023,7 @@ describe("StartPage", () => {
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe(".html,.htm,.json,.txt,text/html,application/json,text/plain");
+    expect(input.accept).toBe(".html,.htm,.json,.txt,.csv,text/html,application/json,text/plain");
     const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });

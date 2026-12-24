@@ -37,7 +37,6 @@ export type LabId =
   | "journal"
   | "pair"
   | "stream"
-  | "gathered"
   | "talkpoint"
   | "receipt"
   | "mise"
@@ -84,7 +83,6 @@ export type LabId =
   | "backdrop"
   | "setuptalk"
   | "a11ypreview"
-  | "downloads"
   | "seasons"
   | "glance"
   | "glide"
@@ -185,7 +183,6 @@ export type LabId =
   | "testcompare"
   | "testwatch"
   | "testpretend"
-  | "pagemarkup"
   | "islandcc"
   | "runcard"
   | "street"
@@ -200,6 +197,7 @@ export type LabId =
   | "coversecrets"
   | "termsetups"
   | "termsay"
+  | "termatwork"
   | "runtime"
   | "notesteps"
   | "termcard"
@@ -335,7 +333,7 @@ export type LabId =
   | "codeguides"
   | "commitfiles"
   | "runandfix"
-  | "findnames"
+  | "findnames" | "sayedit"
   | "sharefree"
   | "everyonesday"
   | "whatholds"
@@ -507,7 +505,6 @@ export type LabId =
   | "tablemath"
   | "pdfechoes"
   | "learnwords"
-  | "collectpage"
   | "earliertimes"
   | "afterwards"
   | "during"
@@ -858,13 +855,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Everything you jot down in Notes shows as one timeline with your #tags as lists; read-only companions reply under an entry and link back to what you wrote before, and any entry can come back to you later.",
     where: "Agent › Stream",
     switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
-  },
-  {
-    id: "gathered",
-    name: "Gathered highlights",
-    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
-    where: "Browser, in Reader",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
   },
   {
     id: "talkpoint",
@@ -1227,13 +1217,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.a11ypreview" },
     place: "look",
     defaultOn: true,
-  },
-  {
-    id: "downloads",
-    name: "A card for finished downloads",
-    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones.",
-    where: "Browser, under the page when a download finishes",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
   {
     id: "seasons",
@@ -3329,6 +3312,13 @@ export const LABS: readonly Lab[] = [
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
   },
+  {
+    id: "sayedit",
+    name: "Change code by saying so",
+    get sentence() { return `Select lines, or put the caret in a function, press ${formatShortcut("Mod+Shift+I")} and say what should change. The model you chose answers with new lines, shown next to the old ones, and nothing in the file changes until you press Keep. On an empty line it writes something new. Before the first time you see what is sent.`; },
+    get where() { return `Editor: ${formatShortcut("Mod+Shift+I")} in the text, or Change… in the bar over selected lines`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSayEdit" },
+  },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
   {
@@ -3996,13 +3986,6 @@ export const LABS: readonly Lab[] = [
     where: "Browser: History, over the list",
     switch: { kind: "app", app: BROWSER_APP, key: "labsWorkspaceHistory" },
   },
-  {
-    id: "pagemarkup",
-    name: "Mark up a page",
-    sentence: "Take a picture of a page, what shows or all of it, and number what you mean with arrows and boxes. Your remarks stay text, covers hide what is private, and it goes to the Agent, a note, a task or Files.",
-    where: "Browser: the page menu, \"Take a picture of this page…\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsMarkup" },
-  },
   // Lives entirely in the Browser (apps/browser src/guide/). Off, no menu entry is shown and no page is listened to.
   {
     id: "pageguide",
@@ -4010,14 +3993,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, and personal details are covered. Save it to Notes, or as a page to send. Turn on Pictures in notes too, to see the pictures in the note.",
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
-  },
-  // Lives in the Browser (apps/browser src/collect/); Files keeps what it hands over (files.page.keep.v1). Off, no menu entry is shown and no page is read.
-  {
-    id: "collectpage",
-    name: "Save what's on this page",
-    sentence: "See every document, picture and recording a page holds, tick what you want, and save it all to one folder in Files. Files get readable names, nothing is replaced, and a note says where they are from. Come back later and only what is new is ticked.",
-    where: "Browser: the page menu, \"Save what's on this page…\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsCollect" },
   },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
@@ -4223,6 +4198,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Your own commands and common failures need no model. For the rest, when you press, your model gets your words with your system, shell and folder name, or the failed command and the end of what it printed. Mini takes out what looks like secrets but can miss some. Nothing runs until you press Enter.",
     get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+I")}, and the button beside the status pill after a command fails`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSayIt" },
+  },
+  // Terminal: a session is called by what runs in it (apps/terminal/src/atwork). Read from the shell's own marks and the command's
+  // output on this computer; the short names alone are kept, sealed with the app's other data, so the launcher has them too.
+  {
+    id: "termatwork",
+    name: "Sessions by what they are doing",
+    sentence: "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, and grouped by project and branch, what needs you first. One press shows all of them as small pictures: find words in what they printed, run a command again, or close several. Only the short names are kept.",
+    get where() { return `Terminal: the tabs and the Sessions list, and ${formatShortcut("Mod+Shift+R")} for all sessions at once`; },
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAtWork" },
   },
   {
     id: "runtime",

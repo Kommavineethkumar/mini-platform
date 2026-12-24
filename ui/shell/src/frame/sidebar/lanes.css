@@ -61,3 +61,4 @@
 /* The toggle beside the room's name. */
 .rm-lanes-tgl[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); }
 
+@media (forced-colors: active) { .rm-chip.sel .rm-chip-b, .rm-lanes-tgl[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

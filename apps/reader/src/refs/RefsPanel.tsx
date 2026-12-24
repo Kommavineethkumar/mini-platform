@@ -3,10 +3,11 @@
 // list. An entry that could not be told apart shows its own words (parse.ts).
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Field, MenuItem, Select } from "@mini/kit";
+import { Button, Checkbox, MenuItem, Select } from "@mini/kit";
 import { CITE_STYLES, CITE_STYLE_NAMES, type CiteStyle } from "@mini/sdk/cite";
 import { focusLost } from "../keepFocus";
 import { onRowKey, PanelShell } from "../labs/PanelShell";
+import { SearchField } from "../SearchField";
 import { MoreMenu } from "../study/MoreMenu";
 import { searchRefs } from "./next";
 import { whoOf } from "./parse";
@@ -36,7 +37,7 @@ export function RefsPanel({ api, style, onStyle, label, narrow }: { api: RefsApi
   return (
     <PanelShell title="References" region="references" onClose={api.close} folded={small} onUnfold={() => setFolded(false)}
       status={small && here ? <><b>{nameOf(here)}</b> <span class="labs-sub">{whereOf(here, api, label)}</span></> : asked ? (found.length ? `${found.length} of ${count(all.length)}` : `No reference has “${asked}”.`) : count(all.length)}
-      top={all.length >= SEARCH_FROM ? <Field ariaLabel="Search the references" placeholder="Search references" icon="search" value={api.query} onInput={api.setQuery} /> : undefined}
+      top={all.length >= SEARCH_FROM ? <SearchField label="Search the references" placeholder="Search references" value={api.query} onInput={api.setQuery} /> : undefined}
       foot={small && here ? next(here) : <Foot api={api} found={found} style={style} onStyle={onStyle} />}>
       <ol class="labs-list" aria-label="References" onKeyDown={onRowKey}>
         {found.slice(0, rows).map((r) => (

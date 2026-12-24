@@ -165,6 +165,15 @@ it("keeps room for the views: a narrow sidebar leaves quick actions to the top b
   } finally { css.remove(); act(() => { sidebarWidth.value = was; }); }
 });
 
+it("marks a page of Mini in the pane map with the page's own icon", () => {
+  act(() => render(h(Both, {}), root));
+  const pageMark = (viewId: string) => { act(() => { layout.value = { mode: 2, items: [{ ...two[0]!, id: "page", appId: "core", viewId }, two[1]!] }; }); return root.querySelector(".th-cell svg")?.innerHTML; };
+  const bell = pageMark("reminders"), gear = pageMark("settings");
+  expect(bell).toBeTruthy();
+  expect(gear).not.toBe(bell);
+  act(() => { layout.value = { mode: 1, items: [...one] }; });
+});
+
 it("draws the pane map only with two or more panes, and a cell focuses its pane", () => {
   act(() => render(h(Both, {}), root));
   expect(root.querySelector(".th-map")).toBeNull();
@@ -558,6 +567,20 @@ describe("the Tabs lens filter (TAB-14)", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
+  it("keeps an app's new rows over its tabs while only its tabs are shown, and lets go of them for a search or once they are seen", () => {
+    const item = (id: string, over: Partial<SbEntry> = {}) => tab(id, { kind: "item", private: true, group: { id: "updates", title: "Page updates" }, state: { unread: true }, ...over });
+    sidebarEntries.value = [tab("Docs", { order: 1 }), item("Timetable", { order: 1 }), item("Concert", { order: 0 }), item("Old note", { state: {} })];
+    act(() => render(h(ThreadList, { onMenu: vi.fn(), tabScope: "browser" }), root));
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].map((el) => el.dataset.entry?.split("\u001f").pop());
+    expect(rows()).toEqual(["Concert", "Timetable", "Docs"]);
+    // Nothing there to put away until later: the row offers its own actions, a tab still offers Snooze.
+    expect([...root.querySelectorAll('[aria-label^="Snooze"]')].map((el) => el.getAttribute("aria-label"))).toEqual(["Snooze Docs"]);
+    expect([...root.querySelectorAll(".sb-sechead")].map((el) => el.textContent)).toEqual(expect.arrayContaining(["Page updates", "Tabs"]));
+    act(() => { sidebarEntries.value = sidebarEntries.value.filter((e) => e.kind === "tab"); });
+    expect(rows()).toEqual(["Docs"]);
+    expect(root.textContent).not.toContain("Page updates");
+  });
+
   it("moves between adjacent tab buttons without collecting the whole list on every keypress", () => {
     sidebarEntries.value = Array.from({ length: 100 }, (_, order) => tab(`Tab ${order}`, { order }));
     act(() => render(h(ThreadList, { onMenu: vi.fn(), tabScope: "browser" }), root));
@@ -638,4 +661,17 @@ describe("the Tabs lens filter (TAB-14)", () => {
       sidebarLayout.value = DEFAULT_LAYOUT; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
     }
   });
+});
+
+it("keeps a tab with something new in sight while the ungrouped tabs are folded, and lists an app's items under the name they share", () => {
+  sidebarEntries.value = [
+    tab("Docs", { group: { id: "g", title: "Project" }, state: { active: true } }), tab("Mail"), tab("Library", { state: { unread: true } }),
+    tab("Ferry", { id: "update:f", kind: "item", private: true, group: { id: "updates", title: "Page updates" }, state: { unread: true } }),
+  ];
+  act(() => render(h(Both, {}), root));
+  expect(rowOf("Library")).toBeDefined();
+  expect(rowOf("Mail")).toBeUndefined();
+  expect(root.textContent).toContain("Page updates");
+  act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => ({ ...e, state: undefined })); });
+  expect(rowOf("Library")).toBeUndefined();
 });

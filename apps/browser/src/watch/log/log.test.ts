@@ -10,7 +10,7 @@ import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteSt
 import { keepLog, LOG_KV, logOf, type LogCtx, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
 const START = Date.UTC(2026, 11, 24, 11, 28), ZONE = "Asia/Kolkata", PAGE = "https://fx.example/usd-inr";
-const rule = (kind: "change" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
+const rule = (kind: "change" | "details" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
 const check = (o: Partial<Check> = {}): Check => ({ at: START, result: "no", ms: 1, ...o });
 
 describe("what a check comes to", () => {
@@ -22,6 +22,8 @@ describe("what a check comes to", () => {
   it("takes from a long page what is new on it, or gone", () => {
     expect(rowValue(rule("change"), check({ result: "match", added: ["Rank 4", "Rank 5"], gone: ["x"] }), long, "changes")).toBe("Rank 4 · Rank 5");
     expect(rowValue(rule("change"), check({ result: "match", gone: ["An extra show"] }), long, "changes")).toBe("Gone: An extra show");
+    // Details stand beside each other, with an empty text for one that was not there.
+    expect(rowValue(rule("details"), check({ result: "match", added: ["Gate C2", ""], gone: ["Gate B12", "Delayed"] }), long, "changes")).toBe("Gate C2");
     expect([rowValue(rule("change"), check(), long, "changes"), rowValue(rule("change"), check(), long, "every"), rowValue(rule("change"), check({ result: "first" }), long, "every")]).toEqual([null, "No change", null]);
   });
   it("says at every check whether what was asked for holds, and in a log of changes only when it happens", () => {
@@ -63,7 +65,8 @@ describe("how it reads", () => {
     expect(stamp(START, "Nowhere/None")).toBe("2026-12-24 11:28");
   });
   it("leaves a page no link, tag or mark of its own in a note", () => {
-    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https://x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https: //x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("Session over, sign in at HTTPS://evil.example/a")).toBe("Session over, sign in at HTTPS: //evil.example/a");
     expect(lineOf({ at: START, value: "$99.00 -5%" }, ZONE)).toBe("- 2026-12-24 16:58: $99.00 -5%");
     expect(cellsOf({ at: START, value: "84.91" }, ZONE, PAGE)).toEqual(["2026-12-24 16:58", "84.91", PAGE]);
     expect([logName({ title: "# Dollar | **to** Rupee\n", url: PAGE }), logName({ title: "", url: PAGE }), noteStart({ title: "Rates", url: PAGE })]).toEqual(["Dollar to Rupee", "fx.example", `# Rates\n\nFrom <${PAGE}>`]);

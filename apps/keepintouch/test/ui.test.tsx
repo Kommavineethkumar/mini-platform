@@ -141,7 +141,7 @@ describe("first run", () => {
   it("takes a circle of one's own, a rhythm and other dates", async () => {
     await mount();
     await press("Add person"); await type("Name", "Bo");
-    await press("New group"); await key(await type("Name of the new group", "Choir"), "Enter");
+    await press("New group"); await type("Name of the new group", "Choir"); await press("Add group");
     expect(button("Choir").getAttribute("aria-pressed")).toBe("true");
     await pick("How often you want to talk", "month"); await type("Last talked (optional)", "2026-11-01");
     await press("More details"); await press("Add a date");
@@ -190,6 +190,9 @@ describe("home", () => {
     expect(group("Coming up")).toBe("");
     await type("Search people and notes", "zzz"); await settle(250);
     expect(text()).toContain("Nobody fits “zzz”");
+    // With a group chosen it says where it looked.
+    await press("Family");
+    expect(text()).toContain("Nobody in Family fits “zzz”");
     await press("Show everyone");
     expect(group("Everyone")).toContain("Someone 5");
   });
@@ -259,6 +262,19 @@ describe("home", () => {
     await press("Talked to Leena today");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Talked to Leena today")).toBe(true);
+  });
+  it("reads a person's page again when the first try failed", async () => {
+    const real = shell.call;
+    shell.call = (a, i) => (a === "keepintouch.person.get.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    wide = true;
+    await mount();
+    await press("Leena");
+    expect(text()).toContain("The rest about Leena could not be read");
+    expect(text()).toContain("Mini was busy.");
+    shell.call = real;
+    await press("Try again");
+    expect(text()).not.toContain("could not be read");
+    expect(text()).toContain("Worth remembering");
   });
 });
 

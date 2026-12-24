@@ -85,6 +85,21 @@ describe("closing Creative and opening it again", () => {
     expect(editor()?.value).toBe("Hack week in Ma");
   });
 
+  it("finds an edit that Escape closed still closed, with its words behind Edit", async () => {
+    await openCreative();
+    await enter("x1");
+    await press(root.querySelector('[data-card="c1"]'), "e");
+    await type(editor(), "Hack week in May");
+    await press(editor(), "Escape");
+    await closeCreative();
+    await openCreative();
+    await enter("x1");
+    expect(editor()).toBeNull();
+    expect(root.querySelector('[data-card="c1"] .card-text')?.textContent).toBe("Hack week");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".change-kept")?.click(); });
+    expect(editor()?.value).toBe("Hack week in May");
+  });
+
   it("forgets words that were added or cancelled", async () => {
     await openCreative();
     await enter("x1");
@@ -93,7 +108,7 @@ describe("closing Creative and opening it again", () => {
     await type(editor(), "Never mind");
     await act(async () => { window.dispatchEvent(new Event("pagehide")); });
     expect(keptKeys()).toHaveLength(1);
-    await press(editor(), "Escape");
+    await act(async () => { [...(editor()?.closest("form")?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Cancel")?.click(); });
     await press(field(), "Enter");
     await settle();
     expect(keptKeys()).toEqual([]);
