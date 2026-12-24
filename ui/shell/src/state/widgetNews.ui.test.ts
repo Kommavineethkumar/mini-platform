@@ -16,7 +16,8 @@ let forced: string[] = [], clock = Date.now();
 
 beforeEach(async () => {
   vi.useFakeTimers();
-  vi.setSystemTime(clock += 60_000);
+  clock += 60_000;
+  vi.setSystemTime(clock);
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 } as never);
   vi.spyOn(api, "widgetRead").mockImplementation((async (app: string, widget: string, _input: unknown, force?: boolean) => {
