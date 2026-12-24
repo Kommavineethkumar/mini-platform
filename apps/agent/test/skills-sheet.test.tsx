@@ -319,7 +319,6 @@ describe("changing a skill", () => {
     return { c, writes };
   }
   const named = (label: string) => buttons().find((b) => b.getAttribute("aria-label") === label);
-  const text = (b: HTMLButtonElement | undefined) => b?.textContent?.trim();
   const box = <T extends HTMLElement>(label: string): T => {
     const el = root.querySelector<T>(`[aria-label="${label}"]`);
     if (!el) throw new Error(`no ${label}`);

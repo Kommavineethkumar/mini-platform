@@ -30,7 +30,7 @@ export function justLanded(before: readonly Download[], after: readonly Download
   for (const d of after) {
     if (!landable(d)) continue;
     const was = before.find((b) => b.id === d.id);
-    if (!was || was.state !== "completed") return d;
+    if (was?.state !== "completed") return d;
   }
   return null;
 }

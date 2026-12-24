@@ -160,7 +160,7 @@ export function walledHistory(history: readonly ModelMessage[], room: string | u
   const hides = (t: ResultRoom) => !!t.room && (o.hideAllTagged || (!!room && !readableIn(t, room)));
   const roomFor = (t: ResultRoom): WalledRoom => {
     let r = rooms.get(t.room!);
-    if (!r) rooms.set(t.room!, (r = { room: t.room!, ...(t.roomName ? { roomName: t.roomName } : {}), count: 0 }));
+    if (!r) { r = { room: t.room!, ...(t.roomName ? { roomName: t.roomName } : {}), count: 0 }; rooms.set(t.room!, r); }
     return r;
   };
   for (const m of history) {
