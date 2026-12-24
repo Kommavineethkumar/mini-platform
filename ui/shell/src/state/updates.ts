@@ -59,6 +59,8 @@ export const updateReview = signal<{ review: InstallReview; appId: string } | nu
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusRefresh = 0;
 let refreshInFlight: Promise<void> | null = null;
+/** The one asked for while another was under way. It began before what this one is about, so it is made once that has ended. */
+let refreshNext: Promise<void> | null = null;
 let batchUpdating = 0;
 /** Hold automatic `apps.changed` update refreshes during a multi-app Update All pass; `endUpdateBatch` runs one refresh. */
 export function beginUpdateBatch(): void { batchUpdating++; }
@@ -66,8 +68,9 @@ export function endUpdateBatch(): void {
   if (batchUpdating > 0) batchUpdating--;
   if (batchUpdating === 0) void refreshUpdates();
 }
+/** Ask the host what is on offer: one question at a time, and one more after it for everybody who asked meanwhile. */
 export function refreshUpdates(): Promise<void> {
-  if (refreshInFlight) return refreshInFlight;
+  if (refreshInFlight) return refreshNext ??= refreshInFlight.then(() => { refreshNext = null; return refreshUpdates(); });
   const began = Date.now();
   lastFocusRefresh = began;
   const p = (async () => {

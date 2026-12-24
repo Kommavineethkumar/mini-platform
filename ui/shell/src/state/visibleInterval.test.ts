@@ -102,6 +102,9 @@ describe("the shell's background timers in a hidden window", () => {
     const { wireSidebar } = await import("./sidebar");
     const { wireProactive } = await import("./proactive");
     const { wireUpdates } = await import("./updates");
+    const { api } = await import("../api/client");
+    const updates = vi.mocked(api.updates);
+    updates.mockResolvedValue({} as never); // one at a time is asked, so the first has to be answered
     setVisibility("hidden");
     wireInbox();
     wireSidebar();
@@ -110,8 +113,7 @@ describe("the shell's background timers in a hidden window", () => {
     fired = 0;
     vi.advanceTimersByTime(10 * 60_000);
     expect(fired).toBe(0); // was 121: the inbox prune (15 s), the sidebar's two clocks (30 s, 15 s), Do Not Disturb (30 s), updates (10 min)
-    const { api } = await import("../api/client");
-    const updates = vi.mocked(api.updates);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     const asked = updates.mock.calls.length;
     setVisibility("visible");
     expect(updates.mock.calls.length).toBe(asked + 1); // overdue: the update check runs as the window is shown
