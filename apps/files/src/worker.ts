@@ -3,7 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
-import { checkpointNameShown } from "./checkpointName";
+import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { MINE_PREFIX } from "./shelf/shelf";
@@ -30,8 +30,8 @@ export type FilesActions = TidyActions & {
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
   "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string; undo?: FilesUndo } };
-  "files.widget.recent.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
-  "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
+  "files.widget.recent.v1": { input: { limit?: number } | undefined; output: FilesWidget };
+  "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: FilesWidget };
   "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.list.v1": { input: undefined; output: { bookmarks: string[] } };
@@ -806,15 +806,18 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.widget.recent.v1"(input, ctx) {
-    const records = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-    const items = records.slice(0, limitNumber(input?.limit, 5, 20)).map((r) => ({ id: r.path, title: r.path.split("/").at(-1) || r.path, subtitle: r.path, icon: "file", time: r.mtime, open: { app: "dev.mini.files", view: "main", params: { path: r.path } } }));
-    return items.length ? { kind: "list", title: "Recent files", updatedAt: Date.now(), items } : { kind: "empty", title: "Recent files", updatedAt: Date.now(), empty: { text: "Open a workspace file and it will appear here." } };
+    return recentFilesWidget(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? [], limitNumber(input?.limit, 5, 20));
   },
 
   async "files.widget.checkpoints.v1"(input, ctx) {
-    const records = (await allCheckpoints(ctx)).slice(0, limitNumber(input?.limit, 5, 20));
-    const items = records.map((c) => ({ id: c.id, title: c.path.split("/").at(-1) || c.path, subtitle: checkpointNameShown(c.label), icon: "history", time: c.createdAt, open: { app: "dev.mini.files", view: "main", params: { checkpoints: true, path: c.path } } }));
-    return items.length ? { kind: "list", title: "Checkpoints", updatedAt: Date.now(), items } : { kind: "empty", title: "Checkpoints", updatedAt: Date.now(), empty: { text: "Create a checkpoint before editing a file." } };
+    const checkpoints = await allCheckpoints(ctx);
+    // The button is for the file worked on last. Each candidate is asked for its own time: Recent keeps the time it was opened at.
+    let next: string | null = null;
+    for (const r of checkpointable(await kv.get<RecentFile[]>(ctx, RECENT_KEY) ?? []).slice(0, 3)) {
+      const now = await stat(ctx, r.path).catch(() => null);
+      if (now?.exists && now.kind === "file" && needsCheckpoint(r.path, now.mtime ?? r.mtime, checkpoints)) { next = r.path; break; }
+    }
+    return checkpointsWidget(checkpoints, next, limitNumber(input?.limit, 5, 20));
   },
 
   async "files.bookmark.add.v1"(input, ctx) {

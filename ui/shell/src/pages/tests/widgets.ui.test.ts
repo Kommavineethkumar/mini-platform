@@ -16,7 +16,8 @@ import { addToSidebar, moveInSidebar, readWidget, resumeWidget, sidebarWidgets, 
 import { folded } from "../../state/sidebar";
 import { must } from "../../testSupport";
 import { instanceKey } from "../../state/widgetsModel";
-import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
+import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { runWidgetButton } from "../../state/widgetButton";
 import { usageInfo, widgetTaps } from "../../state/usage";
 import { WidgetsPage } from "../widgets";
 
@@ -526,6 +527,17 @@ describe("the sidebar widget block", () => {
     await act(async () => { must(root.querySelector<HTMLButtonElement>(".sw-title")).click(); });
     expect(root.querySelector(".sw-status")?.textContent).toContain("Paused: used too much");
     expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
+  it("says a list's counts in full at rest, not only the word that stands beside the number", async () => {
+    const data = { kind: "list", value: 3, subtitle: "open, 1 overdue", glance: { text: "3 open, 1 overdue" }, items: [{ title: "Fix the login bug" }] } as never;
+    await mountBlock(st({ data }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("3 open, 1 overdue");
+  });
+
+  it("says a list's whole count with its words", async () => {
+    await mountBlock(st({ data: { kind: "list", value: 20, subtitle: "tabs", items: [{ title: "One" }] } as never }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("20 tabs");
   });
 
   it("says how fresh a widget is after its detail, not instead of it", async () => {

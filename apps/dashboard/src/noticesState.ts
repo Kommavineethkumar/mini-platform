@@ -9,10 +9,8 @@ import {
 } from "./core/notices";
 import type { RoomEntry } from "./core/teamLinks";
 import type { Store } from "./store";
-import { TeamRoom, codeOf, type Room, type Said } from "./teamRoom";
+import { TeamRoom, codeOf, perStore, type Room, type Said } from "./teamRoom";
 
-/** A room that would not open is tried again after this long, at the Dashboard's next minute tick. */
-const AGAIN_MS = 2 * 60_000;
 export interface Draft { text: string; url: string }
 
 export class Notices extends TeamRoom<NoticesValue> {
@@ -29,8 +27,6 @@ export class Notices extends TeamRoom<NoticesValue> {
   /** The notices this page has seen up, and in which wording. Null until the room answered once: what is there from the start is no news. */
   private met: Map<string, number> | null = null;
   private fresh = true;
-  private triedAt = -Infinity;
-  private pruned = new Set<number>();
 
   constructor(store: Store, now?: () => number) {
     super(store, {
@@ -44,9 +40,9 @@ export class Notices extends TeamRoom<NoticesValue> {
     }, now);
   }
 
-  protected forget(): void { this.rows.value = null; this.hidden.value = null; this.waiting.value = new Set(); this.draft.value = null; this.met = null; this.pruned.clear(); }
+  protected forget(): void { this.rows.value = null; this.hidden.value = null; this.waiting.value = new Set(); this.draft.value = null; this.met = null; }
   protected known(): boolean { return this.rows.peek() !== null; }
-  protected entering(scope: CollabScope): void { this.fresh = true; this.triedAt = this.now(); void this.readHidden(scope); }
+  protected entering(scope: CollabScope): void { this.fresh = true; void this.readHidden(scope); }
   protected take(entries: readonly RoomEntry[], from: "live" | "offline" | "kept"): void {
     if (from === "offline" && !entries.length && this.rows.peek()?.length) return;
     if (JSON.stringify(entries) !== JSON.stringify(this.rows.peek())) this.rows.value = entries;
@@ -147,17 +143,14 @@ export class Notices extends TeamRoom<NoticesValue> {
   }
 
   takeDown(n: Notice): Promise<Said> {
-    const key = this.scope.peek()?.key;
     return this.change(async (r, self) => {
       const e = r.get(n.id);
       if (!e || n.by !== self.id) return;
       const value = structuredClone(e.value);
       await r.remove(n.id);
-      this.store.say("Your notice is taken down for everyone.", "check", undefined, () => {
-        if (key !== this.scope.peek()?.key) { this.store.say("The workspace changed, so the notice was not put back.", "warn"); return; }
-        // The same words and version: whoever pressed Got it has still seen it.
-        void this.change(async (now) => { await now.update(n.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }); }).then((why) => this.store.say(why ?? "Your notice is up again.", why ? "warn" : "check"));
-      });
+      // The same words and version: whoever pressed Got it has still seen it.
+      this.offerUndo("Your notice is taken down for everyone.", (now) => now.update(n.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }),
+        "Your notice is up again.", "The workspace changed, so the notice was not put back.");
     });
   }
 
@@ -175,20 +168,11 @@ export class Notices extends TeamRoom<NoticesValue> {
 
   /** At a minute tick: clear this person's own entries that are over, so the room does not grow, and try a room that would not open. */
   tick(): void {
-    const r = this.room, me = this.me(), now = this.now();
-    if (!r) { if (this.failed.peek() && now - this.triedAt >= AGAIN_MS) void this.retry(); return; }
-    if (!me || r.readOnly || r.status !== "live" || this.busy) return;
-    const old = overOf(r.entries(), me, now).filter((e) => !this.pruned.has(e.seq));
-    if (!old.length) return;
-    for (const e of old) this.pruned.add(e.seq);
-    void r.batch(old.map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))).catch(() => {});
+    this.tryAgain();
+    const me = this.me();
+    if (this.room && me && !this.busy) this.sweep(overOf(this.room.entries(), me, this.now()));
   }
 }
 
-const made = new WeakMap<Store, Notices>();
 /** The Dashboard's one Notices. Nothing opens until something holds it. */
-export function notices(store: Store): Notices {
-  const t = made.get(store) ?? new Notices(store);
-  made.set(store, t);
-  return t;
-}
+export const notices = perStore((store) => new Notices(store));
