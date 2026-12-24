@@ -50,6 +50,8 @@ export interface WeekGridProps {
   hour12: boolean;
   /** Nothing can be drawn on the days. Whether one event can be changed is its own `readOnly`. */
   readOnly: boolean;
+  /** Only this person sees the schedule: an event with nobody else on it needs no name. */
+  solo?: boolean;
   /** The audience an empty-grid gesture would start reviewing. */
   draftAudience?: Visibility;
   onOpen: (id: string) => void;
@@ -76,6 +78,8 @@ const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dayLabelFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
 const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
+/** How many lines of a title fit in an event this tall: beside its time and names, only its time, or (`alone`) nothing. */
+const titleLines = (height: number, timeOnly: boolean, alone = false): number => Math.max(1, Math.floor((height - (alone ? 8 : timeOnly ? 24 : 40)) / 16));
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
 /** How much of a day's working hours is booked: a bar and a few words, said in full to a screen reader. */
@@ -90,7 +94,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "" }: WeekGridProps) {
+export function WeekGrid({ days, entries, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "" }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -332,7 +336,7 @@ export function WeekGrid({ days, entries, overlays, marks, onOpenMark, sharedMil
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
         class={`ev ${v.kind} ${status} ${size}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
+        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md"), "--lines-narrow": titleLines(height, false, true) }}
       >
         <button
           type="button"
@@ -366,7 +370,7 @@ export function WeekGrid({ days, entries, overlays, marks, onOpenMark, sharedMil
           </span>
           <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
-          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{cant ? `${CANT} · ` : ""}{coming ? `${coming} · ` : ""}{v.host.name}{people > 1 ? ` + ${people - 1}` : ""}{marks.length ? ` · ${marks.join(" · ")}` : ""}</span>}
+          {size === "md" && <span class="ev-meta">{status === "live" ? "Live now · " : ""}{cant ? `${CANT} · ` : ""}{[status === "live" ? "Live now" : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
         {!locked && !b.continuesAfter && (
           <div
