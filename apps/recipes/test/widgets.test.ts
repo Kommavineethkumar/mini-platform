@@ -32,8 +32,15 @@ describe("Recipes: Next routines widget", () => {
     expect(w.items![2]!.badge).toBe("Custom");
     expect(w.items![0]!.open).toEqual({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", routineId: "r2" } });
     expect(w.footer!.text).toBe("3 on · 1 paused");
-    expect(nextRoutinesWidget([routine("x", { enabled: false })], () => undefined, undefined, NOW).empty!.text).toMatch(/paused/);
-    expect(checkWidgetData(nextRoutinesWidget([], () => undefined, undefined, NOW))).toBeNull();
+  });
+
+  it("with nothing on, says so and opens the place to change it", () => {
+    const paused = nextRoutinesWidget([routine("x", { enabled: false })], () => undefined, undefined, NOW), none = nextRoutinesWidget([], () => undefined, undefined, NOW);
+    for (const w of [paused, none]) { expect(w.kind).toBe("empty"); expect(checkWidgetData(w)).toBeNull(); }
+    expect(paused.empty?.text).toBe("Every routine is paused.");
+    expect(paused.footer).toEqual({ text: "Open routines", open: { app: "dev.mini.recipes", view: "main", params: { tab: "routines" } } });
+    expect(none.empty?.text).toBe("Nothing runs by itself yet.");
+    expect(none.footer).toEqual({ text: "Pick a recipe to schedule", open: { app: "dev.mini.recipes", view: "main", params: { tab: "recipes" } } });
   });
 
   it("the worker action reads the stored routines", async () => {

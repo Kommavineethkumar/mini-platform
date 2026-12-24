@@ -315,7 +315,7 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Put on a board", "Make an app from this", "Save as file", "Copy summary"]);
+      expect(buttons).toEqual(["Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Save as file", "Copy summary"]);
       expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("Copy summary");
       await click([...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);

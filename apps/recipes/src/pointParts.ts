@@ -2,7 +2,7 @@
 // shell asks what is under the pointer (or, for Tab and the arrows, for every named part on screen) and outlines the named part here
 // instead of the whole pane. Keyed by the regions ui/App.tsx, ui/Week.tsx and ui/Ideas.tsx already mark for the layout editor (`data-mini-region`).
 // The Routines list is shaped by what a routine does when it finishes and by two Labs switches, its week by its own switch, and the
-// recipes by Practice, which shows when one is opened, and by the ideas above them, which have a part of their own; the search and the header stay the pane. Naming a part only shows and opens
+// recipes by Preview, which shows when one is opened, and by the ideas above them, which have a part of their own; the search and the header stay the pane. Naming a part only shows and opens
 // settings: whether a row may change in place is the shell's to decide.
 import { mini, type MiniPoint, type PointPartDef } from "@mini/sdk";
 
