@@ -105,6 +105,13 @@ export const setLaterReading = (tabId: string, id: string | null): void => {
   laterReading.value = id ? { ...rest, [tabId]: id } : rest;
 };
 
+/** The tab as the page it shows: with a saved copy open in it, the page that copy is of. */
+export function laterPageOf<T extends Pick<Tab, "id" | "url" | "title">>(t: T | null | undefined): T | null | undefined {
+  const id = t && t.url === "mini://readlater" ? laterReading.peek()[t.id] : undefined;
+  const row = id ? readLater.peek().items.find((x) => x.id === id) : undefined;
+  return t && row ? { ...t, url: row.url, title: shownName(row) } : t;
+}
+
 /** Read the list now, and again when another view changes it or the workspace switches. */
 export function startReadLater(): () => void {
   const load = () => { void loadReadLater(); };

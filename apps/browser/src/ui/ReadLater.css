@@ -39,3 +39,6 @@
 @keyframes rl-end-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .rl-end-card { animation: none; } }
 @media (forced-colors: active) { .rl-end-card { border: 1px solid CanvasText; } .rl-prog { border: 1px solid CanvasText; } .rl-prog i { background: Highlight; } }
+/* The words of a row stop short of its "Mark as read", which is always drawn. */
+.hist-row.rl-row .lnk { padding-inline-end: 132px; }
+@container read-later (max-width: 520px) { .hist-row.rl-row .lnk { padding-inline-end: var(--sp-8); } }

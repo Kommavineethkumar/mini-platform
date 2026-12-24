@@ -111,7 +111,7 @@ export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace =
       <div class="rl-bar" role="toolbar" aria-label="Saved page">
         <Button size="sm" kind="ghost" icon="left" label="Back to Read later" onClick={onBack}>Read later</Button>
         <span class="rl-when" title={copy?.cut ? "This page is very long, so only its first part was saved." : undefined}>{copy ? (copy.cut ? `First part only, saved ${saved}` : `Saved copy from ${saved}`) : ""}</span>
-        {article && <IconButton icon="sliders" label="Text and colours" haspopup="dialog" expanded={!!look}
+        {article && <IconButton icon="sliders" label="Reader appearance" haspopup="dialog" expanded={!!look}
           onClick={(e) => { const opener = e.currentTarget as HTMLElement; setLook(look ? null : { ...anchorBelow(opener, 280), opener }); }} />}
         {article && <Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={read ? "Mark as unread" : "Mark as read"} title={read ? "Mark as unread" : "Mark as read"} onClick={() => void mark(!read)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button>}
         <Button size="sm" icon="globe" label="Open the page" title="Open the page" onClick={() => onOpen(item.url)}><span class="rl-word">Open the page</span></Button>
@@ -126,8 +126,8 @@ export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace =
           {atEnd && !read && <div class="rl-end-card"><span>You reached the end.</span><Button size="sm" onClick={() => void mark(true, true)}>Mark as read</Button></div>}
         </div>
       </div>
-      {look && <Popup label="Text and colours" role="dialog" x={look.x} y={look.y} width={280} onClose={closeLook}>
-        <fieldset class="rd-panel" aria-label="Text and colours"><legend>Text and colours</legend><ReaderControls prefs={reader.prefs} onChange={reader.onPrefs} /></fieldset>
+      {look && <Popup label="Reader appearance" role="dialog" x={look.x} y={look.y} width={280} onClose={closeLook}>
+        <fieldset class="rd-panel" aria-label="Reader appearance"><legend>Reader appearance</legend><ReaderControls prefs={reader.prefs} onChange={reader.onPrefs} /></fieldset>
       </Popup>}
     </div>
   );

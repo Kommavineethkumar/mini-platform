@@ -8,7 +8,7 @@ import { boot } from "../state";
 import { KV } from "../core/types";
 import { laterCopyKey } from "../core/laterCopy";
 import type { LaterItem, LaterList } from "../core/readLater";
-import { laterReading, loadReadLater } from "../readLater";
+import { laterPageOf, laterReading, loadReadLater } from "../readLater";
 import { ReadLaterPage } from "./ReadLater";
 import { DEFAULT_READER } from "./Reader";
 
@@ -102,6 +102,14 @@ describe("reading a saved copy", () => {
     await openRow("a");
     expect(root.textContent).toContain("This page has no saved copy");
     expect(await stored("a")).not.toHaveProperty("copyAt");
+  });
+
+  it("counts text picked in a copy as the saved page's, only while the copy is open", () => {
+    const tab = { id: "v", url: "mini://readlater", title: "Read later" };
+    expect(laterPageOf(tab)).toBe(tab);
+    laterReading.value = { v: "a" };
+    expect(laterPageOf(tab)).toEqual({ id: "v", url: "https://harbour.example/a", title: "Story a" });
+    expect(laterPageOf({ ...tab, url: "https://x.example/" })?.url).toBe("https://x.example/");
   });
 
   it("marks a row as read with E from the list", async () => {
