@@ -7,12 +7,12 @@
 //   const room = await asha.collab.room("replies");
 //   await t.end();
 //
-// Needs `pnpm build` (the packages in packages/.local) and a binary in MINI_E2E_BINARY:
+// Needs `pnpm build` (the packages in packages/.local), then a binary built with them in MINI_E2E_BINARY:
 //   cargo build -p mini --no-default-features && MINI_E2E_BINARY=$PWD/target/debug/mini pnpm --filter @mini-app/checkin test
 // A test that uses this skips itself when that variable is missing. Profiles, ports and passwords are new for each run; nothing
 // secret is printed.
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer, type Socket } from "node:net";
@@ -176,8 +176,14 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         return ws && (!guest || o?.role === "guest") && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
       }, 30000);
       await call("PUT", "/contexts/active", context);
+      // From this binary's own catalogue, as people have them: the host trusts what Mini's own apps say about who writes, and a
+      // package from a file is any app. A package built after the binary is installed from its file, or an old one would be tested.
+      const inside: Json[] = apps.length ? await call("GET", "/catalog?local=1") : [];
       for (const app of apps) {
-        const r = await call("POST", "/apps/install", { source: { kind: "file", path: join(ROOT, "packages/.local", `${app}.minipkg`) } });
+        const path = join(ROOT, "packages/.local", `${app}.minipkg`), now = createHash("sha256").update(readFileSync(path)).digest("hex");
+        const own = inside.some(x => x.packageId === app && x.sha256 === now);
+        if (!own) console.warn(`${app} is newer than the binary: it runs as an app of somebody else's. Build the binary after pnpm build.`);
+        const r = await call("POST", "/apps/install", { source: own ? { kind: "catalog", packageId: app } : { kind: "file", path } });
         if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c: Json) => !c.autoGranted).map((c: Json) => c.id) });
       }
       /** The scope the shell would send an app opened in this context (ui/shell/src/state/collabScope.ts `scopeFor`). */
