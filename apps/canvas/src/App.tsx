@@ -29,7 +29,7 @@ import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
@@ -39,6 +39,7 @@ import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { setShapeUnder } from "./handleHover";
 import { lastCopyOf, nextCopyOps, sameShapes, type LastCopy } from "./copyStep";
+import { labelNudged, nudgesLabel } from "./connector";
 import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
@@ -58,7 +59,7 @@ import { NewBoardDialog } from "./NewBoardDialog";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
-import { TEXT_SIZE } from "./textLayout";
+import { TEXT_SIZE, textPx } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { intoView, usePointerInput } from "./usePointerInput";
@@ -78,7 +79,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
-import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, selectable, stayedWords, type LayerFlag } from "./layerFlags";
+import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, labelOff, selectable, stayedWords, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
@@ -118,6 +119,7 @@ import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./c
 import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { fontOf, measureFor } from "./textFit";
+import { sizableIn, sizeNow, sizeOf, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -126,7 +128,7 @@ import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEA
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
-import { frameAroundOps, unframeOps } from "./framing";
+import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -996,7 +998,9 @@ export function App() {
   const wearLook = (look: Look | null) => {
     if (!borrowRef.current || readOnly || !look || !selRef.current.length) return false;
     const ops = borrowOps(store.current.doc, selRef.current, look);
-    if (!ops.length) { setToast("The selection already looks like that."); return true; }
+    // Locked shapes keep the look they have, and one line says so.
+    const free = freeNow();
+    if (!ops.length) { if (free.length) setToast("The selection already looks like that."); return true; }
     commit(ops);
     return true;
   };
@@ -1175,14 +1179,45 @@ export function App() {
   const reshape = (kind: ReshapeKind) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const { doc } = store.current, ids = selRef.current.filter((id) => reshapable(doc.get(id)) && doc.get(id)?.kind !== kind), names = namesNow(ids);
+    if (ids.length) freeNow();
     if (commit(reshapeOps(doc, ids, kind))) sayEdit(`${names.length === 1 ? names[0] : `${names.length} shapes`} changed to ${KIND_NAME[kind].toLowerCase()}.`);
   };
+  /** Put the one selected line's label back in the middle of it. */
+  const centreLabel = () => {
+    const [id] = selRef.current;
+    if (readOnly || mode.current.kind !== "idle" || !id || !labelOff(store.current.doc, selRef.current)) return;
+    if (commit([{ op: "update", id, patch: { labelAt: undefined } as Partial<Shape> }])) sayEdit("Label in the middle of the line.");
+  };
+  const centreAct = useRef(centreLabel);
+  centreAct.current = centreLabel;
+  useEffect(() => commands.register({
+    id: "line.labelMiddle", label: "Put label in the middle", keywords: ["connector", "line", "centre", "center", "reset"],
+    enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && labelOff(ctx.doc, ctx.selection), run: () => centreAct.current(),
+  }), []);
   const reshapeAct = useRef(reshape);
   reshapeAct.current = reshape;
   useEffect(() => {
     const undo = RESHAPE_KINDS.map((kind) => commands.register({
       id: `shape.${kind}`, label: `Change to ${KIND_NAME[kind].toLowerCase()}`, keywords: ["change shape", "turn into", "convert", "swap"],
       enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && canReshape(ctx.doc, ctx.selection, kind), run: () => reshapeAct.current(kind),
+    }));
+    return () => { for (const u of undo) u(); };
+  }, []);
+  /** Draw the words of the selected shapes at another size (textSize.ts), as one undo step. A mind map makes room for them. */
+  const setTextSize = (size: SizeChoice) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const { doc } = store.current, ids = sizableIn(doc, selRef.current).filter((id) => { const s = doc.get(id); return isBox(s) && sizeOf(s) !== size; });
+    const nodes = mind.textSize(ids, size === "normal" ? undefined : size), done = new Set(nodes.map((op) => op.id));
+    const font = fontOf(canvasRef.current), names = namesNow(ids);
+    if (ids.length) freeNow();
+    if (commit([...nodes, ...textSizeOps(doc, ids.filter((id) => !done.has(id)), size, (px) => measureFor(font, px))])) sayEdit(sizeWords(names, size));
+  };
+  const sizeAct = useRef(setTextSize);
+  sizeAct.current = setTextSize;
+  useEffect(() => {
+    const undo = TEXT_SIZES.map(([size, label]) => commands.register({
+      id: `text.${size}`, label: `Text size: ${label.toLowerCase()}`, keywords: ["font", "bigger", "smaller", "words", "heading"],
+      enabled: (ctx) => { const ids = sizableIn(ctx.doc, ctx.selection); return !ctx.presenting && needsEditable(ctx) && ids.length > 0 && sizeNow(ctx.doc, ids) !== size; }, run: () => sizeAct.current(size),
     }));
     return () => { for (const u of undo) u(); };
   }, []);
@@ -1194,11 +1229,12 @@ export function App() {
     return free;
   };
   const removeSelection = () => {
-    const { doc, tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
+    const { tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
     if (!ids.length) { freeNow(); return; }
-    const names = namesNow(ids), ops = removeOps(doc, tree, ids), gone = new Set(ops.map((op) => op.id));
+    const names = namesNow(ids), { ops, kept } = removeUnlockedOps(store.current, ids), gone = new Set(ops.flatMap((op) => (op.op === "delete" ? [op.id] : [])));
     // A locked line goes with the shape it is joined to, as there is nothing left for it to join.
-    const stay = free.stay.filter((id) => !gone.has(id));
+    // So does what a frame held, but for the locked shapes in it.
+    const stay = [...free.stay.filter((id) => !gone.has(id) && !kept.includes(id)), ...kept];
     if (!commit(ops)) return;
     sayEdit(`${deletedWords(names)}${stay.length ? ` ${stayedWords(stay.length)}` : ""}`);
     // What stayed is still selected, so it is plain which ones they are.
@@ -1265,6 +1301,15 @@ export function App() {
     if (!selRef.current.length) return;
     const free = freeNow();
     if (!free.length) return;
+    // A line held at both ends stays where its shapes are: the arrows slide its label along it.
+    const [only] = free, line = free.length === 1 && only ? store.current.doc.get(only) : undefined, along = only && isConnector(line) && nudgesLabel(line) ? store.current.path(only) : undefined;
+    if (only && along && isConnector(line)) {
+      const at = labelNudged(along.points, line.labelAt, { x: dx, y: dy });
+      if (at === null || !commit([{ op: "update", id: only, patch: { labelAt: at } as Partial<Shape> }])) return;
+      clearTimeout(nudgeRest.current);
+      nudgeRest.current = setTimeout(() => sayEdit(at === undefined ? "Label in the middle of the line." : "Label moved along the line."), NUDGE_REST_MS);
+      return;
+    }
     if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
@@ -2839,7 +2884,7 @@ export function App() {
     if (mindOps) return mindOps.length ? commit(mindOps) : true;
     if (s.kind === "text" && !text.trim()) return commit(removeOps(store.current.doc, store.current.tree, [id]));
     const lines = text.split("\n").length;
-    return commit([{ op: "update", id, patch: s.kind === "text" ? { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } : { text } }]);
+    return commit([{ op: "update", id, patch: s.kind === "text" ? { text, h: Math.max(s.h, Math.ceil(lines * textPx(s) * 1.3) + 8) } : { text } }]);
   };
   /** Take landing `token` back out (`put` null) or swap it for `put`, on the person's press in the seam's ledger. */
   const swapWords = async (token: unknown, put: string | null): Promise<SeamAnswer> => {
@@ -3163,7 +3208,7 @@ export function App() {
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
       addToTask={(what) => void addToTask(what)}
-      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}
+      pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
         annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, firstSticky, startLayout, layoutPicker, setLayoutPicker, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
