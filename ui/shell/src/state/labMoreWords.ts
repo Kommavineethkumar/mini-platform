@@ -31,4 +31,6 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Every week": "lab-comesround",
   "Monthly task": "lab-comesround",
   "Routine work": "lab-comesround",
+  "Pointer names in a crowd": "lab-pointers",
+  "Decided stamp": "lab-decide",
 };

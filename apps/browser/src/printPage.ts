@@ -5,6 +5,7 @@
 // fail without a word.
 import { isUnsupported, type EngineInfo } from "./engines/model";
 import { isWebUrl } from "./core/url";
+import { darkPagesOn } from "./darkPagesLab";
 import { quietToast } from "./live";
 import { pages } from "./pages";
 import { wv } from "./webview";
@@ -38,7 +39,8 @@ export async function savePageAsPdf(tabId: string): Promise<boolean> {
   if (!wvId || busy.has(tabId)) return false;
   busy.add(tabId);
   try {
-    const out = await wv.print(wvId);
+    // Dark websites (Labs): on paper a page is as its site made it.
+    const out = await (darkPagesOn.peek() ? (await import("./darkPages")).forPrint(tabId, () => wv.print(wvId)) : wv.print(wvId));
     // The built-in engine answers `{}` once its print dialog is up: there is no file to name.
     const saved = typeof out?.path === "string" || typeof out?.name === "string";
     if (saved) quietToast(pdfSavedText(typeof out?.name === "string" ? out.name.slice(0, 80) : ""));
