@@ -70,7 +70,7 @@
 .pt-need-body p { margin: var(--sp-05) 0 0; }
 .pt-need-due { display: block; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); }
 .pt-need-due[data-overdue] { color: var(--danger-ink); }
-.pt-need-dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); forced-color-adjust: none; }
+.pt-need-dot { flex: none; align-self: flex-start; margin-top: calc((var(--hit-sm) - var(--sp-2)) / 2); width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); forced-color-adjust: none; }
 .pt-outlink { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .pt-need-empty { margin: 0; font-size: var(--fs-sm); }
@@ -197,7 +197,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 @container (max-width: 520px) {
   .pt-asks .mini-lr[data-actions] { flex-wrap: wrap; }
   .pt-asks .mini-lr-main { flex-basis: 100%; }
-  .pt-asks .mini-lr-actions { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 0 var(--sp-15) calc(16px + 2 * var(--sp-2)); } /* the row's edge, its icon and its gap */
+  .pt-asks .mini-lr-actions { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 0 var(--sp-15) calc(var(--sp-4) + 2 * var(--sp-2)); } /* the row's edge, its icon and its gap */
 }
 /* A team bot's card: Edit and Delete stand at the end of its name's line, and what it does has the card's whole width under it. */
 .pt-bothead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); }
@@ -272,7 +272,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 @container (max-width: 520px) {
   .portal-rowbtn:has(> .pt-row-tags:not(:empty)) { flex-wrap: wrap; row-gap: var(--sp-1); }
   .portal-rowbtn > .pt-row-tags { flex-basis: 100%; }
-  .portal-rowbtn > svg:first-child ~ .pt-row-tags { box-sizing: border-box; padding-left: calc(16px + var(--sp-25)); } /* the row's icon and its gap */
+  .portal-rowbtn > svg:first-child ~ .pt-row-tags { box-sizing: border-box; padding-left: calc(var(--sp-4) + var(--sp-25)); } /* the row's icon and its gap */
 }
 .portal-rowbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
 
