@@ -434,14 +434,14 @@ export function Shortcuts(props: PageProps) {
           <summary>Where a key works</summary>
           <ul>
             <li>The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too.</li>
-            <li>A workspace or group key you change works inside an app too, but not on a web page.</li>
+            <li>A workspace, group or sidebar key you change works inside an app and on a web page too.</li>
             <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
           </ul>
         </details>
         {catalog && !pressed && !shown.length && (q.trim() || only === "all"
           ? <div class="muted sc-pad" role="status">No action matches “{q.trim()}”{only === "all" ? "" : " here"}. Try “pane”, “agent” or “room”.</div>
           : <div class="muted sc-pad" role="status">{only === "changed" ? "No key is changed." : "Every action has a key."} <button type="button" class="btn ghost sm" onClick={() => setOnly("all")}>Show all</button></div>)}
-        {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span></div>}
+        {catalog && hyper && shown.length > 0 && <div class="sc-head" aria-hidden="true"><span>Action</span><span class="sc-col">Chord</span><span class="sc-col sc-hcol">Hyper</span><span class="btn sm sc-head-rec">Record</span><span class="sc-menu-gap" /></div>}
         <div ref={rowsBox}>
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>

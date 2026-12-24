@@ -2,6 +2,7 @@
 // Pure, so the filter and its keyboard model are tested without the page.
 import { linuxDesktop, rowHere } from "../../state/desktopWords";
 import { scoreItem, type PaletteItem } from "../../state/rank";
+import { slips as slipsBetween } from "../../state/words";
 import { LAB_PLAIN_NAMES } from "../../state/labPlainNames";
 import { LAB_GROUP_WORDS as GROUP_WORDS } from "../../state/labPlaces";
 import { LAYOUTS } from "../../state/sidebarModel";
@@ -139,20 +140,7 @@ const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "the", "my", "me", 
 const wordsOf = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** How many typing slips two words are apart: a letter missing, added or changed, or two neighbours swapped. */
-export function slips(a: string, b: string): number {
-  let before: number[] = [], last = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const same = a[i - 1] === b[j - 1] ? 0 : 1;
-      let n = Math.min((last[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (last[j - 1] ?? 0) + same);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) n = Math.min(n, (before[j - 2] ?? 0) + 1);
-      row.push(n);
-    }
-    before = last; last = row;
-  }
-  return last[b.length] ?? 0;
-}
+export const slips = (a: string, b: string): number => slipsBetween(a, b, Infinity);
 
 /** How close a typed word is to a word of a setting's name, 0 (not) to 1 (the same). A short word has to be typed right. */
 export function closeness(typed: string, word: string): number {

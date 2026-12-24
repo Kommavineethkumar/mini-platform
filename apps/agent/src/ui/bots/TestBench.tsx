@@ -97,7 +97,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         </section>
       )}
       {out.trace.length > 0 && (
-        <details class="bsx-sec bsx-trace">
+        <details class="ag-fold bsx-sec bsx-trace">
           <summary>Step trace ({out.trace.length})</summary>
           <ol class="bsx-list">
             {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {preciseDur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}

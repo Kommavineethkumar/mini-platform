@@ -440,7 +440,7 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
           ]} />
         </>} />
       <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
-      {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
+      {row.status && <details class="mdl-use" style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>To sign in, open the assistant itself on this computer.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
