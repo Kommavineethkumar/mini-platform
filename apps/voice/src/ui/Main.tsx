@@ -291,7 +291,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Download one, and your voice never leaves this computer. Or use a provider you already have." : "Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API, in Settings › Models."}
+        sub={canDownload ? "It turns what you say into text. Download one, and your voice never leaves this computer. Or use a provider you already have." : path("It turns what you say into text. Add one in Settings › Models: OpenAI, or a Whisper server of your own.")}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
@@ -543,7 +543,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   // A choice of one is not a choice; the row still shows when a card asked for it ("Choose input device").
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
   const fixes = useWordFixes();
-  const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "");
+  // With nothing on this device that can speak, every row there would be a control that does nothing: Speak replies says what to add.
+  const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "") && (canSpeak || !looked || cfg.speakProvider !== "");
   const autoOpen = focus === "device"
     || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr

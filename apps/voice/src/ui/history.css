@@ -1,13 +1,7 @@
-/* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button per row that shows
-   on hover or keyboard focus, while its menu is open (the menu is drawn in the overlay root, outside the row), and always on touch. */
+/* Voice's Recent list (LiveBits.tsx HistoryList): Open Agent once on the heading row, and one quiet More button at the end of each
+   row. It is always there: hidden until hover, it left Ask more standing short of the edge beside nothing. */
 .voice .hist-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-25); }
-.voice .history .hist-more { display: inline-flex; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
-.voice .history li:hover .hist-more,
-.voice .history li:focus-within .hist-more,
-.voice .history .hist-more[data-open] { opacity: 1; }
-@media (hover: none) { .voice .history .hist-more { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .voice .history .hist-more { transition: none; } }
-:root[data-motion="reduced"] .voice .history .hist-more { transition: none; }
+.voice .history .hist-more { display: inline-flex; margin-inline-end: calc(-1 * var(--sp-1)); }
 .voice .hist-empty { margin: 0; }
 .voice .history .a.whole { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 

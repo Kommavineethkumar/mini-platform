@@ -85,7 +85,7 @@ export function CallClock({ since, now = Date.now }: { since: number; now?: () =
 const FOCUS_TRIES = 30;
 
 /**
- * What was asked lately. Each row has one quiet More button (shown on hover or focus, always on touch) with Replay answer (Mini's
+ * What was asked lately. Each row has one quiet More button with Replay answer (Mini's
  * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
  * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  *
@@ -182,7 +182,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
               {inBox && fixIt ? <FixWords words={fixing.words} cut={cutShort} who={fixIt.who} onSend={fixIt.send} onClose={(sent) => stopFixing(h.id, sent)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
               {h.reply && !inBox && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">
-                {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
+                {pill(h.agent)}<span class="faint num"><span title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="hist-words"> · {wordsLabel(h.text)}</span>}</span><span style={{ flex: 1 }} />
                 {moreHere && <Button size="sm" kind="ghost" class="ask-more" icon="mic" label={`Ask more about “${h.text}”`} onClick={() => void askMore(h.id)}>{MORE_LABEL}</Button>}
                 {(h.reply || keep || copyIt || fixIt || onRemove || open) && (
                   <span class="hist-more" data-open={shown ? "" : undefined}>
