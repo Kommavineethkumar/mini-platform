@@ -1,7 +1,7 @@
 // The names inside a long group in Settings › Labs: Canvas has 37 labs, so its open group is split into a few parts a person
 // can look through. Words for the screen, so plain ones. A lab not named here still shows, last in its group under "More", and a
 // group with no entry here is one list. Give a group shelves when it passes fifteen labs. docs/design/labs-page.md.
-import { AGENT_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, FILES_APP, NOTES_APP, type Lab, type LabId } from "./labs";
+import { AGENT_APP, BROWSER_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, EDITOR_APP, FILES_APP, NOTES_APP, READER_APP, SCHEDULE_APP, type Lab, type LabId } from "./labs";
 
 type Shelf = readonly [name: string, labs: readonly LabId[]];
 
@@ -14,7 +14,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],
   ],
   [BUILDER_APP]: [
-    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview"]],
+    ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview", "makeapp", "boardkits"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
     ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
@@ -24,28 +24,69 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Diagrams", ["diagram", "flow", "loops"]],
     ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "outandback", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
-    ["The Agent and bots", ["annotate", "tagbots", "outsideboards"]],
+    ["The Agent and bots", ["annotate", "tagbots", "outsideboards", "boardtalk"]],
   ],
   [CREATIVE_APP]: [
-    ["Cards", ["stacks", "pins", "reactions", "lightup", "pourcreative"]],
-    ["Running a session", ["round", "invite", "helper", "liveahead", "elsewhere", "take", "marks"]],
-    ["Catching up", ["catchmeup", "catchup", "trailcreative"]],
-    ["From cards to an app", ["together", "fanoutcreative"]],
+    ["Cards", ["stacks", "pins", "reactions", "lightup", "pourcreative", "draw", "mediacards", "cardlinks", "boardmap", "tactile", "actionitems", "park"]],
+    ["Running a session", ["round", "invite", "helper", "liveahead", "elsewhere", "take", "marks", "hostplan", "followhost", "givefloor", "present", "calmroom", "heard", "templates"]],
+    ["Starting and joining", ["welcome", "lobby", "livedoor", "livenotify", "teamspace", "overdays", "asks"]],
+    ["Doing it together", ["pointers", "sorttogether", "undotogether", "steady", "huddle", "breakout", "reveal", "namesoff"]],
+    ["Choosing together", ["coins", "agree", "decide"]],
+    ["Catching up", ["catchmeup", "catchup", "trailcreative", "activity", "rewind", "wrapupcreative", "hostnotes", "livewindow"]],
+    ["From cards to an app", ["together", "fanoutcreative", "buildalong", "launchcard", "remix"]],
+    ["Finding your way", ["creativecommands", "tipscreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],
-    ["A livelier board", ["play", "occasions", "doorwaycreative"]],
+    ["A livelier board", ["play", "occasions", "doorwaycreative", "faces", "creativeprofile", "sessionlooks", "stickers", "kudos", "warmups", "games", "creativesound", "crmotion"]],
   ],
   [FILES_APP]: [
     ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
-    ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit"]],
+    ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
     ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "copyacross"]],
-    ["Pictures", ["editpicture", "picturesready", "cleanpapers"]],
+"fileflags", "foldersetup"]],
+    ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
+    ["PDFs", ["pdfpages", "smallpdf"]],
     ["With other people", ["foldernote", "sharedfiles"]],
   ],
   [NOTES_APP]: [
-    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates"]],
+    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "circleit", "baton"]],
     ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
-    ["Every day", ["todaynote", "teamnote", "todos", "followup"]],
-    ["Finding and sorting", ["asknotes", "relatednotes", "noteconnections", "picknotes", "tidytags"]],
+    ["Every day", ["todaynote", "teamnote", "todos", "followup", "bringback", "gothrough"]],
+    ["Finding and sorting", ["asknotes", "relatednotes", "noteconnections", "picknotes", "tidytags", "keptlists", "notecards", "movewords"]],
+    ["With other people", ["notecomments", "notereads", "todowho"]],
+    ["Notes in other places", ["surface", "livewindownotes"]],
+  ],
+  [SCHEDULE_APP]: [
+    ["Finding time", ["findtime", "sharefree", "everyonesday", "workhours", "holdfocus"]],
+    ["Around a meeting", ["getready", "bring", "during", "afterwards"]],
+    ["What meetings decided", ["nextSteps", "catchUp", "findSaid", "earliertimes"]],
+    ["Tasks and dates from other apps", ["fittasks", "notetodos", "eventtasks", "appdates", "datetime", "datedone", "otherschedules"]],
+    ["Your day and week", ["river", "dayload", "weekwent", "secondclock"]],
+    ["Making events", ["typeevent", "endearly", "repeatweek"]],
+  ],
+  [BROWSER_APP]: [
+    ["Reading", ["readerzoom", "typeset", "rewrite", "translate", "gathered", "lookagain", "comparepages", "pagelinks"]],
+    ["Quieter pages", ["cookienotices", "darkpages", "askwhere", "framerefused"]],
+    ["Doing things on a page", ["filldetails", "pagemarkup", "pageguide", "collectpage", "downloads"]],
+    ["Tabs and sound", ["sametab", "player", "enginesites"]],
+    ["With the Agent", ["hands", "designpick", "practice"]],
+    ["For people who make websites", ["pagechecks", "pagecalls", "xray", "exthole"]],
+  ],
+  [READER_APP]: [
+    ["Reading a long PDF", ["pagebeside", "chaptertime", "readto", "readaloud", "phonepresent"]],
+    ["Understanding it", ["keyfacts", "termsexplained", "pdfreferences", "pdfchanges"]],
+    ["Studying", ["study", "studyreview", "learnwords", "pdfechoes"]],
+    ["Tables and pictures", ["copytable", "tablemath", "cutout"]],
+    ["Forms", ["formblanks", "fillsign", "coverpdf"]],
+    ["From a PDF to another app", ["passon", "papertag", "keepdates"]],
+    ["Reviews and your team", ["pdfreviewmarks", "reviewthrough", "teammarks"]],
+  ],
+  [EDITOR_APP]: [
+    ["Finding your way in a file", ["parts", "findnames", "codeguides", "twofiles", "codeleftoff"]],
+    ["Changing text", ["replacefiles", "filelines", "bothviews", "fileproblems"]],
+    ["Tables, logs and data", ["grid", "jsonview", "logview", "database"]],
+    ["Running it", ["runandfix", "runerrors"]],
+    ["Changes and commits", ["filechanges", "gitchanges", "commitfiles", "branchwork"]],
+    ["With your team", ["linecomments", "edittogether"]],
   ],
 };
 

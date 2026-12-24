@@ -47,6 +47,11 @@
 .btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-lead > svg:first-child { margin-inline-end: var(--sp-1); }
 .btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-trail > svg:last-child { margin-inline-start: var(--sp-1); }
 
+/* A label longer than its place wraps inside it instead of running out over what stands beside it. In a table a short one stays on
+   its line: there a cell would rather break the words than widen its column. */
+.btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+:is(td, th) > .btn.mini-linkbtn:not(.mini-linkbtn-inline) { white-space: nowrap; }
+
 /* Tones. */
 .btn.mini-linkbtn.mini-linkbtn-muted { color: var(--muted); }
 .btn.mini-linkbtn.mini-linkbtn-danger { color: var(--danger-ink); }

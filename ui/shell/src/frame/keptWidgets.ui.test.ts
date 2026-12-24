@@ -15,7 +15,7 @@ import { labKeepWidget } from "../state/labSignals";
 import { protection } from "../state/lock";
 import { apps, toasts } from "../state/store";
 import { choiceAsk, choose, placeOf } from "../state/widgetOptions";
-import { keptWidgets, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
+import { keptWidgets, sidebarLoaded, sidebarWidgets, topbarWidgets, widgetStates } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
 import { keptPaletteCommands, runKeptCommand } from "./keptCommands";
@@ -60,7 +60,7 @@ beforeEach(() => {
   main = document.createElement("main"); main.id = "main";
   root = document.createElement("div");
   document.body.append(main, root);
-  labKeepWidget.value = true;
+  labKeepWidget.value = true; sidebarLoaded.value = true;
   apps.value = [COOK, PLAN];
   const states = { [instanceKey(COOK.id, "w")]: state(COOK, list), [instanceKey(PLAN.id, "w")]: state(PLAN, { kind: "metric", value: 2, caption: "events today" }) };
   widgetStates.value = states;
@@ -303,4 +303,19 @@ describe("what matters more", () => {
     expect(runKeptCommand("keepwidget.keep:side")).toBe(false);
     expect(keptWidgets.value).toHaveLength(1);
   });
+});
+
+it("a list pasted into its box is several things, as in the sidebar", async () => {
+  const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: {} } as never);
+  const box = state(COOK, { kind: "list", items: [{ title: "Leeks" }], add: { id: "x.done", label: "Add an item", field: "text" } });
+  vi.mocked(api.widgetRead).mockResolvedValue(box);
+  widgetStates.value = { [instanceKey(COOK.id, "w")]: box };
+  await keep(COOK);
+  const input = must(card().querySelector("input"));
+  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "Milk\nBread\nEggs", types: ["text/plain"] } });
+  await act(async () => { input.dispatchEvent(paste); });
+  await settle();
+  await act(async () => { must([...card().querySelectorAll("button")].find((x) => /3/.test(x.textContent ?? ""))).click(); });
+  await settle();
+  expect(invoke.mock.calls.map(([r]) => (r.input as { text: string }).text)).toEqual(["Milk", "Bread", "Eggs"]);
 });

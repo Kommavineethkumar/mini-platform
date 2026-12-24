@@ -145,7 +145,7 @@ describe("a record from an old backup", () => {
   });
 });
 
-describe("a backlog opportunity's way back", () => {
+describe("a backlog item's way back", () => {
   it("covers add, update, complete and delete", async () => {
     const {store, run, back} = fake();
     const added = await run("capital.backlog.add.v1", item);
@@ -174,7 +174,7 @@ describe("a backlog opportunity's way back", () => {
     expect(store.get(key)).toMatchObject({title: "Read the vendor contract", status: "open"});
   });
 
-  it("refuses to take back an add once the opportunity changed", async () => {
+  it("refuses to take back an add once the item changed", async () => {
     const {store, run, back} = fake();
     const added = await run("capital.backlog.add.v1", item);
     await run("capital.backlog.complete.v1", {id: added.item.id});

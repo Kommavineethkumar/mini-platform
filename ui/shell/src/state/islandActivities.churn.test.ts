@@ -1,10 +1,10 @@
 // The once-a-second sweep (islandWire.ts) moves `activityNow` only when what it feeds would show something different: an activity
 // turning stale, or a countdown / elapsed-time text that ticks. Everything that reads it (remote sync, the glance, both presenters)
 // otherwise re-ran every second for nothing.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { effect } from "@preact/signals";
 import { compactText, emptyActivities, type LiveActivity } from "@mini/sdk/activities";
-import { activityNow, activityState, buildPresented, receiveActivity, sweepNow } from "./islandActivities";
+import { activityNow, activityState, buildPresented, receiveActivity, sweepEnded, sweepNow } from "./islandActivities";
 
 const T0 = 1_000_000;
 const start = (id: string, extra: Record<string, unknown> = {}) => ({ v: 1, appId: "a.one", op: "start", id, activity: { id, kind: "agent", title: id, priority: "normal", ...extra } });
@@ -75,4 +75,19 @@ describe("activityNow churn", () => {
     expect(activityNow.value).toBe(T0);
     expect(runs).toBe(1);
   });
+});
+
+it("an ended entry goes in its time while the window is hidden too: the notch island and the menu bar show it from here", () => {
+  vi.useFakeTimers({ now: T0 });
+  const stop = sweepEnded();
+  try {
+    receiveActivity(start("run"), T0);
+    expect(vi.getTimerCount()).toBe(0); // nothing to wait for while it runs
+    receiveActivity({ v: 1, appId: "a.one", op: "end", id: "run", final: {}, dismissAfterMs: 2000 }, T0);
+    vi.advanceTimersByTime(1500);
+    expect(Object.keys(activityState.value.items)).toEqual(["a.one/run"]);
+    vi.advanceTimersByTime(1000);
+    expect(activityState.value.items).toEqual({});
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { stop(); vi.useRealTimers(); }
 });
