@@ -1,0 +1,212 @@
+// What the app keeps, and what follows from it: a group of people, their costs and payments, what each one's part is, and each
+// one's balance. Stored values may be old, damaged or edited by hand, so everything passes through the readers here. Pure.
+import { isCurrency } from "./currencies";
+import { dayCount, isDay, isMonth, monthOf } from "./days";
+import { convert, MAX_MINOR } from "./money";
+import { settle, shareOut } from "./split";
+
+export interface Person { id: string; name: string; me?: true }
+
+/** A number for each person, by the person's id: an amount in minor units, a count of parts, or hundredths of a percent. */
+export type Share = readonly [person: string, n: number];
+export const SPLITS = ["equally", "parts", "amounts", "percent"] as const;
+export type Split = (typeof SPLITS)[number];
+
+export interface Cost {
+  id: string;
+  date: string;
+  /** When it was written down, in milliseconds: the order inside a day. */
+  at: number;
+  what: string;
+  /** In minor units of the cost's own currency, like the amounts in `paid`, and in `of` when it is split by amounts. */
+  amount: number;
+  paid: Share[];
+  split: Split;
+  of: Share[];
+  /** For a cost in another currency than the group's: which, and the rate the person typed. */
+  other?: { currency: string; rate: string; flipped?: true };
+  note?: string;
+}
+/** Money one person gave another to settle, in the group's currency. */
+export interface Payment { id: string; date: string; at: number; from: string; to: string; amount: number; note?: string }
+export type Entry = Cost | Payment;
+export const isPayment = (e: Entry): e is Payment => "from" in e;
+
+export interface Group {
+  id: string;
+  name: string;
+  currency: string;
+  people: Person[];
+  /** The months that have entries, each under a key of its own. */
+  months: string[];
+  archived?: true;
+  /** When it was deleted: it can come back for a while. */
+  deleted?: number;
+  changed: number;
+  /** Who paid the last cost: the next one starts with the same person. */
+  last?: string;
+  /** Kept with every change, so a list of groups is read without their costs. */
+  sums: Sums;
+}
+export interface Sums { entries: number; costs: number; total: number; mine: number; payments: number }
+export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0 };
+
+export const GROUP_NAME_MAX = 60;
+export const NAME_MAX = 40;
+export const PEOPLE_MAX = 30;
+export const WHAT_MAX = 120;
+export const NOTE_MAX = 500;
+/** The most entries a group holds: far more than a flat share writes in ten years, and its sums stay exact. */
+export const ENTRIES_MAX = 5000;
+export const ME = "Me";
+
+// ------------------------------------------------------------------ reading what was stored
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const count = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) ? v : 0);
+const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= MAX_MINOR;
+
+export function readGroup(v: unknown): Group | null {
+  if (!isObj(v) || !text(v.id) || !text(v.name).trim() || !isCurrency(v.currency)) return null;
+  const people: Person[] = [];
+  for (const p of list(v.people)) {
+    if (!isObj(p) || !text(p.id) || !text(p.name).trim() || people.some((x) => x.id === p.id)) continue;
+    people.push({ id: text(p.id), name: text(p.name), ...(p.me === true && !people.some((x) => x.me) ? { me: true as const } : {}) });
+  }
+  if (!people.length) return null;
+  const sums = isObj(v.sums) ? v.sums : {};
+  return {
+    id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}),
+    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments) },
+  };
+}
+
+function readShares(v: unknown, people: readonly Person[]): Share[] | null {
+  const out: Share[] = [];
+  for (const s of list(v)) {
+    const [person, n] = list(s);
+    if (!people.some((p) => p.id === person) || !isAmount(n) || out.some(([id]) => id === person)) return null;
+    out.push([text(person), n]);
+  }
+  return out.length ? out : null;
+}
+
+/** One entry as kept, or null when it is not one, or names someone who is not in the group. */
+export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
+  if (!isObj(v) || !text(v.id) || !isDay(v.date) || !isAmount(v.amount)) return null;
+  const base = { id: text(v.id), date: v.date, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, amount: v.amount, ...(text(v.note) ? { note: text(v.note) } : {}) };
+  if ("from" in v) {
+    const known = (id: unknown): boolean => people.some((p) => p.id === id);
+    return known(v.from) && known(v.to) && v.from !== v.to ? { ...base, from: text(v.from), to: text(v.to) } : null;
+  }
+  const paid = readShares(v.paid, people), of = readShares(v.of, people);
+  const split = SPLITS.find((s) => s === v.split);
+  if (!paid || !of || !split || !text(v.what)) return null;
+  const o = v.other;
+  if (o !== undefined && !(isObj(o) && isCurrency(o.currency) && /^\d+(\.\d+)?$/.test(text(o.rate)) && /[1-9]/.test(text(o.rate)))) return null;
+  return {
+    ...base, what: text(v.what), paid, split, of,
+    ...(isObj(o) ? { other: { currency: text(o.currency), rate: text(o.rate), ...(o.flipped === true ? { flipped: true as const } : {}) } } : {}),
+  };
+}
+
+export const readMonth = (v: unknown, month: string, people: readonly Person[]): Entry[] =>
+  list(isObj(v) ? v.entries : undefined).flatMap((e) => { const r = readEntry(e, people); return r && monthOf(r.date) === month ? [r] : []; });
+
+/** Newest day first, and inside a day the one written last. */
+export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);
+
+// ------------------------------------------------------------------ what follows
+
+/** What a cost comes to in the group's currency. */
+export const worthOf = (c: Pick<Cost, "amount" | "other">, currency: string): number =>
+  c.other ? convert(c.amount, c.other.currency, currency, c.other.rate, !!c.other.flipped) : c.amount;
+
+/** Whose turn it is to take the extra cent: it moves on with the day and the amount, and is the same each time it is worked out. */
+const turnOf = (value: number, date: string, people: number): number => (dayCount(date) + Math.floor(value / people)) % people;
+
+export interface Effect { person: string; paid: number; part: number }
+
+/** What an entry does to each person it names, in the group's currency. Paid and parts each add up to the entry's value. */
+export function effectsOf(e: Entry, currency: string): Effect[] {
+  if (isPayment(e)) return [{ person: e.from, paid: e.amount, part: 0 }, { person: e.to, paid: 0, part: e.amount }];
+  const value = worthOf(e, currency);
+  const out = new Map<string, Effect>();
+  const give = (shares: readonly Share[], key: "paid" | "part"): void => {
+    shareOut(value, shares.map(([, n]) => n), turnOf(value, e.date, shares.length)).forEach((n, i) => {
+      const person = shares[i]?.[0] ?? "";
+      const was = out.get(person) ?? { person, paid: 0, part: 0 };
+      out.set(person, { ...was, [key]: n });
+    });
+  };
+  give(e.paid, "paid");
+  give(e.of, "part");
+  return [...out.values()];
+}
+
+/** What all entries together come to, worked out in one pass. The lists are in the order of the people. */
+export interface Tally {
+  /** Each one's balance: above zero gets money back, below zero owes. They add up to zero. */
+  balances: number[];
+  /** How many entries name each one. */
+  named: number[];
+  /** All costs together, and how many there are. */
+  total: number; costs: number;
+}
+export function tally(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Tally {
+  const at = new Map(group.people.map((p, i) => [p.id, i])), out: Tally = { balances: group.people.map(() => 0), named: group.people.map(() => 0), total: 0, costs: 0 };
+  for (const e of entries) {
+    for (const x of effectsOf(e, group.currency)) {
+      const i = at.get(x.person) ?? 0;
+      out.balances[i] = (out.balances[i] ?? 0) + x.paid - x.part;
+      out.named[i] = (out.named[i] ?? 0) + 1;
+      if (!isPayment(e)) out.total += x.part;
+    }
+    if (!isPayment(e)) out.costs++;
+  }
+  return out;
+}
+export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): number[] => tally(group, entries).balances;
+
+export function sumsOf(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Sums {
+  const { balances, total, costs } = tally(group, entries);
+  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length };
+}
+
+// ------------------------------------------------------------------ names
+
+const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+export const sameName = (a: string, b: string): boolean => plain(a) === plain(b);
+
+/** One line without doubled spaces or control characters. */
+export const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
+
+/** What a name or an id means among `all`: exactly that one, or the only one that starts with it or has it as a word. */
+export function find<T extends { id: string; name: string }>(all: readonly T[], given: string): T[] {
+  const byId = all.filter((x) => x.id === given.trim());
+  if (byId.length) return byId;
+  const same = all.filter((x) => sameName(x.name, given));
+  const want = plain(given);
+  return same.length || !want ? same : all.filter((x) => ` ${plain(x.name)}`.includes(` ${want}`));
+}
+
+/** "Ana, Ben and Carla" */
+export const andWords = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
+/** Several names typed in one line: "Ana, Ben and Carla". Doubled ones once. */
+export function splitNames(typed: string): string[] {
+  const names = typed.split(/[,;\n]| and | & /i).map(oneLine).filter(Boolean);
+  return names.filter((n, i) => names.findIndex((x) => sameName(x, n)) === i);
+}
+
+/** Why this cannot be the name of someone in the group, or null. */
+export function nameProblem(name: string, others: readonly Pick<Person, "name">[]): string | null {
+  if (!name) return "Type a name.";
+  if (name.length > NAME_MAX) return `A name can be up to ${NAME_MAX} characters.`;
+  if (sameName(name, ME) || sameName(name, "you")) return "You are in the group already. Give the others by their names.";
+  const taken = others.find((p) => sameName(p.name, name));
+  return taken ? `${taken.name} is in the group already. Add something to tell them apart, like ${taken.name.slice(0, NAME_MAX - 3)} B.` : null;
+}
