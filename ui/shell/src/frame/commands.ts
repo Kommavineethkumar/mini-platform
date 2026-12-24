@@ -56,7 +56,7 @@ import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
 import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
-import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
+import { AGENT_APP, CANVAS_APP, questionDecision, requestFrom, type AskPlace, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
 import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
@@ -576,21 +576,27 @@ async function pendingRequest(id: string) {
   return r;
 }
 
+/** With Live board on (Labs), a chat's board in Canvas shows what the Agent asks, and a press there is the person's answer to it. */
+async function askPlace(appId: string): Promise<AskPlace> {
+  if (appId !== CANVAS_APP) return {};
+  try { return { forAgent: (await api.settings(AGENT_APP)).labsLiveBoard === true }; } catch { return {}; }
+}
+
 /** "Review" in an app's thread: the review dialog opens over the current pane for that app's own request; otherwise the Requests page. */
 export async function reviewFromApp(ctx: Pick<FrameCtx, "appId">, msg: { requestId: string }): Promise<void> {
   const r = await pendingRequest(msg.requestId);
-  if (r && requestFromApp(r, ctx.appId)) reviewRequestId.value = r.id;
+  if (r && requestFrom(r, ctx.appId, await askPlace(ctx.appId))) reviewRequestId.value = r.id;
   else navigate(`requests/${msg.requestId}`);
 }
 
-/** An app answers (or cancels) a question it asked, right in its thread. Checked by `questionDecision`; refusals say why. */
+/** An app answers (or cancels) a question it asked, right in its thread (Canvas: one the Agent asked, on its board). Checked by `questionDecision`; refusals say why. */
 export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Promise<void> {
   const reply = (ok: boolean, error?: string) => {
     if (msg.id) post(ctx, { type: "question.answer.result", re: msg.id, ok, ...(error ? { error: error.slice(0, 300) } : {}) });
     else if (!ok && error) toast(error, { icon: "warn" }); // nobody to tell in the frame: tell the person
   };
   const r = await pendingRequest(msg.requestId);
-  const d = questionDecision(r, msg, ctx.appId);
+  const d = questionDecision(r, msg, ctx.appId, await askPlace(ctx.appId));
   if (!d.ok) return reply(false, d.reason);
   try {
     await api.decide(r!.id, d.decision, undefined, undefined, d.answer);

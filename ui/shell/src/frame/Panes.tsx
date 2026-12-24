@@ -80,6 +80,8 @@ import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
 import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, type PaneBox } from "./paneSettle";
 import { stepDir } from "../state/stepMotion";
+import { takeGlowPane } from "../state/glowOpen";
+import { playGlow } from "./glowOpen";
 import "./tabDrop.css";
 
 export { PaneBandActions, ViewActions } from "./ViewActions";
@@ -356,11 +358,15 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   // another window handed over (their own motion, magnet.css), nor the pane just dropped from a drag (`runSettle`).
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || slideOver || settleInfo?.id === item.id || lastAttached.peek() === item.id || lastAbsorbed.peek()?.ids.includes(item.id)) return;
+    // Read first, whatever moves the pane: the note is for this drawing of it only.
+    const glow = takeGlowPane(item.id);
+    if (!el || slideOver || settleInfo?.id === item.id || lastAttached.peek() === item.id || lastAbsorbed.peek()?.ids.includes(item.id)) return undefined;
     // Brought on screen by a swipe or an arrow step (state/stepMotion.ts): it comes in from the side the step came from.
     const dir = stepDir();
-    if (dir && swipeInPane(el, dir)) return;
-    arrivePane(el);
+    if (dir && swipeInPane(el, dir)) return undefined;
+    arrivePane(el, glow);
+    // An app asked that its pane arrives with the light (glowOpen.ts): it plays over the pane, and ends with it.
+    return glow ? playGlow(el) : undefined;
   }, []);
   // A pane a sidebar drop just placed comes in from its neighbour's side (magnet.css flashes the seam they now share).
   const attached = lastAttached.value === item.id && !lastAbsorbed.value?.ids.includes(item.id);

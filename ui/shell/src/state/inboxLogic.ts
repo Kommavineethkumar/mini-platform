@@ -2,11 +2,12 @@
 // worded, grouped, de-duplicated and ordered, what a row opens, and who counts as online. `inbox.ts` feeds these.
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
-import { notificationWords, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
 export const CANVAS_APP = "dev.mini.canvas";
+export const BUILDER_APP = "dev.mini.builder";
 
 /** A notification with the account and organisation it came from (the inbox may read several). */
 export interface InboxItem {
@@ -14,8 +15,11 @@ export interface InboxItem {
   account: string;
   org: string;
   orgName: string;
-  note: OrgNotification;
+  note: InboxNote;
 }
+
+/** What the Portal tells this person about: tasks and messages, and apps people share. */
+export type InboxNote = OrgNotification | AppNotification;
 
 /**
  * One row of the inbox: the work (a task, or a conversation) that one or more notifications are about. `item` is the one
@@ -48,17 +52,17 @@ export const itemKey = (account: string, org: string, id: string): string => `${
 
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
- * mentions in its comments and its bot work), or the conversation (mentions in its messages). Rows group by it.
+ * mentions in its comments and its bot work), the conversation (mentions in its messages), or the app (shared, asked about, answered). Rows group by it.
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${n.kind === "message" ? `conversation:${n.conversationId}` : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? `conversation:${n.conversationId}` : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
-export const isCanvasChat = (n: OrgNotification): boolean => n.kind === "message" && typeof n.title === "string" && n.title.startsWith("canvas:");
+export const isCanvasChat = (n: InboxNote): boolean => n.kind === "message" && typeof n.title === "string" && n.title.startsWith("canvas:");
 
-export function toItems(account: string, org: string, orgName: string, notes: readonly OrgNotification[]): InboxItem[] {
+export function toItems(account: string, org: string, orgName: string, notes: readonly InboxNote[]): InboxItem[] {
   return notes.filter((n) => n && typeof n.id === "string" && n.id).map((note) => ({ key: itemKey(account, org, note.id), account, org, orgName, note }));
 }
 
@@ -128,14 +132,14 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
   return item.orgName;
 }
 
-const openLabelOf = (n: OrgNotification): string => (isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const openLabelOf = (n: InboxNote): string => (n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number): InboxView {
   const item = all.find((i) => i.note.readAt === null) ?? all[0];
   const n = item.note;
-  const { who, action } = notificationWords(n);
-  const title = isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (n.kind === "message" ? "a message" : "a task");
+  const { who, action } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
+  const title = isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
   const unreadCount = all.filter((i) => i.note.readAt === null).length;
@@ -182,6 +186,9 @@ export function targetOf(item: InboxItem): OpenTarget {
   const context: Context | undefined = ws
     ? { account: item.account, org: bare(item.org), workspace: item.account ? `${item.account}/${ws}` : ws, ...(project ? { project } : {}) }
     : undefined;
+  // The Library with the add window for this app open. An app asked about is answered in a window of its own (`openInboxItem`).
+  if (isAppNotification(n)) return n.kind === "app_decided" ? { appId: BUILDER_APP, viewId: "main", params: {}, context }
+    : { appId: "core", viewId: "library", params: { tab: "apps", add: n.packageId, from: n.sender }, context };
   if (n.kind === "message" && isCanvasChat(n) && context) {
     return { appId: CANVAS_APP, viewId: "main", context, params: { chat: true, conversation: n.conversationId, message: n.messageId } };
   }

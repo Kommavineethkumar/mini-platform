@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContextsTree, OrgNotification } from "@mini/types";
+import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, pruneBook, targetOf, toItems, unreadCount, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
@@ -151,5 +151,26 @@ describe("presence", () => {
     expect(presenceLabel([p("A")])).toBe("1 teammate online: A");
     expect(presenceLabel([p("A"), p("B"), p("C")], 2)).toBe("3 teammates online: A, B and 1 more");
     expect(presenceLabel([])).toBe("");
+  });
+});
+
+describe("rows about shared apps", () => {
+  const app = (id: string, kind: AppNotification["kind"], over: Partial<AppNotification> = {}): AppNotification => ({ ...base, id, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, kind, listingId: `lst_${id}`, packageId: "com.asha.lunch", version: "1.0.1", status: "approved", ...over });
+  const row = (n: AppNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0).flatMap((g) => g.items)[0];
+  it("says who shares what, who asks, and what was answered", () => {
+    expect(row(app("a", "app_shared"))).toMatchObject({ who: "Asha", what: "shared an app with you", title: "Team lunch", openLabel: "See the app" });
+    expect(row(app("b", "app_review", { status: "pending" }))).toMatchObject({ what: "asks to share an app", openLabel: "Answer" });
+    expect(row(app("c", "app_decided"))).toMatchObject({ what: "said yes to sharing", openLabel: "Open Builder" });
+    expect(row(app("d", "app_decided", { status: "rejected" }))).toMatchObject({ what: "said no to sharing" });
+  });
+  it("opens the Library on that app, in the workspace it was shared in", () => {
+    const [t] = toItems("acc", "org_1", "Acme", [app("a", "app_shared")]).map(targetOf);
+    expect(t).toMatchObject({ appId: "core", viewId: "library", params: { tab: "apps", add: "com.asha.lunch", from: "Asha" } });
+    expect(t?.context).toMatchObject({ account: "acc", org: "org_1" });
+  });
+  it("reading about one app does not read what is asked about it", () => {
+    const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);
+    expect(a).toBe(c);
+    expect(a).not.toBe(b);
   });
 });

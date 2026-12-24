@@ -50,7 +50,18 @@ export function installedHost(): InstalledHost {
   const answerer = new Promise<(name: string, args: unknown) => Promise<unknown>>((resolve) => {
     resolveAnswerer = resolve;
   });
+  // Mini's Share window opens the app with `shareRecords` (the time of that press) when the person chose to share its records too.
+  // Only the question opens; an old press, as in a tab that Mini opens again, asks nothing.
+  let sharePressed = 0;
+  let onSharePressed: (() => void) | null = null;
+  const pressed = (params: unknown) => {
+    const at = params && typeof params === "object" && "shareRecords" in params ? params.shareRecords : 0;
+    if (typeof at !== "number" || Math.abs(Date.now() - at) > 120_000) return;
+    sharePressed = at;
+    onSharePressed?.();
+  };
   const command = (m: Record<string, unknown>) => {
+    if (m.name === "view.params") pressed(m.args);
     if (typeof m.id !== "string" || typeof m.name !== "string" || !m.name.endsWith("-shared.v1")) return;
     const { id, name, args } = m;
     const say = (answer: object) => parent.postMessage({ ...answer, mini: 1, type: "commandResult", re: id }, "*");
@@ -175,6 +186,7 @@ export function installedHost(): InstalledHost {
         };
         applyTheme("theme" in data && data.theme === "dark");
         applyLook(data as Record<string, unknown>);
+        if ("view" in data && data.view && typeof data.view === "object" && "params" in data.view) pressed(data.view.params);
         if ("visible" in data && data.visible === false)
           document.documentElement.setAttribute("data-frame-hidden", "");
         clearInterval(retry);
@@ -317,6 +329,10 @@ export function installedHost(): InstalledHost {
       return {
         init: () => ({ context: init?.context as never, appId, collab: init?.collab }),
         on: (type, cb) => void heard[type]?.push(cb),
+        onSharePressed: (cb) => {
+          onSharePressed = cb;
+          if (sharePressed) cb();
+        },
         post: (type, payload) => {
           if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },

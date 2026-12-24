@@ -39,8 +39,8 @@ describe("path fields", () => {
     expect(typedPath('"C:\\My files\\notes.minipkg"')).toBe("C:\\My files\\notes.minipkg");
     const root = document.body.appendChild(document.createElement("div"));
     const installed: string[] = [];
-    await act(() => { render(h(FileDialog, { onClose: () => {}, onInstall: (p: string) => installed.push(p) }), root); });
-    const input = document.querySelector<HTMLInputElement>('input[placeholder="C:\\\\Users\\\\you\\\\builds\\\\notes-1.0.0.minipkg"]')!;
+    await act(() => { render(h(FileDialog, { onClose: () => {}, onInstall: (source: { kind: string; path?: string }) => { installed.push(source.path ?? source.kind); } }), root); });
+    const input = document.querySelector<HTMLInputElement>('input[placeholder$="notes-1.0.0.minipkg"]')!;
     expect(input).toBeTruthy();
     await act(() => { input.value = '"C:\\My files\\notes.minipkg"'; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { [...document.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(); });

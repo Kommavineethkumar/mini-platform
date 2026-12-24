@@ -479,3 +479,7 @@
 /* In the sheet's column a two-line clamp may shrink to nothing: the engine's size and why it can't be used were not to be seen. */
 [role="dialog"] .lib-sum { display: block; flex: none; }
 [data-testid="theme-detail"] .tp-pair { margin-top: var(--sp-15); }
+/* Apps people here share that are not added yet, over the rest. */
+.lib-shared { display: flex; flex-direction: column; gap: var(--sp-25); }
+.lib-shared + .lib-shared { margin-top: var(--sp-6); }
+.lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }

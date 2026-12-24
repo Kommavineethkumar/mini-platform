@@ -94,8 +94,12 @@ const PATHS = {
   team: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.2a6.5 6.5 0 0 1 3.5 5.8",
 };
 
-/** Draws the line and keeps it in the page while the app redraws around it. Returns what takes it away again. */
-export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
+/**
+ * Draws the line and keeps it in the page while the app redraws around it. Returns what takes it away again. `onAsk` calls back
+ * when the person asked for the Share question somewhere else: it opens once there is something to share, and nothing is shared
+ * before a press on it.
+ */
+export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () => void) => void): () => void {
   const SVG = "http://www.w3.org/2000/svg";
   const bar = doc.createElement("section");
   bar.setAttribute("data-mini-team-bar", "");
@@ -103,7 +107,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
   const style = doc.createElement("style");
   style.textContent = CSS;
   doc.head.append(style);
-  let panel: Panel = "none", mine = 0, busy = false, error = "", gone = false, focusNext = false;
+  let panel: Panel = "none", mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false;
 
   const place = () => {
     if (gone) return;
@@ -126,6 +130,11 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
   const count = async () => { try { mine = await team.countMine(); } catch { mine = 0; } };
   function draw() {
     if (gone) return;
+    const s = team.state();
+    if (asked && s.available) {
+      asked = false;
+      if (s.canShare && !s.shared && s.using === "mine") { panel = "share"; focusNext = true; }
+    }
     const v = barView(team.state(), panel, mine, team);
     const hadFocus = bar.contains(doc.activeElement);
     bar.replaceChildren();
@@ -172,5 +181,7 @@ export function mountTeamBar(team: TeamRecords, doc: Document): () => void {
   const watch = new MutationObserver(() => { if (!gone && !bar.hidden && (!bar.isConnected || bar.parentNode !== (doc.querySelector("[data-mini-team]") ?? bar.parentNode))) place(); });
   watch.observe(doc.body, { childList: true, subtree: true });
   void count().then(draw);
+  // Whether the records are shared already is known first: then there is nothing to ask.
+  onAsk?.(() => { void Promise.resolve(team.checked).then(async () => { asked = true; await count(); draw(); }); });
   return () => { gone = true; off(); watch.disconnect(); bar.remove(); style.remove(); };
 }

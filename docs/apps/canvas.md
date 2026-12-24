@@ -632,6 +632,30 @@ When none of the kit's objects stands for the work, the Agent can make one: a fe
 
 A kit can change the colors behind the objects, the words for the kinds of card, add objects, and add scenes: boards to start from, such as "A launch" or "An investigation". Canvas keeps up to 30 kits on this device and draws new boards with the one you choose. A board keeps the look it was drawn with, for everyone who opens it and in an exported picture.
 
+### It explains itself
+
+When the Agent opens the board on its own, it comes in with a light from the right edge, and starts to explain the work like a short film: the view moves to one part after another, a line of words at the foot says what it is and why, and where seeing helps there is a drawing. You can leave it running beside the chat, or take the board at any time: a press or a scroll on it stops the film where it is.
+
+- The Agent takes little room on the board. It is a small face at the foot while nothing is said, and a line of words while it speaks. Hover over it, tab to it, press it or pick a card, and it opens where it is: a box to type in, and the film's bar under it. Move away, press the board or press Escape, and it folds. The ring round the face shows how far the film is.
+- The bar plays, pauses and goes to any part. `Read` turns the same parts into an article, and `Watch` goes back.
+- `Simpler` tells it in everyday words, and `Go deeper` tells how it works underneath. You can also type them. The board remembers which you like.
+- Type in the box to ask something or say what should change. On a chat's own board it goes to the Agent, which answers at its next step, on the board. Select a card first to talk about that card. Once the task has ended, the answer comes from a new turn in the same chat.
+- The Agent writes the words, and Mini does the drawing: steps and dates, sides compared, a quote with the words that matter marked, a whole and its parts, tables, bars, work shared by several, groups, how much a check would notice, code, and small Mermaid flowcharts and mind maps. They fit any kind of work, from a contract to a bug. What the Agent says nothing about is explained from the cards themselves, so there is something to watch with any model.
+- With reduced motion on, nothing starts by itself: press `Play`, or read it. On a shared board you can watch and read, and change cards, but the box is not there.
+- The cross puts it away, and a small face in the corner brings it back.
+
+### Running the agent from its board
+
+On a chat's own board, what the Agent is doing shows on its face: working, waiting for you, stopped or done. The controls sit in the row under the box, and show when you hover over the face or tab to it.
+
+- **Pause the agent** holds it at its next step, and `Go on` lets it carry on. A task that was started from the board itself can wait a few minutes, and then it stops. **Stop the agent** ends the task, as Stop in the chat does. You can also type "pause the agent", "go on" or "stop the agent". "Pause" alone is for the film.
+- When the Agent asks you something, the question stands above its face with its answers as big keys. Press one, or type your own answer where the question takes one. `Answer later` puts it behind the face, and `See its question` brings it back. Several questions at once, a sign-in and anything else the board cannot show are answered in the chat, which opens beside the board. What you type in the box at the Agent's face is never taken as the answer.
+- When a step needs your approval, the board says which step, and `Look at it` opens Mini's own card. The board never approves anything.
+- Select a card and type, and what you said stands on paper beside the card: first that the Agent takes it at its next step, then that it has taken it.
+- Drop a text file, a link or some words on a card, or press `Give it a file`. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Pictures and other files go through the chat.
+
+A shared board has none of this: only the person who started a task can run it. On a shared board, change a card instead.
+
 ### Changing a card
 
 Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays. A card with more than five fields shows the first five, and **More fields** shows the rest.
@@ -1144,6 +1168,15 @@ Board timer is a Labs feature and is off by default. Turn it on in Settings › 
 - Your own timer has `+1` (add a minute) and `Stop` beside it, and the command menu has `Add a minute to the timer` and `Stop the timer`. A timer runs an hour at most.
 - When the time is up the clock says so for a few seconds, then goes. Nothing is kept on the board: the timer travels with your presence, so it also goes if you leave the board. Each person's clock counts by their own computer's time, so two clocks can differ by a second or two.
 - A screen reader hears when a timer starts, when under a minute is left and when the time is up.
+
+## Talk to the board
+
+Talk to the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Talk to the board`; the Canvas also lists it under its own settings as `Labs: Talk to the board`.
+
+- A small face stands at the foot of the board, and opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them, such as `group these`, `make a plan` or `add three ideas`.
+- What you type goes to the model you chose in Settings › Models, with the words of the notes you selected, or of up to 120 notes on the board when nothing is selected.
+- It can sort notes into columns under headings, reword a note, add notes, and draw a flowchart or mind map. It never deletes a note, and it does not take one out of its frame. `Undo` in the box, or the usual Undo, takes a change back.
+- A board the Agent explains (see Session boards) has its own box, which goes to the Agent instead.
 
 ## Measure spacing
 

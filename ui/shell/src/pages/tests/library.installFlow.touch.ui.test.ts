@@ -90,10 +90,11 @@ it("lights an update's new access distinctly", () => {
 
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label);
 
-async function openWith(r: InstallReview, onDone = vi.fn(), toast = vi.fn()) {
+/** A file is for the person alone here (nobody else can be chosen), so its review opens by itself; a catalogue app asks who it is for. */
+async function openWith(r: InstallReview, onDone = vi.fn(), toast = vi.fn(), kind: "file" | "catalog" = "file") {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review: r });
-  act(() => render(h(InstallFlow, { target: { source: { kind: "file", path: "/tmp/tb.minipkg" }, name: "Terminal Buddy" }, tree: undefined, onDone, onClose: () => {}, toast }), root));
-  await act(async () => { button("Continue")!.click(); });
+  act(() => render(h(InstallFlow, { target: { source: kind === "file" ? { kind, path: "/tmp/tb.minipkg" } : { kind, packageId: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone, onClose: () => {}, toast }), root));
+  await act(async () => { button("Continue")?.click(); });
   await flush();
   return { onDone, toast };
 }
@@ -119,11 +120,20 @@ it("ends a fresh install on a ready screen that says what it can reach, and clos
 
 it("keeps today's install with the lab off: no ready screen, done at once", async () => {
   vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
-  const { onDone } = await openWith(review);
+  const { onDone } = await openWith(review, vi.fn(), vi.fn(), "catalog");
   await act(async () => { button("Install and allow")!.click(); });
   await flush();
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(document.body.querySelector('[data-testid="install-ready"]')).toBeNull();
+});
+
+it("an app from a file says it is ready, with the lab off too: whoever was sent it has nowhere else to open it from yet", async () => {
+  vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.term" } as never });
+  const { onDone } = await openWith(review);
+  await act(async () => { button("Install and allow")?.click(); });
+  await flush();
+  expect(document.body.querySelector('[data-testid="install-ready"]')).not.toBeNull();
+  expect(onDone).not.toHaveBeenCalled();
 });
 
 it("warns that a file's publisher is not verified and asks to Install anyway (LIB-05)", async () => {

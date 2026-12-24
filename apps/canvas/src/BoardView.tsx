@@ -162,6 +162,8 @@ export interface BoardViewProps {
   editShape: Rect | undefined;
   /** The open card's fields (CardEditor.tsx), when one is being changed. */
   cardEditor: ComponentChildren;
+  /** What the board says for itself, and the box to talk to it (useFilm.tsx, useBoardAsk.tsx). */
+  boardDock: ComponentChildren;
   editing: ShapeId | null;
   error: string | null;
   retryOpen?: () => void;
@@ -919,6 +921,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
+          {p.boardDock}
           {p.cardEditor}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft}

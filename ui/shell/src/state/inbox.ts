@@ -3,16 +3,18 @@
 // Presence comes from the host's `portal.collab.presence` events. All the rules live in `inboxLogic.ts`.
 
 import { computed, effect, signal } from "@preact/signals";
-import type { MiniEvent, OrgNotification } from "@mini/types";
+import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { contexts, eventTaps, openView, failToast, toast } from "./store";
+import { appById, contexts, eventTaps, openView, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
 
 export const inboxOpen = signal(false);
+/** Someone's request to share an app, open in front of the person who may let it through (frame/AppReview.tsx). */
+export const appReview = signal<{ account: string; org: string; note: AppNotification } | null>(null);
 export const inboxItems = signal<InboxItem[]>([]);
 export const inboxLoading = signal(false);
 export const inboxError = signal<string | null>(null);
@@ -45,7 +47,7 @@ export async function refreshInbox(): Promise<void> {
   const seq = ++reading;
   inboxLoading.value = true;
   try {
-    const r = await api.portal<{ notifications?: OrgNotification[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications`);
+    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
     const incoming = toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []);
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
@@ -91,6 +93,13 @@ export async function markInboxRead(key: string): Promise<void> {
 export function openInboxItem(key: string): void {
   const it = inboxItems.peek().find((i) => i.key === key);
   if (!it) return;
+  // Letting someone share an app is one yes or no, asked where the person is.
+  if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
+  // Already added since: open it.
+  if (it.note.kind === "app_shared") {
+    const own = appById.peek().get(it.note.packageId);
+    if (own?.enabled) { inboxOpen.value = false; void markInboxRead(key); openView({ appId: own.id }); return; }
+  }
   const t = targetOf(it);
   // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is
   const there = t.context ? resolveContext(contexts.peek(), t.context) : null;

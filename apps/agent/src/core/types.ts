@@ -228,7 +228,7 @@ export type Segment =
   | { type: "thinking"; text: string }
   | { type: "step"; stepId: string }
   /** The person steered the run with a new message while it was going (H2). */
-  | { type: "steer"; text: string }
+  | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
   | { type: "notice"; kind: "guard" | "info"; text: string };
 
@@ -1490,7 +1490,7 @@ export interface RunControl {
   /** Called when the run starts or ends being paused at a checkpoint. */
   onPausedAt?: (waiting: boolean) => void;
   /** Take the messages the person sent to steer the run (oldest first). */
-  takeSteers(): { text: string; attachments?: ContextAttachment[] }[];
+  takeSteers(): { text: string; id?: string; attachments?: ContextAttachment[] }[];
   hasSteers(): boolean;
   /** A listener fires when a steer message arrives (to stop the model reply at once). Returns the off function. */
   onSteer(fn: () => void): () => void;

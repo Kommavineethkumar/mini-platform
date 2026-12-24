@@ -1,7 +1,7 @@
 // Making a board kit: its colors and words, objects of its own, and scenes (starting boards for any kind of work). An object or a
 // scene can be described in words; the person's own model answers with data, and the board kit's own check says whether it can be
 // drawn. Pure: no DOM. Nothing in a kit is ever run.
-import { CATALOG, checkKit, type Face, faint, FACES, guide, KINDS, KIT, MADE, MADE_COLORS, MADE_FACES, MAX, SHAPES, type BoardKit, type Link, type MadeObject, type Part, type Scene } from "@mini/boardkit";
+import { CATALOG, checkKit, type Face, faint, FACES, guide, KINDS, KIT, MADE, MADE_COLORS, MADE_FACES, MAX, SHAPES, type BoardKit, type Link, type MadeObject, type Part, type KitScene as Scene } from "@mini/boardkit";
 import type { HostModel } from "./app/model";
 import { askFor } from "./modelAsk";
 

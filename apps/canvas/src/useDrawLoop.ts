@@ -729,9 +729,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // Measure spacing (Labs): the spaces round the selection while Alt is held.
     const measuring = !flat && host.measureRef?.current && m.kind === "idle" && host.measureHot?.current ? measure(layout, selRef.current, host.measureHot.current.over) : null;
     // Focus a frame (Labs): the rest of the board fades out, or back in once focus ends.
-    const fl = flat ? null : host.focusLook?.current ?? null, focusAt = fl && layout.doc.has(fl.id) ? focusAmount(fl, t, reduced()) : 0;
+    const fl = flat ? null : host.focusLook?.current ?? null, inFocus = (fl?.ids ?? (fl ? [fl.id] : [])).filter((id) => layout.doc.has(id)), focusAt = fl && inFocus.length ? focusAmount(fl, t, reduced()) : 0;
     if (fl?.leaving && focusAt <= 0 && host.focusLook) host.focusLook.current = null;
-    const focusing = fl && focusAt > 0 ? { keep: focusKeep(layout.tree, fl.id), alpha: focusAlpha(focusAt) } : null;
+    const focusing = fl && focusAt > 0 ? { keep: inFocus.length === 1 ? focusKeep(layout.tree, inFocus[0]) : new Set(inFocus.flatMap((id) => [...focusKeep(layout.tree, id)])), alpha: focusAlpha(focusAt) } : null;
     const focusEasing = !!fl && t - fl.since < FOCUS_MS && !reduced();
     // Find on the board (Labs): the shapes that do not match step back, and each match is ringed, the one in view most.
     const fd = flat ? null : host.findLook?.current ?? null, findAt = fd ? findAmount(fd.since, t, fd.leaving, reduced()) : 0;

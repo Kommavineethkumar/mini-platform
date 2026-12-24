@@ -8,6 +8,7 @@ pipeline or an expense app was of no use to a team. Now the people of one worksp
 One line in the app, drawn by Mini and not by the app, says who can see the records:
 
 - **Only you can see these records**, with **Share**. This is how every app starts.
+- The question also opens when someone chooses "The app and its records" in Mini's Share window (`builder-share.md`).
 - After Share: "Everyone in the workspace can see and change them. Guests and viewers can only look." The person chooses
   whether their own records go along.
 - Everyone else who opens the app is asked: **Open the shared records** or **Keep using mine**. Nobody's private records are

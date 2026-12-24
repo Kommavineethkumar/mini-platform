@@ -13,6 +13,7 @@ import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
+import type { SharePackage } from "./ui/ShareButton";
 import { App, paneFrom, type Host } from "./ui/App";
 import type { FanOutStart } from "./ui/FanOut";
 import { FAN_OUT_INTENT, handOffOf } from "./core/fanOut";
@@ -118,16 +119,10 @@ async function boot() {
     request,
     fixtures: (appId) => templateById(appId)?.fixture,
   })));
-  // Publish › share with the organisation project (U7): only in one, and not for viewers; it submits through the Workshop's
-  // own store. Only a project scope loads that code, and it loads while the draft opens.
-  const sharePromise = scope?.kind === "project" && request
-    ? workshopStoreMod().then((m) => m.orgShareOf(scope, request, loadWorkshop), () => null)
-    : Promise.resolve(null);
   const draft = await openInitialDraft(inside, store);
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
-  const share = await sharePromise;
   const host: Host = {
     store,
     actionsPromise,
@@ -194,7 +189,8 @@ async function boot() {
       installed: installedApps,
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
-      share,
+      share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },
+      inProject: scope?.kind === "project",
     } : {}),
     model: inside ? hostModel(mini.model) : null,
   };

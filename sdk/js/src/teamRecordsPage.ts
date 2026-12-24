@@ -17,6 +17,8 @@ export interface PageBridge {
   post(type: string, payload: Record<string, unknown>): void;
   raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown; retryAfter?: string | null }>;
   cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** The person chose to share the records in Mini's own Share window: `cb` opens the question here. They still answer it. */
+  onSharePressed?(cb: () => void): void;
 }
 
 const EVENTS = ["portal.collab.ops", "portal.resync", "events.lagged"];
@@ -168,7 +170,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
   const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   const store = pageStore(o.store, team, o.tables);
-  mountTeamBar(team, o.doc ?? document);
+  mountTeamBar(team, o.doc ?? document, bridge.onSharePressed);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return store;
 }
