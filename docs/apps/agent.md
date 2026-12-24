@@ -40,6 +40,10 @@ A setup is the model, effort and mode for one kind of work, saved under a name: 
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
 
+## Tests and outside agents
+
+A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
 ## What the Agent lists in Notes
 
 The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can show what it keeps, through three read-only worker actions, `agent.kept.list.v1`, `agent.kept.about.v1` and `agent.kept.item.v1`. Notes only shows the rows; each opens in the Agent. In Notes' main view, Agent › Memory in the sources rail is the memory as a view: grouped by where each note applies, with a filter by kind and a read-only detail. Everything that changes memory (edit, pin, move, forget, suggestions, tidy-ups) stays in the Memory sheet, which the detail's "Edit in Agent" opens at that note; the sheet's "Open in Notes" (and "Show memory in Notes" in the palette) goes the other way, to Notes' main view with `{ source: "dev.mini.agent/memory" }`.
