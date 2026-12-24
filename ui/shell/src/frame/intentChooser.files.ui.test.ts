@@ -90,7 +90,8 @@ it("asks when two apps can open it, in plain words, and Always use this is for t
   const first = send("r1", "open.file", { path: `${WORKSPACE}/src/a.ts` });
   await vi.waitFor(() => expect(root.textContent).toContain("Codepad"));
   expect(root.textContent).toContain("Open with");
-  expect(root.querySelector(".ic-what")?.textContent).toBe("src/a.ts");
+  expect(root.textContent).toContain("src/a.ts");
+  expect(root.textContent).not.toContain("workspace}");
   expect(root.textContent).toContain("Always use this for text and code files");
   expect(root.textContent).not.toContain("Reader");
   expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Open")).toBe(true);

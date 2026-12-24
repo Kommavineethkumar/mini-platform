@@ -193,6 +193,69 @@ export function linkAddress(intent: string, data: Record<string, unknown>): stri
   try { return new URL(data.url as string).href; } catch { return null; }
 }
 
+// ---------------------------------------------------------------- what is being sent, and to which app
+
+const MAX_SHOWN_LINES = 3, MAX_SHOWN_CHARS = 240;
+/** The marks at the start of a Markdown line, and the stars around words: what is sent keeps them, what is shown reads without them. */
+const unmarked = (line: string) => line.replace(/^(?:#{1,6}|>|[-*+](?: \[[ xX]\])?) /, "").replace(/\*\*(.+?)\*\*/g, "$1");
+/** The first lines of a text that say something (not `head` again), cut so a long text never fills the chooser. */
+function firstLines(text: string, head = ""): string {
+  const lines = text.slice(0, 4000).split("\n").map((l) => unmarked(l.replace(/\s+/g, " ").trim())).filter(Boolean);
+  if (head && lines.length > 1 && lines[0] === head) lines.shift();
+  const shown = lines.slice(0, MAX_SHOWN_LINES).join("\n");
+  return shown.length > MAX_SHOWN_CHARS ? `${shown.slice(0, MAX_SHOWN_CHARS - 1).trimEnd()}…` : shown;
+}
+const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
+const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
+
+/** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
+export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
+export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
+  const raw = (v: unknown) => (typeof v === "string" ? v : "");
+  const title = clip(str(data.title), 120);
+  const words = (text: string, head: string): SentPreview => {
+    const lines = firstLines(text, head);
+    return { ...(head && head !== lines ? { title: head } : {}), ...(lines ? { lines } : {}), ...(long(text) ? { also: chars(text) } : {}) };
+  };
+  switch (intent) {
+    case "share.url": case "open.url": {
+      const url = str(data.url), excerpt = raw(data.excerpt).trim();
+      const web = linkKind(url) === "web";
+      let address = url;
+      try { if (web) address = new URL(url).href; } catch { /* as it came */ }
+      // A file or mail link is named in full beside the sender already (`summarize`).
+      return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
+    }
+    case "share.file": case "open.file": case "show.file": case "open.terminal": return { title: summarize(intent, data) };
+    case "create.task": return words(raw(data.notes), title);
+    case "ask.agent": {
+      const names = (Array.isArray(data.attachments) ? data.attachments : []).map((a) => clip(str((a as { title?: unknown } | null)?.title) || "an attachment", 60));
+      const also = names.length ? `With ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}` : "";
+      return { ...words(raw(data.prompt), ""), ...(also ? { also } : {}) };
+    }
+    default: return words(raw(data.text), title);
+  }
+}
+
+/** What "Copy instead" copies: the text or the link itself. Null for a send that is neither. */
+export function copyable(intent: string, data: Record<string, unknown>): { text: string; what: "text" | "link" } | null {
+  if (intent === "share.url" || intent === "open.url") return typeof data.url === "string" && data.url ? { text: data.url, what: "link" } : null;
+  if (intent === "share.text" || intent === "create.note") return typeof data.text === "string" && data.text ? { text: data.text, what: "text" } : null;
+  return null;
+}
+
+/** The apps that match every word typed, in the order they had. */
+export function filterHandlers(handlers: readonly IntentHandler[], q: string): IntentHandler[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
+
+/** The handler used last for this kind of thing leads; the others keep the host's order. */
+export function lastFirst(handlers: readonly IntentHandler[], last: string | undefined): IntentHandler[] {
+  const lead = last ? handlers.find((h) => h.id === last) : undefined;
+  return lead ? [lead, ...handlers.filter((h) => h !== lead)] : [...handlers];
+}
+
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
 export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): number | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || !/^[1-9]$/.test(e.key)) return null;

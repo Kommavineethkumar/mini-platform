@@ -45,7 +45,7 @@ export interface AgentEvent {
   busy?: true;
   /** Whether the person hosts it or was asked to it. Left out when Schedule has not been told who the person is here. */
   yours?: boolean;
-  /** An event only the person can see, given out because they let Chat read those: never for a shared place. */
+  /** An event only the person can see, given out to themselves, or because they let Chat read those: never for a shared place. */
   private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
