@@ -4076,7 +4076,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const outcomes = useMemo(() => outcomesOf(cardTasks.value.shown), [cardTasks.value]);
   // Asks to look (askLook.ts): given down to the cards, and the dialog that asks someone.
   const looks = useLooks({
-    room, entries, all: rs.entries, ready: ready && rs.room === room, me, readonly: rs.readOnly, unsent, keyOf: (look) => unsentKey(opening.session, `k:${look}`),
+    room, entries, all: rs.entries, ready: ready && rs.room === room, me, readonly: rs.readOnly, session: { id: opening.session, title: opening.title }, unsent, keyOf: (look) => unsentKey(opening.session, `k:${look}`),
     track, failed, offerUndo, dropUndo, said: setSaid, lost: (id, text, reason) => setDrafts((previous) => [...previous, { id, text, reason }]),
     focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
   });
