@@ -52,7 +52,8 @@ export function AnswerHere(p: RowProps): ComponentChildren {
   if (n.kind === "task_assigned" && mine && mayWriteTasks(me, n.workspaceId, n.projectId)) return <HandedToMe {...p} n={n} s={s} />;
   // The inbox lists a review only while it waits and this person may decide it; the same rule is checked here for a role that just changed.
   if (n.kind === "review_requested" && mayDecideTask(me, n.workspaceId, n.projectId))
-    return <TaskApproval taskId={n.taskId} asked={n.sender} since={n.createdAt} canTell={mayWriteTasks(me, n.workspaceId, n.projectId)} keep={p.keep} onDecided={p.refresh}>{p.children}</TaskApproval>;
+    return <TaskApproval taskId={n.taskId} asked={n.sender} since={n.createdAt} canTell={mayWriteTasks(me, n.workspaceId, n.projectId)} keep={p.keep}
+      onDecided={() => { if (p.it.also.length) p.mark(n.id, "This was decided, but Mini could not mark this item as read.", p.it.also); p.refresh(); }}>{p.children}</TaskApproval>;
   return <>{p.children({})}</>;
 }
 

@@ -8,6 +8,7 @@ import { useHelp } from "@mini/briefs/help";
 import { toast } from "../kitx";
 import { plainLine } from "../gaveOut";
 import { List } from "../moves";
+import { useSaid } from "../useSaid";
 import { useOnScreen } from "../onScreen";
 import { isClosed, type ProjectRow } from "../projects";
 import { useSession } from "../session";
@@ -18,7 +19,6 @@ import { bare } from "../util";
 import { mayWriteTasks } from "../answerHere";
 import { answerKey, meOf } from "./answerParts";
 import { goingPorts, namesOf } from "./answerPorts";
-import { useComments } from "./GaveOut";
 import "./needHelp.css";
 
 const readFew = inTurn(taskComments, AT_ONCE);
@@ -27,7 +27,7 @@ export function NeedHelp({ row, tasks, onOpen }: { row: ProjectRow; tasks: OrgTa
   const s = useSession(), me = bare(s.me.user.id), pid = row.projectId ? bare(row.projectId) : "", on = !!pid && !isClosed(row);
   const wanted = useMemo(() => (on ? mayBeStuck(tasks ?? [], pid) : []), [on, tasks, pid]);
   const [seen, onScreen] = useOnScreen(), [all, setAll] = useState(false);
-  const comments = useComments(s.account, me, wanted.map((task) => ({ task, holder: { local: true } })), onScreen, readFew);
+  const comments = useSaid(s.account, me, wanted, onScreen, readFew);
   const rows = stuckRows(wanted, comments.of, Date.now());
   // Nothing shows until something was read, so an unseen mark says when this part of the page is on screen.
   if (!rows.length) return wanted.length ? <span ref={seen} class="pt-help-mark" aria-hidden="true" /> : null;

@@ -33,6 +33,7 @@ import { moreWords } from "../unreadTalk";
 import { useTalkRows, useWaiting } from "../waiting";
 import { useDocNeeds } from "../docNeeds";
 import { Rows } from "../moves";
+import { remindedWords } from "@mini/briefs/handover";
 import { readable } from "../answerHere";
 import { asRead } from "../sendTo";
 import { AnswerHere } from "./AnswerHere";
@@ -251,6 +252,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
           {((item.kind === "task" && !helps) || item.kind === "message") && <p>{readable(item.kind === "message" ? asRead(item).body : item.body, namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}
           {answer.lines}
+          {!!it.remindedAt && !item.readAt && <span class="pt-need-due">{remindedWords(it.remindedAt, Date.now())}</span>}
           {it.due && <DueLine due={it.due} />}
           {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
             account={s.account} review={item.externalReview} onRefreshed={refresh} />}
