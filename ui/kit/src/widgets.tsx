@@ -144,6 +144,8 @@ export function sparkPath(points: [number | string, number][] | undefined): stri
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${wgNumber(n)} ${n === 1 ? one : many}`;
+/** The figure over a list: `value` when it is a count, or a figure of its own (then it has a `unit`, "12" days), else how many rows there are. */
+const listFigure = (d: WgData) => (typeof d.value === "number" || (d.unit && d.value) ? d.value : d.items?.length ?? 0);
 const countWord = (d: WgData) => (d.kind === "timeline" ? "event" : d.kind === "table" ? "row" : "item");
 
 /** The index of the item that is "now": the first one still to come, else the most recent one. -1 when none has a time. */
@@ -283,9 +285,9 @@ function ListView({ d, act, max, now }: { d: WgData; act?: WgActions; max: numbe
   const all = d.items ?? [];
   const items = all.slice(0, max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
-  // `value` is the whole count when an app sends only the first rows of a long list.
-  const more = Math.max(all.length, typeof d.value === "number" ? d.value : 0) - items.length;
   const timeline = d.kind === "timeline";
+  // `value` is the whole count when an app sends only the first rows of a long list, never "25" minutes to go.
+  const more = Math.max(all.length, !timeline && !d.unit && typeof d.value === "number" ? d.value : 0) - items.length;
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";
   return (
@@ -439,14 +441,16 @@ export function WidgetBody(p: WidgetBodyProps) {
     case "chart": body = <ChartView d={d} slots={p.slots} tall={!!p.size && p.size !== "m"} />; break;
     case "table": body = <TableView d={d} max={max} />; break;
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
-    case "progress": body = <ProgressView d={d} big={p.size === "l" || p.size === "xl"} />; break;
+    // What the ring counts is listed under it, as the solid pane of a split card does, so its tick boxes are there too.
+    case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} />}</>; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
   }
   return (
     <div class={`wv wv-${d.kind}`} data-kind={d.kind}>
       <div class="wv-main">{body}</div>
       <Acts d={d} act={p.act} />
-      <Footer d={d} act={p.act} />
+      {/* A medium card has no room for a line of text under a box: what the widget says comes first. */}
+      {!(p.size === "m" && d.add && p.act?.run && !d.footer?.open) && <Footer d={d} act={p.act} />}
     </div>
   );
 }
@@ -460,10 +464,10 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
       const it = items[hot];
-      const n = typeof d.value === "number" ? d.value : items.length;
+      const n = listFigure(d);
       body = (
         <div class="wv-small">
-          <div class="wv-mrow"><span class="wv-value num">{wgNumber(n)}</span><span class="wv-unit">{d.subtitle && d.subtitle.length < 16 ? d.subtitle : n === 1 ? countWord(d) : `${countWord(d)}s`}</span></div>
+          <div class="wv-mrow"><span class="wv-value num">{wgNumber(n)}</span><span class="wv-unit">{d.subtitle && d.subtitle.length < 16 ? d.subtitle : d.unit ? d.unit : n === 1 ? countWord(d) : `${countWord(d)}s`}</span></div>
           {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
           {act?.open && it.open
             ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
@@ -504,9 +508,9 @@ export function WidgetSummary({ data: d, size, now = Date.now() }: { data: WgDat
   switch (d.kind) {
     case "list": case "timeline": {
       const items = d.items ?? [];
-      const n = typeof d.value === "number" ? d.value : items.length;
+      const n = listFigure(d);
       head = <span class="wv-value num">{wgNumber(n)}</span>;
-      label = d.subtitle ?? (n === 1 ? countWord(d) : `${countWord(d)}s`);
+      label = d.subtitle ?? d.unit ?? (n === 1 ? countWord(d) : `${countWord(d)}s`);
       const hot = nowIndex(items, now);
       const nxt = hot >= 0 ? items[hot] : undefined;
       meta = (
