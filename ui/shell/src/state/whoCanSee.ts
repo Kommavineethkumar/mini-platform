@@ -96,3 +96,70 @@ export const ASK_MAX = 1000;
 /** A first draft of the question, for the person to change. `thing`: what they had in front. */
 export const askDraft = (place: string, why: Why | undefined, thing?: string): string =>
   `Hi, I can look at ${place} but not change it${why === "guest" ? ", because I am a guest" : ""}. Could you let me? ${thing ? `I would like to work on “${thing}”.` : ""}`.trim();
+
+// ------------------------------------------------------------------ what whoever manages the place can do about it
+
+/** Whether this person may change who is in the place: whoever runs the organisation, an admin of the workspace, or, for a project, whoever manages it. */
+export function manages(lists: Lists, me: string, level: "project" | "workspace"): boolean {
+  if (lists.guests.has(me) || lists.leaving.has(me)) return false;
+  const is = (list: Member[] | null, role?: string) => (list ?? []).some((m) => m.userId === me && (!role || m.role === role));
+  return is(lists.runs) || is(lists.workspace, "admin") || (level === "project" && is(lists.project, "manager"));
+}
+
+type Level = "project" | "workspace" | "org";
+/** One change on one list. `was` and `role` are the person's role there before and after; null is not on it. */
+export interface Step { at: Level; was: string; role: string | null }
+/** One change to one person's access. `at` is the widest list it touches: somebody who is a viewer twice is lifted in both. */
+export interface Deed { kind: "let" | "look" | "join" | "out"; at: Level; user: string; name: string; steps: Step[] }
+
+const after = (lists: Lists, d: Deed): Lists => d.steps.reduce<Lists>((l, { at, role }) => (at === "org"
+  ? { ...l, guests: new Set([...l.guests].filter((id) => id !== d.user)) }
+  : { ...l, [at]: (l[at] ?? []).flatMap((m) => (m.userId !== d.user ? [m] : role ? [{ ...m, role }] : [])) }), lists);
+
+/** What this person can do about one other. Each is offered only when it really comes to what it says: taking somebody out of a project
+ *  they see through its workspace would change nothing, so it is not offered. Admins and managers are left to the Portal. */
+export function deedsFor(lists: Lists, names: Names, me: string, id: string): Deed[] {
+  if (id === me || lists.leaving.has(id)) return [];
+  const own = names.isProject ? "project" : "workspace", now = whoSees(lists, names, null, false).people.find((p) => p.id === id);
+  if (!now) return [];
+  const comesTo = (d: Deed) => whoSees(after(lists, d), names, null, false).people.find((p) => p.id === id)?.reach ?? null;
+  const at = (level: "project" | "workspace"): string | undefined => (manages(lists, me, level) ? lists[level]?.find((m) => m.userId === id)?.role : undefined);
+  const deed = (kind: Deed["kind"], where: Level, was: string, role: string | null): Deed => ({ kind, at: where, user: id, name: now.name, steps: [{ at: where, was, role }] });
+  const deeds: Deed[] = [], here = at(own), plain = here === "member" || here === "viewer";
+  if (now.guest) {
+    const join = deed("join", "org", "guest", "member");
+    if (lists.runs.some((m) => m.userId === me) && comesTo(join) === "change") deeds.push(join);
+  } else if (now.reach === "look") {
+    const steps = (["workspace", "project"] as const).filter((l) => at(l) === "viewer").map((l): Step => ({ at: l, was: "viewer", role: "member" }));
+    const lets: Deed | null = steps.length ? { ...deed("let", steps[0].at, "viewer", "member"), steps } : null;
+    if (lets && comesTo(lets) === "change") deeds.push(lets);
+  } else if (here === "member") {
+    const look = deed("look", own, here, "viewer");
+    if (comesTo(look) === "look") deeds.push(look);
+  }
+  if (here && plain) { const out = deed("out", own, here, null); if (comesTo(out) === null) deeds.push(out); }
+  return deeds;
+}
+
+const whereOf = (d: Deed, names: Names, place: string): string => (d.at === "org" ? names.org : d.at === "workspace" ? names.workspace : place);
+/** What the menu calls it. A change to the whole workspace, made from one of its projects, says so. */
+export function deedWords(d: Deed, names: Names, place: string): string {
+  const wide = names.isProject && d.at === "workspace";
+  if (d.kind === "let") return wide ? `Let ${d.name} change things in all of ${names.workspace}` : `Let ${d.name} change things here`;
+  if (d.kind === "look") return `Let ${d.name} only look`;
+  if (d.kind === "join") return `Make ${d.name} a member of ${names.org}…`;
+  return `Take ${d.name} out of ${whereOf(d, names, place)}…`;
+}
+/** What the toast says once the Portal has done it. */
+export function deedDone(d: Deed, names: Names, place: string): string {
+  const where = whereOf(d, names, place);
+  if (d.kind === "let") return `${d.name} can change things in ${where} now`;
+  if (d.kind === "look") return `${d.name} can only look at ${where} now`;
+  return d.kind === "join" ? `${d.name} is a member of ${where} now` : `${d.name} is out of ${where}`;
+}
+/** The two that ask first: what it means, in a sentence or two. */
+export function deedMeans(d: Deed, names: Names, place: string): { title: string; body: string; confirm: string } | null {
+  if (d.kind === "join") return { title: `Make ${d.name} a member of ${names.org}?`, body: `${d.name} can then change what is shared with them, write messages, and see who else is in ${names.org}.`, confirm: "Make member" };
+  if (d.kind !== "out") return null;
+  return { title: `Take ${d.name} out of ${whereOf(d, names, place)}?`, body: `${d.name} can no longer open it or anything shared in it. What they made stays here.${d.at === "workspace" ? " A project they were added to by name stays open to them." : ""}`, confirm: "Take out" };
+}

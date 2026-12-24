@@ -19,9 +19,9 @@ vi.mock("../api/client", async (orig) => {
 
 import { writeCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
-import { connection, contexts } from "./store";
-import { namesOf, whoCanLift, whoSees } from "./whoCanSee";
-import { askFor, readLists } from "./whoCanSeeStore";
+import { connection, contexts, toasts } from "./store";
+import { deedsFor, namesOf, whoCanLift, whoSees } from "./whoCanSee";
+import { askFor, doDeed, readLists } from "./whoCanSeeStore";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer and a guest what the Portal then lets each of them do", async () => {
   const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vic", role: "viewer" }, { name: "Gia", role: "guest" }], apps: [], project: "Launch" });
@@ -51,5 +51,47 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer an
     }
     const all = { Asha: "change", Ben: "change", Vic: "look", Gia: "look, guest" };
     expect(told).toEqual({ Asha: all, Ben: all, Vic: all, Gia: all });
+
+    // Asha looks after the place: what the list offers her about each person is what the Portal then does, and it can be taken back.
+    const be = async (name: string) => {
+      const p = t.of(name);
+      as.call = p.call as Call;
+      await p.call("POST", `/accounts/${p.account}/refresh`, {});
+      contexts.value = (await p.call("GET", "/contexts")) as ContextsTree;
+      return activeTeamScope.value;
+    };
+    const asha = await be("Asha");
+    if (!asha?.self) throw new Error("Asha has no team");
+    const offers = async (id: string) => deedsFor(await readLists(asha), namesOf(asha), asha.self?.id ?? "", id);
+    const vic = t.of("Vic").id;
+    const kinds = Object.fromEntries(await Promise.all(["Ben", "Vic", "Gia", "Asha"].map(async (n) => [n, (await offers(t.of(n).id)).map((d) => `${d.kind} ${d.at}`)])));
+    expect(kinds).toMatchObject({ Asha: [], Vic: expect.arrayContaining([expect.stringMatching(/^let /)]) });
+    expect(kinds.Gia).not.toContain("join org");
+    const lets = (await offers(vic)).find((d) => d.kind === "let");
+    if (!lets) throw new Error("nothing to let Vic do");
+    await doDeed(asha, lets);
+    expect((await be("Vic"))?.capabilities.canWrite).toBe(true);
+    await be("Asha");
+    toasts.value.at(-1)?.onAction?.();
+    await vi.waitFor(async () => expect((await offers(vic)).map((d) => d.kind)).toContain("let"));
+    expect((await be("Vic"))?.capabilities.canWrite).toBe(false);
+    // Gia sees the project through its workspace, so taking them out of it is offered only once they are in the project alone. Then it is
+    // what it says, and they are back as they were when it is undone.
+    const asked = await be("Asha"), gia = t.of("Gia").id, kindsOf = async (id: string) => (await offers(id)).map((d) => `${d.kind} ${d.at}`);
+    expect(await kindsOf(gia)).toEqual([]);
+    await t.admin("DELETE", `/workspaces/${asked?.workspaceId.split("/").pop()}/members/${gia}`);
+    expect(await kindsOf(gia)).toEqual(["out project"]);
+    await doDeed(asha, (await offers(gia))[0]);
+    expect((await readLists(asha)).project?.map((m) => m.userId)).not.toContain(gia);
+    toasts.value.at(-1)?.onAction?.();
+    await vi.waitFor(async () => expect(await kindsOf(gia)).toEqual(["out project"]));
+    // Ben manages nothing, so he is offered nothing, and the Portal would refuse him.
+    const b = await be("Ben");
+    if (!b?.self) throw new Error("Ben has no team");
+    expect(deedsFor(await readLists(b), namesOf(b), b.self.id, vic)).toEqual([]);
+    await doDeed(b, lets);
+    expect(toasts.value.at(-1)?.text).not.toMatch(/can change things/);
+    expect(toasts.value.at(-1)?.onAction).toBeUndefined();
+    expect((await be("Vic"))?.capabilities.canWrite).toBe(false);
   } finally { await t.end(); }
 }, 240_000);

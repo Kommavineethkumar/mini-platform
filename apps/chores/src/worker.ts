@@ -3,7 +3,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
-  type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
+  type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
@@ -18,6 +18,8 @@ import { type TeamChores, type TeamCopy, teamDates, teamList } from "./teamGlanc
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Entry { date: string; note?: string }
 export interface Changed { chore: ChoreRow; undo?: Undo }
+/** `undo: null`: it was so already, and there is nothing to take back (a second press on a widget's button). */
+export interface MayChange { chore: ChoreRow; undo: Undo | null }
 export interface ChoreList { today: string; summary: string; due: number; soon: number; chores: ChoreRow[]; places: string[]; deleted: number }
 interface Which { id?: string; name?: string }
 type AddInput = ChoreFields & { lastDone?: string };
@@ -26,11 +28,11 @@ export type Actions = FileActions & {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
   "chores.team.v1": { input: Record<string, never>; output: TeamChores };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
-  "chores.done.v1": { input: Which & { date?: string; note?: string }; output: Changed & { date: string; already: boolean } };
+  "chores.done.v1": { input: Which & { date?: string; note?: string }; output: MayChange & { date: string; already: boolean } };
   "chores.add.v1": { input: AddInput; output: Changed };
   "chores.addmany.v1": { input: { chores: AddInput[] }; output: { added: ChoreRow[]; skipped: string[]; undo?: Undo } };
   "chores.update.v1": { input: ChoreFields & { id: string; paused?: boolean }; output: Changed };
-  "chores.putoff.v1": { input: Which & { by?: PutOffBy; to?: string; clear?: boolean }; output: Changed };
+  "chores.putoff.v1": { input: Which & { by?: PutOffBy; to?: string; clear?: boolean; /** The undo's: what it was put off to before, and what it is put off to now. */ back?: { was: PutOff | null; now: string | null } }; output: MayChange };
   "chores.entry.update.v1": { input: { id: string; date: string; to?: string; note?: string }; output: Changed };
   "chores.entry.remove.v1": { input: { id: string; date: string }; output: Changed };
   "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
@@ -152,7 +154,7 @@ export default defineWorker<Actions>({
     const already = before.log.includes(date);
     return {
       chore: rowOf(after, day), date, already,
-      ...(already ? {} : { undo: { action: "chores.entry.remove.v1", input: { id: after.id, date }, title: `Take back “${after.name}” done ${date === day ? "today" : `on ${dateText(date, day)}`}` } }),
+      undo: already ? null : { action: "chores.entry.remove.v1", input: { id: after.id, date }, title: `Take back “${after.name}” done ${date === day ? "today" : `on ${dateText(date, day)}`}` },
     };
   },
 
@@ -198,14 +200,21 @@ export default defineWorker<Actions>({
   },
 
   async "chores.putoff.v1"(input, ctx) {
-    const day = today(), { by, to, clear } = input ?? {};
-    if (!clear && to === undefined && !["few-days", "week", "month"].includes(by ?? "")) throw problem("Say how long to put it off: a few days, a week or a month, or give a date.");
+    const day = today(), { by, to, clear, back } = input ?? {};
+    if (!clear && !back && to === undefined && !["few-days", "week", "month"].includes(by ?? "")) throw problem("Say how long to put it off: a few days, a week or a month, or give a date.");
     const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => {
       const { putOff: _was, ...rest } = c;
-      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to !== undefined ? parseLater(c, to, day) : putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
+      if (back) {
+        if ((c.putOff?.to ?? null) !== back.now) throw problem(`“${c.name}” was changed since, so it was left as it is.`, "conflict");
+        const was = back.was && isDay(back.was.to) ? { to: back.was.to, from: isDay(back.was.from) ? back.was.from : null } : null;
+        return was ? { ...rest, putOff: was } : rest;
+      }
+      const next = clear ? null : { to: to !== undefined ? parseLater(c, to, day) : putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null };
+      if ((c.putOff?.to ?? null) === (next?.to ?? null) && (c.putOff?.from ?? null) === (next?.from ?? null)) return c;
+      return next ? { ...rest, putOff: next } : rest;
     });
-    const was = rowOf(before, day), id = after.id;
-    return { chore: rowOf(after, day), undo: { action: "chores.putoff.v1", input: was.putOff && was.due ? { id, to: was.due } : { id, clear: true }, title: `Bring “${after.name}” back to its date` } };
+    const undo = { action: "chores.putoff.v1", input: { id: after.id, back: { was: before.putOff ?? null, now: after.putOff?.to ?? null } }, title: `Bring “${after.name}” back to its date` };
+    return { chore: rowOf(after, day), undo: before === after ? null : undo };
   },
 
   async "chores.entry.update.v1"(input, ctx) {

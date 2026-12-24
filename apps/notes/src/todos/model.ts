@@ -201,6 +201,12 @@ export function findTodo(markdown: string, todo: Pick<Todo, "line" | "text">, do
   return at;
 }
 
+/** Whether the line a to-do was seen on still has its words, open or `done`. A press that finds it so already must not go on to another line with the same words. */
+export function standsAt(markdown: string, todo: Pick<Todo, "line" | "text">, done: boolean): boolean {
+  const at = scanLines(markdown)[todo.line], m = at && !at.code ? at.text.match(TASK_LINE) : null;
+  return !!m && (m[2] !== " ") === done && (m[3] ?? "").slice(1).trim() === todo.text;
+}
+
 /** Any line by its words, the nearest to where it was (a link from Files, "About this file"); -1 when it is gone. */
 export function findLine(markdown: string, spot: Pick<Todo, "line" | "text">): number {
   let at = -1;
