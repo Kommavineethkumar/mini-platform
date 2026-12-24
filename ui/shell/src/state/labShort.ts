@@ -351,6 +351,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  // Articles
+  newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
