@@ -116,7 +116,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
 /* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
 .kv .due-row > :first-child { flex: 1; min-width: 0; }
-.kv .due-row > .btn { flex: none; }
+.kv .due-row > :not(:first-child) { flex: none; }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
@@ -678,6 +678,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* ---------------------------------------------------------------- Labs views over the board (WalkBoard.tsx, WhoHasRoom.tsx)
    They cover the board and its toolbar, under the task sheet, which opens above them. */
+/* What it covers is not drawn: a scrollbar of the board or the timeline would show through as a stray line. */
+.tb:has(> .tb-lab) > .tb-view { visibility: hidden; }
 .tb-lab { position: absolute; inset: 0; z-index: 10; /* style-ok: over the board's own sticky heads, under its undo bar (20) and the kit's sheet (30) */ display: flex; flex-direction: column; min-width: 0; background: var(--ground-solid); color: var(--ink); outline: none; }
 .tb-lab-head { flex: none; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); min-width: 0; }
 .tb-lab-h { flex: none; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
