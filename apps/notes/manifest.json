@@ -1011,6 +1011,56 @@
       "handler": "worker"
     },
     {
+      "id": "notes.todos.about.v1",
+      "title": "List to-dos for the people you meet",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 80},
+            "minItems": 1,
+            "maxItems": 12,
+            "description": "The people's names"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Most to-dos to list. 20 unless said"
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "todos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "noteId": {"type": "string"},
+                "note": {"type": "string", "description": "The note's title"},
+                "text": {"type": "string"},
+                "open": {"type": "string", "description": "The view param todo that opens the note at this line"},
+                "person": {"type": "string", "description": "Which of the names it is for"},
+                "date": {"type": "string", "description": "YYYY-MM-DD: the day of the meeting the note is for, else the day it was made"}
+              }
+            }
+          }
+        },
+        "required": [
+          "todos"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.append.v1",
       "title": "Add to a note",
       "description": "Adds text to a note that is there already, for a log, a journal or a running list, and leaves the rest as it is. Name the note with id, or with title: the plain note with that first line, the one changed last if there are several, or a new note when there is none. With heading the text goes under that heading, which is made when missing. With heading and replace it takes the place of what is under it.",

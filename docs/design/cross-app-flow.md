@@ -661,6 +661,25 @@ links only, so the way back to the task is in the record and not in the text.
 A note that is open in Notes while the line is added follows the change as soon as the person is back (`meeting/openNote.ts`), so their
 next keystroke does not save the older words over it. Words typed and not saved yet are never replaced.
 
+## Schedule, Notes and Board: what is still open with the people you meet
+
+An open event with other people on it says, under "Take notes", what is still open between the person and them: one folded line, "Open
+with Asha and Ben: 3", only when there is something. Six rows, then "Show more". A press on a row opens the note at its line or the task;
+"Bring up" beside it puts it on this event's "To bring up" list in the person's own notes, with Undo beside it. On for everyone, no Labs
+switch. Nothing is stored in Schedule: the rows are in the dialog's memory. Time set aside for a task and events without other people ask
+nothing. An app that is not here is not asked, and one that fails has no rows.
+
+Whose a to-do or a task in a personal space is: the words start with the full name, or with the first name while only one of the people
+on the event (the person included) has it: "Asha: …", "Asha and Ben: …", "@Asha …". Never a part of a word, and never a name further on.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/openWith.ts` `askOpenWith`, `OpenWithLine.tsx` | an event with other people opened in Schedule, and Schedule back in view with it open; never on a timer | `notes.todos.about.v1` `{ people, limit }` - the names of at most twelve others on the event, and the person's own only when it has the same first name as one of them | Notes | the event's title, time, id, notes and link; people's ids | `apps/schedule/test/open-with.test.ts`, `open-with.ui.test.tsx` |
+| the answer: `apps/notes/src/todos/about.ts` | the same | `{ todos: [{ noteId, note, text, open, person, date? }] }`, at most 50: `note` the note's title, `text` the to-do's words, `open` its line for Notes' view param `todo`, `date` the day of the meeting the note is for, else the day it was made. Answered to `dev.mini.schedule` (as the host names it) and the person, refused to every other app and to an agent or a run | Schedule, in memory while the dialog is open | to-dos that name nobody on the event, ticked ones, every other word of the note, notes in Trash | `apps/notes/test/todosAbout.test.ts` |
+| `askOpenWith`, the Board | the same | `teamboard.tasks.list.v1` `{ limit: 500 }`; in a team also `teamboard.project.people.v1` `{}`, to tell two people of one name apart. Kept from the answer: open tasks the person made for someone on the event, the person's own that wait on a task one of them has, and in a personal space those that start with a name | Board | the people on the event: their names are not sent | `open-with.test.ts` |
+| `OpenWithLine.tsx`, a row | the press on it | `openView` `{ app: "dev.mini.notes", view: "main", params: { noteId, todo } }` or `{ app: "dev.mini.teamboard", view: "main", params: { task } }` | Notes or Board | anything but the ids and the to-do's own line | `open-with.ui.test.tsx` |
+| `OpenWithLine.tsx`, "Bring up" and Undo | one press; the line under the rows says before it that it goes in the person's own notes | `notes.meeting.add.v1` and `notes.meeting.undo.v1` with the keys above ("bring it up in a meeting"). From Notes `text` is "Asha: Send the slides" and `params` `{ noteId }`; a task is sent word for word as Board sends it, so one brought up from both is on the list once | Notes (this device; nothing is shared or sent) | as above | `open-with.ui.test.tsx`, `apps/notes/test/meeting-bring.test.ts` |
+
 ## Notes and Board
 
 "Add to-dos to Board…" in a note's More menu, offered while Board is installed and the note has open to-dos (`apps/notes/src/board/`).
