@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.engine.chromium",
   "name": "Chromium · developer preview",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -27,38 +27,38 @@
   "engine": {
     "protocol": "mini.webview/1",
     "family": "chromium",
-    "version": "157.0.8103.38",
+    "version": "159.0.8154.112",
     "channel": "developer",
     "signer": "google-cft",
     "source": "chrome-for-testing",
     "artifacts": {
       "mac-arm64": {
-        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/mac-arm64/chrome-mac-arm64.zip",
-        "sha256": "3406b38b52b7d341d74450eb7b369be038c9fec9894c8b8a9e9e9f97333caf2f",
-        "size": 196562867,
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-mac-arm64.zip",
+        "sha256": "5e17989f49537c43cc79c976d395f59fdae24d3e5c819922fd7ead662d9ad743",
+        "size": 201509367,
         "entry": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
       },
       "mac-x64": {
-        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/mac-x64/chrome-mac-x64.zip",
-        "sha256": "c6fcc2869b0d5a421e880d7bcdabe96e4261c4100e125fc4e4daf6346474efa6",
-        "size": 207117913,
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-x64/chrome-mac-x64.zip",
+        "sha256": "01d22a50096e9d46979845ec0b71ae54c2bc13334a474575ef7c7bd3f6c3a2dd",
+        "size": 213195981,
         "entry": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
       },
       "linux64": {
-        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/linux64/chrome-linux64.zip",
-        "sha256": "8cdeb344e9b2cefe59f4aea8d1d93d5d93054c03cde217665c16fc1f62e72a66",
-        "size": 203502190,
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip",
+        "sha256": "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb",
+        "size": 209036698,
         "entry": "chrome-linux64/chrome"
       },
       "win64": {
-        "url": "https://storage.googleapis.com/chrome-for-testing-public/157.0.8103.38/win64/chrome-win64.zip",
-        "sha256": "ae0deef27d449e1d7529df7705d609bab102de48464da13567ed3dd2ee1a0586",
-        "size": 210600182,
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win64/chrome-win64.zip",
+        "sha256": "15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31",
+        "size": 218390088,
         "entry": "chrome-win64/chrome.exe"
       }
     },
-    "minUpstream": "2026-11-03",
-    "minUpstreamSource": "Release date of Chrome 157.0.8103.38, the Stable build in Chrome for Testing (last-known-good-versions-with-downloads.json, updated 2026-11-07T10:10:51Z); the date comes from chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux (published 2026-11-03T21:11Z). Checked 2026-11-08. Update it with every version bump.",
+    "minUpstream": "2026-12-17",
+    "minUpstreamSource": "Release date of Chrome 159.0.8154.112, the desktop Stable build for Linux, Mac and Windows; both the version and the date come from Google's announcement, chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop_01147941507.html (published 2026-12-17). The files are the Chrome for Testing builds of that version. Checked 2026-12-24. Update it with every version bump.",
     "pixels": [
       "screencast"
     ],

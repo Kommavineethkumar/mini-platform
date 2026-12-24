@@ -289,6 +289,10 @@ pub fn propose(state: &S, actor: &Actor, app: &InstalledApp, args: &Value, conte
             return Err(wrong(format!("{action} changes nothing. List only changes.")));
         }
         dispatch::check_invoke_scope(app, &granted, &def.id, false)?;
+        // What the person closed to agents is refused here as well, so nobody is asked about a list that cannot be made.
+        if let Some(e) = crate::app_limits::refuse(state, actor, &target, &def, &input, &ctx)? {
+            return Err(MiniError::new(e.code, format!("Change {n}: {}", e.message)).with_detail(json!({ "change": n })));
+        }
         let mut from = Vec::new();
         takes_from(&input, &mut from);
         if from.iter().any(|f| *f >= n) {
