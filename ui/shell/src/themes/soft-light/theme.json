@@ -1,0 +1,125 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "soft-light",
+    "name": "Soft light",
+    "format": 2,
+    "finish": "soft-light",
+    "material": "solid",
+    "radius": 1.25,
+    "frame": "classic",
+    "layout": {
+      "sidebar": "full"
+    },
+    "backdrop": {
+      "particles": "dust",
+      "density": 0.25,
+      "speed": 0.6,
+      "light": "top-left",
+      "glow": 0.6,
+      "shade": 0.1,
+      "grain": 0.05
+    },
+    "wipe": {
+      "from": "point",
+      "line": "accent"
+    },
+    "scales": {
+      "radii": {
+        "row": 10,
+        "card": 16,
+        "dialog": 20,
+        "round": "round"
+      }
+    },
+    "components": {
+      "row": {
+        "rest": {
+          "radius": "$row"
+        },
+        "selected": {
+          "fill": "$raised"
+        }
+      },
+      "seg-thumb": {
+        "rest": {
+          "fill": "$x-thumb"
+        }
+      },
+      "chip": {
+        "rest": {
+          "radius": "$round"
+        }
+      },
+      "badge": {
+        "rest": {
+          "radius": "$round"
+        }
+      },
+      "card": {
+        "rest": {
+          "radius": "$card"
+        }
+      },
+      "group": {
+        "rest": {
+          "radius": "$card"
+        }
+      },
+      "popover": {
+        "rest": {
+          "radius": "$card"
+        }
+      },
+      "dialog": {
+        "rest": {
+          "radius": "$dialog"
+        }
+      }
+    },
+    "tokens": {
+      "light": {
+        "ground": "#fcfdff",
+        "raised": "#ffffff",
+        "raised2": "#fbfcff",
+        "desk": "#e6eaf4",
+        "side": "#eef1f8",
+        "wash": "#f3f6fc",
+        "field": "#ffffff",
+        "ink": "#10131c",
+        "muted": "#4f566b",
+        "faint": "#5b6379",
+        "accent": "#2160e0",
+        "on-accent": "#ffffff",
+        "hair": "#24305c1a",
+        "find": "#ffe27a",
+        "on-find": "#10131c",
+        "x-app": "#6aa5ff",
+        "x-app-deep": "#1d4fa8",
+        "x-band": "#fcfdff",
+        "x-thumb": "#ffffff"
+      },
+      "dark": {
+        "ground": "#161922",
+        "raised": "#1f232f",
+        "raised2": "#262b39",
+        "desk": "#0c0e14",
+        "side": "#12141c",
+        "wash": "#1a1e29",
+        "field": "#1b1f2a",
+        "ink": "#f3f5fb",
+        "muted": "#b4bbcd",
+        "faint": "#9aa2b8",
+        "accent": "#6ea2ff",
+        "on-accent": "#0b1020",
+        "hair": "#becdff1a",
+        "find": "#ffe27a",
+        "on-find": "#10131c",
+        "x-app": "#6aa5ff",
+        "x-app-deep": "#1d4fa8",
+        "x-band": "#161922",
+        "x-thumb": "#2f3648"
+      }
+    }
+  }
+}

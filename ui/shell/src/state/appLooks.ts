@@ -20,6 +20,7 @@ import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
 import { packAccent, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
 import { drawnPack, packStrength } from "./packStrength";
+import { finishFor } from "./finish";
 
 export interface AppLook { accent?: Accent; contrast?: Contrast }
 export type AppLooks = Record<string, AppLook>;
@@ -158,6 +159,11 @@ export function lookMessages(
   // The look is compiled with the accent this app actually shows (never the shell page's --sys-accent), and only when it says something.
   if (pack && !more) {
     const w = packLook(pack, theme, eff.accent ?? undefined);
+    if (pack.finish) {
+      const own = finishFor(pack.finish, pack[theme], theme, appId);
+      pk.tokens = { ...pk.tokens, ...own.tokens };
+      Object.assign(w.c, own.c);
+    }
     if (w.m.length > 0 || Object.keys(w.c).length > 0) pk.look = { c: w.c, m: w.m };
   }
   return {

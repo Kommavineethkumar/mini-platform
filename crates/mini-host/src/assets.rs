@@ -137,13 +137,14 @@ fn shared_font_response(bytes: &'static [u8]) -> Response {
 /// app's bundle and links this path instead (`SHARED_KIT_CSS_HREF` in `sdk/js/src/vite.ts`).
 pub(crate) const SHARED_KIT_CSS: &str = "/shared/v1/kit.css";
 
-/// The five stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`. The last holds only
+/// The six stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`. The last holds only
 /// rules for the Linux desktop (every selector names `data-platform="linux"`), here so an app built before it gets them too.
-static KIT_BASE_CSS: [&str; 5] = [
+static KIT_BASE_CSS: [&str; 6] = [
     include_str!("../../../ui/kit/src/tokens.css"),
     include_str!("../../../ui/kit/src/tactile.css"),
     include_str!("../../../ui/kit/src/keyboard.css"),
     include_str!("../../../ui/kit/src/flow.css"),
+    include_str!("../../../ui/kit/src/finish.css"),
     include_str!("../../../ui/kit/src/linux.css"),
 ];
 

@@ -25,6 +25,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
+import "./frame/finish.css";
 import "./frame/linux.css";
 import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
 import { App, preloadWindow } from "./App";

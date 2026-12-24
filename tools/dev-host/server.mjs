@@ -306,8 +306,8 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
 
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
 
-  /** What `/shared/v1/kit.css` is made of. The same four files, in the same order, as `ui/kit/src/index.ts` imports. */
-  const KIT_BASE_CSS = ["tokens.css", "tactile.css", "keyboard.css", "flow.css", "linux.css"];
+  /** What `/shared/v1/kit.css` is made of. The same six files, in the same order, as `ui/kit/src/index.ts` imports. */
+  const KIT_BASE_CSS = ["tokens.css", "tactile.css", "keyboard.css", "flow.css", "finish.css", "linux.css"];
   /** The kit's own font URLs, pointed at the shared font route (the same rewrite the SDK's build does). */
   const KIT_FONT_URL_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
 

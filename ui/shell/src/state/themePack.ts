@@ -18,8 +18,11 @@ import { sanitizePackStyle } from "./packStyle";
 import { accentTextBound } from "./accentText";
 import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
 import { readWelcome, type PackWelcome } from "./rehearse";
+import { PACK_FINISHES, finishMark, tintTokens, type PackFinish } from "./finish";
 import { LOOK_LIMITS, LOOK_SLOTS, compileLook, type Look, type LookSource, type LookTokens } from "@mini/sdk/theme-look";
+import crafted from "../themes/crafted/theme.json";
 import dial from "../themes/dial/theme.json";
+import fullColour from "../themes/full-colour/theme.json";
 import matte from "../themes/matte/theme.json";
 import mist from "../themes/mist/theme.json";
 import night from "../themes/night/theme.json";
@@ -27,6 +30,7 @@ import pearl from "../themes/pearl/theme.json";
 import pencil from "../themes/pencil/theme.json";
 import poster from "../themes/poster/theme.json";
 import shapes from "../themes/shapes/theme.json";
+import softLight from "../themes/soft-light/theme.json";
 import spine from "../themes/spine/theme.json";
 import tint from "../themes/tint/theme.json";
 
@@ -82,7 +86,9 @@ export type WipeHandle = (typeof WIPE_HANDLES)[number];
 /** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
 export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
 export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
-export interface ThemePack { id: string; name: string; /** 2 when the file says `"format": 2` (theme format 2: `scales` and `components`); 1 otherwise. */ format: 1 | 2; /** The file's `scales` and `components` as written, already checked; absent for a format 1 pack and for a format 2 file that has neither. */ look?: PackLookSource; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; /** 2 when the file says `"format": 2` (theme format 2: `scales` and `components`); 1 otherwise. */ format: 1 | 2; /** The file's `scales` and `components` as written, already checked; absent for a format 1 pack and for a format 2 file that has neither. */ look?: PackLookSource; /** How surfaces are lit and drawn (state/finish.ts); absent for Mini's own flat drawing. Format 2 only. */ finish?: PackFinish; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+/** The colours a finish draws with, which its theme gives for the home page and an app's page gets in the app's own colour. */
+const FINISH_TOKENS = ["x-app", "x-app-deep", "x-band"] as const;
 /** What a format 2 theme file says about how controls look (spec 1.3, 1.4), before it is compiled for a mode. */
 export type PackLookSource = Pick<LookSource, "scales" | "components">;
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
@@ -196,7 +202,9 @@ function lookTokens(p: PackPalette): Record<string, string> {
 export function packLook(pack: ThemePack, mode: PackMode, accent?: string): Look {
   const p = pack[mode];
   const a = accent ?? p.accent ?? undefined;
-  return compileLook(pack.look, lookTokens(p), { target: "app", accent: a === undefined ? undefined : longHex(a) });
+  const look = compileLook(pack.look, lookTokens(p), { target: "app", accent: a === undefined ? undefined : longHex(a) });
+  if (pack.finish) look.m.push(finishMark(pack.finish));
+  return look;
 }
 
 /** The value written for one slot of a look source, or undefined. Own properties only: a name from the file never reaches `Object.prototype`. */
@@ -300,7 +308,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome", "format", "scales", "components"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome", "format", "scales", "components", "finish"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -323,12 +331,15 @@ export function parseThemePack(raw: unknown): PackResult {
   else if (format === 1) {
     if (t.scales !== undefined) errors.push('theme.scales needs "format": 2');
     if (t.components !== undefined) errors.push('theme.components needs "format": 2');
+    if (t.finish !== undefined) errors.push('theme.finish needs "format": 2');
   } else if (material === "any") errors.push('theme.material must be "solid" in a format 2 theme');
   const look: PackLookSource = {};
   if (format === 2) {
     if (t.scales !== undefined) { if (isObj(t.scales)) look.scales = t.scales as LookSource["scales"]; else errors.push("theme.scales must be an object"); }
     if (t.components !== undefined) { if (isObj(t.components)) look.components = t.components as LookSource["components"]; else errors.push("theme.components must be an object"); }
   }
+  const finish = format === 2 && (PACK_FINISHES as readonly unknown[]).includes(t.finish) ? (t.finish as PackFinish) : undefined;
+  if (format === 2 && t.finish !== undefined && !finish) errors.push(`theme.finish must be one of ${PACK_FINISHES.join(", ")}`);
   const radius = t.radius === undefined ? 1 : t.radius;
   if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
   const backdrop = readBackdrop(t.backdrop, errors);
@@ -338,6 +349,8 @@ export function parseThemePack(raw: unknown): PackResult {
   const dark = readPalette(tokens.dark, "dark", errors);
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
+  // A finish draws with the theme's own colour where no app is in front, so the theme has to name it.
+  if (finish) for (const [mode, p] of [["light", light], ["dark", dark]] as const) for (const k of FINISH_TOKENS) if (p && !hasOwn(p.x, k)) errors.push(`theme.finish needs tokens.${mode}.${k}`);
   const hasLook = look.scales !== undefined || look.components !== undefined;
   if (hasLook && light && dark && errors.length === 0) {
     const found: string[] = [];
@@ -348,7 +361,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const wipe = readWipe(t.wipe, light, dark, errors);
   const welcome = readWelcome(t.welcome, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, format: format as 1 | 2, ...(hasLook ? { look } : {}), material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
+  return { ok: true, pack: { id, name, format: format as 1 | 2, ...(hasLook ? { look } : {}), ...(finish ? { finish } : {}), material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
 }
 
 function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
@@ -709,6 +722,9 @@ const BUILTIN_FILES: readonly (readonly [raw: unknown, file: string])[] = [
   [matte, "themes/matte/theme.json"],
   [tint, "themes/tint/theme.json"],
   [mist, "themes/mist/theme.json"],
+  [softLight, "themes/soft-light/theme.json"],
+  [crafted, "themes/crafted/theme.json"],
+  [fullColour, "themes/full-colour/theme.json"],
 ];
 /**
  * The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests.
@@ -739,7 +755,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, ...(pack.format === 2 ? { format: 2, ...(pack.look?.scales ? { scales: pack.look.scales } : {}), ...(pack.look?.components ? { components: pack.look.components } : {}) } : {}), radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, ...(pack.format === 2 ? { format: 2, ...(pack.look?.scales ? { scales: pack.look.scales } : {}), ...(pack.look?.components ? { components: pack.look.components } : {}), ...(pack.finish ? { finish: pack.finish } : {}) } : {}), radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -833,6 +849,16 @@ export const packFrame = computed<PackFrame>(() => {
   const id = themePackPref.value;
   return (id ? allPacks.value.find((p) => p.id === id)?.frame : undefined) ?? "classic";
 });
+
+/** The chosen pack's finish, or null for a pack with none and for no pack. */
+export const packFinish = computed<PackFinish | null>(() => packById(themePackPref.value)?.finish ?? null);
+/** The front app's colour on the root, over the theme's own (`tokens.<mode>.x-app` and the two beside it); taken off again with no app in front or no finish. */
+export function paintFrontTint(pack: ThemePack | null, mode: PackMode, appId: string | null, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  const style = doc?.documentElement?.style;
+  if (!style || typeof style.setProperty !== "function") return; // a stubbed DOM
+  const own = pack?.finish && appId ? tintTokens(pack[mode], mode, appId) : null;
+  for (const k of FINISH_TOKENS) if (own) style.setProperty(`--${k}`, own[k] as string); else if (style.getPropertyValue(`--${k}`)) style.removeProperty(`--${k}`);
+}
 
 function saveUserPacks(next: readonly ThemePack[]): void {
   userPacks.value = next;

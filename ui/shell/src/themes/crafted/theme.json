@@ -1,0 +1,107 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "crafted",
+    "name": "Crafted",
+    "format": 2,
+    "finish": "crafted",
+    "material": "solid",
+    "radius": 1.0,
+    "frame": "classic",
+    "layout": {
+      "sidebar": "full"
+    },
+    "backdrop": {
+      "particles": "none",
+      "light": "top-left",
+      "glow": 0.3,
+      "shade": 0.25,
+      "grain": 0.35
+    },
+    "wipe": {
+      "from": "left",
+      "line": "muted"
+    },
+    "scales": {
+      "radii": {
+        "card": 12
+      }
+    },
+    "components": {
+      "row": {
+        "rest": {
+          "radius": 8
+        }
+      },
+      "seg-thumb": {
+        "rest": {
+          "fill": "$x-thumb"
+        }
+      },
+      "button": {
+        "rest": {
+          "radius": 8
+        }
+      },
+      "card": {
+        "rest": {
+          "radius": 12
+        }
+      },
+      "group": {
+        "rest": {
+          "radius": 12
+        }
+      },
+      "dialog": {
+        "rest": {
+          "radius": 16
+        }
+      }
+    },
+    "tokens": {
+      "light": {
+        "ground": "#f7f4ed",
+        "raised": "#fffdf8",
+        "raised2": "#fffefb",
+        "desk": "#d8d2c6",
+        "side": "#e4dfd5",
+        "wash": "#ece7dc",
+        "field": "#fbf8f1",
+        "ink": "#1d1a14",
+        "muted": "#4c4536",
+        "faint": "#5a5242",
+        "accent": "#2f2a22",
+        "on-accent": "#fffaf0",
+        "hair": "#4a3a1a26",
+        "find": "#ffd76a",
+        "on-find": "#1d1a14",
+        "x-app": "#e0a14a",
+        "x-app-deep": "#8a5a1c",
+        "x-band": "#f7f4ed",
+        "x-thumb": "#fffdf8"
+      },
+      "dark": {
+        "ground": "#262320",
+        "raised": "#322f2a",
+        "raised2": "#3a362f",
+        "desk": "#141210",
+        "side": "#1d1b18",
+        "wash": "#211e1b",
+        "field": "#1f1c19",
+        "ink": "#f5f1e8",
+        "muted": "#c3bbac",
+        "faint": "#aca493",
+        "accent": "#efe8d9",
+        "on-accent": "#1d1a14",
+        "hair": "#ffeecd1c",
+        "find": "#ffd76a",
+        "on-find": "#1d1a14",
+        "x-app": "#e0a14a",
+        "x-app-deep": "#8a5a1c",
+        "x-band": "#262320",
+        "x-thumb": "#3f3a32"
+      }
+    }
+  }
+}

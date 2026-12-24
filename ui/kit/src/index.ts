@@ -8,6 +8,7 @@ import "./controls.css";
 import "./tooltip.css";
 import "./hovercard.css";
 import "./windows.css";
+import "./finish.css";
 import "./linux.css";
 export * from "./icons";
 export * from "./contrast";

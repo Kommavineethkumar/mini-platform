@@ -1,0 +1,71 @@
+/* A theme's finish in the shell (state/finish.ts; the kit's own parts are in ui/kit/src/finish.css): what the sidebar, the bar
+   over the page and the home page look like under Soft light, Crafted and Full colour. Only paint and type: no size of a part
+   people press gets smaller, nothing moves, and nothing is hidden. Keyed on the `finish-*` marks inside one gate, so Mini with no
+   theme, every other theme, Increase contrast and forced colours never read a rule of this file. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  /* Every finish: the home page's icons get a tile, and its greeting is set larger. */
+  :root[data-look*="finish-"]:not([data-contrast="more"]) .home-row-icon { width: calc(var(--sp-8) + var(--sp-1)); height: calc(var(--sp-8) + var(--sp-1)); border-radius: var(--r-lg); }
+  :root[data-look*="finish-"]:not([data-contrast="more"]) .home-row { min-height: calc(var(--hit) + var(--sp-6)); }
+  :root[data-look*="finish-"]:not([data-contrast="more"]) .home:not([data-home-size="small"]) :is(.home-ask) { min-height: calc(var(--sp-12) + var(--sp-2)); }
+  :root[data-look*="finish-"]:not([data-contrast="more"]) .home:not([data-home-size="small"]) :is(.home-ask-icon, .home-ask .btn.home-ask-go) { align-self: center; }
+
+  /* ---- Soft light ---- */
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) { --fin-a1: color-mix(in srgb, #7fa8ff 46%, transparent); --fin-a2: color-mix(in srgb, #ffab78 36%, transparent); --fin-tile: linear-gradient(180deg, #f6f8fe, #e9eefa); --fin-tile2: linear-gradient(180deg, #fff, #f1f5fd); } /* style-ok: the theme's two lights and its tile, one drawing */
+  :root[data-look~="finish-soft-light"].dark:not([data-contrast="more"]) { --fin-a1: rgba(82,120,255,.22); --fin-a2: rgba(255,140,80,.13); --fin-tile: linear-gradient(180deg, #2d3446, #242a39); --fin-tile2: linear-gradient(180deg, #2b3142, #1e222e); } /* style-ok: the same in dark */
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .shell { background: radial-gradient(620px 420px at 0 0, var(--fin-a1), transparent 72%), radial-gradient(520px 460px at 60px 100%, var(--fin-a2), transparent 72%), var(--side); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .shell > .sidebar:not(.sheet, [data-tint]) { background: transparent; }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .home-slot { background: radial-gradient(900px 420px at 24% -60px, var(--fin-a1), transparent 72%), radial-gradient(700px 380px at 88% -40px, var(--fin-a2), transparent 72%), var(--ground); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .home:not([data-home-size="small"]) .home-hi { font-size: calc(var(--fs-head) * 1.55); font-weight: 680; }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .home-ask:not(:focus-within, :hover) { box-shadow: var(--card-lift); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .home-row-icon { background: var(--fin-tile); box-shadow: inset 0 0 0 1px var(--hair); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .home-app-icon { background: var(--fin-tile2); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) .sb-item.sel { box-shadow: var(--card-shadow); }
+
+  /* ---- Crafted ---- */
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .shell { background: var(--fin-grain), linear-gradient(180deg, color-mix(in srgb, var(--side), var(--raised) 32%), color-mix(in srgb, var(--side), var(--desk) 55%)); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .shell > .sidebar:not(.sheet, [data-tint]) { background: transparent; }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .home-slot { background: var(--fin-grain), var(--ground); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .home-ask:not(:focus-within) { box-shadow: var(--fin-well); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .home-row-icon { background: var(--field); box-shadow: var(--fin-well); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .home-app-icon { background: var(--fin-sheen), var(--raised); box-shadow: var(--pill-shadow); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .home-app:hover .home-app-icon { box-shadow: var(--hover-shadow); }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) .sb-item.sel { box-shadow: var(--fin-well); }
+
+  /* ---- Full colour ---- */
+  /* The sidebar is dark in both modes, so its whole subtree takes a dark set of the tokens it draws with, menus in it included. */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) { --fin-shell: #231f3f; --fin-s1: #dfeaff; --fin-s2: #ffe0ee; --fin-s3: #d5f8e8; } /* style-ok: the theme's shell and the three pastels of its home rows */
+  :root[data-look~="finish-full-colour"].dark:not([data-contrast="more"]) { --fin-shell: #0e0c18; --fin-s1: #1d3a6e; --fin-s2: #6b1f4a; --fin-s3: #14533f; } /* style-ok: the same in dark */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .shell { background: var(--fin-shell); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .sidebar:not([data-tint]) {
+    /* style-ok: light text and fills on the theme's dark sidebar; finish.css.test.ts checks each pair */
+    --ink: #f6f3ff; --ink2: #e4def8; --muted: #c4bce4; --faint: #b3abd4; --side: var(--fin-shell); --ground: var(--fin-shell); --raised: #322d55; --raised2: #3a3462; --field: #322d55; --pill: #3a3462; --pop: #322d55; /* style-ok: as above */
+    --hair: #ffffff24; --hair-0: #ffffff17; --hair2: #ffffff30; --hair3: #ffffff48; --hover: #ffffff14; --press: #ffffff1f; --sel: #ffffff26; --sel-strong: #ffffff2b; --fill: #ffffff14; --fill2: #ffffff1f; /* style-ok: as above */
+    --card-shadow: inset 0 0 0 1px var(--hair); --pill-shadow: inset 0 0 0 1px var(--hair2); --hover-shadow: inset 0 0 0 1px var(--hair3);
+    --danger-ink: #ffaaa5; --badge-red: #d92d20; --c-row-hov-c: #ffffff14; --c-tab-sel-c: #ffffff26; --focus-ring: #ffd84d; /* style-ok: as above */
+    color: var(--ink);
+  }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .shell > .sidebar:not(.sheet, [data-tint]) { background: transparent; }
+  /* The row in front is the theme's yellow with dark words, in both modes. */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .sidebar:not([data-tint]) .sb-item.sel { background: #ffd84d; box-shadow: none; --sb-label: #14121f; --sb-label2: #14121f; --sb-label3: #3b3750; --ink: #14121f; --ink2: #14121f; --muted: #3b3750; --faint: #3b3750; color: #14121f; } /* style-ok: the theme's yellow and its ink */
+  /* The bar over the page is in the front app's colour; the words on it are ink, never a grey. */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .shell { --card-strip: var(--x-band); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .shell > .topband { --muted: color-mix(in srgb, var(--ink) 84%, var(--x-band)); --faint: var(--muted); --ink2: var(--ink); --fill2: color-mix(in srgb, var(--ink) 11%, transparent); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-slot:has(.home:not([data-home-size="small"])) { background: linear-gradient(180deg, var(--x-band) 0 190px, var(--ground) 190px); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home:not([data-home-size="small"])::before { flex: 0 0 0; }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home:not([data-home-size="small"]) .home-hi { font-size: calc(var(--fs-head) * 2); font-weight: 760; }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home:not([data-home-size="small"]) .home-date { color: var(--ink); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-ask { border-radius: var(--r-pill); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-ask:not(:focus-within) { box-shadow: 0 0 0 2px var(--ink), 0 6px 0 color-mix(in srgb, var(--ink), transparent 20%); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-sec-title { font-size: var(--fs-title); color: var(--ink); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-pairs > li:nth-child(3n+1) { --fin-row: var(--fin-s1); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-pairs > li:nth-child(3n+2) { --fin-row: var(--fin-s2); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-pairs > li:nth-child(3n) { --fin-row: var(--fin-s3); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-pairs .home-row { background: var(--fin-row); --muted: color-mix(in srgb, var(--ink) 82%, var(--fin-row)); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-pairs .home-row:hover { background: color-mix(in srgb, var(--fin-row), var(--ink) 6%); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-row-icon { background: var(--raised); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-app-icon { box-shadow: none; background: var(--fin-row); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-apps > li:nth-child(4n+1) { --fin-row: var(--fin-s1); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-apps > li:nth-child(4n+2) { --fin-row: color-mix(in srgb, #ffd84d 34%, var(--ground)); } /* style-ok: the theme's yellow */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-apps > li:nth-child(4n+3) { --fin-row: var(--fin-s3); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) .home-apps > li:nth-child(4n) { --fin-row: var(--fin-s2); }
+}

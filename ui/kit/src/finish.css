@@ -1,0 +1,135 @@
+/* A theme's finish (theme format 2, `theme.finish`; ui/shell/src/state/finish.ts): how the kit's own parts are lit and drawn
+   under the themes Soft light, Crafted and Full colour. The shell's pieces are in ui/shell/src/frame/finish.css.
+   Everything is keyed on a `finish-*` mark in `data-look` inside one gate, so Mini with no theme, every other theme, Increase
+   contrast and forced colours never read a rule of this file. Nothing moves: motion belongs to motion.css.
+   A finish draws with three colours the shell sends: --x-app (the app's own, as its icon has it), --x-app-deep (its dark tone)
+   and --x-band. The drawings are Mini's own; each is a shape in SVG with no colour of an app in it, and the app's colour is
+   laid under or over it here, so one drawing serves every app. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  /* ---- Soft light: colour behind white surfaces, soft layered shadows ---- */
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1px rgba(36,48,92,.055), 0 1px 2px rgba(36,48,92,.06), 0 10px 26px -10px rgba(36,48,92,.18);
+    --card-lift: 0 0 0 1px rgba(36,48,92,.055), 0 2px 4px rgba(36,48,92,.06), 0 14px 30px -10px rgba(36,48,92,.24);
+    --pill-shadow: 0 0 0 1px rgba(36,48,92,.1), 0 1px 2px rgba(36,48,92,.1), 0 4px 10px -4px rgba(36,48,92,.16);
+    --hover-shadow: 0 0 0 1px rgba(36,48,92,.13), 0 2px 4px rgba(36,48,92,.08), 0 12px 26px -8px rgba(36,48,92,.26);
+    --canvas-shadow: 0 0 0 1px rgba(36,48,92,.07), 0 12px 40px -14px rgba(36,48,92,.26);
+    --pop-shadow: 0 0 0 1px rgba(36,48,92,.1), 0 6px 14px rgba(36,48,92,.07), 0 32px 70px -16px rgba(36,48,92,.36);
+    --fin-glow: 26%; --fin-scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 140'%3E%3Cfilter id='s' x='-40%25' y='-40%25' width='180%25' height='190%25'%3E%3CfeDropShadow dx='0' dy='5' stdDeviation='6' flood-color='%2324305c' flood-opacity='.17'/%3E%3C/filter%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(-11 60 72)'%3E%3Crect x='30' y='38' width='58' height='72' rx='10' fill='%23ffffff'/%3E%3Crect x='39' y='49' width='26' height='5' rx='2.5' fill='%23b9c4da'/%3E%3Crect x='39' y='61' width='38' height='4' rx='2' fill='%23dbe1ee'/%3E%3Crect x='39' y='70' width='32' height='4' rx='2' fill='%23dbe1ee'/%3E%3C/g%3E%3C/g%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(10 142 70)'%3E%3Crect x='113' y='34' width='58' height='72' rx='10' fill='%23ffffff'/%3E%3Crect x='140' y='45' width='22' height='5' rx='2.5' fill='%23b9c4da'/%3E%3Crect x='136' y='57' width='26' height='4' rx='2' fill='%23dbe1ee'/%3E%3Crect x='142' y='66' width='20' height='4' rx='2' fill='%23dbe1ee'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  }
+  :root[data-look~="finish-soft-light"].dark:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1px rgba(190,205,255,.09), inset 0 1px 0 rgba(255,255,255,.07), 0 14px 30px -12px rgba(0,0,0,.6);
+    --card-lift: 0 0 0 1px rgba(190,205,255,.1), inset 0 1px 0 rgba(255,255,255,.07), 0 16px 34px -12px rgba(0,0,0,.7);
+    --pill-shadow: 0 0 0 1px rgba(190,205,255,.13), inset 0 1px 0 rgba(255,255,255,.1), 0 4px 10px -4px rgba(0,0,0,.6);
+    --hover-shadow: 0 0 0 1px rgba(190,205,255,.2), inset 0 1px 0 rgba(255,255,255,.12), 0 14px 30px -10px rgba(0,0,0,.7);
+    --canvas-shadow: 0 0 0 1px rgba(190,205,255,.09), 0 16px 44px -14px rgba(0,0,0,.7);
+    --pop-shadow: 0 0 0 1px rgba(190,205,255,.15), inset 0 1px 0 rgba(255,255,255,.09), 0 32px 70px -14px rgba(0,0,0,.85);
+    --fin-glow: 15%; --fin-scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 140'%3E%3Cfilter id='s' x='-40%25' y='-40%25' width='180%25' height='190%25'%3E%3CfeDropShadow dx='0' dy='5' stdDeviation='6' flood-color='%23000' flood-opacity='.5'/%3E%3C/filter%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(-11 60 72)'%3E%3Crect x='30' y='38' width='58' height='72' rx='10' fill='%232b3142'/%3E%3Crect x='39' y='49' width='26' height='5' rx='2.5' fill='%2366708b'/%3E%3Crect x='39' y='61' width='38' height='4' rx='2' fill='%234a5268'/%3E%3Crect x='39' y='70' width='32' height='4' rx='2' fill='%234a5268'/%3E%3C/g%3E%3C/g%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(10 142 70)'%3E%3Crect x='113' y='34' width='58' height='72' rx='10' fill='%232b3142'/%3E%3Crect x='140' y='45' width='22' height='5' rx='2.5' fill='%2366708b'/%3E%3Crect x='136' y='57' width='26' height='4' rx='2' fill='%234a5268'/%3E%3Crect x='142' y='66' width='20' height='4' rx='2' fill='%234a5268'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  }
+  :where(:root[data-look~="finish-soft-light"]:not([data-contrast="more"])) body { background: radial-gradient(1100px 330px at 50% -90px, color-mix(in srgb, var(--x-app) var(--fin-glow), transparent), transparent 75%) no-repeat, var(--ground); }
+  :where(:root[data-look~="finish-soft-light"]:not([data-contrast="more"])) .btn.primary:not(:disabled) {
+    background-image: linear-gradient(180deg, transparent, rgba(0,0,0,.16));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 1px color-mix(in srgb, var(--accent-fill), #000 22%), 0 8px 18px -6px color-mix(in srgb, var(--accent-fill) 70%, transparent);
+  }
+  :where(:root[data-look~="finish-soft-light"]:not([data-contrast="more"])) .btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 0 0 1px color-mix(in srgb, var(--accent-fill), #000 26%), 0 10px 22px -6px color-mix(in srgb, var(--accent-fill) 80%, transparent); }
+  :where(:root[data-look~="finish-soft-light"]:not([data-contrast="more"])) .mini-lr[data-selected] { box-shadow: var(--card-shadow); }
+
+  /* ---- Crafted: paper, bevelled buttons, fields pressed into the page ---- */
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1px rgba(74,58,26,.14), inset 0 1px 0 #fff, 0 2px 0 #ddd6c7, 0 3px 0 rgba(74,58,26,.12), 0 8px 14px -6px rgba(74,58,26,.24);
+    --card-lift: var(--card-shadow);
+    --pill-shadow: 0 0 0 1px rgba(74,58,26,.26), inset 0 1px 0 #fff, inset 0 -1px 0 rgba(74,58,26,.1), 0 1px 0 rgba(74,58,26,.28), 0 3px 5px -1px rgba(74,58,26,.22);
+    --hover-shadow: 0 0 0 1px rgba(74,58,26,.34), inset 0 1px 0 #fff, 0 1px 0 rgba(74,58,26,.32), 0 6px 10px -2px rgba(74,58,26,.28);
+    --canvas-shadow: 0 0 0 1px rgba(74,58,26,.18), inset 0 1px 0 #fff, 0 2px 0 rgba(74,58,26,.12), 0 12px 28px -10px rgba(74,58,26,.38);
+    --pop-shadow: 0 0 0 1px rgba(74,58,26,.22), inset 0 1px 0 #fff, 0 2px 0 #d9d1c0, 0 26px 54px -14px rgba(60,44,14,.5);
+    --fin-well: inset 0 2px 4px rgba(74,58,26,.22), inset 0 0 0 1px rgba(74,58,26,.2), 0 1px 0 rgba(255,255,255,.8);
+    --c-field-sh: var(--fin-well);
+    --fin-sheen: linear-gradient(180deg, rgba(255,255,255,.7), rgba(74,58,26,.09));
+    --fin-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .35 0 0 0 0 .35 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"); --fin-scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 140'%3E%3Cdefs%3E%3ClinearGradient id='p' x2='0' y2='1'%3E%3Cstop stop-color='%23fffdf8'/%3E%3Cstop offset='1' stop-color='%23ece5d7'/%3E%3C/linearGradient%3E%3Cfilter id='s' x='-40%25' y='-40%25' width='180%25' height='190%25'%3E%3CfeDropShadow dx='0' dy='1.5' stdDeviation='1.5' flood-color='%234a3a1a' flood-opacity='.35'/%3E%3C/filter%3E%3Cfilter id='b' x='-20%25' y='-200%25' width='140%25' height='500%25'%3E%3CfeGaussianBlur stdDeviation='6'/%3E%3C/filter%3E%3C/defs%3E%3Cellipse cx='100' cy='126' rx='60' ry='6' fill='%234a3a1a' opacity='.38' filter='url(%23b)'/%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(-5 90 60)'%3E%3Crect x='56' y='22' width='72' height='62' rx='4' fill='url(%23p)'/%3E%3Crect x='66' y='33' width='34' height='4' rx='2' fill='%23cfc5b1'/%3E%3Crect x='66' y='42' width='50' height='3' rx='1.5' fill='%23cfc5b1' opacity='.6'/%3E%3C/g%3E%3C/g%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(4 110 66)'%3E%3Crect x='70' y='34' width='74' height='56' rx='4' fill='url(%23p)'/%3E%3Crect x='80' y='44' width='28' height='4' rx='2' fill='%23cfc5b1'/%3E%3Crect x='80' y='53' width='52' height='3' rx='1.5' fill='%23cfc5b1' opacity='.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  }
+  :root[data-look~="finish-crafted"].dark:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,240,215,.14), 0 2px 0 #1b1916, 0 10px 16px -6px rgba(0,0,0,.6);
+    --pill-shadow: 0 0 0 1px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,240,215,.22), 0 1px 0 rgba(0,0,0,.6), 0 4px 6px -1px rgba(0,0,0,.45);
+    --hover-shadow: 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,240,215,.3), 0 7px 12px -2px rgba(0,0,0,.55);
+    --canvas-shadow: 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,240,215,.13), 0 14px 30px -10px rgba(0,0,0,.8);
+    --pop-shadow: 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,240,215,.2), 0 2px 0 #1b1916, 0 28px 58px -14px rgba(0,0,0,.85);
+    --fin-well: inset 0 2px 5px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.4), 0 1px 0 rgba(255,240,215,.12);
+    --fin-sheen: linear-gradient(180deg, rgba(255,240,215,.09), rgba(0,0,0,.12));
+    --fin-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"); --fin-scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 140'%3E%3Cdefs%3E%3ClinearGradient id='p' x2='0' y2='1'%3E%3Cstop stop-color='%2357524a'/%3E%3Cstop offset='1' stop-color='%23403c35'/%3E%3C/linearGradient%3E%3Cfilter id='s' x='-40%25' y='-40%25' width='180%25' height='190%25'%3E%3CfeDropShadow dx='0' dy='1.5' stdDeviation='1.5' flood-color='%23000' flood-opacity='.35'/%3E%3C/filter%3E%3Cfilter id='b' x='-20%25' y='-200%25' width='140%25' height='500%25'%3E%3CfeGaussianBlur stdDeviation='6'/%3E%3C/filter%3E%3C/defs%3E%3Cellipse cx='100' cy='126' rx='60' ry='6' fill='%23000' opacity='.38' filter='url(%23b)'/%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(-5 90 60)'%3E%3Crect x='56' y='22' width='72' height='62' rx='4' fill='url(%23p)'/%3E%3Crect x='66' y='33' width='34' height='4' rx='2' fill='%236f695f'/%3E%3Crect x='66' y='42' width='50' height='3' rx='1.5' fill='%236f695f' opacity='.6'/%3E%3C/g%3E%3C/g%3E%3Cg filter='url(%23s)'%3E%3Cg transform='rotate(4 110 66)'%3E%3Crect x='70' y='34' width='74' height='56' rx='4' fill='url(%23p)'/%3E%3Crect x='80' y='44' width='28' height='4' rx='2' fill='%236f695f'/%3E%3Crect x='80' y='53' width='52' height='3' rx='1.5' fill='%236f695f' opacity='.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  }
+  :where(:root[data-look~="finish-crafted"]:not([data-contrast="more"])) body { background: var(--fin-grain), var(--ground); }
+  :where(:root[data-look~="finish-crafted"]:not([data-contrast="more"])) .btn:not(.ghost, .primary, .danger, .mini-linkbtn, .mini-tb-btn) { background-image: var(--fin-sheen); }
+  :where(:root[data-look~="finish-crafted"]:not([data-contrast="more"])) .btn.primary:not(:disabled) {
+    background-image: linear-gradient(180deg, rgba(255,240,210,.07), rgba(0,0,0,.18));
+    box-shadow: inset 0 1px 0 rgba(255,240,210,.34), 0 0 0 1px color-mix(in srgb, var(--accent-fill), #000 50%), 0 2px 0 color-mix(in srgb, var(--accent-fill), #000 55%), 0 6px 10px -3px rgba(40,28,6,.5);
+  }
+  :where(:root[data-look~="finish-crafted"]:not([data-contrast="more"])) .btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255,240,210,.44), 0 0 0 1px color-mix(in srgb, var(--accent-fill), #000 50%), 0 2px 0 color-mix(in srgb, var(--accent-fill), #000 55%), 0 9px 14px -4px rgba(40,28,6,.6); }
+  :where(:root[data-look~="finish-crafted"]:not([data-contrast="more"])) .mini-lr[data-selected] { box-shadow: var(--fin-well); }
+
+  /* ---- Full colour: flat, bold, each app in its own colour ---- */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1.5px rgba(20,18,31,.11);
+    --card-lift: 0 0 0 1.5px rgba(20,18,31,.12), 0 10px 24px -8px rgba(20,18,31,.2);
+    --pill-shadow: inset 0 0 0 1.5px rgba(20,18,31,.85);
+    --hover-shadow: inset 0 0 0 1.5px var(--ink), 0 6px 14px -6px rgba(20,18,31,.4);
+    --canvas-shadow: 0 0 0 1px rgba(20,18,31,.06);
+    --pop-shadow: 0 0 0 1.5px rgba(20,18,31,.14), 0 30px 64px -14px rgba(20,18,31,.45);
+    --fin-scene: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 232 128'%3E%3Cg stroke='%23fff' stroke-width='5' stroke-opacity='.75' stroke-linecap='round'%3E%3Cpath d='M10 88 62 30M24 106 80 44M44 118 84 74'/%3E%3C/g%3E%3Ccircle cx='204' cy='28' r='11' fill='%23fff' fill-opacity='.9'/%3E%3C/svg%3E");
+  }
+  :root[data-look~="finish-full-colour"].dark:not([data-contrast="more"]) {
+    --card-shadow: 0 0 0 1.5px rgba(255,255,255,.11);
+    --card-lift: 0 0 0 1.5px rgba(255,255,255,.12), 0 10px 24px -8px rgba(0,0,0,.6);
+    --pill-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55);
+    --hover-shadow: inset 0 0 0 1.5px var(--ink);
+    --canvas-shadow: 0 0 0 1px rgba(255,255,255,.08);
+    --pop-shadow: 0 0 0 1.5px rgba(255,255,255,.16), 0 30px 64px -14px rgba(0,0,0,.85);
+  }
+  :where(:root[data-look~="finish-full-colour"]:not([data-contrast="more"])) .btn.primary:not(:disabled) { box-shadow: none; }
+
+  /* ---- Drawings for empty screens. The icon stays the one its screen chose; the drawing goes behind it. ----
+     The icon's box is 40 px (20 px when compact). The drawing is two layers on that box, placed around its middle, and the box
+     keeps room for it above and below. --fin-k scales the whole drawing. An inline empty state is one line and gets none. */
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon]) {
+    --fin-k: .84; --fin-a: var(--x-app); --fin-d: var(--x-app-deep); --wash: transparent;
+    position: relative; isolation: isolate; box-shadow: none; background: transparent;
+    margin-block: calc(70px * var(--fin-k) - 20px) calc(70px * var(--fin-k) - 14px);
+  }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) .mini-empty-panel[data-size="compact"] > .mini-empty-panel-art[data-icon] { --fin-k: .56; margin-block: calc(70px * var(--fin-k) - 10px); }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) .mini-empty-panel[data-kind="error"]:not([data-size="inline"]) > .mini-empty-panel-art[data-icon] { --fin-a: color-mix(in srgb, var(--danger), #fff 30%); --fin-d: var(--danger-ink); background: transparent; }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::before,
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::after {
+    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; box-sizing: border-box; pointer-events: none;
+  }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::before { z-index: -2; width: calc(200px * var(--fin-k)); height: calc(140px * var(--fin-k)); }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::after { z-index: -1; }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]) > svg { scale: 1.35; }
+  :where(:root[data-look*="finish-"]:not([data-contrast="more"])) :is(.mini-empty > .et, .mini-empty-panel[data-size="full"] .mini-empty-panel-title) { font-size: calc(var(--fs-title) * 1.15); }
+
+  /* Soft light: two sheets fanned out behind a tile in the app's colour, on its glow. */
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::before { background: var(--fin-scene) center / contain no-repeat, radial-gradient(closest-side, color-mix(in srgb, var(--fin-a) 46%, transparent), color-mix(in srgb, var(--fin-a) 14%, transparent) 62%, transparent); }
+  :root[data-look~="finish-soft-light"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::after {
+    width: calc(70px * var(--fin-k)); height: calc(70px * var(--fin-k)); border-radius: calc(20px * var(--fin-k));
+    background: linear-gradient(165deg, color-mix(in srgb, var(--fin-a), #fff 34%), var(--fin-a) 62%, color-mix(in srgb, var(--fin-a), var(--fin-d) 22%));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 0 0 .5px color-mix(in srgb, var(--fin-d) 30%, transparent), 0 calc(10px * var(--fin-k)) calc(22px * var(--fin-k)) calc(-6px * var(--fin-k)) color-mix(in srgb, var(--fin-d) 60%, transparent);
+  }
+  :root[data-look*="finish-"]:not([data-look~="finish-full-colour"], [data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon]) > svg { color: color-mix(in srgb, var(--fin-d) 72%, #000); }
+
+  /* Crafted: a box in the app's colour with papers in it; the icon is stamped on its front. */
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::before {
+    margin-top: calc(-18px * var(--fin-k));
+    background: var(--fin-scene) center / contain no-repeat, linear-gradient(color-mix(in srgb, var(--fin-d), #000 18%), color-mix(in srgb, var(--fin-d), #000 34%)) 50% 66% / 57% 30% no-repeat;
+  }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::after {
+    width: calc(120px * var(--fin-k)); height: calc(58px * var(--fin-k)); margin-top: calc(6px * var(--fin-k)); border-radius: calc(7px * var(--fin-k)) calc(7px * var(--fin-k)) calc(11px * var(--fin-k)) calc(11px * var(--fin-k));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fin-a), #fff 22%), var(--fin-a) 22%, color-mix(in srgb, var(--fin-a), var(--fin-d) 42%));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.65), inset 0 -2px 0 color-mix(in srgb, var(--fin-d) 45%, transparent), 0 0 0 1px color-mix(in srgb, var(--fin-d) 60%, transparent), 0 calc(6px * var(--fin-k)) calc(12px * var(--fin-k)) calc(-3px * var(--fin-k)) rgba(40,28,6,.45);
+  }
+  :root[data-look~="finish-crafted"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon]) > svg { translate: 0 calc(3px * var(--fin-k)); filter: drop-shadow(0 1px 0 rgba(255,255,255,.4)); }
+
+  /* Full colour: a poster of plain shapes in the app's two tones, with the icon on a tile. */
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::before {
+    width: calc(248px * var(--fin-k)); border-radius: calc(24px * var(--fin-k));
+    background: var(--fin-scene) center / cover no-repeat, radial-gradient(circle at 14% 104%, var(--fin-d) 0 36%, transparent 36.5%), radial-gradient(circle at 102% -6%, var(--fin-d) 0 40%, transparent 40.5%), var(--fin-a);
+  }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon])::after { width: calc(78px * var(--fin-k)); height: calc(78px * var(--fin-k)); border-radius: calc(24px * var(--fin-k)); background: var(--raised); }
+  :root[data-look~="finish-full-colour"]:not([data-contrast="more"]) :is(.mini-empty > .mini-tile:first-child, .mini-empty-panel:not([data-size="inline"]) > .mini-empty-panel-art[data-icon]) > svg { color: var(--ink); }
+}
