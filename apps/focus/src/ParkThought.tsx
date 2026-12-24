@@ -142,9 +142,12 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
     }).then(readMade, readFailure);
     let end: Made | undefined;
     // Each attempt has its own key; one that failed is known to have made nothing before the next is sent.
-    for (let attempt = 0; attempt < 20 && still(); ) {
+    // It goes on from the ones that failed here before: their keys belong to the board that was in front then.
+    const tried = `${kind}:${t.id}`, first = parked.failedTries.get(tried) ?? 0;
+    for (let attempt = first; attempt < first + 20 && still(); ) {
       const got = await send(attempt);
       if (got.is === "again") { attempt++; continue; }
+      if (got.is === "refused") parked.failedTries.set(tried, attempt + 1);
       if (got.is !== "ask") { end = got; break; }
       if (alive.current) setBusy((b) => b.map((x) => (x.id === t.id ? { ...x, asking: true } : x)));
       const answer = await answerTo(got.request, () => still() && Date.now() < until);
