@@ -47,7 +47,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const some = lines.length > 0 || together.events.length > 0;
   if (!canWrite && !some) return null;
   if (team.failed.value && !room) return (
-    <section class="tt" aria-labelledby="tt-title" data-testid="team-today">
+    <section class="tt-card" aria-labelledby="tt-title" data-testid="team-today">
       <h2 id="tt-title" class="sr">Team today</h2>
       <div class="tt-row">
         <p class="tt-view" role="status">Team today could not be opened.</p>
@@ -57,7 +57,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
     </section>
   );
   return (
-    <section ref={card} class="tt" aria-labelledby="tt-title" data-testid="team-today" data-mini-region="team-today" data-mini-region-label="Team today">
+    <section ref={card} class="tt-card" aria-labelledby="tt-title" data-testid="team-today" data-mini-region="team-today" data-mini-region-label="Team today">
       <h2 id="tt-title" class={some ? "tt-title" : "sr"}>Team today</h2>
       <div class="tt-row">
         {canWrite ? <Mine team={team} mine={mine} now={now} offline={status === "offline"} /> : <p class="tt-view">{VIEW_ONLY}</p>}
