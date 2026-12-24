@@ -7,8 +7,8 @@ import { SAVED_LAYOUTS_KEY, saveCurrentLayout } from "./savedLayouts";
 import { apps, layout, toasts } from "./store";
 
 const SNIPPETS = "mini.palette.snippets.v1";
-const all = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i)!));
-const said = async () => { await Promise.resolve(); return toasts.value.map((t) => t.text).join("\n"); };
+const all = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i) ?? ""));
+const said = async () => { await vi.dynamicImportSettled(); return toasts.value.map((t) => t.text).join("\n"); };
 
 beforeEach(() => { localStorage.clear(); toasts.value = []; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -54,7 +54,7 @@ it("rooms that do not read are kept when the next room is saved", async () => {
   saveAsRoom({ name: "Write" });
   vi.advanceTimersByTime(SAVE_DELAY);
   flushRooms();
-  expect(JSON.parse(localStorage.getItem(key)!).rooms).toHaveLength(1);
+  expect(JSON.parse(localStorage.getItem(key) ?? "null").rooms).toHaveLength(1);
   expect(all()).toContain(cut);
   expect(await said()).toMatch(/could not read.*rooms/);
 });
@@ -65,7 +65,7 @@ it("saved layouts that do not read are kept when the next one is saved", async (
   window.dispatchEvent(new StorageEvent("storage", { key: SAVED_LAYOUTS_KEY }));
   layout.value = { mode: 1, items: [] };
   saveCurrentLayout({ name: "New" });
-  expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY)!)).toHaveLength(1);
+  expect(JSON.parse(localStorage.getItem(SAVED_LAYOUTS_KEY) ?? "null")).toHaveLength(1);
   expect(all()).toContain(cut);
   expect(await said()).toMatch(/could not read.*layouts/);
 });
