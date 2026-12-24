@@ -91,6 +91,23 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
 
 The rules are in `state/newHere.ts` (pure), what is read and kept in `state/newHereStore.ts`.
 
+## Apps the team works in
+
+What a team shares opens in apps, and somebody new may not have them all. Home then says so, "Your team works in Canvas and Cookbook
+here", with what cannot be opened without them, and one press adds them (`frame/TeamAppsCard.tsx`).
+
+* **Which.** An app counts when something of it is on the team's shelf or named in the first steps, or when teammates changed two or
+  more things in it in the last month. Your own changes do not count.
+* **Only what comes with Mini.** Those are installed from this copy of Mini, for the person, as the goals on first run are, and an app that
+  needs a review is left to the Library. Any other app is not offered here. One that is installed and turned off was the person's choice.
+* **"Not now"** is kept on this computer for those apps in this place. A further app brings the line back. "Add the apps your team
+  uses" stays in the command bar as long as one is missing.
+* **While the welcome is up** it has the button, and the line of its own waits. It also waits behind the team's news.
+* **Nothing is told to the team**, so nobody can see who has which app. An app that could not be added is named, with why, and the
+  others are in all the same.
+
+The rules are in `state/teamApps.ts` (pure), what is read, kept and added in `state/teamAppsStore.ts`.
+
 ## Someone joined
 
 The team's side of the same day. When somebody new is in the place, Home says so to the others, and "Get Ben started…" opens a dialog
