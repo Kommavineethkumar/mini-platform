@@ -8,6 +8,17 @@ export interface Taken { day?: Day; time?: Time; /** The camera's own small JPEG
 const MAX_ENTRIES = 200;
 
 export function photoTaken(bytes: Uint8Array): Taken | undefined {
+  const exif = exifOf(bytes);
+  return exif && tiff(exif);
+}
+/** Whether a JPEG's own details say where it was taken. */
+export function photoPlace(bytes: Uint8Array): boolean {
+  const exif = exifOf(bytes);
+  return !!exif && exifSaysPlace(exif);
+}
+
+/** The block of details in a JPEG, where every offset counts from its own start. */
+function exifOf(bytes: Uint8Array): Uint8Array | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), size = bytes.length;
   if (size < 4 || view.getUint16(0) !== 0xffd8) return undefined;
   // Walk the markers up to the picture data. Each step moves on by at least two bytes.
@@ -20,7 +31,7 @@ export function photoTaken(bytes: Uint8Array): Taken | undefined {
     if (length < 2) return undefined;
     const start = at + 4, end = Math.min(size, at + 2 + length);
     if (marker === 0xe1 && end - start > 14 && view.getUint32(start) === 0x45786966 && view.getUint16(start + 4) === 0) {
-      return tiff(new DataView(bytes.buffer, bytes.byteOffset + start + 6, end - start - 6), bytes.subarray(start + 6, end));
+      return bytes.subarray(start + 6, end);
     }
     at += 2 + length;
   }
@@ -29,8 +40,11 @@ export function photoTaken(bytes: Uint8Array): Taken | undefined {
 
 type Entry = { type: number; count: number; at: number };
 
-function tiff(view: DataView, bytes: Uint8Array): Taken | undefined {
-  const size = view.byteLength, order = view.getUint16(0);
+/** The directories of a block of details, whichever way round it writes its numbers. */
+function reader(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), size = bytes.length;
+  if (size < 8) return undefined;
+  const order = view.getUint16(0);
   if (order !== 0x4949 && order !== 0x4d4d) return undefined;
   const little = order === 0x4949;
   if (view.getUint16(2, little) !== 42) return undefined;
@@ -48,6 +62,27 @@ function tiff(view: DataView, bytes: Uint8Array): Taken | undefined {
     return { tags, next: end + 4 <= size ? view.getUint32(end, little) : 0 };
   };
   const number = (entry: Entry | undefined): number | undefined => entry?.count !== 1 ? undefined : entry.type === 4 ? view.getUint32(entry.at, little) : entry.type === 3 ? view.getUint16(entry.at, little) : undefined;
+  return { view, size, little, directory, number, first: view.getUint32(4, little) };
+}
+
+/** Whether a block of details holds a place: a latitude and a longitude that were filled in. Some cameras write both as nothing over nothing. */
+export function exifSaysPlace(bytes: Uint8Array): boolean {
+  const read = reader(bytes);
+  if (!read) return false;
+  const { view, size, little, directory, number } = read;
+  const at = number(directory(read.first).tags.get(0x8825)), tags = at ? directory(at).tags : undefined;
+  const filled = (entry: Entry | undefined): boolean => {
+    if (entry?.type !== 5 || entry.count !== 3) return false;
+    const from = view.getUint32(entry.at, little);
+    return from + 8 <= size && view.getUint32(from + 4, little) > 0;
+  };
+  return filled(tags?.get(2)) && filled(tags?.get(4));
+}
+
+function tiff(bytes: Uint8Array): Taken | undefined {
+  const read = reader(bytes);
+  if (!read) return undefined;
+  const { view, size, little, directory, number } = read;
   const when = (entry: Entry | undefined): Pick<Taken, "day" | "time"> | undefined => {
     if (entry?.type !== 2 || entry.count < 19 || entry.count > 40) return undefined;
     const at = view.getUint32(entry.at, little);
@@ -60,7 +95,7 @@ function tiff(view: DataView, bytes: Uint8Array): Taken | undefined {
     return !day || y < 1990 || (mo === 1 && d === 1 && h === 0 && min === 0) ? undefined : { day, ...(time ? { time } : {}) };
   };
 
-  const main = directory(view.getUint32(4, little)), exif = directory(number(main.tags.get(0x8769)) ?? 0).tags;
+  const main = directory(read.first), exif = directory(number(main.tags.get(0x8769)) ?? 0).tags;
   const found: Taken = { ...(when(exif.get(0x9003)) ?? when(exif.get(0x9004))) };
   const small = main.next ? directory(main.next).tags : undefined, from = number(small?.get(0x0201)), length = number(small?.get(0x0202));
   if (from && length && length > 100 && from + length <= size && bytes[from] === 0xff && bytes[from + 1] === 0xd8) {
