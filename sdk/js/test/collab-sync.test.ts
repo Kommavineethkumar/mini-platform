@@ -827,6 +827,19 @@ describe("sync", () => {
     } finally { room.close(); }
   });
 
+  it("shows whoever wrote first by the time an own write is answered", async () => {
+    const { portal, request } = deltaPortal();
+    portal.set("start", { title: "here" });
+    const slowReads = async (method: string, path: string, body?: unknown) => { if (method === "GET") await new Promise((done) => setTimeout(done, 20)); return request(method, path, body); };
+    const room = await createCollabRoom<Card>(fakeCollabHost(teamScope("member"), { request: slowReads }).host, "board", { presenceMs: 0 });
+    try {
+      // A teammate's claim reaches the Portal first, and its event has not arrived here yet.
+      portal.set("claim~them", { title: "mine" });
+      await room.update("claim~me", { title: "mine" });
+      expect(room.entries().sort((a, b) => a.seq - b.seq).map((e) => e.id)).toEqual(["start", "claim~them", "claim~me"]);
+    } finally { room.close(); }
+  });
+
   it("checks gaps in inline events and advances through a compacted delta", async () => {
     const { portal, request, cursors } = deltaPortal();
     portal.set("initial", { title: "initial" });
