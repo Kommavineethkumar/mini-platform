@@ -168,7 +168,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </svg>
 </button>
 </header>
-<div class="main">
+<div data-front="layers" class="main">
 <div data-mini-region="off" class="stage">
 <canvas tabindex="0" role="application" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600" aria-describedby="*">
 </canvas>
@@ -415,7 +415,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </svg>
 </button>
 </header>
-<div class="main">
+<div data-front="side" class="main">
 <div data-mini-region="off" class="stage">
 <canvas tabindex="0" role="application" aria-label="Canvas with 0 shapes" width="800" height="600">
 </canvas>

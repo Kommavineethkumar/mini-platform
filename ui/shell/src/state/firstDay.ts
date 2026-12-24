@@ -99,13 +99,14 @@ export function helloSaid(h: Hello, them: string, me: string): string {
   const did = [h.task ? `gave ${them} “${h.task.title}”` : "", h.event ? "set a hello" : "", !h.task && !h.event ? `left ${them} a few words` : ""].filter(Boolean);
   return `${who} ${did.join(" and ")}`;
 }
-/** The words on the button, for what is chosen. */
-export function pressWord(p: { task: boolean; time: boolean; words: boolean }): string {
-  if (p.task && p.time) return "Give the task and set the hello";
-  return p.task ? "Give the task" : p.time ? "Set the hello" : "Leave the words";
+/** The words on the button, for what is chosen. `next`: they have started already. */
+export function pressWord(p: { task: boolean; time: boolean; words: boolean }, next = false): string {
+  const time = next ? "set the time" : "set the hello";
+  return p.task ? `Give the task${p.time ? ` and ${time}` : ""}` : p.time ? `S${time.slice(1)}` : "Leave the words";
 }
 /** The notice after it: "Priya has “Write the plan” and a hello with you". */
-export function doneWord(p: { task: boolean; time: boolean }, them: string): string {
-  if (p.task && p.time) return `${them} has a first task and a hello with you`;
-  return p.task ? `${them} has a first task` : p.time ? `${them} has a hello with you` : `Your words are on ${them}’s Home`;
+export function doneWord(p: { task: boolean; time: boolean }, them: string, next = false): string {
+  const task = next ? "a new task" : "a first task", time = next ? "a time with you" : "a hello with you";
+  if (p.task && p.time) return `${them} has ${task} and ${time}`;
+  return p.task ? `${them} has ${task}` : p.time ? `${them} has ${time}` : `Your words are on ${them}’s Home`;
 }

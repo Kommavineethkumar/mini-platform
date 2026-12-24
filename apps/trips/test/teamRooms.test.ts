@@ -1,5 +1,6 @@
 // Several people's Minis over one team: what sharing a trip does to each one's storage, and what happens when two of them change
 // something at once, lose the connection, or lose the trip.
+import { handOver } from "../src/leaving";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -38,7 +39,7 @@ class Mini {
   }
   /** The same action as the open app runs it. */
   here<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
-    return (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, this.trips.ctx(made));
+    return this.trips.run((ctx) => (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, ctx), made, input as object);
   }
   undo(u: Undo): Promise<unknown> { return this.here(u.action as keyof Actions, u.input as never, { undo: true }); }
   async rows(): Promise<TripRow[]> { return (await this.run("trips.list.v1", {})).trips; }
@@ -475,6 +476,50 @@ describe("what to do before going", () => {
     await fresh();
     expect(await said(change(asha, money, { text: "Change money today" }, reading))).toContain("changed");
     expect((await one(asha, "Get euros")).id).toBe(money);
+  });
+  it("tells a form that a teammate has done it meanwhile", async () => {
+    const was = await one(asha, "Change money"), reading: Made = { read: { id: `j.${money}`, was: shownOf(`j.${money}`, was) } };
+    await change(ben, money, { done: true });
+    await fresh();
+    expect(await said(change(asha, money, { text: "Get euros", who: "me", instead: true }, reading))).toContain("while you had it open");
+    expect(await one(asha, "Change money")).toMatchObject({ done: true, who: "u2" });
+  });
+  it("keeps what the person did after a change that they undo", async () => {
+    const { undo } = await change(asha, money, { text: "Get euros" });
+    await change(asha, money, { day: "2030-09-01" });
+    await change(asha, money, { done: true });
+    if (undo) await asha.undo(undo);
+    expect(await one(asha, "Change money")).toMatchObject({ day: "2030-09-01", done: true, who: "u1" });
+  });
+  it("is not taken back by an undo from before a teammate's change, whatever this person did after it", async () => {
+    const mine = await change(asha, money, { day: "2030-09-01" });
+    await fresh();
+    await change(ben, money, { day: "2030-08-20" });
+    await fresh();
+    const last = await change(asha, money, { text: "Get euros" });
+    if (mine.undo) expect(await said(asha.undo(mine.undo))).toMatch(/ changed this since, so it was not undone\.$/);
+    expect(await one(asha, "Get euros")).toMatchObject({ day: "2030-08-20" });
+    if (last.undo) await asha.undo(last.undo);
+    expect(await one(asha, "Change money")).toMatchObject({ day: "2030-08-20" });
+  });
+  it("can be left to the others, but not what a teammate took over meanwhile", async () => {
+    await change(ben, money, { who: "me" });
+    await fresh();
+    const pack = await add(ben, "Pack early", { who: "me" });
+    await fresh();
+    await change(asha, money, { who: "me", instead: true });
+    await fresh();
+    const leave = () => ben.trips.run((ctx) => handOver(ctx, lisbon, [money, pack]));
+    const r = await leave();
+    expect(r?.left).toBe(1);
+    await fresh();
+    expect(await one(asha, "Change money")).toMatchObject({ who: "u1" });
+    expect((await one(asha, "Pack early")).who).toBeUndefined();
+    expect(await leave()).toBeNull();
+    if (r) await ben.undo(r.undo);
+    await fresh();
+    expect(await one(asha, "Pack early")).toMatchObject({ who: "u2" });
+    expect(await one(asha, "Change money")).toMatchObject({ who: "u1" });
   });
   it("leaves alone what a newer Trips wrote and this one does not know", async () => {
     const put = (id: string, more: object): void => { const r = room().get(id); if (r) r.value = { ...r.value, ...more }; };

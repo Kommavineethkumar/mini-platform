@@ -91,10 +91,10 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
       </AddSection>}
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
-      {shared && !at.everyone && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
+      {shared && !at.everyone && !at.done && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
         : at.who ? <MenuItem icon="check" onClick={ask(() => void give(at, "You do it", { who: me, instead: true }))}>I’ll do it instead</MenuItem>
         : <MenuItem icon="check" onClick={ask(() => void give(at, "Done", { done: true }))}>I did it</MenuItem>)}
-      {shared && !at.everyone && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
+      {shared && !at.everyone && !at.done && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
       <MenuSep />
       <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
     </Popover>}

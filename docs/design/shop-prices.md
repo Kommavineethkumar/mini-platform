@@ -29,7 +29,8 @@ plansOn(page); // [{ plan: "Family", amount: 17900, currency: "INR", every: 1, u
 
 Another app asks the Browser: `browser.prices.read.v1` with `{ url }` answers `{ title, prices }`, where `prices` is what `plansOn` says of that
 public page. It is read without the person's cookies, once, and nothing is kept. A page that can't be read is the error `unavailable` with a
-`detail.reason` from [page-watch.md](page-watch.md); `conflict` means that Mini is busy with other pages, so ask again later.
+`detail.reason` from [page-watch.md](page-watch.md), `blocked` among them for a site the organisation does not allow, or one the page
+sends on to; `conflict` means that Mini is busy with other pages, so ask again later.
 
 | Input (`ShopPage`) | |
 | --- | --- |

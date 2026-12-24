@@ -227,7 +227,7 @@ const SHOWN: Record<string, readonly string[]> = { t: ["name", "from", "to", "pl
 /** What the form of an entry shows of it, to be compared: the same for the thing as it is kept and as the view got it. */
 export function shownOf(id: string, thing: object): string {
   const x = thing as Obj, kind = id.charAt(0), who = x.who ?? (kind === "b" && !x.open ? x.by : undefined);
-  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== "Dates open" ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) || (x.done ? "done" : false) : null]);
+  return JSON.stringify([...(SHOWN[kind] ?? []).map((k) => x[k]), kind === "t" && !x.from && x.when !== "Dates open" ? x.when : null, idOf(who), kind === "b" && x.for ? list(x.for).map(idOf) : null, idOf(x.taker), kind === "j" ? !!(x.all ?? x.everyone) : null, kind === "j" && !(x.all ?? x.everyone) ? !!x.done : null]);
 }
 /** The thing that an entry stands for. */
 export const thingOf = ({ trip, contents: c }: Whole, id: string): object | undefined => (id === "t" ? trip : [...c.plan, ...c.bookings, ...c.bring, ...c.todo].find((x) => x.id === id.slice(2)));
