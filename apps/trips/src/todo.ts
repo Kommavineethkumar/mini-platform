@@ -126,4 +126,6 @@ export function parseTodoLine(typed: string, today: string, last?: string): { te
   return day < today ? { text: s } : { text: m[1], day };
 }
 /** "By Mon 3 May": the day that was read in the line, to see before it is added. */
+/** What a line about one needs to know. */
+export type Dated = Pick<Todo, "text" | "day">;
 export const dayRead = (day: string | undefined, today: string): string => (day ? `By ${dayTitle(day).slice(0, 4)}${dateText(day, today)}` : "");

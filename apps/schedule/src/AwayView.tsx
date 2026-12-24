@@ -226,15 +226,17 @@ export interface AwayDialogProps {
   place: string;
   /** The stretch to change, when it was opened at one. */
   change?: Away | undefined;
+  /** The days to begin the form with, when it was opened for some. */
+  days?: Pick<Away, "from" | "to"> | undefined;
   now: number;
   /** What was shared, in one sentence. */
   onShared: (said: string) => void;
   onClose: () => void;
 }
 
-export function AwayDialog({ away, me, known, place, change, now, onShared, onClose }: AwayDialogProps) {
+export function AwayDialog({ away, me, known, place, change, days, now, onShared, onClose }: AwayDialogProps) {
   /** The form, for a new stretch (`of` left out) or for one that is there; without it, the list of them. */
-  const [form, setForm] = useState<{ draft: AwayDraft; of?: Away; seq: number } | null>(() => (change ? { draft: draftOf(change), of: change, seq: change.seq } : away.mine.length > 0 ? null : { draft: blank(now), seq: 0 }));
+  const [form, setForm] = useState<{ draft: AwayDraft; of?: Away; seq: number } | null>(() => (change ? { draft: draftOf(change), of: change, seq: change.seq } : days ? { draft: { ...blank(now), ...days }, seq: 0 } : away.mine.length > 0 ? null : { draft: blank(now), seq: 0 }));
   const [tried, setTried] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

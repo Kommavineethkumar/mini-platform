@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stdlib } from "../src/core/lang/builtins";
-import { Interpreter } from "../src/core/lang/interp";
+import { stdlib } from "../src/builtins";
+import { Interpreter } from "../src/interp";
 
 const make = (extra: Record<string, unknown> = {}, limits = {}) => new Interpreter({ ...stdlib(), ...extra }, limits);
 async function val(src: string, extra: Record<string, unknown> = {}): Promise<unknown> {
@@ -20,6 +20,10 @@ describe("expressions", () => {
     expect(await val("`a${1 + 1}b${'c'}`")).toBe("a2bc");
     expect(await val("'x'.repeat(3) + [1,2].join('-')")).toBe("xxx1-2");
     expect(await val("typeof nope")).toBe("undefined");
+  });
+  it("ends at a return outside a function, with its value", async () => {
+    expect(await val("const a = 2; if (a > 1) return a * 2; throw new Error('not reached');")).toBe(4);
+    expect(await val("for (const x of [1, 2, 3]) if (x === 2) return x; 9")).toBe(2);
   });
   it("handles objects, arrays, spread, destructuring and optional chaining", async () => {
     expect(await val("const {a, b: {c = 5} = {}, ...r} = {a: 1, d: 2, e: 3}; [a, c, r]")).toEqual([1, 5, { d: 2, e: 3 }]);
