@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.39.0",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -83,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.36.0",
+    "version": "1.37.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -104,7 +104,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.8.0",
+    "version": "1.9.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -176,7 +176,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -195,7 +195,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.19.1",
+    "version": "1.20.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -305,7 +305,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -377,7 +377,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -425,7 +425,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.13.1",
+    "version": "0.14.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -479,7 +479,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.24.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},

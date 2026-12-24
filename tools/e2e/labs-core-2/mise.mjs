@@ -23,7 +23,7 @@ const install = async (name) => {
   await page.getByPlaceholder("Search library").waitFor();
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);
-  await page.locator(`button[aria-label="Get ${name}"]`).first().click();
+  await page.locator(`button[aria-label="Install ${name}"]`).first().click();
   await installForMe(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 };
