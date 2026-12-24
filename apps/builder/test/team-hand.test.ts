@@ -35,9 +35,9 @@ describe("handing an app over", () => {
     expect(teamNews([], [], 0, [], undefined, [], asha.hand(key))).toBe("Ben carries on with this app.");
     // Nothing goes from the list before there is something in its place, and the maker can't take it back from under Ben.
     expect(withoutHanded(chen.list(), chen).map((a) => a.key)).toEqual([key]);
-    await asha.keepHand(key);
-    expect(ben.hand(key)?.next?.mine).toBe(true);
     await show(ben, "b1", "Two");
+    await expect(asha.keepHand(key)).rejects.toThrow("Ben already shows theirs");
+    expect(ben.hand(key)?.next?.mine).toBe(true);
     const his = ben.keyOf("b1");
     expect(withoutHanded(chen.list(), chen).map((a) => a.key)).toEqual([his]);
     expect(chen.handedFrom(his)).toEqual({ key, by: "Asha", mine: false });
@@ -63,6 +63,30 @@ describe("handing an app over", () => {
     expect(asha.hand(key)?.next).toBeUndefined();
     await asha.keepHand(key);
     expect(ben.hand(key)).toBeUndefined();
+  });
+  it("stays with its maker who thinks again, whoever took it or takes it at that moment", async () => {
+    const { team, asha, ben, chen, key } = await three(), rows = team.of("team-apps");
+    await asha.offerHand(key, "");
+    await ben.takeHand(key, "b1");
+    // Ben took it and has shown nothing: Asha can still make it herself.
+    await asha.keepHand(key);
+    expect([...rows.keys()].filter((id) => /^(hand|take)~/.test(id))).toEqual([]);
+    // Asha's word reaches the team just before Chen's.
+    await asha.offerHand(key, "");
+    const set = rows.set.bind(rows);
+    rows.set = ((id: string, e: never) => { if (id.startsWith("take~")) rows.delete(`hand~${key}~ua`); return set(id, e); }) as typeof rows.set;
+    await expect(chen.takeHand(key, "c1")).rejects.toThrow("Its maker kept it just now");
+    rows.set = set;
+    expect([...rows.keys()].filter((id) => id.startsWith("take~"))).toEqual([]);
+    // A word that was left behind from the last time doesn't take it now.
+    team.put("team-apps", `take~${key}~uc`, "uc", { v: 1, app: key, by: "Chen", as: chen.keyOf("c1") });
+    await asha.offerHand(key, "Once more");
+    expect(asha.hand(key)?.next).toBeUndefined();
+    team.state.status = "offline";
+    await expect(ben.takeHand(key, "b1")).rejects.toThrow("You're offline");
+    team.state.status = "live";
+    await ben.takeHand(key, "b1");
+    expect(asha.hand(key)?.next).toMatchObject({ by: "Ben" });
   });
   it("takes nobody's word for another person, and ends where two apps name each other", async () => {
     const { team, asha, ben, chen, show, key } = await three();

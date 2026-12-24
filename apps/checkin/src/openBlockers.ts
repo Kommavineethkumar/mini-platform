@@ -10,11 +10,13 @@
 // people who offer at once never write over each other. "cleared": one for each blocker, and it counts only when the Portal
 // recorded it from the person who wrote the blocker. They know best whether it still holds them up, and a real problem that
 // somebody else takes off the list is worse than one that stays until their next check-in. Both hold for the blocker as it stood
-// then: the same words in a later check-in are open again, and need a new offer.
+// then: the same words in a later check-in are open again, and need a new offer. Two more kinds are in askHelp.ts: whom the person
+// who is blocked asked, and what those people said.
 import { isCapped, parseCheckin, sameWords } from "./checkinBody";
 import type { Update } from "./core";
 import { blockersOf, hash, type BlockerTask, type Thread } from "./replies";
 import { listNames, written } from "./round";
+import type { AskValue, AnswerValue } from "./askHelp";
 
 export const ROOM = "blockers";
 /** Whoever has not checked in for this long says nothing about today. */
@@ -24,6 +26,11 @@ const NAME_MAX = 80, WORDS_MAX = 400, ID_MAX = 200;
 /** `who` wrote the blocker, `words` is how sameWords() reads it. `name`: what to call whoever wrote this entry. */
 export interface WayValue { kind: "help" | "cleared"; who: string; words: string; name: string }
 export interface WayEntry { id: string; value: WayValue; seq: number; by: string; at: number; pending?: true }
+/** The room also holds whom somebody asked for help and what they said (askHelp.ts). */
+export type RoomValue = WayValue | AskValue | AnswerValue;
+export interface RoomEntry extends Omit<WayEntry, "value"> { value: RoomValue }
+/** When an entry was written. What is still on its way was pressed just now, whatever this device's clock says. */
+export const when = (e: Pick<RoomEntry, "at" | "pending">): number => e.pending ? Infinity : e.at;
 
 const text = (v: unknown, max: number, min = 1): v is string => typeof v === "string" && v.trim().length >= min && v.length <= max;
 
@@ -46,6 +53,8 @@ export interface OpenBlocker {
   key: string; who: string; name: string; mine: boolean; words: string; text: string;
   /** When it was first written, of the check-ins in a row that list it. */
   since: number;
+  /** What was written about it before this is about an earlier time it was in the way. */
+  from: number;
   /** In the order they offered. */
   helpers: Helper[];
   /** The check-ins in a row that list it, the newest first. */
@@ -56,16 +65,14 @@ export interface WayList { open: OpenBlocker[]; cleared: Set<string> }
 export const inCleared = (list: WayList, b: Pick<OpenBlocker, "who" | "text">): boolean => list.cleared.has(`${b.who}:${sameWords(b.text)}`);
 
 /** What is still in the way, the longest standing first. `nameOf`: what the project calls a user id, when it knows them. */
-export function openBlockers(feed: readonly Update[], entries: readonly WayEntry[], me: string, nameOf: (id: string) => string | undefined, now: number): WayList {
+export function openBlockers(feed: readonly Update[], entries: readonly RoomEntry[], me: string, nameOf: (id: string) => string | undefined, now: number): WayList {
   const people = new Map<string, Update[]>(), byId = new Map(entries.map(e => [e.id, e])), out: WayList = { open: [], cleared: new Set() };
   for (const { who, ...u } of written(feed, -Infinity)) if (parseCheckin(u.body)) people.set(who, [u, ...(people.get(who) ?? [])]);
-  const helps = new Map<string, WayEntry[]>();
+  const helps = new Map<string, RoomEntry[]>();
   for (const e of entries) {
     const key = wayKey(e.value.who, e.value.words);
     if (e.value.kind === "help" && e.id === helpId(key, e.by)) helps.set(key, [...(helps.get(key) ?? []), e]);
   }
-  /** What is still on its way was pressed just now, whatever this device's clock says. */
-  const when = (e: WayEntry) => e.pending ? Infinity : e.at;
   const capped = isCapped(feed, true);
   for (const [who, checkins] of people) {
     const [latest] = checkins;
@@ -79,7 +86,7 @@ export function openBlockers(feed: readonly Update[], entries: readonly WayEntry
       const from = stop < 0 && capped ? cleared : first.u.createdAt;
       const helpers = (helps.get(key) ?? []).filter(e => e.by !== who && when(e) >= from).sort((a, b) => when(a) - when(b) || a.id.localeCompare(b.id))
         .map(e => ({ id: e.by, name: nameOf(e.by) || e.value.name || "Someone", mine: e.by === me }));
-      out.open.push({ key, who, name: latest.author?.name.trim() || nameOf(who) || "Someone", mine: who === me, words, text: line, since: first.u.createdAt, helpers, updates: run.map(c => c.u.id) });
+      out.open.push({ key, who, name: latest.author?.name.trim() || nameOf(who) || "Someone", mine: who === me, words, text: line, since: first.u.createdAt, from, helpers, updates: run.map(c => c.u.id) });
     }
   }
   out.open.sort((a, b) => a.since - b.since || a.name.localeCompare(b.name) || a.text.localeCompare(b.text));
@@ -108,7 +115,7 @@ const DAY = 86_400_000, NEARLY_FULL = 0.9;
  * My own entries that no page goes by any more, never anyone else's: about a blocker that is not in anybody's latest check-in, a
  * month after they were written, or once every check-in they could be about is too old for the list when the room is nearly full.
  */
-export function outdated(entries: readonly WayEntry[], me: string, list: WayList, now: number, limit: number): { id: string; seq: number }[] {
+export function outdated(entries: readonly RoomEntry[], me: string, list: WayList, now: number, limit: number): { id: string; seq: number }[] {
   const live = new Set(list.open.map(b => b.key)), keep = entries.length >= limit * NEARLY_FULL ? RECENT_MS + DAY : 30 * DAY;
   return entries.filter(e => e.by === me && !e.pending && !live.has(wayKey(e.value.who, e.value.words)) && now - e.at > keep).map(e => ({ id: e.id, seq: e.seq }));
 }

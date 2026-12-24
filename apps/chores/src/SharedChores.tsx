@@ -117,7 +117,9 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
 
   const next = nextRow(rows), after = next ? `Next: ${next.name}, ${next.when}` : "", openMenu = mayWrite ? setMenu : () => {};
   // One line at a time, the one that explains most.
-  const notice = shared.offline ? "You are offline. What you change is sent when you are back." : list && !mayWrite ? "You can look at these chores but not change them." : "";
+  const stuck = shared.offline ? "You are offline. What you change is sent when you are back." : list && !mayWrite ? "You can look at these chores but not change them." : "";
+  const absent = !stuck && shared.takesTurns ? away : undefined;
+  const notice = !absent ? stuck : absent.from > today ? `You are away from ${dateText(absent.from, today)} until ${dateText(absent.until, today)}. Your turns go to the others.` : `You are away until ${dateText(absent.until, today)}. Your turns go to the others.`;
   const page = open && <SharedPage key={open.chore.id} c={open} shared={shared} today={today} onDone={() => done(listed(open, me.id, today))} onDoneOn={() => setDialog({ kind: "done-on", id: open.chore.id })} onMenu={openMenu} onEntry={(entry) => setDialog({ kind: "entry", id: open.chore.id, entry })} onTell={tell} />;
   return (
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open?.chore} page={page} onClose={() => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); }} rest={<>
@@ -136,10 +138,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared chores show here once it can. Your own are under Yours." />
           : <div aria-hidden="true" class="ch-wait"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
         : <>
-          {notice ? <p class="ch-notice" role="status">{notice}</p> : away && shared.takesTurns && (
-            <div class="ch-notice ch-away" role="status"><p>{away.from > today ? `You are away from ${dateText(away.from, today)} until ${dateText(away.until, today)}. Your turns go to the others.` : `You are away until ${dateText(away.until, today)}. Your turns go to the others.`}</p>
-              {away.from > today ? <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "away" })}>Change</Button> : <Button size="sm" onClick={() => void attempt(() => iAmBack(shared.setAway(null)))}>I’m back</Button>}</div>
-          )}
+          <div class={absent ? "ch-notice ch-away" : notice ? "ch-notice" : "sr-only"}><p role="status">{notice}</p>
+            {absent && (absent.from > today ? <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "away" })}>Change</Button> : <Button size="sm" onClick={() => void attempt(() => iAmBack(shared.setAway(null)))}>I’m back</Button>)}</div>
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Chores you do together" body={`Everyone in ${shared.place} sees what is due and who did it last. ${mayWrite ? "Add one here, or share one of yours from its menu." : "Nothing is shared yet."}`}
               action={mayWrite ? { label: "Add shared chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" } : undefined}
