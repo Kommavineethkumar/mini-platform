@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
@@ -23,6 +23,7 @@ import { StarterPicture } from "./StarterPictures";
 import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
+import { agoInside } from "./when";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
 export function hasRecentWork(d: Draft): boolean {
@@ -35,8 +36,7 @@ export const appName = (p: Pick<ProjectInfo, "name" | "ask">): string => p.name.
 
 /** "Edited 5 min ago", "Edited yesterday", "Edited Dec 3", from the kit's `ago`. */
 export function editedAgo(at: number, now = Date.now()): string {
-  const when = ago(at, now);
-  return `Edited ${/^[A-Z][a-z]+ \d/.test(when) ? when : when.charAt(0).toLowerCase() + when.slice(1)}`;
+  return `Edited ${agoInside(at, now)}`;
 }
 
 /** How long an app counts as new on Start: a day from when it was first kept. */
@@ -124,6 +124,8 @@ export interface StartScreenProps {
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
   notice?: string;
+  /** What the person can do about it. */
+  noticeAct?: { label: string; run: () => void };
   /** Said at the top while Builder's storage fails (ui/StorageNote.tsx). The list may then lack apps that are still kept, so it does not say that there are none. */
   trouble?: ComponentChildren;
   /**
@@ -416,7 +418,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -482,7 +484,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   if (all?.length === 0) {
     return (
       <div class="bd-apps-none">
-        {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+        {notice && !trouble && <Banner tone="warn" role="status" title={notice} action={noticeAct && <Button size="sm" onClick={noticeAct.run}>{noticeAct.label}</Button>} />}
         {recent === undefined && !trouble && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
       </div>
     );
@@ -503,13 +505,13 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         )}
         {searchable && (
           <>
-            <Segmented label="Sort apps" value={order} onChange={setOrder}
+            <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
         )}
       </div>
-      {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+      {notice && !trouble && <Banner tone="warn" role="status" title={notice} action={noticeAct && <Button size="sm" onClick={noticeAct.run}>{noticeAct.label}</Button>} />}
       {groups === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />

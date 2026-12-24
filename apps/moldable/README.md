@@ -87,6 +87,20 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   runs of the page as it is now, or says that they are for an older version; a changed text does not make one older, a changed or moved
   script does. One entry for each person and page, `ran/<person>/<page>`, in the pins' room: a Moldable from before 0.18 leaves out what is
   no pin when it reads that room and never writes over it (`test/page-runs.test.ts`). Nothing is told of a page of one's own.
+- **What changed since you last looked stays on this device.** Each shared page the person opens is kept as they last saw it, in the
+  app's own storage (`src/seenPages.ts`, `src/core/pageSeen.ts`), never in the room: 40 pages, 2 MB in all and 256 KB for one, the
+  oldest dropped first. When teammates changed the page since, one line at the top says who and how much; "Show changes" marks the
+  snippets, shows before and after line by line (`src/core/lineDiff.ts`, bounded, with signs and words beside the colour) and lists the
+  removed ones. The first opening of a page counts as seen. After that "Mark as seen" moves the mark, or leaving once "Show changes"
+  was pressed; leaving without it keeps the line for the next time. What changes in front of the person is no news; what changed while
+  the view was hidden or offline is. Everything goes when the page is no longer shared or access ends. The room keeps only who changed
+  a snippet last, by id, so earlier writers and whoever removed one are not named, and a teammate this device never heard in the room
+  reads "Someone".
+- **Putting earlier words back is an ordinary edit.** "Put this back" writes only over the words the person was shown: when a teammate
+  changed the snippet again, also while the write waited for a connection, theirs stay and the page says so. It runs nothing, Undo is
+  held to the same rule, and words that look like a secret are not put back. A viewer reads the changes and is not offered it.
+- **"What changed" hears of finished work.** An edit is told once it has rested for 5 seconds or the page is left (`src/teamDid.ts`),
+  in counts ("changed 2 snippets") and never with words of the page; pins and shared views likewise. Nothing that waits or was refused.
 - **A shared view is text until you add it and turn it on.** In a team workspace Tools has a second group, the views the team shares
   (`src/teamViews.ts`, `src/core/teamViews.ts`, a room of their own). Sharing one sends its name, a line about it, its script and the
   sharer's name, as the dialog shows them, and nothing that was accepted by talking; anything in it that looks like a secret stops it. A teammate reads

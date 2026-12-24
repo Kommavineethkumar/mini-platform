@@ -22,6 +22,7 @@ import {
 } from "./history";
 import { HistoryMode } from "./HistoryMode";
 import type { Doc, DocOp, ShapeId } from "./model";
+import { besideBoard, isTeamBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import "./history.css";
 
@@ -40,9 +41,10 @@ const VIEW_ONLY = new Set(["guest", "viewer"]);
 export const CHAT_LIMITS: HistoryLimits = { ...HISTORY_LIMITS, quietMs: 3_000, gapMs: 8_000, longestMs: 20_000 };
 let written = 0;
 
-/** The history room's name for a board: the shared board's, or a copy board's own. Null when it has none. */
+/** The history room's name for a board: the shared board's, another team board's, or a copy board's own. Null when it has none. */
 export function historyRoomName(board: string | null): string | null {
   if (board === null) return HISTORY_ROOM;
+  if (isTeamBoard(board)) return besideBoard(HISTORY_ROOM, board);
   if (isChatBoard(board)) return chatPast(board);
   return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
 }
@@ -180,7 +182,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!wanted || !collab || name === null) return;
     let here = true, failed = false, opened: HistoryRoom | null = null;
     // `storedMoment`, not `validMoment`: the room must show what a newer build wrote, so that this one leaves it alone.
-    collab.room<Moment, never>(name, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board ? { scope: "personal" as const } : {}) }).then(
+    collab.room<Moment, never>(name, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board && !isTeamBoard(live.current.board) ? { scope: "personal" as const } : {}) }).then(
       (r) => { if (here) { opened = r; setRoom(r); } else r.close(); },
       (e) => {
         if (!here) return;

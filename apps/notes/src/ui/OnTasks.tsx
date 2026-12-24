@@ -17,7 +17,7 @@ const ACTION = "teamboard.work.tasks.v1";
 const AGAIN_MS = 1000;
 const LIST_WIDTH = 300;
 
-export interface OnTask { id: string; title: string; column: string; done: boolean; assignee: string }
+export interface OnTask { id: string; title: string; column: string; done: boolean; assignee: string; /** YYYY-MM-DD, or null: none, or a Board that does not say. */ due: string | null }
 export interface OnBoard { tasks: OnTask[]; /** How many there are, also when fewer are listed. */ total: number; /** How many of all of them are finished. */ done: number }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
@@ -25,11 +25,11 @@ const text = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, 
 /** What the Board answered; null for no tasks and for anything that is not an answer. */
 export function readOnBoard(answer: unknown): OnBoard | null {
   const { tasks: list, total, done } = rec(answer);
-  const tasks = (Array.isArray(list) ? list : []).map(rec).flatMap((t) => (text(t.id) && text(t.title) ? [{ id: text(t.id), title: text(t.title), column: text(t.column), done: t.done === true, assignee: text(t.assignee) }] : []));
+  const tasks = (Array.isArray(list) ? list : []).map(rec).flatMap((t) => (text(t.id) && text(t.title) ? [{ id: text(t.id), title: text(t.title), column: text(t.column), done: t.done === true, assignee: text(t.assignee), due: /^\d{4}-\d{2}-\d{2}$/.test(text(t.due)) ? text(t.due) : null }] : []));
   return tasks.length ? { tasks, total: typeof total === "number" && total > tasks.length ? total : tasks.length, done: typeof done === "number" ? done : tasks.filter((t) => t.done).length } : null;
 }
 
-interface Said { on: OnBoard; sent: Sent[] }
+export interface Said { on: OnBoard; sent: Sent[] }
 async function ask(noteId: string): Promise<Said | null> {
   // An action nobody offers is a failed request in Mini's log, so the list is read first; one that cannot be read stops nothing.
   const list = rec(await mini.cap<unknown>("actions.invoke", "list", {}).catch(() => null)).actions;
@@ -41,26 +41,33 @@ async function ask(noteId: string): Promise<Said | null> {
   return on && { on, sent };
 }
 
-/** `noteId`: the open note, or null for one that cannot be on a task here. */
-export function OnTasks({ noteId, draft, tick }: { noteId: string | null; draft: string; /** Tick or untick a to-do of the note; answers why not, or null. Absent where the note cannot be changed. */ tick: Tick | undefined }) {
+/** What Board says of the open note's tasks. `noteId` null: it cannot be on a task here. `look` asks again now and resolves once it is known. */
+export function useOnBoard(noteId: string | null): { said: Said | null; look: () => Promise<void> } {
   const at = noteId && JSON.stringify([noteId, mini.context?.account, mini.context?.workspace, mini.context?.project]);
   const [said, setSaid] = useState<(Said & { at: string }) | null>(null);
+  const now = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
-    if (!noteId || !at) return;
+    if (!noteId || !at) { now.current = async () => {}; return; }
     let turn = 0, last = 0;
-    const look = () => {
-      if (Date.now() - last < AGAIN_MS) return;
+    const read = () => {
       last = Date.now();
       const mine = ++turn;
-      ask(noteId).catch(() => null).then((on) => { if (mine === turn) setSaid(on && { ...on, at }); });
+      return ask(noteId).catch(() => null).then((on) => { if (mine === turn) setSaid(on && { ...on, at }); });
     };
+    const look = () => { if (Date.now() - last >= AGAIN_MS) void read(); };
+    now.current = read;
     let off = () => {};
     try { off = mini.onActive((active) => { if (active) look(); }); } catch { look(); /* a host that does not say */ }
     window.addEventListener("focus", look);
     return () => { turn++; off(); window.removeEventListener("focus", look); };
   }, [at]);
-  if (!said || said.at !== at || !noteId) return null;
-  return <><OnTasksChip on={said.on} />{tick && <TickHere key={at} noteId={noteId} draft={draft} said={said} tick={tick} />}</>;
+  const look = useRef(() => now.current()).current;
+  return { said: said?.at === at ? said : null, look };
+}
+
+export function OnTasks({ noteId, said, draft, tick }: { noteId: string | null; said: Said | null; draft: string; /** Tick or untick a to-do of the note; answers why not, or null. Absent where the note cannot be changed. */ tick: Tick | undefined }) {
+  if (!said || !noteId) return null;
+  return <><OnTasksChip on={said.on} />{tick && <TickHere key={noteId} noteId={noteId} draft={draft} said={said} tick={tick} />}</>;
 }
 
 type Tick = (todo: Todo, done: boolean) => Promise<string | null>;
@@ -89,21 +96,24 @@ function TickHere({ noteId, draft, said, tick }: { noteId: string; draft: string
 
 /** "In progress · Priya", or the column alone. */
 const where = (t: OnTask): string => [t.column, t.assignee].filter(Boolean).join(" · ");
-const open = (params: Record<string, unknown>) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params }); } catch { mini.ui.toastError("Board could not be opened. Try again."); } };
+export const openOnBoard = (params: Record<string, unknown>) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params }); } catch { mini.ui.toastError("Board could not be opened. Try again."); } };
 
-export function OnTasksChip({ on: { tasks, total, done } }: { on: OnBoard }) {
+/** The most the list under the note shows; Board has the rest. */
+const LISTED = 20;
+export function OnTasksChip({ on: { tasks: all, total, done } }: { on: OnBoard }) {
+  const tasks = all.slice(0, LISTED);
   const box = useRef<HTMLSpanElement>(null);
   const [list, setList] = useState<{ x: number; y: number } | null>(null);
   const one = total === 1 ? tasks[0] : undefined;
   if (one) {
     const words = `On the Board: ${[one.title, where(one)].filter(Boolean).join(" · ")}`;
-    return <Button class="on-tasks" kind="ghost" size="sm" icon={ADD_WORK_ICON} title={words} onClick={() => open({ task: one.id })}><span>{words}</span></Button>;
+    return <Button class="on-tasks" kind="ghost" size="sm" icon={ADD_WORK_ICON} title={words} onClick={() => openOnBoard({ task: one.id })}><span>{words}</span></Button>;
   }
   const toggle = () => {
     const r = box.current?.getBoundingClientRect();
     setList(list || !r ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - LIST_WIDTH - 8)), y: r.top - 4 });
   };
-  const pick = (params: Record<string, unknown>) => { setList(null); open(params); };
+  const pick = (params: Record<string, unknown>) => { setList(null); openOnBoard(params); };
   return (
     <span ref={box} class="on-tasks">
       <Button kind="ghost" size="sm" icon={ADD_WORK_ICON} title="Tasks on the Board that this note is on" haspopup="menu" expanded={!!list} onClick={toggle}><span>{total} tasks on the Board{done === total ? ", all done" : done ? `, ${done} done` : ""}</span></Button>
