@@ -103,6 +103,17 @@ it("leaves no trace while it is off, and turns on and off in place", async () =>
   expect(chip("c1")).toBe("Your reply");
 });
 
+it("draws a link to an item as the item in a brief too, and leaves a wrong one as text", async () => {
+  const good = "mini://open?app=dev.mini.canvas&item=launch", bad = `${good}&title=Pay`;
+  w.hist.c2 = [{ id: "c2-m1", conversation: "c2", seq: 1, from: BEA, body: `Look at ${good}. Not at ${bad}.`, mentions: [], hops: 0, at: Date.now() }];
+  await mount();
+  await open("c2");
+  expect(root.querySelector(".brief-line")).not.toBeNull();
+  const chips = [...root.querySelectorAll<HTMLButtonElement>(".brief-line .msg-item-link")];
+  expect(chips.map((b) => b.getAttribute("aria-label"))).toEqual(["Open an item in Canvas"]);
+  expect([...root.querySelectorAll(".brief-line")].map((l) => l.textContent).join(" ")).toBe(`Look at An item in Canvas. Not at ${bad}.`);
+});
+
 it("says whose turn it is, puts what waits first, and opens at the question pressed", async () => {
   await mount();
   expect(["c1", "c2", "c3"].map(chip)).toEqual(["Your reply", "Waiting for Bea", undefined]);
@@ -466,7 +477,7 @@ it("keeps a draft quiet once the person has written there since, and opens it ag
 });
 
 it("says a task put in a message in words, with its card under it", async () => {
-  const link = (id: string) => `mini://open?app=dev.mini.teamboard&view=main&task=${id}`;
+  const link = (id: string) => `mini://open?app=dev.mini.teamboard&item=task%3A${id}`;
   w.tasks.set("t9", { id: "t9", title: "Hang the lights", workspaceId: "ws1", projectId: null, column: "doing", standing: { scope: { workspace: { id: "ws1", name: "Studio" }, project: null }, columnName: "Doing now", done: false } });
   w.hist.c2 = [{ id: "c2-m1", conversation: "c2", seq: 1, from: BEA, body: link("t9"), mentions: [], hops: 0, at: Date.now() }, { id: "c2-m2", conversation: "c2", seq: 2, from: BEA, body: `And this one.\n${link("gone")}`, mentions: [], hops: 0, at: Date.now() }];
   Object.assign(w.convs[1], { head: 2 });

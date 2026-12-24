@@ -10,8 +10,10 @@ import type { Session } from "./session";
 import type { OrgTask } from "./types";
 
 const me = "user:amy" as Address;
-const TASK = "mini://open?app=dev.mini.teamboard&view=main&task=t1", PROJECT = "mini://open?app=dev.mini.portal&view=main&project=p1";
-const w = vi.hoisted(() => ({ convs: [] as any[], messages: {} as Record<string, any[]>, sent: [] as any[], tasks: new Map<string, any>(), refuse: null as unknown, list: [] as any[], listFails: null as unknown, summary: null as any, opened: [] as any[], asked: [] as string[], gate: null as Promise<void> | null }));
+const TASK = "mini://open?app=dev.mini.teamboard&item=task%3At1", PROJECT = "mini://open?app=dev.mini.portal&item=project%3Ap1";
+// biome-ignore lint/suspicious/noExplicitAny: test doubles of the Portal's answers, read field by field
+type Json = any;
+const w = vi.hoisted(() => ({ convs: [] as Json[], messages: {} as Record<string, Json[]>, sent: [] as Json[], tasks: new Map<string, Json>(), refuse: null as unknown, list: [] as Json[], listFails: null as unknown, summary: null as Json, opened: [] as Json[], asked: [] as string[], gate: null as Promise<void> | null }));
 
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
@@ -27,7 +29,7 @@ vi.mock("./host", async (orig) => {
     get: async (id: string) => ({ ...w.convs.find((c) => c.id === id), names: { "user:amy": "Amy", "user:bea": "Bea Lund" } }),
     open: (id: string) => ({
       id, close() {}, subscribe: () => () => {}, markRead: async () => {}, history: async () => w.messages[id] ?? [],
-      send: async (m: any) => { w.sent.push(m); return { id: "sent", conversation: id, seq: 9, from: "user:amy", mentions: [], hops: 0, at: Date.now(), ...m }; },
+      send: async (m: Json) => { w.sent.push(m); return { id: "sent", conversation: id, seq: 9, from: "user:amy", mentions: [], hops: 0, at: Date.now(), ...m }; },
     }),
     mail: { inbox: async () => w.convs.filter((c) => c.kind === "mail") }, at: () => messages, pending: async () => [], flush: async () => {},
   };
@@ -48,10 +50,10 @@ const click = async (el: Element | null | undefined) => { if (!el) throw new Err
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") || b.textContent || "").trim() === name);
-const box = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+const box = () => root.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
 const cards = () => [...root.querySelectorAll<HTMLElement>(".msg-card")];
 const picks = () => [...document.querySelectorAll<HTMLButtonElement>("button[data-item]")].map((b) => b.querySelector(".msg-pick-title")?.textContent);
-const search = () => document.querySelector<HTMLInputElement>('.mini-dialog input[type="search"]')!;
+const search = () => document.querySelector('.mini-dialog input[type="search"]') as HTMLInputElement;
 const go = vi.fn();
 
 beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
@@ -84,8 +86,8 @@ describe("reading one", () => {
     expect(root.querySelector(".msg-body")?.textContent).toBe("Can you look?");
     expect(root.textContent).not.toContain("mini://");
     const [card] = cards();
-    expect(card!.textContent).toContain("Fix the login page");
-    expect(card!.getAttribute("aria-label")).toMatch(/^Fix the login page\. Doing\. \d+ days overdue\. Yours\. Launch\. Open on the board$/);
+    expect(card?.textContent).toContain("Fix the login page");
+    expect(card?.getAttribute("aria-label")).toMatch(/^Fix the login page\. Doing\. \d+ days overdue\. Yours\. Launch\. Open on the board$/);
     await click(card);
     expect(w.opened).toEqual([expect.objectContaining({ app: "dev.mini.teamboard", params: expect.objectContaining({ workspace: "ws1", project: "p1", task: "t1" }) })]);
   });
@@ -154,7 +156,7 @@ describe("adding one", () => {
     expect(w.sent).toEqual([]);
     expect(root.querySelector(".msg-draft-items")?.textContent).toBe("Fix the login page");
     await click(button("Send"));
-    expect(w.sent).toEqual([{ body: `Here it is\n${TASK}` }]);
+    expect(w.sent).toEqual([{ body: `Here it is\n${TASK}&ws=ws1&prj=p1` }]);
     expect(root.querySelector(".msg-draft-items")).toBeNull();
   });
 
@@ -168,7 +170,7 @@ describe("adding one", () => {
     await click([...document.querySelectorAll("button[data-item]")][0]);
     await click(button("Take out Write the notes"));
     await click(button("Send"));
-    expect(w.sent).toEqual([{ body: PROJECT }]);
+    expect(w.sent).toEqual([{ body: `${PROJECT}&ws=ws1` }]);
   });
 
   it("moves through the list with the arrows, and Escape closes it", async () => {
@@ -176,9 +178,9 @@ describe("adding one", () => {
     await click(button("Add a task or project"));
     await key(search(), "ArrowDown");
     expect(document.activeElement?.textContent).toContain("Write the notes");
-    await key(document.activeElement!, "ArrowDown");
+    await key(document.activeElement as Element, "ArrowDown");
     expect(document.activeElement?.textContent).toContain("Fix the login page");
-    await key(document.activeElement!, "ArrowUp"); await key(document.activeElement!, "ArrowUp");
+    await key(document.activeElement as Element, "ArrowUp"); await key(document.activeElement as Element, "ArrowUp");
     expect(document.activeElement).toBe(search());
     await key(search(), "Escape");
     expect(document.querySelector(".mini-dialog")).toBeNull();

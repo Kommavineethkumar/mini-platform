@@ -71,6 +71,11 @@ button.msg-mention { cursor: pointer; }
 button.msg-mention:hover { text-decoration: underline; }
 button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .msg-mention[data-me] { color: var(--agent-ink); background: var(--agent-wash); font-weight: var(--fw-semibold); }
+/* A link to an item in a message, as the item: one line, and as wide as the message at most. */
+.msg-item-link { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; box-sizing: border-box; padding: 0 var(--sp-15); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); vertical-align: bottom; cursor: pointer; }
+.msg-item-link:hover { border-color: var(--hair3); }
+.msg-item-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.msg-item-link > svg { flex: none; color: var(--ink2); }
 .msg-notice { margin: var(--sp-15) var(--sp-4); padding: var(--sp-15) var(--sp-25); display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink2); background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, none); border: 1px dashed var(--hair3); }
 .msg-notice time { margin-left: auto; font-size: var(--fs-meta); }
 .msg-readonly { border-top: 1px solid var(--hair); }

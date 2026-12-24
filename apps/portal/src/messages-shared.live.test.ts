@@ -63,7 +63,7 @@ it.skipIf(!raw)("shows each reader what they may see, and where it stands now", 
   await act(async () => { button(/^Send$/).click(); });
   await vi.waitFor(() => expect(cards()).toEqual([expect.stringMatching(/Hang the lights.*To do/)]));
   const stored = await portal<{ messages: { body: string }[] }>(f.peer.token, "GET", `/orgs/${f.org}/conversations/${c}/messages`);
-  expect(stored.messages.map((m) => m.body)).toEqual([`mini://open?app=dev.mini.teamboard&view=main&task=${f.task}`]);
+  expect(stored.messages.map((m) => m.body)).toEqual([`mini://open?app=dev.mini.teamboard&item=task%3A${f.task}&ws=${f.workspace}`]);
 
   // a teammate reads it, and it follows the board while they look
   await as(f.peer, true, c);

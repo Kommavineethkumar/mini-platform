@@ -125,11 +125,11 @@ export function ItemPicker({ taken, onPick, onClose }: { taken: readonly PickedI
   const res = useResource(() => api.orgTasks(org), [org], false, ["tasks"]);
   const many = s.org.workspaces.length > 1;
   const tasks: Option[] = useMemo(() => taskOptions(res.data ?? [], q, s.me.user.id, taken).map((t) => ({
-    item: { kind: "task", id: t.id, label: t.title || "Untitled task" },
+    item: { kind: "task", id: t.id, workspace: bare(t.workspaceId), ...(t.projectId ? { project: bare(t.projectId) } : {}), label: t.title || "Untitled task" },
     sub: [t.done ? "Done" : t.columnName, whose(t, s.me.user.id), t.due && !t.done ? dueText(t.due, today) : null, t.scope?.project?.name ?? t.scope?.workspace.name].filter(Boolean).join(" · "),
   })), [res.data, q, taken, today]);
   const words = q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const projects: Option[] = s.org.workspaces.flatMap((w) => w.projects.filter((p) => hits(words, p.name, w.name)).map((p): Option => ({ item: { kind: "project", id: bare(p.id), label: p.name }, sub: many ? w.name : "" })))
+  const projects: Option[] = s.org.workspaces.flatMap((w) => w.projects.filter((p) => hits(words, p.name, w.name)).map((p): Option => ({ item: { kind: "project", id: bare(p.id), workspace: bare(w.id), label: p.name }, sub: many ? w.name : "" })))
     .filter((o) => !taken.some((x) => sameItem(x, o.item))).slice(0, words.length ? SHOWN : 4);
   const move = (e: KeyboardEvent) => {
     const first = tasks[0] ?? projects[0];

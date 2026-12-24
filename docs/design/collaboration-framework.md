@@ -134,7 +134,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 
 Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more of them in a message, and each shows as a card with where it stands now (`apps/portal/src/sections/MessageItems.tsx`; the text rules are in `sdk/js/src/conversations.ts`: `withItems`, `splitItems`, `itemsWords`).
 
-- **What is sent.** Plain text. Each item is a line of its own at the end of the body, `mini://open?app=dev.mini.teamboard&view=main&task=<id>` or `mini://open?app=dev.mini.portal&view=main&project=<id>`, at most 5. Nothing about the item goes with it: no title, no column. A Mini or a bot without this reads the words and the link.
+- **What is sent.** Plain text. Each item is a line of its own at the end of the body, the link to it as a shared item ("Links to an item" above) with the key `task:<id>` in the Board or `project:<id>` in Portal, at most 5. So a link copied from an open project becomes a card too when it stands at the end. Nothing about the item goes with it: no title, no column. A screen without cards draws it as that link.
 - **What is shown.** Each reader's own Mini asks the Portal for the item, as that reader. Someone who can't open it reads "You can’t open this task", never its name. The sender is not told who can.
 - **Now, not then.** A card reads the item again when the Portal says its board or project changed, so it says "Done" once it is. A card that could not be read again keeps what it last knew; one that was refused shows nothing of it until a read succeeds.
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
@@ -162,6 +162,18 @@ Added 2026-12-24. The shelf and the index of discussions keep an item's title. W
 - **Who.** Someone who may write. A write carries who made it, so Mini does not do it for someone who turned "Show teammates what I have open" off; the next teammate who opens the item does.
 - **Quiet.** A write that does not go through is not queued and not mentioned. The item's next opening tries again.
 - **Known limit.** An item nobody has opened since it was renamed has its old name. An app that names one item differently for two people gets the name of whoever opened it last.
+
+### Links to an item
+
+Added 2026-12-24. One link for any item an app names with `mini.shared.show`, and it reads as the item wherever teammates talk. No app takes part. An app with a richer link of its own (Canvas, to a frame) keeps it.
+
+- **The link** is `mini://open?app=<app>&view=<view>&item=<key>&ws=<workspace>&prj=<project>`; `view` is there only when it is not the app's first. `sdk/types/itemLink.ts` is the one place that writes and reads it. It holds no title: a name in a link would be the sender's word, and would tell anyone who sees the link what the item is called.
+- **It works on a teammate's computer.** `ws` and `prj` are the Portal's own ids. Inside Mini a workspace is `<account>/<workspace>`, and the account's id is made on each computer, so it is never in the link. `itemLinkContext` (`ui/shell/src/state/openLink.ts`) finds the reader's own copy of the place.
+- **Copying.** "Copy link" in the view's options, and "Copy link to Launch plan" in the command bar (`ui/shell/src/state/itemLinks.ts`). The notice says who it opens for. Someone who may only look has it too.
+- **Opening.** Pasted in the command bar, pressed in a message, or followed from anywhere the shell opens an address. It goes through `openShared`: the app gets the key and nothing else. A workspace or project that is not the reader's opens nothing, with the same words whether or not it exists.
+- **In a message** (an item's discussion, and Portal's Messages, both of its layouts) the link is drawn as "Launch plan · Canvas", a button that opens it. The name comes from this computer: what a view shows, the index of discussions, the shelf, or who is here; each is checked as always. When none has it, it says "An item in Canvas". The key is never shown. Portal reads the index and the shelf of a place once when a link to it comes on show.
+- **Anything else stays text.** A link that is not whole and right (too long, a hidden character, a name said twice, another param) is shown exactly as it was written. Nothing in a message is ever markup, and the box one writes in stays plain text.
+- **Known limits.** A link clicked in another program opens only a view that takes links from outside (`outsideLinks`), as any Mini link; the others are pasted into Mini's search. The app must be installed where the reader is when they press it, also when the link is for another of their workspaces. Portal knows only the workspaces of the account it is signed in with, opens the app's first view, and reads names only for the organisation on show.
 
 ### For agents
 
