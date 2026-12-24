@@ -65,7 +65,7 @@ function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context 
       if (path === "projects/prj_1/check-digests/audience") return { readers: f.members } as T;
       if (path === "projects/prj_1/board") return { board: { columns: [{ id: "todo" }, { id: "doing" }, { id: "review" }, { id: "done" }] }, tasks: f.tasks } as T;
       const seen = /^project-updates\/([^/]+)\/seen$/.exec(path);
-      if (seen) { const names = f.views.get(seen[1]!) ?? []; return { count: names.length, seen: names.map(name => ({ name })) } as T; }
+      if (seen) { const names = f.views.get(seen[1]) ?? []; return { count: names.length, seen: names.map(name => ({ name })) } as T; }
       throw Object.assign(new Error(`no fixture for ${method} ${path}`), { status: 404 });
     },
   };
@@ -212,12 +212,12 @@ describe("preview and the owner's approval", () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);
     let list = await listChecks(fx.env);
-    expect(list.checks[0]!.seen["2026-W47"]).toEqual({ count: 0, names: [] });
+    expect(list.checks[0].seen["2026-W47"]).toEqual({ count: 0, names: [] });
     fx.f.views.set("pup_1", ["Dev"]);
     list = await listChecks(fx.env);
-    expect(list.checks[0]!.seen["2026-W47"]).toEqual({ count: 1, names: ["Dev"] });
-    expect(list.checks[0]!.when.next).toContain("23 Nov");
-    expect(list.checks[0]!.runs[0]).toMatchObject({ status: "published", gathered: { overdueTests: [{ id: "t1" }] } });
+    expect(list.checks[0].seen["2026-W47"]).toEqual({ count: 1, names: ["Dev"] });
+    expect(list.checks[0].when.next).toContain("23 Nov");
+    expect(list.checks[0].runs[0]).toMatchObject({ status: "published", gathered: { overdueTests: [{ id: "t1" }] } });
   });
 });
 
@@ -243,11 +243,11 @@ describe("missed windows", () => {
     const fx = await approvedFirst(now);
     now.t = iso("2026-11-24T12:00:00Z"); // W48's window was 23 Nov 08:00Z, 28 hours ago, and never came
     const list = await listChecks(fx.env);
-    expect(list.checks[0]!.runs.map(x => [x.period, x.status])).toEqual([["2026-W48", "missed"], ["2026-W47", "published"]]);
+    expect(list.checks[0].runs.map(x => [x.period, x.status])).toEqual([["2026-W48", "missed"], ["2026-W47", "published"]]);
     // But a window from two hours ago may still come: not missed yet.
     const fy = await approvedFirst({ t: iso("2026-11-10T00:00:00Z") });
     fy.env.now = () => iso("2026-11-23T10:00:00Z");
-    expect((await listChecks(fy.env)).checks[0]!.runs.map(x => x.status)).toEqual(["published"]);
+    expect((await listChecks(fy.env)).checks[0].runs.map(x => x.status)).toEqual(["published"]);
   });
 
   it("weeks paused by the owner are skipped, not missed, and resuming does not catch them up", async () => {
@@ -260,7 +260,7 @@ describe("missed windows", () => {
     now.t = iso("2026-12-03T00:00:00Z");
     await setPaused(fx.env, fx.check.id, false);
     expect(fx.f.hostEntries.get("pc.chk1")!.enabled).toBe(true);
-    const runs = (await listChecks(fx.env)).checks[0]!.runs;
+    const runs = (await listChecks(fx.env)).checks[0].runs;
     expect(runs.map(x => [x.period, x.status])).toEqual([["2026-W48", "skipped_paused"], ["2026-W47", "published"]]);
     expect(fx.f.published).toHaveLength(1);
   });

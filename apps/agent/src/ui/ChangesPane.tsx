@@ -267,7 +267,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       for (let i = 0; i < fit; i++) {
         // Pins go to the open chat: stop if the person moved to another one part-way.
         if (c.state.conv?.id !== conv?.id) return;
-        const pin = pins[i]!;
+        const pin = pins[i];
         const delivered = snapshotOf(pin.notes);
         // Editing and deleting stay on during a send. A chunk whose notes changed since it was built would pin text
         // the queue no longer holds (and pin it again on the next send), so it waits for that next send instead.

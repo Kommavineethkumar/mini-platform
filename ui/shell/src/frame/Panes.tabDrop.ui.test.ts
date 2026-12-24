@@ -29,15 +29,15 @@ describe("Panes tab drop interaction", () => {
     expect(occlusionReasons.value).toContain("browser-tab-drag");
     drop(root.querySelector('[data-tab-drop="Left split"]')!);
     expect(layout.value.mode).toBe(2);
-    expect(layout.value.items[0]!.params).toEqual({ tabId: "tab", adoptFrom: "a", moveTab: true });
-    expect(layout.value.items[1]!.id).toBe("a");
+    expect(layout.value.items[0].params).toEqual({ tabId: "tab", adoptFrom: "a", moveTab: true });
+    expect(layout.value.items[1].id).toBe("a");
     expect(tabDrag.value).toBeNull(); expect(occlusionReasons.value).not.toContain("browser-tab-drag");
   });
   it("transfers onto a different Browser pane without adding a column", () => {
     layout.value = { mode: 2, items: [...layout.value.items, { id: "b", appId, viewId: "main", slot: "pane" }] };
     show(); drop(root.querySelector('[data-tab-drop="Move tab here"]')!);
     expect(layout.value.items).toHaveLength(2); expect(focusedId.value).toBe("b");
-    expect(layout.value.items[1]!.params).toMatchObject({ tabId: "tab", adoptFrom: "a", moveTab: true });
+    expect(layout.value.items[1].params).toMatchObject({ tabId: "tab", adoptFrom: "a", moveTab: true });
   });
   it("offers New window at the three-column limit", () => {
     layout.value = { mode: 3, items: ["a", "b", "c"].map((id) => ({ id, appId, viewId: "main", slot: "pane" })) };

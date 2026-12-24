@@ -19,11 +19,14 @@ import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/typ
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
 import { fileName, goOn, putTableBack } from "./watch/table/link";
 import type { ShownWatch } from "./watch/worker";
-import { WATCH_KV } from "./watch/store";
+import type { Version } from "./watch/core/history";
+import { deleteHistory, putHistoryBack, readHistory, WATCH_KV } from "./watch/store";
 
 /** The one name of the feature. The button, the menus, the command bar and the page itself all use these words. */
 export const WATCH_LABEL = "Watch this page…";
 export const WATCHED_LABEL = "Watched pages";
+/** The timeline of one watched page: in its row's menu, and over the page itself. */
+export const HISTORY_LABEL = "Changes over time";
 export const WATCHED_URL = "mini://watched";
 
 export interface WatchAsk {
@@ -53,6 +56,7 @@ export const watchedStatus = signal<"loading" | "ready" | "unavailable">("loadin
 /** False only when the person has notifications off, so that a watch can tell them inside Mini alone. Null while that is not known. */
 export const noticesOutside = signal<boolean | null>(null);
 
+const store: LogCtx = { cap: (capability, op, args) => mini.cap(capability, op, args), invoke: (action, input) => mini.call(action, input) };
 const workspaceNow = () => mini.context?.workspace;
 const call = <T>(action: string, input: unknown, timeoutMs?: number): Promise<T> => mini.call<T>(`browser.watch.${action}.v1`, input, ...(timeoutMs ? [{ timeoutMs }] : []));
 
@@ -164,11 +168,21 @@ const resultsOf = async (id: string): Promise<Results> => { const r = await call
 export const lastChecks = async (id: string): Promise<Check[]> => (await resultsOf(id)).checks;
 /** How the price of a watch has moved, oldest first. */
 export const watchedPrices = async (id: string): Promise<PricePoint[]> => (await resultsOf(id)).prices ?? [];
+/** How a watched page has changed, oldest first (watch/core/history.ts). Read here, never by an action: it is the person's alone. */
+export const versionsOf = (id: string): Promise<Version[]> => readHistory(store, id);
+export async function deleteWatchHistory(w: ShownWatch, changed: () => void): Promise<boolean> {
+  try {
+    const was = await deleteHistory(store, w.id);
+    if (!was) return false;
+    await loadWatched();
+    quietToast(`Deleted how “${nameOf(w)}” changed.`, { label: "Undo", run: () => { void putHistoryBack(store, w.id, was).then(changed, () => { sorry("Couldn’t put that back. Try again."); }); } }, 8000);
+    return true;
+  } catch { sorry("Couldn’t delete that. Try again."); return false; }
+}
 export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "notifications", row: "show-notifications" } }); };
 
 // ---------------------------------------------------------------- the list's presses
 
-const store: LogCtx = { cap: (capability, op, args) => mini.cap(capability, op, args), invoke: (action, input) => mini.call(action, input) };
 /** Whether what this page says is kept in Tables or Notes (ui/WatchLog.tsx): the words of the row's menu. */
 export const hasLog = async (id: string): Promise<boolean> => !!(await logOf(store, id).catch(() => null));
 
@@ -207,9 +221,9 @@ export async function followWatch(w: ShownWatch): Promise<void> {
 export const openPermissions = (): void => { mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.browser" } }); };
 export const openModels = (): void => { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } }); };
 
-/** Take watches off the list, with an Undo that puts them back as they were, last checks and log and all. */
+/** Take watches off the list, with an Undo that puts them back as they were, last checks, history and log and all. */
 export async function removeWatches(list: readonly ShownWatch[], quiet = false): Promise<boolean> {
-  const kept = await Promise.all(list.map(async (w) => ({ watch: w, ...(await resultsOf(w.id).catch((): Results => ({ checks: [] }))), log: await logOf(store, w.id).catch(() => null) })));
+  const kept = await Promise.all(list.map(async (w) => ({ watch: w, ...(await resultsOf(w.id).catch((): Results => ({ checks: [] }))), versions: await versionsOf(w.id).catch(() => []), log: await logOf(store, w.id).catch(() => null) })));
   const gone: typeof kept = [];
   for (const k of kept) { try { if ((await call<{ removed: boolean }>("remove", { id: k.watch.id })).removed) gone.push(k); } catch { /* said below */ } }
   await loadWatched();
@@ -233,10 +247,10 @@ export async function goOnTable(w: ShownWatch, anyway: boolean): Promise<void> {
 export async function setPace(w: ShownWatch, every: number): Promise<void> {
   try { await call("edit", { id: w.id, every: `${every}m` }); await loadWatched(); } catch { sorry("Couldn’t save that. Try again."); }
 }
-async function putBack(gone: readonly ({ watch: ShownWatch; log: LogView | null } & Results)[]): Promise<void> {
+async function putBack(gone: readonly ({ watch: ShownWatch; versions: Version[]; log: LogView | null } & Results)[]): Promise<void> {
   let failed = 0;
-  for (const { log, ...g } of gone) {
-    try { if (g.watch.file) await putTableBack(store, g.watch.id, g.watch.file); if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); }
+  for (const { log, versions, ...g } of gone) {
+    try { if (g.watch.file) await putTableBack(store, g.watch.id, g.watch.file); if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); if (versions.length) await putHistoryBack(store, g.watch.id, { versions, checks: [], prices: [] }); }
     catch { failed++; if (log) await forgetLog(store, g.watch.id); }
   }
   await loadWatched();

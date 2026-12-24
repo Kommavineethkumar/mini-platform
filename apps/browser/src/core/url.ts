@@ -282,10 +282,10 @@ export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Pa
   if (internal) return { kind: "internal", url: INTERNAL_SCHEME + internal, page: internal };
 
   const scheme = SCHEME_RE.exec(text);
-  const known = scheme ? BLOCKED_SCHEMES.has(scheme[1]!.toLowerCase()) || OTHER_SCHEMES.has(scheme[1]!.toLowerCase()) : false;
+  const known = scheme ? BLOCKED_SCHEMES.has(scheme[1].toLowerCase()) || OTHER_SCHEMES.has(scheme[1].toLowerCase()) : false;
   const hostPort = !known && HOST_PORT_RE.test(text);
   if (scheme && !hostPort) {
-    const s = scheme[1]!.toLowerCase();
+    const s = scheme[1].toLowerCase();
     if (BLOCKED_SCHEMES.has(s)) return search();
     if (s === "http" || s === "https") {
       const rest = text.slice(scheme[0].length).replace(/^\/\//, "");

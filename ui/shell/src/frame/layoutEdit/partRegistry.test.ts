@@ -32,14 +32,14 @@ describe("part registry", () => {
   });
 
   it("every (section, row) resolves in Settings search", () => {
-    const sections = Object.keys(SECTION_LABELS).map((value) => ({ value, label: SECTION_LABELS[value]!, icon: "gear" }));
+    const sections = Object.keys(SECTION_LABELS).map((value) => ({ value, label: SECTION_LABELS[value], icon: "gear" }));
     for (const { region, setting: s } of allPartSettings()) {
       const where = `${region} → ${s.section}/${s.row}`;
       expect(SECTION_KEYWORDS[s.section], where).toBeDefined();
       expect(SECTION_LABELS[s.section], where).toBeDefined();
       expect(rowResolves(s.section, s.row), where).toBe(true);
       // Typing one of the row's keywords into Settings search opens this section on this row.
-      const kws = Object.entries(ROW_IDS[s.section]!).filter(([, row]) => row === s.row).map(([k]) => k);
+      const kws = Object.entries(ROW_IDS[s.section]).filter(([, row]) => row === s.row).map(([k]) => k);
       const found = kws.some((k) => searchSettings(sections, k).find((h) => h.value === s.section)?.row === s.row);
       expect(found, `${where}: no keyword in Settings search lands on this row`).toBe(true);
     }

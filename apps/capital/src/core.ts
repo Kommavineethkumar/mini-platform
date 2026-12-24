@@ -87,7 +87,7 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   const timeBands = { morning: 0, afternoon: 0, evening: 0 };
   let count = 0, sum = 0, scored = 0, outputCount = 0, interruptions = 0, reactive = 0;
   for (let i = 0; i < hours.length; i++) {
-    const h = hours[i]!;
+    const h = hours[i];
     if (h.status !== "completed" || typeof h.date !== "string" || h.date < cutoff || h.date > today) continue;
     count++;
     const bucket = dayMap.get(h.date);
@@ -95,7 +95,7 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
       bucket.hours++;
       if (typeof h.score === "number" && h.score >= 4) bucket.leverage++;
     }
-    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]!++;
+    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]++;
     if (h.workMode === "human" || h.workMode === "agent" || h.workMode === "oversight") modes[h.workMode]++;
     if (typeof h.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h.startTime)) {
       const hour = Number(h.startTime.slice(0, 2));
@@ -109,8 +109,8 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   }
   let strongest: Category = categories[0];
   for (let i = 1; i < categories.length; i++) {
-    const c = categories[i]!;
-    if (categoryCounts[c]! > categoryCounts[strongest]!) strongest = c;
+    const c = categories[i];
+    if (categoryCounts[c] > categoryCounts[strongest]) strongest = c;
   }
   const recommendation = count < 3
     ? `Close ${3 - count} more ${count === 2 ? "hour" : "hours"} and a suggestion for your next one shows here.`
@@ -131,8 +131,8 @@ export const namesFrequent = (recommendation: string): boolean => recommendation
 export function hoursCsv(hours: Row[]): string {
   const fieldSet = new Set<string>();
   for (let i = 0; i < hours.length; i++) {
-    for (const key in hours[i]!) {
-      if (Object.hasOwn(hours[i]!, key)) fieldSet.add(key);
+    for (const key in hours[i]) {
+      if (Object.hasOwn(hours[i], key)) fieldSet.add(key);
     }
   }
   const fields = [...fieldSet];
@@ -143,9 +143,9 @@ export function hoursCsv(hours: Row[]): string {
   const lines: string[] = new Array(hours.length + 1);
   lines[0] = fields.map(cell).join(",");
   for (let i = 0; i < hours.length; i++) {
-    const row = hours[i]!;
+    const row = hours[i];
     const cols: string[] = new Array(fields.length);
-    for (let j = 0; j < fields.length; j++) cols[j] = cell(row[fields[j]!]);
+    for (let j = 0; j < fields.length; j++) cols[j] = cell(row[fields[j]]);
     lines[i + 1] = cols.join(",");
   }
   return lines.join("\r\n");

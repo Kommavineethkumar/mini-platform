@@ -37,7 +37,7 @@ export function tileApps(): TileApp[] {
     if (a.enabled === false) continue;
     const views = a.manifest.views.filter((v) => withPane(v.slots ?? ["pane"]));
     if (!views.length) continue;
-    const view = views.find((v) => v.id === "main") ?? views[0]!;
+    const view = views.find((v) => v.id === "main") ?? views[0];
     out.push({ id: a.id, name: a.manifest.name, view: view.id });
   }
   return out;

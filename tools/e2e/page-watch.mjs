@@ -269,6 +269,19 @@ try {
     assert.deepEqual((await call("events")).events, seen.events);
     assert.deepEqual((await call("events", { after: seen.next })).events, []);
   });
+  await check("how a page changed is kept in Mini's own storage, through a restart, and goes with the watch", async () => {
+    const kept = async (id) => { const { token: own } = (await api("POST", `/apps/${APP}/token`, {})).body, r = await fetch(`${url}/api/v1/cap/storage.kv/get`, { method: "POST", headers: { Authorization: `Bearer ${own}`, "content-type": "application/json" }, body: JSON.stringify({ key: `browser.watch.history.${id}` }) }); return (await r.json()).value; };
+    const rows = (h) => h.versions.map((v) => v.runs.flatMap((n, i) => (i % 2 ? [] : h.lines.slice(n, n + v.runs[i + 1]))).filter((l) => /doors/.test(l)));
+    state["/hall"] = page("Hall", `${long}<p>The doors open at noon on Friday.</p>`);
+    const { id } = (await call("create", { url: `${SITE}/hall`, tell: "quiet" })).watch;
+    await call("check", { id }); assert.equal(await kept(id), null, "nothing changed, so nothing is kept");
+    for (const day of ["Saturday, in the west wing", "Sunday, in the garden behind it"]) { state["/hall"] = page("Hall", `${long}<p>The doors open at noon on ${day}.</p>`); assert.equal((await call("check", { id })).check.result, "match"); }
+    const said = ["Friday", "Saturday, in the west wing", "Sunday, in the garden behind it"].map((d) => [`The doors open at noon on ${d}.`]);
+    assert.deepEqual(rows(await kept(id)), said);
+    await stop(); await start();
+    assert.deepEqual(rows(await kept(id)), said);
+    await call("remove", { id }); assert.equal(await kept(id), null);
+  });
   if (WAIT) await check("the host's own schedule finds a change with nobody asking", async () => {
     const w = (await call("create", { url: `${SITE}/shop`, ask: 'when it says "Half price"', every: "15m" })).watch, from = Date.now();
     state["/shop"] = page("Lamp", `${long}<p>In stock</p><p>Half price</p>`);

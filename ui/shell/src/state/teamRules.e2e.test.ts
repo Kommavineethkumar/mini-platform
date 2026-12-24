@@ -21,6 +21,7 @@ vi.mock("../api/client", async (orig) => {
 import { teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
+import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
 import { lookForLate } from "./teamRulesLate";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
@@ -121,6 +122,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
     expect((await readRules(scope)).runs).toHaveLength(3);
+
+    // Asha makes a project and uses the workspace's rule there, on its own board and switched on; the workspace keeps its own.
+    await asha.call("POST", `${at(asha)}/projects`, { name: "Website" });
+    const project = await until("the project", async () => { scope = await be(asha); return placesNear(scope).find((s) => s.kind === "project"); });
+    expect(await rulesNear(scope)).toEqual([]);
+    const [near] = await rulesNear(project), site = await readRules(project);
+    expect(near?.scope.key).toBe(scope.key);
+    const fits = fitHere(near?.rules[0] as never, site.place, site.rules, "project");
+    const { undo } = await takeRules(project, [fits.words as never]);
+    expect((await readRules(project)).rules.map((r) => [r.on, r.by.id, r.does.length])).toEqual([[true, asha.id, 3]]);
+    await expect(takeRules(project, [fits.words as never])).rejects.toThrow(/already/);
+    await undo();
+    expect([(await readRules(project)).rules.length, (await readRules(scope)).rules.length]).toEqual([0, 1]);
 
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);

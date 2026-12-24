@@ -6,12 +6,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Dialog, Empty, IconButton, MenuItem, useDelayed, useListMotion } from "@mini/kit";
 import { isNeeded, neededFirst, neededNow, neededWords } from "../core/teamNeeded";
 import { isNew, readersWords, teamPageName, type TeamRow } from "../core/teamPages";
+import { oldMark } from "../core/teamOld";
 import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
 import { searchTeam, searchWords } from "../core/teamSearch";
 import { stillOn } from "../core/teamSites";
 import type { TeamTakeRow } from "../core/teamTakes";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites, teamTakes, teamWants } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamOld, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites, teamTakes, teamWants } from "../teamPages";
 import { askTake } from "../teamTakes";
 import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
@@ -20,6 +21,7 @@ import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import { TeamGroups } from "./TeamGroups";
 import { TeamLinks } from "./TeamLinks";
+import { TeamOldPages } from "./TeamOldPages";
 import { TeamSites } from "./TeamSites";
 import { TeamWants } from "./TeamWants";
 import { TeamWatches } from "./TeamWatches";
@@ -40,8 +42,8 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
   const all = teamPages.value, passages = teamPassages.value, takes = teamTakes.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => searchWords(search), [search]), now = Date.now();
-  const lists = { pages: all, passages, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value, wants: teamWants.value };
-  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length + lists.wants.length;
+  const lists = { pages: all, passages, takes, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)), watches: teamWatches.value, wants: teamWants.value, old: teamOld.value };
+  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length + lists.watches.length + lists.wants.length + lists.old.length;
   const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = neededFirst(found.pages, now);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null>; /** The page that was just read. */ read?: TeamRow } | null>(null);
   const [problem, setProblem] = useState("");
@@ -154,7 +156,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                   onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
                   <span class="ti" dir="auto">{news && <span class="sr-only">New: </span>}<Found text={name} words={words} /></span>
                   {x.why && <span class="tp-why" dir="auto"><Found text={x.why} words={words} /></span>}
-                  <span class="ho">{isNeeded(x, now) && <><span class={`tp-needed${!x.mine && neededNow(x.needed, now) ? " now" : ""}`}>{neededWords(x.needed, now)}</span>{" · "}</>}{about}</span>
+                  <span class="ho">{oldMark(lists.old, x.url) && <><span class="tp-old">Out of date</span>{" · "}</>}{isNeeded(x, now) && <><span class={`tp-needed${!x.mine && neededNow(x.needed, now) ? " now" : ""}`}>{neededWords(x.needed, now)}</span>{" · "}</>}{about}</span>
                 </button>
                 <span class="row-acts">
                   <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
@@ -171,6 +173,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
       )}
       <TeamWatches key={`${place} watches`} heading={heading} onOpen={onOpen} rows={found.watches} words={words} />
       <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} rows={found.links} words={words} />
+      <TeamOldPages key={`${place} old`} heading={heading} onOpen={onOpen} rows={found.old} words={words} />
       <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} rows={found.sites} words={words} />
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}
     </>

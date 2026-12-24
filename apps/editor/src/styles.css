@@ -410,6 +410,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status { flex: none; overflow-wrap: anywhere; /* what was looked for can be one long word: it was cut at the panel's edge */ padding: var(--sp-2) var(--sp-35) 0; font-size: var(--fs-sm); color: var(--muted); }
 .ed .fif-status:empty { display: none; }
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
+.ed .fif-status:has(> button) { padding-bottom: var(--sp-15); } /* the empty list below has its own ground: it covered the button's edge and its focus ring */
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-25); font-size: var(--fs-body); border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
 /* The file a line is in stays in sight while its lines scroll under it. */

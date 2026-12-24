@@ -297,7 +297,7 @@ it.each([true, false])("explains the available invite handoff without guessing t
     expect(root.textContent).toContain("https://portal.example.test:8443");
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
-  expect(root.textContent).toContain("Join your organisation");
+  expect(root.textContent).toContain("under I have an invite during setup");
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);
