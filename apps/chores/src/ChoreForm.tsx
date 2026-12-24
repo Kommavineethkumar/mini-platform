@@ -1,5 +1,5 @@
 // Adding a chore, and changing one. The optional fields wait under "More details", open when one of them is filled in.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { ChoreFields, ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
@@ -48,15 +48,15 @@ export function ChoreForm({ row, sub, parts: had, places, today, onSave, onClose
           <legend class="lbl">How often</legend>
           <div class="ch-every">
             <span aria-hidden="true">Every</span>
-            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} invalid={!!error && every === null} describedBy="ch-says" />
-            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={112}
+            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={textPx(84)} invalid={!!error && every === null} describedBy="ch-says" />
+            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={textPx(112)}
               options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
           </div>
         </fieldset>
         {!row && <div class="ch-field">
           <span class="lbl" aria-hidden="true">Last done</span>
           <Segmented kind="choice" label="Last done" value={last} onChange={setLast} items={[{ value: "unknown", label: "I don't know" }, { value: "today", label: "Today" }, { value: "date", label: "Earlier" }]} />
-          {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={170} />
+          {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={textPx(170)} />
             : <p class="hint">{last === "today" ? "The next date counts from today." : "It starts under Due, as not done yet."}</p>}
         </div>}
         <Disclosure title="More details" defaultOpen={!!(from.place || from.notes || from.months || had)}>

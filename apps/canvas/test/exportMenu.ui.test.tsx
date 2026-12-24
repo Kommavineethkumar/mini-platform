@@ -3,7 +3,7 @@
 // (the selection, the frame in focus, the whole board); the files are handed over as downloads from a blob link and
 // the PNG is drawn by the canvas's own renderer at two pixels to the unit; "Copy as PNG" writes the clipboard; and the
 // board is never changed. The 2D canvas, the blob link and the clipboard are stand-ins.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { forgetChoices, keepChoice, readChoice } from "../src/deviceChoices";
@@ -11,6 +11,10 @@ import { EXPORT_CLEAR_KEY, ExportMenu, exportSaid, frameInFocus } from "../src/E
 import { canvasTextMeasure, exportPng } from "../src/exportImage";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const id = (n: number) => `s:${n}` as ShapeId;
 const shape = (o: Partial<BoxShape>): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "a" }, x: 0, y: 0, w: 100, h: 50, rot: 0, fill: "neutral", stroke: "neutral", ...o });

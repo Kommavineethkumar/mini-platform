@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.89.0",
+  "version": "1.90.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3571,7 +3571,7 @@
     {
       "id": "agent.coming.list.v1",
       "title": "List what's coming up",
-      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
+      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -3585,6 +3585,10 @@
           },
           "tzOffsetMinutes": {
             "type": "integer",
+            "description": "Filled in by the Agent. Leave it out."
+          },
+          "timeZone": {
+            "type": "string",
             "description": "Filled in by the Agent. Leave it out."
           },
           "unattended": {
@@ -3808,6 +3812,13 @@
                 "app",
                 "why"
               ]
+            }
+          },
+          "teamListNotOpened": {
+            "type": "array",
+            "description": "Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything",
+            "items": {
+              "type": "string"
             }
           },
           "onlyInSchedule": {
