@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, describeSchedule, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, eventLabel, resolveInputs, runsFrom, setAllowedAction, validateSchedule } from "../core";
 import { UNDO } from "../recentlyDeleted";
+import type { Start } from "../ready/starts";
 import { whenWords } from "../when";
 import { keepInputs, usesEvent } from "../whenFire";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
@@ -12,24 +13,25 @@ import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
+import { StartNote } from "./Starts";
 import { useLab } from "./useLab";
 import { EventInputs, StartsChoice, WhenDo, WhenFields, WhenMatch, refill, useWhenFields, whenNote } from "./When";
 
 export { tzName };
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, start, onKeep, presetInputs, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; /** A ready-made one to begin from (../ready/starts.ts). */ start?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: () => Promise<() => Promise<unknown>>; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = (routine?.when ? undefined : routine?.schedule) ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
-  const [label, paintLabel] = useState(routine?.label ?? recipe.title);
+  const [label, paintLabel] = useState(routine?.label ?? start?.title ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
   const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
   const sched = useScheduleFields(sug, routine, { every: 30, at: "08:30" });
   const { kind, every, unit, at, days, cron, form, tz } = sched;
   // Labs, "Start a recipe when something happens": a time, or something that happens. One made so stays changeable with the lab off.
-  const canWait = useLab("labsWhen") || !!routine?.when;
-  const wait = useWhenFields(routine?.when);
+  const canWait = useLab("labsWhen") || !!routine?.when || !!start;
+  const wait = useWhenFields(routine?.when ?? start?.when);
   const byEvent = canWait && wait.byEvent;
   const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.when ? undefined : routine?.catchUp);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
@@ -41,7 +43,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
   const [allow, paintAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
   const currentAllow = useRef(allow);
-  const [values, paintValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
+  const [values, paintValues] = useState(() => initialValues(recipe, routine?.inputs ?? start?.inputs ?? presetInputs));
   const currentValues = useRef(values);
   const composingInputs = useRef(new Set<string>());
   const setValues = (next: Record<string, string>) => { currentValues.current = next; paintValues(next); };
@@ -54,7 +56,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed.
   const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs, ...(canWait ? wait.all : [])]);
   const words = wordsWith(values);
-  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
+  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs ?? start?.inputs)));
   useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 
@@ -68,7 +70,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     const sameSet = (x: string[], y: string[]) => x.length === y.length && x.every((v) => y.includes(v));
     const appNotify = ((mini.isReady ? mini.settings.notify : undefined) as Routine["notify"] | undefined) || "toast";
     const otherZone = !!routine && (form.timeZone ? form.timeZone !== deviceZone() : sched.kind !== "interval" && tz !== deviceTzOffset());
-    return !!wait.match || (catchUp !== undefined && catchUp !== defaultCatchUp(form)) || !!trigger || respectFocus || !!bot.id || notify !== appNotify
+    return (!!wait.match && !start) || (catchUp !== undefined && catchUp !== defaultCatchUp(form)) || !!trigger || respectFocus || !!bot.id || notify !== appNotify
       || !sameSet(allow, recipe.actions) || otherZone;
   });
   // A save error about a field inside "More options" opens it, so the person can see what to fix.
@@ -131,7 +133,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     mutating.current = true;
     setBusy("save");
     try {
-      await api.saveRoutine(r);
+      const unkeep = onKeep && await onKeep();
+      try { await api.saveRoutine(r); } catch (e) { if (unkeep) await unkeep().catch(() => undefined); throw e; }
       setSaved(r);
       setAsSaved(words);
       if (andRun) {
@@ -182,11 +185,12 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       {canWait ? <WhenDo w={wait} time={formError ? "at a time you choose" : describeSchedule(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
+      {start && <StartNote start={start} />}
       <Field label="Name" value={label} onInput={setLabel}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
-      {canWait && <StartsChoice w={wait} onStart={starts} />}
-      {byEvent ? <WhenFields w={wait} onStart={starts} /> : <ScheduleFields s={sched} />}
+      {canWait && !start && <StartsChoice w={wait} onStart={starts} />}
+      {byEvent ? <WhenFields w={wait} onStart={starts} start={start} /> : <ScheduleFields s={sched} />}
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div>{byEvent
         ? <EventInputs on={wait.on} recipe={recipe} values={values} onChange={setValues} onComposition={composing} />

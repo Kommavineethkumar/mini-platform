@@ -616,3 +616,23 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
   .wh-kind[data-on] { outline: 2px solid Highlight; }
   .wh-line { background: CanvasText; }
 }
+
+/* Labs: ready-made automations to begin from (ui/Starts.tsx). */
+.st { display: flex; flex-direction: column; gap: var(--sp-3); }
+.st p, .st-note p, .st-fold p { margin: 0; }
+.st-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.st-head h2 { margin: 0 0 var(--sp-05); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.st-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--sp-3); }
+.st-grid > li { display: flex; min-width: 0; }
+.st-card { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.st-card:hover { background: var(--raised2); }
+.st-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.st-title { margin-bottom: var(--sp-25); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.st-part { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; color: var(--ink2); }
+.st-line { width: var(--bw-md); height: var(--sp-2); margin: var(--sp-05) 0 var(--sp-05) 13px; /* style-ok: under the middle of the 28px icon */ background: var(--hair2); }
+.st-agent { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--agent-ink); font-size: var(--fs-meta); }
+.st-card .st-agent { margin-top: auto; padding-top: var(--sp-2); }
+.st-note { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rc-list > .st-fold { box-shadow: none; background: none; }
+.wh-new { display: flex; flex-direction: column; gap: var(--sp-2); }
+@media (forced-colors: active) { .st-card { border: 1px solid CanvasText; box-shadow: none; } .st-line { background: CanvasText; } }

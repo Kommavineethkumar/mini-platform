@@ -6,6 +6,8 @@ import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { KNOWN_EVENTS, type Recipe, eventLabel } from "../core";
 import { BEFORE_CHOICES, DOWNLOAD_EVENT, type When, cleanWhen, fillValue, filledBy, fillsFor, kindWords, whenWords } from "../when";
+import { usesOneFile } from "../whenFire";
+import type { StartWhen } from "../ready/starts";
 import { explain } from "./api";
 import { InputsForm } from "./Detail";
 import { focusFell } from "./focus";
@@ -18,11 +20,12 @@ const KINDS: { on: On; icon: string; label: string; sub: string }[] = [
   { on: "download", icon: "download", label: "A download finishes", sub: "In the Browser" },
   { on: "app", icon: "zap", label: "Something in an app", sub: "Like a task given to a bot" },
 ];
-const iconOf = (on: On) => KINDS.find((k) => k.on === on)?.icon ?? "zap";
+export const iconOf = (on: On) => KINDS.find((k) => k.on === on)?.icon ?? "zap";
 /** A finished download has a card of its own. */
 const APP_EVENTS = KNOWN_EVENTS.filter((e) => e !== DOWNLOAD_EVENT);
 
-export function useWhenFields(when?: When) {
+/** `when`: what is kept, or what a ready-made one begins with (its folder is not chosen yet). */
+export function useWhenFields(when?: StartWhen) {
   const [byEvent, setByEvent] = useState(!!when);
   const [on, setOn] = useState<On>(when?.on ?? "file");
   const [folder, setFolder] = useState<string | undefined>(when?.on === "file" ? when.folder : undefined);
@@ -69,18 +72,19 @@ export function StartsChoice({ w, onStart }: { w: WhenState; /** What starts it 
 
 const beforeLabel = (m: number) => (m === 0 ? "When it starts" : m === 60 ? "An hour before" : `${m} minutes before`);
 
-export function WhenFields({ w, onStart }: { w: WhenState; onStart: (on: On) => void }) {
+/** `start`: a ready-made one. What starts it is settled, so only what is left to choose shows. */
+export function WhenFields({ w, onStart, start }: { w: WhenState; onStart: (on: On) => void; start?: { folder?: string } }) {
   const choices: readonly number[] = (BEFORE_CHOICES as readonly number[]).includes(w.before) ? BEFORE_CHOICES : [...BEFORE_CHOICES, w.before].sort((a, b) => a - b);
   return (
     <>
-      <div class="wh-kinds" role="radiogroup" aria-label="What starts it">
+      {!start && <div class="wh-kinds" role="radiogroup" aria-label="What starts it">
         {KINDS.map((k) => (
           <div key={k.on} class="wh-kind" data-on={w.on === k.on ? "" : undefined}>
             <Radio name="wh-kind" checked={w.on === k.on} onChange={() => { w.setOn(k.on); onStart(k.on); }} label={<span class="wh-kind-l"><Icon name={k.icon} size={14} color="var(--muted)" />{k.label}</span>} sub={k.sub} />
           </div>
         ))}
-      </div>
-      {w.on === "file" && <FolderField value={w.folder} onChange={w.setFolder} />}
+      </div>}
+      {w.on === "file" && <FolderField value={w.folder} onChange={w.setFolder} first={!!start} suggest={start?.folder} />}
       {w.on === "meeting" && <Select<string> label="How long before" value={String(w.before)} onChange={(v) => w.setBefore(Number(v))} options={choices.map((m) => ({ value: String(m), label: beforeLabel(m) }))} />}
       {w.on === "app" && <EventTrigger needed value={w.event} onChange={w.setEvent} events={APP_EVENTS} />}
     </>
@@ -108,7 +112,7 @@ const leaf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const placeName = (path: string) => (path ? leaf(path) : "the workspace folder");
 
 /** The folder it watches, chosen by walking the workspace's folders as Files lists them. */
-function FolderField({ value, onChange }: { value: string | undefined; onChange: (folder: string) => void }) {
+function FolderField({ value, onChange, first, suggest = "" }: { value: string | undefined; onChange: (folder: string) => void; /** It is what the person came to choose: the cursor starts here. */ first?: boolean; /** A name for a new folder. */ suggest?: string }) {
   const [open, setOpen] = useState(value === undefined);
   const [at, setAt] = useState(value ?? "");
   const [found, setFound] = useState<Listed | null>(null);
@@ -129,6 +133,7 @@ function FolderField({ value, onChange }: { value: string | undefined; onChange:
   const box = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLElement>(null);
   const go = (path: string) => { list.current?.focus({ preventScroll: true }); setAt(path); };
+  useEffect(() => { if (first && open) list.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { if (found && list.current && document.activeElement === list.current) list.current.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }); }, [found]);
   const was = useRef(open);
   useLayoutEffect(() => {
@@ -154,11 +159,50 @@ function FolderField({ value, onChange }: { value: string | undefined; onChange:
             {found?.map((f) => <button key={f.path} type="button" class="rc-evt-opt wh-folder" onClick={() => go(f.path)}><Icon name="folder" size={14} color="var(--muted)" /><span class="wh-name">{f.name}</span><Icon name="right" size={12} color="var(--muted)" /></button>)}
             {found?.length === 0 && <div class="rc-sub">No folders inside {placeName(at)}.</div>}
           </section>
+          {found && <NewFolder key={at} at={at} suggest={suggest} onMade={(folder) => { onChange(folder); setOpen(false); }} />}
           {problem && <div class="rc-err" role="alert">{problem.text}</div>}
           {problem?.files && <div><Button size="sm" icon="folder" onClick={() => mini.ui.openView({ app: FILES_APP, view: "main" })}>Open Files</Button></div>}
         </div>
       )}
     </fieldset>
+  );
+}
+
+/** A folder made on the spot, in the one shown, and chosen. */
+function NewFolder({ at, suggest, onMade }: { at: string; suggest: string; onMade: (folder: string) => void }) {
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const naming = name !== null;
+  const was = useRef(naming);
+  useLayoutEffect(() => {
+    if (was.current === naming) return;
+    was.current = naming;
+    const to = box.current?.querySelector<HTMLElement>(naming ? "input" : "button");
+    to?.focus({ preventScroll: true });
+    if (to instanceof HTMLInputElement) to.select();
+  }, [naming]);
+  const make = async () => {
+    const leafName = (name ?? "").trim();
+    if (busy) return;
+    if (!leafName) { setError("Give the folder a name."); return; }
+    setBusy(true); setError(null);
+    try {
+      const made = await mini.call<{ path: string }>("files.folder.create.v1", { path: at ? `${at}/${leafName}` : leafName });
+      onMade(made.path);
+    } catch (e) { setError(explain(e)); setBusy(false); }
+  };
+  if (!naming) return <div ref={box}><Button size="sm" kind="ghost" icon="plus" onClick={() => setName(suggest)}>New folder…</Button></div>;
+  return (
+    <div ref={box} class="wh-new">
+      <Field label={`New folder in ${placeName(at)}`} value={name} onInput={setName} onEnter={() => void make()} />
+      <div class="wh-offer">
+        <Button size="sm" onClick={() => void make()} disabled={busy}>{busy ? "Making it…" : "Make and use it"}</Button>
+        <Button size="sm" kind="ghost" onClick={() => { setName(null); setError(null); }} disabled={busy}>Cancel</Button>
+      </div>
+      {error && <div class="rc-err" role="alert">{error}</div>}
+    </div>
   );
 }
 
@@ -206,7 +250,7 @@ function EventInput({ on, name, recipe, values, onChange, onComposition }: Input
 /** What it does not do, said before it is saved. */
 export function whenNote(on: On, values: Readonly<Record<string, string>>): string {
   switch (on) {
-    case "file": return `Works while Mini is open. Files that arrive while Mini is closed do not start it.${Object.values(values).some((v) => filledBy(v)) ? " Files that arrive together start it once for each." : ""}`;
+    case "file": return `Works while Mini is open. Files that arrive while Mini is closed do not start it.${usesOneFile(values) ? " Files that arrive together start it once for each." : ""}`;
     case "meeting": return "Works while Mini is open. Mini looks at your Schedule every 10 minutes, so an event added just before it starts can be missed.";
     case "download": return "Works while Mini is open. Never for private tabs.";
     case "app": return "Works while Mini is open.";

@@ -97,6 +97,11 @@ export const api = {
     return resumed;
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
+  /** Keep a ready-made recipe as the person's own, and answer how to take it back, leaving nothing: they never made it. */
+  keepNew: async (recipe: Recipe): Promise<() => Promise<unknown>> => {
+    const r = await api.save(recipe);
+    return () => mini.kv.delete(KEY.recipe + r.id);
+  },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
