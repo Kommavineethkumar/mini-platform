@@ -20,6 +20,7 @@ import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, openView, readSetting, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, choiceNoun, copyable, defaultKey, fileFacts, filterHandlers, fitting, intentPress, intentVerb, lastFirst, linkAddress, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, needsFacts, sentPreview, summarize, usable, withDefault } from "../state/intents";
 import { lastHandler, noteHandler } from "../state/intentLast";
+import { focusArrivingView } from "./focusReturn";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
@@ -96,6 +97,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
       const made = r.open?.appId === h.appId ? r.open : undefined;
       const open = made && { action: "Open", onAction: () => void openView({ appId: made.appId, viewId: made.view, params: made.params, placement: "beside" }) };
+      if (h.kind === "view") focusArrivingView(h.appId);
       if (remembered) {
         const change = () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time."));
         toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });

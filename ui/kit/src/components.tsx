@@ -14,7 +14,7 @@ import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -896,7 +896,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   useEffect(() => {
     const el = ref.current;
     const from = o.restore !== false ? openedFrom() : null;
-    if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
+    const moveIn = () => {
+      if (!el || o.autofocus === false || el.contains(document.activeElement)) return;
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
@@ -905,8 +906,14 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
-    }
-    return () => giveBack(from, el);
+    };
+    moveIn();
+    // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
+    // opens starts with none. The first key moves it in, and goes to what has it then.
+    const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
+    const heard = () => document.removeEventListener("keydown", onFirstKey, true);
+    if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
+    return () => { heard(); giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -1070,11 +1077,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.

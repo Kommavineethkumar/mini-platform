@@ -53,6 +53,17 @@ export function focusFrontView(ms = 1000, mayFocus = () => true): void {
   }, ms, mayFocus);
 }
 
+/**
+ * Move focus into the view of `appId` that is about to be in front: what a hand-off opens (IntentChooser.tsx) comes from the host
+ * a moment later, and until then the view in front is still the one it was sent from.
+ */
+export function focusArrivingView(appId: string, ms = 2500): void {
+  focusOnceDrawn(() => {
+    const it = focused.peek();
+    return it?.appId === appId ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(it.id)}"]`) : null;
+  }, ms);
+}
+
 /** Move focus to the home page's question (its first tile when there is no Agent), the same way. */
 export function focusHome(): void {
   focusOnceDrawn(() => document.querySelector<HTMLElement>(".home-ask-input") ?? document.querySelector<HTMLElement>(".home-app"));
