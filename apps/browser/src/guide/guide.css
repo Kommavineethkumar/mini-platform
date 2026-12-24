@@ -37,7 +37,7 @@
 .gd-fig { margin: var(--sp-2) 0 0; }
 .gd-pic { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; text-align: left; }
 .gd-pic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.gd-paper { position: relative; display: block; width: 100%; overflow: hidden; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); }
+.gd-paper { position: relative; display: block; width: 100%; overflow: hidden; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
 .gd-paper > img { position: absolute; max-width: none; user-select: none; }
 .gd-paper > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gd-pic:hover:not(:disabled) .gd-paper { box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }

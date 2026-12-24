@@ -238,7 +238,8 @@ body { overflow: hidden; }
 .term .findbar .ib { width: var(--hit-sm); height: var(--hit-sm); min-width: var(--hit-sm); min-height: var(--hit-sm); border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
-.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: calc(var(--sp-2) + 1px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 0; box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+@media (forced-colors: active) { .term .histpick { border: 1px solid CanvasText; } }
 .term .histpick .histq { width: 100%; height: 28px; font-size: calc(12.5px * var(--text-scale)); flex: none; }
 .term .histpick .histn { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); padding: 0 var(--sp-1); flex: none; }
 .term .histpick .histlist { overflow: auto; min-height: 0; }
@@ -534,7 +535,7 @@ body { overflow: hidden; }
 .term .chatview .chat-mark { color: var(--accent, currentColor); }
 .term .chatview .chat-composer { position: relative; padding: 0 var(--sp-4) var(--sp-3); }
 .term .chatview .chat-field { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-3xl); background: var(--field); box-shadow: var(--card-shadow); }
-.term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+.term .chatview .chat-field:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); }
 /* Send is a filled round button once there is something to send, and Stop a solid square: as a bare outline it looked like a box to tick. */
 .term .chatview .chat-go { flex: none; display: inline-flex; }
 .term .chatview .chat-go .ib { border-radius: var(--r-pill); }
