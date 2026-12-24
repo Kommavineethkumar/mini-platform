@@ -26,6 +26,8 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 | **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
 | Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
 
+**Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
+
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
 The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. The icon rail shows the open apps that are not pinned, up to five.
@@ -45,7 +47,8 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 | App | Rows | The plus on its row |
 | --- | --- | --- |
-| Browser, Agent, Terminal, Notes and the others that did before | As before | none |
+| Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
+| Browser, Agent and the others that did before | As before | none |
 | Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, beside the pinned ones | none |
@@ -77,7 +80,9 @@ The sidebar follows the pane you are in, also with two panes of one app.
 * A row opens in the pane you are in. When another app is in front, it opens in the pane of its app you used last.
 * A row a pane shows already goes to that pane, so nothing is shown twice and no pane loses its place.
 * Every row on screen carries the mark of its pane, and the small pane map names what each pane shows.
+* Going back to one pane (or from three to two) keeps the pane you are in.
 * A Browser tab belongs to no pane for good. A tab that was opened in another pane, or in one closed since, comes to the pane you are in with its page as it was: not loaded again, and what you typed in it kept.
+* A tab in a window of its own carries the mark of a window, and a press brings that window forward, on that tab. The page stays there.
 
 Each view says which row it shows, because the views of one app publish one list between them (CONTRACT § 3.4, `sidebar.shows`).
 
@@ -92,6 +97,7 @@ Each view says which row it shows, because the views of one app publish one list
 | Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
 | The list follows the app in front | `ui/shell/src/frame/sidebar/useFrontReveal.ts` |
 | Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
+| A tab in a window of its own | `ui/shell/src/state/tabWindow.ts` |
 | Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |

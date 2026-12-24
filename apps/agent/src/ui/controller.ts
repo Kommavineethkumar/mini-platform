@@ -2319,7 +2319,8 @@ export class Controller {
       return;
     }
     const sent = page ? await this.sendPage(page, { text: `/${name}` }) : await this.send(`/${name}`);
-    if (sent === true) this.closeSkills();
+    // It started, or it asks for its details first, over the new chat's message box.
+    if (sent === true || (this.state.skillAsk?.name === name && this.state.skillAsk.convId === this.openId())) this.closeSkills();
     else if (!this.disposed && this.state.skillsSheet.open) this.set({ skillsSheet: { ...this.state.skillsSheet, trying: undefined, error: this.state.error ?? `Could not start /${name}.` } });
   }
 
@@ -4181,8 +4182,18 @@ export class Controller {
           // A skill that asks for values (`{{client}}`) gets them before it starts. Typed after its name, the only one is that text.
           const inputs = skillInputs(body.body);
           const values = opts.skillValues ?? (inputs[0] && inputs.length === 1 && slash.rest ? { [inputs[0].name]: slash.rest } : undefined);
-          if (inputs.length && !values && opts.fromDraft && this.openId() === convId) {
-            this.set({ skillAsk: { convId, name: body.name, inputs, ...(opts.how ? { how: opts.how } : {}) }, error: undefined });
+          if (inputs.length && !values) {
+            // However it was started (typed, Try, the shell's bar), it never runs with a blank in its steps.
+            if (this.openId() !== convId) throw new Error("it needs details from you first. Start it from its chat.");
+            const skillAsk = { convId, name: body.name, inputs, ...(opts.how ? { how: opts.how } : {}) };
+            if (opts.fromDraft) { this.set({ skillAsk, error: undefined }); return; }
+            // Not from the message box: it waits there now, with what it was going to carry, under the card that asks.
+            const here = this.state.attachments, brought = (opts.attachments ?? []).filter((a) => !here.includes(a) && !(a.kind === "skill" && a.label === body.name));
+            this.set({
+              skillAsk, error: undefined,
+              ...(brought.length ? { attachments: [...here, ...brought] } : {}),
+              prefill: { text: t, n: (this.state.prefill?.n ?? 0) + 1, ...(slash.rest ? {} : { skill: slash.skill.name }) },
+            });
             return;
           }
           const filled = values ? { ...body, body: fillSkillInputs(body.body, values) } : body;

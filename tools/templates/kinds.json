@@ -10,6 +10,7 @@
     "plugin": {
       "dir": "plugin",
       "host": "required",
+      "points": { "dev.mini.editor": "editor.command" },
       "surfaces": true,
       "counterKey": "calls"
     },

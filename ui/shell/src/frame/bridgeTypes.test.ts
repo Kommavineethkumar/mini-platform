@@ -11,9 +11,10 @@ import type { lookMessages } from "../state/appLooks";
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
   hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, "sidebar.shows": true, island: true, openView: true, closeView: true, toast: true, focus: true, requestRect: true,
-  theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
+  theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, team: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
   sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "action.did": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, "surface.restore": true, selection: true, "lasso.run": true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
+  "addons.menu": true, "addons.menu.result": true, "addons.run": true, "addons.run.result": true,
   "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "dashwrite": true, "dashwrite.clear": true, "widgets.library": true, "widget.place": true,
   "developerMode.ask": true, "developerMode.result": true,
   "room.ask": true, "room.ask.result": true, "room.paste": true, "room.paste.result": true, "kin.open": true, "stain.show": true, "stain.forgot": true, "files.moved": true,

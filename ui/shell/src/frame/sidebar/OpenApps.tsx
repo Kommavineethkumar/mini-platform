@@ -5,8 +5,8 @@
 // opened in; a press shows the app as it was left, Alt- or Shift-press beside the one in front, and a drag carries it to a pane.
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
-import { AppIcon, Icon, Spinner } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { AppIcon, Icon, Spinner, useScrollEdges } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
@@ -36,6 +36,17 @@ const flipItems = (r: OpenRow): void => toggleFold(r.shown ? `app:${r.appId}` : 
 /** What an open app holds in the Browser layout: how many rows, whether one of them is the selected one, and the rows. */
 export interface AppItems { count: number; /** One of them waits for the person or has something new. */ calls?: boolean; selected: boolean; noun: string; body: () => ComponentChildren }
 
+/**
+ * An app's rows, in a box of their own that gives up its height first: with sixty tabs it scrolls inside, and the rows of the other
+ * open apps stay in view above and below it. `--rows` is how many it draws, so a short list never keeps room it does not use.
+ */
+function AppItemRows({ appId, children }: { appId: string; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { box.current?.style.setProperty("--rows", String(box.current.childElementCount)); });
+  useScrollEdges(box, appId);
+  return <div ref={box} class="sb-appitems mini-scroll-fade">{children}</div>;
+}
+
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
   const create = sidebarCreateLabel(a.manifest);
@@ -51,7 +62,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
   ].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-open-app={r.appId} data-front={r.front ? "" : undefined}>
+      <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-rest-scope="" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-create={create && !count ? "" : undefined}>
         {has && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${r.name}` : `Unfold ${r.name}`} aria-expanded={open} onClick={() => flipItems(r)}>
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
@@ -67,12 +78,12 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
           </span>
         </button>
         <span class="sb-hov">
-          {create && <button type="button" class="sb-x" data-rest="hover" aria-label={create} title={create} onClick={() => void sidebarCreate(r.appId)}><Icon name="plus" size={11} stroke={1.7} /></button>}
-          <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${r.name}`} title={`Close ${r.name}`} onClick={() => closeOpenApp(r.appId)}><Icon name="x" size={11} stroke={1.7} /></button>
+          {create && <button type="button" class="sb-x" data-rest={r.front && !count ? undefined : "hover"} aria-label={create} title={create} onClick={() => void sidebarCreate(r.appId)}><Icon name="plus" size={11} stroke={1.7} /></button>}
+          <button type="button" class="sb-x sb-close" data-rest="hover" aria-label={`Close ${r.name}`} title={`Close ${r.name}`} onClick={() => closeOpenApp(r.appId)}><Icon name="x" size={11} stroke={1.7} /></button>
         </span>
         {btn.menu}
       </div>
-      {open && <div class="sb-appitems">{items?.body()}</div>}
+      {open && <AppItemRows appId={r.appId}>{items?.body()}</AppItemRows>}
     </>
   );
 }

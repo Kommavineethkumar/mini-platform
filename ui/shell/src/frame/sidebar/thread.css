@@ -139,12 +139,8 @@
 .sb-filter-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-filter-n { font-variant-numeric: tabular-nums; }
 
-/* Gravity (lab): the Tabs lens's sort control and the weight cue (one to three dots, the heavier the more filled). */
+/* Gravity (lab): the Tabs lens's sort control. */
 .th-sort .th-sort-l { flex: none; padding: 0 var(--sp-1) 0 var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
-.th-weight { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; }
-.th-wd { width: 3px; height: 3px; border-radius: var(--r-round); background: var(--sb-label3); opacity: .35; transition: opacity var(--dur-base) var(--ease); }
-.th-weight[data-level="1"] .th-wd:nth-child(-n+1), .th-weight[data-level="2"] .th-wd:nth-child(-n+2), .th-weight[data-level="3"] .th-wd { background: var(--th-accent, var(--sb-accent)); opacity: 1; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-wd { transition: none; } }
 /* Floating back: a tab visited again and again in a short time says "back" in the accent for a few seconds (gravity.ts CUE_MS).
    It fades in with a small rise; with reduced motion it is simply there. */
 .th-float { flex: none; color: var(--th-accent, var(--sb-accent)); font-size: var(--fs-meta); font-weight: var(--fw-medium); animation: th-float-in var(--dur-base) var(--ease) both; }

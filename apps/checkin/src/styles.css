@@ -138,3 +138,40 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .weeks-picked { align-items: center; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
 @media (min-width: 640px) { .week-word, .week-date { max-width: none; } }
 @media (forced-colors: active) { .week[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } .week-plot { border: 1px solid CanvasText; } .week-differed { background: CanvasText; } }
+/* Weekly round-up: a small button at the end of the feed's heading, and the page it opens. */
+.feed-head > .streak:has(+ .btn) { margin-inline-start: auto; }
+.roundup { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.roundup-p { margin: 0; }
+.roundup-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.roundup-group + .roundup-group { padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
+.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.roundup-list { margin: 0; padding-inline-start: var(--sp-4); }
+.roundup-list > li::marker { color: var(--faint); }
+.roundup-said { flex: 1; min-width: 0; }
+/* Who has checked in: one quiet line under the feed's heading that opens to the names. */
+.who { font-size: var(--fs-sm); color: var(--muted); }
+.who-line { display: flex; align-items: baseline; gap: var(--sp-15); max-width: 100%; margin: 0 calc(-1 * var(--sp-1)); padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; line-height: var(--lh); text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.who-line:hover { background: var(--hover); }
+.who-line:active { background: var(--press); }
+.who-chev { flex: none; transition: transform var(--dur-base) var(--ease); }
+[dir="rtl"] .who-chev { transform: scaleX(-1); }
+.who-line[aria-expanded="true"] .who-chev { transform: rotate(90deg); }
+.who-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding-block-start: var(--sp-2); padding-inline-start: var(--sp-4); }
+@media (pointer: coarse) { .who-line { align-items: center; } }
+.who-body[hidden] { display: none; }
+.who-body p, .who-lists, .who-lists dd { margin: 0; }
+.who-lists { display: flex; flex-direction: column; gap: var(--sp-1); line-height: var(--lh); }
+.who-lists dt { font-weight: var(--fw-semibold); }
+.who-lists dd { color: var(--ink2, var(--ink)); }
+/* Read it at a glance: a check-in as three short lists. */
+.glance { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: var(--sp-2); }
+.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.glance-part[data-part="blockers"] h3 { color: var(--warn-ink); }
+.glance-count { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.glance-part ul { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); white-space: pre-wrap; }
+.glance-part li::marker { color: var(--faint); }
+.glance-part li[data-level="1"] { margin-inline-start: var(--sp-4); }
+.glance-part li[data-level="2"] { margin-inline-start: calc(2 * var(--sp-4)); }
+.glance-part li[data-level="3"] { margin-inline-start: calc(3 * var(--sp-4)); }
+.glance-none { margin: var(--sp-2) 0 0; }

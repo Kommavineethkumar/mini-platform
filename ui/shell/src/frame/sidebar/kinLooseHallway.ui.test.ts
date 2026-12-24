@@ -102,7 +102,7 @@ describe("offer lines in the Rooms hallway, Kin on", () => {
     setSidebarLayout("thread", "window");
     drawTray();
     expect(words(tray)).toEqual(WORDS);
-    expect(titles()).toEqual(WORDS.map((w) => `Stack ${w}`));
+    expect(titles()).toEqual(WORDS.map((w) => `Group ${w}`));
   });
 
   it("stays while the hallway is folded, as the tray's lines do", () => {
@@ -120,10 +120,10 @@ describe("offer lines in the Rooms hallway, Kin on", () => {
     act(() => stack.click());
     await flush();
     expect(vi.mocked(sidebarCommand).mock.calls).toHaveLength(1);
-    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([(e as SbEntry).id, cmd, extra]).toEqual(["b1", "action", { action: "kin:stack", with: ["b2", "b3"] }]);
     const t = must(toasts.value.at(-1), "toast");
-    expect([t.text, t.action, t.ttl]).toEqual(["Stacked 3 tabs from this thread.", "Undo", 10_000]);
+    expect([t.text, t.action, t.ttl]).toEqual(["Grouped 3 tabs from this thread.", "Undo", 10_000]);
     await frame();
     expect(document.activeElement).toBe(btn(hall(), ".rm-hall-head button"));
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
@@ -138,7 +138,7 @@ describe("offer lines in the Rooms hallway, Kin on", () => {
     act(() => btn(must(offers()[1]), ".kin-loose-not").click());
     await flush();
     expect(words()).toEqual([WORDS[0], WORDS[2]]);
-    expect(titles()).toEqual([`Stack ${WORDS[0]}`, `Stack ${WORDS[2]}`]);
+    expect(titles()).toEqual([`Group ${WORDS[0]}`, `Group ${WORDS[2]}`]);
     expect(politeText.value).toBe("Not now. 3 tabs from the Durable queues thread stay loose.");
     const t = must(toasts.value.at(-1), "toast");
     expect([t.text, t.action]).toEqual(["Not now. These 3 tabs stay loose.", "Undo"]);
@@ -147,7 +147,7 @@ describe("offer lines in the Rooms hallway, Kin on", () => {
     act(() => must(t.onAction, "undo")());
     await flush();
     expect(words()).toEqual(WORDS);
-    expect(titles()).toEqual(WORDS.map((w) => `Stack ${w}`));
+    expect(titles()).toEqual(WORDS.map((w) => `Group ${w}`));
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 

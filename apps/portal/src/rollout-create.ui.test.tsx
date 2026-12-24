@@ -159,16 +159,16 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
     await vi.waitFor(() => expect(root.textContent).toContain("A matching pilot is visible"));
     expect(root.textContent).toContain("This does not confirm which request created it.");
     expect(root.textContent).toContain("fixture.app · 2.0.0");
-    expect(root.textContent).not.toContain("No visible rollouts");
+    expect(root.textContent).not.toContain("No rollouts yet");
     await act(async () => { releaseOlder({ rollouts: [] }); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(root.textContent, "An older rollout read must not erase a checked pilot").toContain("fixture.app · 2.0.0");
 
     await act(() => check.click());
     expect(read).toBe(6);
     await act(() => { refresh(); });
-    await vi.waitFor(() => expect(root.textContent).toContain("No visible rollouts"));
+    await vi.waitFor(() => expect(root.textContent).toContain("No rollouts yet"));
     await act(async () => { releaseChecked({ rollouts: [matching] }); await new Promise(resolve => setTimeout(resolve, 0)); });
-    expect(root.textContent).toContain("No visible rollouts");
+    expect(root.textContent).toContain("No rollouts yet");
     expect(root.textContent).not.toContain("fixture.app · 2.0.0");
     expect([pkg.value, version.value, pilot.checked]).toEqual(["fixture.app", "2.0.0", true]);
     expect(writes()).toHaveLength(1);

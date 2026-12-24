@@ -28,7 +28,7 @@ export const MAX_SOURCE_BYTES = 96 * 1024;
 /** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
 export const MAX_PLAN_CHARS = 12000;
 /** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */
-export const MAX_CHANGE_PLAN_CHARS = 1500;
+export const MAX_CHANGE_PLAN_CHARS = 2400;
 const planOf = (plan: string, first: boolean): string => plan.trim().slice(0, first ? MAX_PLAN_CHARS : MAX_CHANGE_PLAN_CHARS);
 
 /** What one finished turn adds. `header` is required for the first turn and replaces the old one when given. */
