@@ -64,6 +64,9 @@ it("the ready-made ones are there with the switch on, and how this device writes
   await act(() => render(null, root));
   settings = { labsWhen: true, labsReadInside: true };
   await show();
+  // The list opens with a few of all kinds; the rest are one press away.
+  const more = [...document.querySelectorAll("button")].find((b) => /^Show \d+ more$/.test(b.textContent?.trim() ?? ""));
+  await act(() => more?.click());
   for (const s of DOCUMENT_STARTS) expect(document.body.textContent).toContain(s.title);
   expect(["dmy", "mdy"]).toContain((kv.get(KEY.device) as { dayOrder?: string }).dayOrder);
 });

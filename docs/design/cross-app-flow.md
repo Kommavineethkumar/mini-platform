@@ -1731,3 +1731,20 @@ each event. It never goes into the event, a shared room, an action's answer or t
 "Send what came of it…" in an event that is over (Labs, `labsAfterwards`, `followUp.ts`) sends `share.text` with the title, the decisions, the next steps with who has them and the points not reached, and `back` to that event on that day; the person picks the app (`choose`), and nothing goes before that. Tests: `follow-up.test.ts`, `follow-up.ui.test.tsx`.
 
 Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`, `ready-for.test.ts`, `ready-for.ui.test.tsx`, `ready-card.test.ts`.
+
+## Schedule: the rest of the day (Labs, `labsRestOfDay`)
+
+Schedule works out where what is left of today would go (`apps/schedule/src/restOfDay.ts`), and writes only when the person presses Move.
+No action does it: an assistant or another app has nothing to call.
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| Schedule asks Focus `focus.session.status.v1`, at most once a minute, while a block of the person's is on or still to come today | nothing goes out; the running block's title, task, start and end come back and are not kept | `readRunning` |
+| Focus reads the day, `schedule.day.v1` | `movable: true` on time the person set aside, for Focus alone and only while the switch is on | `movableFor` in `day.ts` |
+| Focus, or the launcher, opens Schedule with `{ restOfDay: true, at? }`, on the person's press | that the panel should be open; nothing else in the parameters is read | `useRestOfDay.ts`; a restored window does not open it again |
+
+The new times keep to the person's own working hours and lunch, and go around their events in other workspaces as those are shown in
+Schedule. "Leave it" on the line is kept on this device (`schedule:restOfDayHidden`) and holds for that day. A meeting on planned time
+is not said here: that is the line of `landedOn.ts`, which comes first.
+
+Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.

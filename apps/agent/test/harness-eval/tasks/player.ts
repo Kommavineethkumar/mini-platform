@@ -41,6 +41,7 @@ const LOOKING_FOR: Record<string, string> = {
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
   "schedule.day.plan.v1": "plan my day around my meetings", "schedule.day.save.v1": "save my day plan", "focus.session.start.v1": "start a focus session",
+  "schedule.meeting.brief.v1": "prepare me for a meeting", "schedule.meeting.steps.v1": "next steps from my meeting notes",
   "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "agent.receipt.review.v1": "sort a receipt into spending, belongings and bills",

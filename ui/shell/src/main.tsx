@@ -48,7 +48,7 @@ import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemAppIcons, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
 // `?preview=<packId>`: the page a Themes gallery iframe loads. It draws that pack's chrome over fixture data and boots nothing else:
@@ -86,6 +86,7 @@ function bootShell() {
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
+      systemAppIcons(m: unknown): boolean;
       systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
@@ -150,6 +151,7 @@ function bootShell() {
     paletteDispatch: receivePaletteDispatch,
     clipboardHistory: receiveClipboardHistory,
     systemApps: receiveSystemApps,
+    systemAppIcons: receiveSystemAppIcons,
     systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
