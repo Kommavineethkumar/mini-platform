@@ -12,6 +12,11 @@ import { parseDid, parseSharedItem, type SharedItem } from "./sharedItem";
 /** The different things one entry says were done: the last ones. */
 export const DID_KEPT = 2;
 
+/** What Mini itself says was done, beside what apps say (`mini.shared.did`). */
+export const DID_SHELF = "put it on the team shelf";
+export const DID_ITS_DISCUSSION = "resolved its discussion";
+export const didHandOver = (to: string): string => parseDid(`handed it to ${to}`) ?? "handed it over";
+
 /** What one person last did to one item. */
 export interface ActivityEntry extends SharedItem {
   id: string;
