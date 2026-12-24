@@ -4,7 +4,7 @@
 .mini-menu:has(.lp) { padding: var(--sp-2); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border: 1px solid var(--ns-glass-border, var(--hair)); }
 .lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
-.lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: 1.35; }
+.lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: var(--lh); }
 
 /* the glyph: columns and dock as soft tiles */
 .lp-glyph { display: block; flex: none; color: inherit; }
@@ -46,7 +46,7 @@
 /* rename a saved layout in place (SHL-15): the row becomes a field, with the reason under it when a name is refused */
 .lp-rename { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); background: var(--ns-row-active, var(--hover)); }
 .lp-rename-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); }
-.lp-rename-err { color: var(--danger-ink); line-height: 1.35; }
+.lp-rename-err { color: var(--danger-ink); line-height: var(--lh); }
 
 /* save current layout */
 .lp-save { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-05); padding: var(--sp-2) var(--sp-1) var(--sp-05); border-top: 1px solid var(--line, var(--hair)); }

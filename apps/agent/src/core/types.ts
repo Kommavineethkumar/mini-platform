@@ -390,6 +390,8 @@ export interface Run {
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
   plan?: PlanArtifact;
+  /** The run turned out to be a big job and only looks from here on, until its plan is started (core/plan-first.ts). */
+  planning?: { why: "list" | "spread" | "asked"; at: number };
   /** The project playbook revision this run follows (core/playbooks.ts), so the result shows which version made it. */
   playbook?: PlaybookRef;
   /** The report of a review-mode run. */
@@ -607,6 +609,8 @@ export interface Conversation {
   permission?: Mode;
   /** The plan this chat is working from. */
   activePlan?: PlanArtifact;
+  /** Whether this chat shows a plan before a big job, when the person chose it here (core/plan-first.ts). Absent: their setting. */
+  planFirst?: boolean;
   /** The same-project task graph this chat proposed (`task-graph:<id>`, core/task-graph.ts), shown in the Plan tab. */
   activeGraphId?: string;
   /** The chat this one was forked from. */
@@ -687,6 +691,7 @@ export interface ConversationSummary {
   unread?: boolean;
   interactionMode?: InteractionMode;
   permission?: Mode;
+  planFirst?: boolean;
   forkOf?: { conversationId: string; title: string };
   branchCount?: number;
   worktree?: WorktreeInfo;
@@ -747,7 +752,15 @@ export interface PlanStep {
   verification?: string;
   /** A skill's step where the run checks with the person before going on (core/skillSteps.ts). */
   stop?: true;
+  /** What came of the step when the result was checked against the plan (core/plan-check.ts). */
+  outcome?: PlanOutcome;
+  /** One plain sentence with it: what shows it was done, or what is missing and why. */
+  note?: string;
+  /** What Mini itself recorded that speaks against "done" (a change that was refused or failed). */
+  doubt?: string;
 }
+
+export type PlanOutcome = "done" | "partly" | "not_done";
 
 export interface PlanArtifact {
   id: string;
@@ -755,9 +768,16 @@ export interface PlanArtifact {
   summary: string;
   steps: PlanStep[];
   risks?: string[];
-  status: "draft" | "approved" | "executing" | "completed" | "revised";
+  /** `dropped`: the person said not now. */
+  status: "draft" | "approved" | "executing" | "completed" | "revised" | "dropped";
   createdAt: number;
   approvedAt?: number;
+  /** What the run had already changed when it showed this plan, in words (core/plan-first.ts). */
+  before?: string[];
+  /** The person changed the steps before they started it. */
+  edited?: true;
+  /** The result was held against the plan: by the agent (`check_plan`), or by Mini from its own record when the agent did not. */
+  check?: { at: number; by: "agent" | "mini" };
   /** The skill whose steps these are, by name (core/skillSteps.ts): its words are the skill's, so they never go in the system prompt. */
   skill?: string;
 }
@@ -1518,6 +1538,10 @@ export interface RunOptions {
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
+  /** What the person chose for a new chat before its first message (`Conversation.planFirst`), kept on the chat. */
+  keepPlanFirst?: boolean;
+  /** Someone is there to say yes, and wants a plan before a big job: the run holds its changes until they started one (core/plan-first.ts). */
+  planFirst?: boolean;
   hooks?: AgentHooks;
   /** The playbook revision this run follows (core/playbook-run.ts sets it): recorded on the run as `Run.playbook`. */
   playbook?: PlaybookRef;

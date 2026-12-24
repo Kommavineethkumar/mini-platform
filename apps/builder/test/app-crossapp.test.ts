@@ -207,7 +207,8 @@ describe("the manifest", () => {
     expect(invokeCapability(page(READS))).toEqual([{ id: "actions.invoke", actions: ["notes.list.v1"], reason: INVOKE_REASON }]);
     expect(invokeCapability(page("document.title = 'x';"))).toEqual([]);
     const manifest = draftToManifest(appDraft(page(READS)));
-    expect(manifest.capabilities).toEqual([{ id: "actions.invoke", actions: ["notes.list.v1"], reason: INVOKE_REASON }]);
+    // Its own storage too, where the person's choice of what it reads is kept (app-sources.test.ts).
+    expect(manifest.capabilities).toEqual([{ id: "storage.kv", reason: expect.any(String) }, { id: "actions.invoke", actions: ["notes.list.v1"], reason: INVOKE_REASON }]);
     expect(draftToManifest(appDraft(page("document.title = 'x';"))).capabilities).toEqual([]);
   });
 
@@ -424,7 +425,7 @@ describe("runTurn with other apps' actions", () => {
     expect(asked).toEqual([[{ id: "notes.list.v1", title: "List notes", app: "Notes" }]]);
     expect(result.status).toBe("done");
     expect(result.committed).toBe(true);
-    expect(draftToManifest(result.draft).capabilities).toEqual([{ id: "actions.invoke", actions: ["notes.list.v1"], reason: INVOKE_REASON }]);
+    expect(draftToManifest(result.draft).capabilities).toEqual([{ id: "storage.kv", reason: expect.any(String) }, { id: "actions.invoke", actions: ["notes.list.v1"], reason: INVOKE_REASON }]);
   });
 
   it("Not now keeps nothing", async () => {

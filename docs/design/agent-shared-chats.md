@@ -18,6 +18,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **New since you read it** is a line in an updated chat, over the first message that came after the reader's last look. "Show what's new" at the
+  top goes to it. The device keeps how many messages were read and a mark of the last one, never its words, and nobody is told. The line is
+  left out when that last message is no longer there, since what is new can't be told then.
 - **Catch up on 3 new chats** is over the list when two or more are new or updated. It starts one new chat of the reader's own with up to
   six of them attached, newest first, and a question about them in the message box, which can be changed. Nothing is sent until they send
   it. The chats lose their "New", as if they were opened. When there are more than six, it says that the six newest go.

@@ -332,11 +332,11 @@ describe("the panel's transcript, drawn", () => {
     })]);
     await show(c);
     const lines = all(".pn-run .ask-answered");
-    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?"]);
+    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail", "No answer in time, so not done: Send the mail", "You cancelled: Which note should I use?"]);
     expect(lines[0]?.getAttribute("title")).toBe("You answered: Shopping");
     // In the run's order: the lead-in, what was answered, then the words after it.
     const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
-    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which note should I use?", "All done."]);
+    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "No answer in time, so not done: Send the mail", "You cancelled: Which note should I use?", "All done."]);
     expect(maybe(".pn-handoff")).toBeNull();
     expect(getDecision).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();

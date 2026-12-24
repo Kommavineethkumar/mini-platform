@@ -362,6 +362,11 @@ fn local_prepared() -> &'static [Value] {
     })
 }
 
+/// The name of an app in Mini's own catalogue, whether it is installed or not.
+pub(crate) fn bundled_name(id: &str) -> Option<&'static str> {
+    local_prepared().iter().find(|e| e["packageId"].as_str() == Some(id)).and_then(|e| e["name"].as_str())
+}
+
 /// The connected portals' entries (fail-soft per portal), with the screenshot URLs filled in. Never cached: they depend on
 /// the network, the account and the context.
 async fn portal_entries(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
