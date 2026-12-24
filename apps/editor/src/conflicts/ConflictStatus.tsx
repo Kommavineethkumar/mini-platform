@@ -10,7 +10,7 @@ export function ConflictStatus({ conflicts, onFile, onMark }: { conflicts: Confl
   const { left, done, next } = conflicts.told;
   return <>
     {left > 0 && <span class="sb ed-conflicts left"><button type="button" title={`Go to the next conflict (${formatShortcut("F8")})`} onClick={() => conflicts.step(1)}><Icon name="warn" size={11} />{toSettle(left)}</button></span>}
-    <span role="status" style={{ display: "contents" }}>{done && <span class="sb ed-conflicts"><Icon name="check" size={11} />No conflicts left{next ? " here" : ""}</span>}</span>
+    <span role="status" style={{ display: "contents" }}>{left > 0 && <span class="sr-only">{toSettle(left)}</span>}{done && <span class="sb ed-conflicts"><Icon name="check" size={11} />No conflicts left{next ? " here" : ""}</span>}</span>
     {done && next && <span class="sb ed-conflicts"><button type="button" class="go" title={`${next.path} has conflicts too${next.more ? `, and so ${next.more === 1 ? "does 1 more file" : `do ${next.more} more files`}` : ""}`} onClick={() => onFile(next.path)}><span>Go on to {basename(next.path)}</span></button></span>}
     {done && next === null && onMark && <span class="sb ed-conflicts"><button type="button" class="go" title="Save the file first. git counts it as in conflict until it is marked as fixed." onClick={onMark}><span>Mark as fixed…</span></button></span>}
   </>;

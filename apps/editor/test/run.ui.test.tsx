@@ -214,6 +214,30 @@ it("saves the open files first; one that changed on disk is asked about and neve
   expect(asked("task.run")).toHaveLength(1);
 }, 20_000);
 
+it("the list to pick from can be used over Changes too", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js");
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  await key("F9", { shiftKey: true });
+  await vi.waitFor(() => expect($(".run-pick input")).not.toBeNull(), slow);
+  // What Changes covers takes no key and no press.
+  expect([!!$(".run-pick")?.closest("[inert]"), document.activeElement]).toEqual([false, $(".run-pick input")]);
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true }); await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  expect(!!$(".run-pick")?.closest("[inert]")).toBe(false); // it was there first
+});
+
+it("results that Changes covers are not reached with Tab; their line in the status bar goes to them", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  expect([$(".run-panel"), $(".status .ed-run")?.getAttribute("aria-expanded")]).toEqual([null, "false"]);
+  await act(async () => { $(".status .ed-run")?.click(); });
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  expect($(".ed-commit")).toBeNull();
+});
+
 it("typed lines run as they are; Terminal missing is said before anything runs", async () => {
   await mount(); await open("a.js");
   await key("F9");

@@ -62,7 +62,7 @@ type Rules = typeof import("./afterFail") & typeof import("./setAside") & typeof
 type Tests = typeof import("./testTries") & typeof import("./testList") & typeof import("@mini/kit/src/goPackages");
 type Shown = { say: Said; entry: CmdEntry; /** Null: it ended before this pane was there to see. */ ms: number | null; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null; /** git stopped on files that both sides changed. */ clash: Clash | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onSettle(): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onSettle(): void; onClose(): void; tests: { words: string; open: boolean; /** `keys`: pressed with the keyboard. */ toggle(keys: boolean): void } | null }
 
 function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules, at, canAsk, tell, cover, tests, onStart, onOpen, onList, onAsk, onAgain, onPut, onSettle, onClose }: LineProps) {
   const line = useRef<HTMLElement | null>(null);
@@ -86,7 +86,7 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused, clash }, rules
       <button type="button" class="after-said" data-kind="danger" title={`${git ? `${git.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${git?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{git?.words ?? rules.endedWords(ms)}</span></button>
       {refused && <Button size="sm" title={`Puts this at the prompt, for you to start: ${refused.command}. The Editor lists what is set aside, to bring back`} onClick={() => onPut(refused.command)}>Set them aside first</Button>}
       {clash && <Button size="sm" title={`Opens ${clash.files.length === 1 ? "it" : "the first one"} in the Editor, at its first conflict`} onClick={onSettle}>Settle {clash.files.length === 1 ? "it" : "them"}</Button>}
-      {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={tests.toggle} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
+      {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={(e) => tests.toggle(e.detail === 0)} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
       {!tests && errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
           label={at < 0 ? `${errors}. Open the first one` : `Open error ${next.at + 1} of ${next.of}`}>{at < 0 || next.of === 1 ? errors : `Next: ${next.at + 1} of ${next.of}`}</Button>
@@ -185,9 +185,9 @@ export class AfterFail {
   private listProps(s: Shown): TestListProps | null {
     const t = s.tests;
     if (!this.listed || !t?.run || !t.again) return null;
-    const again = t.again, off = () => { this.listed = false; this.draw(); this.box?.querySelector<HTMLElement>(".after-count")?.focus(); };
+    const again = t.again;
     return {
-      run: t.run, cwd: s.entry.cwd, at: this.went, again, cover: this.d.covering() ? maskedText : null, onClose: off,
+      run: t.run, cwd: s.entry.cwd, at: this.went, again, cover: this.d.covering() ? maskedText : null, onClose: () => this.fold(),
       onOpen: (i, link) => { this.went = i; this.d.went(); this.d.open(link, s.entry.cwd); this.draw(); },
       onAgain: () => { if ("command" in again) { this.d.went(); this.d.only(again.command, s.entry.cwd); } },
     };
@@ -202,6 +202,12 @@ export class AfterFail {
       // A press keeps the selection and the keyboard where they are, and is not the start of a selection in the terminal.
       box.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
       box.addEventListener("click", (e) => e.stopPropagation());
+      // Esc closes the open list first, then goes back to the terminal; the line stays.
+      box.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        e.preventDefault(); e.stopPropagation();
+        if (this.listed) this.fold(); else this.term.focus();
+      });
       // Before the terminal, whose own field keeps Tab for the shell: this way the line is reached from the tabs.
       this.host.prepend(box);
       this.box = box;
@@ -211,9 +217,12 @@ export class AfterFail {
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
     render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onPut={(command) => { this.d.went(); this.d.put(command, s.entry.cwd); }} onSettle={() => void this.settle()} onClose={() => this.clear()}
-      tests={words ? { words, open: this.listed, toggle: () => { this.listed = !this.listed; this.draw(); } } : null} /></>, this.box);
+      tests={words ? { words, open: this.listed, toggle: (keys) => { this.listed = !this.listed; this.draw(); if (keys && this.listed && this.box) this.tests?.openRows(this.box)[0]?.focus(); } } : null} /></>, this.box);
     this.fit();
   }
+
+  /** The list goes, and the keyboard is on what opened it. */
+  private fold(): void { this.listed = false; this.draw(); this.box?.querySelector<HTMLElement>(".after-count")?.focus(); }
 
   private open(): void {
     const s = this.shown, next = s?.found && this.rules?.nextProblem(s.found, this.at);

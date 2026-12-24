@@ -18,7 +18,7 @@ function Place({ f, bare, onOpen }: { f: Finding; /** What it is was said above.
 
 export function LeftoverLine({ left, onOpen, onOut }: { left: Leftovers; onOpen(path: string, line: number): void; onOut(paths: readonly string[]): void }) {
   const [open, setOpen] = useState(false);
-  const id = useId(), box = useRef<HTMLDivElement>(null), { list } = left, n = list.length;
+  const id = useId(), box = useRef<HTMLDivElement>(null), { list } = left, n = list.length, words = n ? lineWords(list) : "";
   useEffect(() => { if (!n) setOpen(false); }, [n]);
   if (!n) return null;
   /** Its row goes, so the keyboard goes on to the next one, or to Commit after the last. */
@@ -26,9 +26,14 @@ export function LeftoverLine({ left, onOpen, onOut }: { left: Leftovers; onOpen(
     act();
     requestAnimationFrame(() => { const b = box.current?.querySelectorAll<HTMLElement>(".lo-fine") ?? [], to = b[Math.min(i, b.length - 1)]; if (to) to.focus(); else document.querySelector<HTMLElement>(".ed-commit .gc-go .btn")?.focus(); });
   };
+  /** Esc puts the list away and stays in the view, on the line it was opened from. */
+  const keys = (e: KeyboardEvent) => { if (e.key !== "Escape" || !open || e.isComposing) return; e.preventDefault(); setOpen(false); box.current?.querySelector<HTMLElement>(".lo-line")?.focus(); };
   return (
-    <div class="lo" ref={box}>
-      <button type="button" class="lo-line" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}><Icon name={open ? "down" : "right"} size={12} /><span role="status">{lineWords(list)}</span></button>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Esc from the buttons inside, each a control of its own
+    <div class="lo" ref={box} onKeyDown={keys}>
+      {/* Beside the button: what is inside one is read only when the keyboard is on it. */}
+      <span class="sr-only" role="status">{words}</span>
+      <button type="button" class="lo-line" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}><Icon name={open ? "down" : "right"} size={12} /><span>{words}</span></button>
       {open && <ul id={id} class="lo-list" aria-label="Things to look at before the commit">
         {list.slice(0, MOST_ROWS).map((f, i) => (
           <li key={f.id}><Place f={f} onOpen={onOpen} />
@@ -42,15 +47,15 @@ export function LeftoverLine({ left, onOpen, onOut }: { left: Leftovers; onOpen(
   );
 }
 
-export function LeftoverAsk({ left, onOpen, onAnyway }: { left: Leftovers; onOpen(path: string, line: number): void; onAnyway(): void }) {
+export function LeftoverAsk({ left, onOpen, onStay, onAnyway }: { left: Leftovers; onOpen(path: string, line: number): void; /** Not yet: the question goes, Changes stays. */ onStay(): void; onAnyway(): void }) {
   const list = left.asking ?? [], id = useId(), stay = useRef<HTMLDivElement>(null);
   // The keyboard goes to the answer that changes nothing, also when Commit is pressed once more.
   useEffect(() => { stay.current?.querySelector<HTMLElement>(".lo-stay")?.focus(); }, [left.pressed]);
   return (
-    <div class="lo lo-ask" role="alertdialog" aria-labelledby={id} ref={stay}>
+    <div class="lo lo-ask" role="alertdialog" aria-labelledby={id} ref={stay} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onStay(); } }}>
       <p id={id}>{askWords(list)}</p>
       <ul class="lo-list" aria-label="Where">{list.slice(0, MOST_ROWS).map((f) => <li key={f.id}><Place f={f} bare={list.length === 1} onOpen={onOpen} /></li>)}</ul>
-      <div class="lo-acts"><Button class="lo-stay" onClick={left.cancel}>Don't commit yet</Button><Button kind="danger" onClick={onAnyway}>Commit anyway</Button></div>
+      <div class="lo-acts"><Button class="lo-stay" onClick={onStay}>Don't commit yet</Button><Button kind="danger" onClick={onAnyway}>Commit anyway</Button></div>
     </div>
   );
 }

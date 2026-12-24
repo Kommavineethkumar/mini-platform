@@ -7,7 +7,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { shellKeyOf } from "@mini/types/shellKeys";
 import { baseExtensions, langCompartment } from "../src/cm";
 import { indentExtension } from "../src/indent/indentField";
-import { EDIT_KEYS } from "../src/keys/list";
+import { EDIT_KEYS, labKeys } from "../src/keys/list";
+import { bindings, canonical, type Os } from "../../../ui/shell/src/state/shortcutsModel";
 import { loadColours } from "../src/langs/load";
 import type { Lang } from "../src/paths";
 
@@ -81,6 +82,23 @@ it("no key in the list is one that only Mini's window would get", async () => {
   for (const [, rows] of EDIT_KEYS) for (const r of rows) for (const chord of r.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
     if (!chord.endsWith("]") && r.does !== "Redo") v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 4 } });
     expect(press(v, chord).taken, `${r.does}: ${chord}`).toBe(true);
+  }
+});
+
+it("has the keys of a run and of Changes once those are on, and only then", () => {
+  const groups = (on: Parameters<typeof labKeys>[0]) => labKeys(on).map(([g, rows]) => `${g}: ${rows.map((r) => r.keys).join(", ")}`);
+  expect(groups({})).toEqual([]);
+  expect(groups({ run: true, commit: true, review: true })).toEqual(["Running: Shift+F9, F9", "Changes: Shift+Alt+C, Alt+Down Alt+Up, Space, Mod+Enter"]);
+  expect(groups({ review: true })).toEqual(["Changes: Shift+Alt+G"]);
+});
+
+it.each<Os>(["mac", "windows", "linux"])("no key of a run or of Changes is one that Mini's window or the text has on %s", (os) => {
+  const keysOf = (all: ReturnType<typeof labKeys>) => all.flatMap(([, rows]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace("Down", "ArrowDown").replace("Up", "ArrowUp"), os))));
+  const minis = new Set(bindings({}, { os, hyper: false }).map((b) => b.chord)), text = new Set(keysOf(EDIT_KEYS));
+  // These work anywhere in the Editor. The others are for the list, which stands over the text.
+  for (const chord of keysOf([...labKeys({ run: true, commit: true }), ...labKeys({ review: true })])) {
+    expect(minis.has(chord ?? ""), `${chord} is Mini's`).toBe(false);
+    if (chord !== canonical("Alt+ArrowDown", os) && chord !== canonical("Alt+ArrowUp", os) && chord !== canonical("Mod+Enter", os)) expect(text.has(chord), `${chord} is the text's`).toBe(false);
   }
 });
 

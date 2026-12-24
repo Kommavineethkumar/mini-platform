@@ -152,6 +152,28 @@ it("says nothing of an older failure in a shell of the person's own", async () =
   expect(bar()).toBeNull();
 });
 
+it("with the keyboard: the list opens on its first row, the arrows walk it, Esc goes back to where it was opened", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("python3 -m pytest", out("pytest"), 1));
+  await vi.waitFor(() => expect(btn("3 tests failed")).toBeTruthy());
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); return document.activeElement?.textContent?.split("tests/")[0]; };
+  const toggle = btn("3 tests failed"); toggle?.focus();
+  await act(async () => { toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); }); // a mouse leaves the keyboard where it is
+  expect(document.activeElement).toBe(toggle);
+  await press(btn("3 tests failed")); expect(rows()).toEqual([]);
+  await press(btn("3 tests failed"));
+  expect(document.activeElement?.textContent).toContain("test_adds_up");
+  expect(await key("ArrowDown")).toBe("TestCoupon › test_off");
+  expect(await key("End")).toBe("test_names[it's 5]");
+  expect(await key("ArrowDown")).toBe("test_names[it's 5]");
+  expect(await key("Home")).toBe("test_adds_up");
+  await key("Escape");
+  expect([rows(), document.activeElement]).toEqual([[], btn("3 tests failed")]);
+  await key("Escape");
+  expect([!!bar(), document.activeElement?.className]).toEqual([true, "xterm-helper-textarea"]); // back at the prompt, and the line stays
+  expect(typed()).toBe("");
+});
+
 it("runs only the failed ones on a press, and says when they all pass", async () => {
   await boot({ labsAfterFail: true });
   await feed(ran("python3 -m pytest", out("pytest"), 1));
