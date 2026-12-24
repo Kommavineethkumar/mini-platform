@@ -194,7 +194,7 @@ describe("trash", () => {
   it("the sidebar drops a pinned note when it is trashed and gets it back on restore", async () => {
     const { ctx, calls } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Pinned", pinned: true }, ctx);
-    const last = () => (calls.filter((c) => c.capability === "shell.sidebar").pop()?.args as { entries: { id: string }[] }).entries.map((e) => e.id);
+    const last = () => (calls.filter((c) => c.capability === "shell.sidebar").pop()?.args as { entries: { id: string }[] } | undefined)?.entries.map((e) => e.id);
     expect(last()).toEqual([id]);
     await worker["notes.delete.v1"]({ id }, ctx);
     expect(last()).toEqual([]);

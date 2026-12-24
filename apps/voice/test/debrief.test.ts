@@ -52,11 +52,11 @@ describe("debrief draft", () => {
   it("only proposes an assignee for an exact spoken match, never from pronouns or ambiguous names", () => {
     const d = draftOf();
     const who = Object.fromEntries(d.tasks.map((t) => [t.text.split(" ")[0] + t.id, t.assignee]));
-    expect(who["Priyat1"].member?.id).toBe("u1"); // "Priya will …": one Priya
-    expect(who["Samt2"].member).toBeNull(); // two Sams
-    expect(who["Samt2"].note).toMatch(/Sam Lee or Sam Ito/);
-    expect(who["Assignt3"].member?.id).toBe("u4"); // explicit "assign … to Marta"
-    expect(who["Wet4"].member).toBeNull(); // "We need to"
+    expect(who.Priyat1.member?.id).toBe("u1"); // "Priya will …": one Priya
+    expect(who.Samt2.member).toBeNull(); // two Sams
+    expect(who.Samt2.note).toMatch(/Sam Lee or Sam Ito/);
+    expect(who.Assignt3.member?.id).toBe("u4"); // explicit "assign … to Marta"
+    expect(who.Wet4.member).toBeNull(); // "We need to"
     for (const s of ["I will send it", "Someone should check", "He will call them", "They need to decide", "It will ship Friday"]) expect(resolveAssignee(s, MEMBERS).member).toBeNull();
     expect(resolveAssignee("Zed will do it", MEMBERS)).toMatchObject({ member: null, heard: "Zed" });
     expect(resolveAssignee("Priya will do it", [])).toMatchObject({ member: null, heard: "Priya" });

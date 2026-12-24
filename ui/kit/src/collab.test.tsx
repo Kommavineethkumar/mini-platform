@@ -269,7 +269,7 @@ describe("PresenceStack", () => {
 
 describe("PeerSelection and PeerCursor", () => {
   it("describes the selected item with hidden text, and keeps what already described it", () => {
-    mount(<PeerSelection peer={peer("Asha", 0)}><button id="card" aria-describedby="hint">Card 7</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button" id="card" aria-describedby="hint">Card 7</button></PeerSelection>);
     const card = root.querySelector("#card")!;
     const ids = card.getAttribute("aria-describedby")!.split(" ");
     expect(ids[0]).toBe("hint");
@@ -303,10 +303,10 @@ describe("PeerSelection and PeerCursor", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
     const at = (top: number) => ({ left: 10, top, right: 110, bottom: top + 30, width: 100, height: 30, x: 10, y: top, toJSON: () => ({}) }) as DOMRect;
     rect.mockReturnValue(at(4));
-    mount(<PeerSelection peer={peer("Asha", 0)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.place).toBe("bottom");
     rect.mockReturnValue(at(200));
-    mount(<PeerSelection peer={peer("Asha", 1)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 1)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.place).toBe("top");
     rect.mockRestore();
   });
@@ -314,7 +314,7 @@ describe("PeerSelection and PeerCursor", () => {
   it("hangs the tag from the right edge when it would leave the window", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: window.innerWidth - 20, top: 200, right: window.innerWidth - 4, bottom: 230, width: 16, height: 30, x: 0, y: 200, toJSON: () => ({}) } as DOMRect);
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(60);
-    mount(<PeerSelection peer={peer("Asha", 0)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.align).toBe("end");
     rect.mockRestore();
     width.mockRestore();
