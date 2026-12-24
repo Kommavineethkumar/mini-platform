@@ -2,7 +2,9 @@
 // they make. "Copy" puts that text on the clipboard; nothing is sent, saved or written to a schedule.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Select, Spinner } from "@mini/kit";
+import { awaySpans, type Away } from "./away";
 import { copyText } from "./copyText";
+import { keptSpans, type KeptTime } from "./kept";
 import { shortLength } from "./lengths";
 import { MINUTE, addDays, expandEvents, type Person, type Span, type Stored } from "./model";
 import { LEFT_OUT } from "./otherPlaces";
@@ -21,6 +23,10 @@ export interface ShareFreeProps {
   onlyMe: OnlyMeRead;
   /** Their times in other workspaces (Labs, otherPlaces.ts): never offered as free. The copied text holds open times only, so it says nothing of them. */
   also?: readonly Span[] | undefined;
+  /** The times the team keeps free of meetings (kept.ts): a time to meet is not offered then. */
+  kept?: readonly KeptTime[];
+  /** Who said they are away, and when (away.ts): this person's own days are not offered. */
+  away?: readonly Away[];
   offline: boolean;
   now: number;
   hour12: boolean;
@@ -32,7 +38,7 @@ export interface ShareFreeProps {
   onClose: () => void;
 }
 
-export function ShareFreeDialog({ stored, me, ready, onlyMe, also, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
+export function ShareFreeDialog({ stored, me, ready, onlyMe, also, kept, away, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
   const [count, setCount] = useState<number>(5);
   const [shortest, setShortest] = useState<number>(60);
   // Left out by its end: the start of a time that is open now moves as the clock does, its end does not.
@@ -45,12 +51,14 @@ export function ShareFreeDialog({ stored, me, ready, onlyMe, also, offline, now,
   const own = useMemo(ownZone, []);
 
   const read = ready && onlyMe !== "opening";
+  const gone = useMemo(() => awaySpans(away ?? [], [me]).filter((s) => s.end > now), [away, me.id, me.name, now]);
+  const awaySoon = gone.some((s) => workingDays(now, count, hours).some((d) => s.start <= d && d < s.end));
   const times = useMemo(() => {
     const days = workingDays(now, count, hours);
     const [first, last] = [days[0], days[days.length - 1]];
     if (!read || first === undefined || last === undefined) return [];
-    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), ...(also ? { also } : {}), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
-  }, [read, stored, me.id, me.name, onlyMe, also, count, shortest, now, hours]);
+    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), also: [...(also ?? []), ...gone], ...(kept ? { kept: keptSpans(kept, { start: first, end: addDays(last, 1) }) } : {}), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
+  }, [read, stored, me.id, me.name, onlyMe, also, gone, kept, count, shortest, now, hours]);
   const text = freeText(times.filter((s) => !left.has(s.end)), { own, other: otherZone }, hour12);
 
   const tick = (end: number, on: boolean) => setLeft((was) => {
@@ -99,7 +107,7 @@ export function ShareFreeDialog({ stored, me, ready, onlyMe, also, offline, now,
                 </div>
                 : <p class="share-by">Every time is left out. Tick one to copy it.</p>}
             </>}
-        <p class="share-by">{freeGoesBy({ onlyMe, offline, now, hour12, own: hoursWords })}{also?.length ? ` ${LEFT_OUT}` : ""}</p>
+        <p class="share-by">{freeGoesBy({ onlyMe, offline, now, hour12, own: hoursWords, kept: !!kept?.length, away: awaySoon })}{also?.length ? ` ${LEFT_OUT}` : ""}</p>
       </div>
     </Dialog>
   );

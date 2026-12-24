@@ -48,6 +48,8 @@ export interface TeamQuestion {
   several?: true;
   /** It can still be answered. Absent when that is not known. */
   open?: boolean;
+  /** When it closes by itself, or did, where whoever asked said so. */
+  closes?: string;
   /** How many people picked something. */
   people?: number;
 }
@@ -280,7 +282,7 @@ export function shownQuestion(m: Message, q: Question, slots: readonly Slot[] | 
   if (!t) return { text, answers: q.answers.map((a) => ({ text: a })), ...several };
   const who = (id: string) => `${id === me ? "You" : whoText(`user:${id}`, names)}${t.via[id] ? ` via ${t.via[id]}` : ""}`;
   // Of an old closed one the picks are tidied away: nothing is said of them, so that nobody takes it for a result.
-  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.lost ? {} : { people: t.people }) };
+  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.until ? { closes: new Date(t.until).toISOString() } : {}), ...(t.lost ? {} : { people: t.people }) };
 }
 export const readPicks = async (ctx: WorkerCtx, at: Place): Promise<Slot[]> => (await readRoom(ctx, at, "picks")).entries.map(parsePickSlot);
 
