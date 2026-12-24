@@ -1,5 +1,5 @@
 // Adding and changing a booking, and filling the same form from the text of a confirmation mail.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, NumberField, Select, TextArea, TimeField } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { WhoField } from "./ForEveryone";
 import { BOOKING_TYPES, type BookingType } from "./core";
@@ -7,11 +7,12 @@ import { enterSaves, useOpened, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
+import { SEATS_MAX } from "./seats";
 import type { Someone } from "./people";
 import type { BookingOut } from "./worker";
 
 const TEXT_FIELDS = ["title", "from", "fromTime", "to", "toTime", "code", "place", "phone", "note"] as const;
-export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean; /** Who booked it, by their id; "" for nobody yet. */ bookedBy?: string; /** The same for who will, while nobody did. */ willBook?: string; instead?: boolean; /** Whom it is for, by their ids; none for everyone. */ for?: string[] };
+export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean; /** Who booked it, by their id; "" for nobody yet. */ bookedBy?: string; /** The same for who will, while nobody did. */ willBook?: string; instead?: boolean; /** Whom it is for, by their ids; none for everyone. */ for?: string[]; /** Seats for others in a car. */ freeSeats?: number };
 const TITLES: Record<BookingType, string> = { flight: "Flight to Pisa", train: "Train to Florence", bus: "Airport bus", car: "Rental car", stay: "Hotel Giotto", ticket: "Uffizi Gallery", other: "Table for two" };
 /** What a mail is read for, in the words the person is told in. */
 const SOUGHT = [["title", "the title"], ["from", "the day"], ["fromTime", "the time"], ["code", "the booking code"]] as const;
@@ -42,7 +43,9 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const askWho = !!trip.shared && (!!beside || ((!booking?.addedBy || !had || hides) && (!still || !!v.phone.trim()))), usual = still ? hides : !had || hides || !!beside, [said, setSaid] = useState<boolean>(), onlyMe = said ?? usual;
   const me = people.find((p) => p.you)?.id ?? "", was = booking && (still ? (booking.taker ?? "") : booking.open ? "" : (booking.who ?? me)), [by, setBy] = useState(claim ? me : (was ?? me));
   const kept = booking?.for ?? [], [its, setIts] = useState<string[]>(mine ? [me] : kept);
-  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}) }));
+  // Seats count from those who ride already, so nobody has to do the sum again when that changes.
+  const [free, setFree] = useState<number | null>(booking?.freeSeats ?? 0), drives = v.type === "car" && !still && its.length > 0, seats = drives ? (free ?? 0) : 0;
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}), ...(drives && (seats !== (booking?.freeSeats ?? 0) || (seats && its.join() !== kept.join())) ? { freeSeats: seats } : {}) }));
   // What was read out of a mail is lost with the form, so it counts as typed from the start.
   const opened = useOpened();
   const codeRow = useRef<HTMLDivElement>(null);
@@ -50,7 +53,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={claim ? "Mark as booked" : still ? "Edit what to book" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe !== usual, by, its, !!found && opened]} onClose={onClose}
+    <Dialog title={claim ? "Mark as booked" : still ? "Edit what to book" : booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} typed={[v, onlyMe !== usual, by, its, free, !!found && opened]} onClose={onClose}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{claim ? "Mark as booked" : booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
@@ -80,6 +83,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
           {people.length > 0 && <WhoField label={still ? "Who books it" : "Booked by"} people={people} value={by} onChange={setBy} />}
         </div>
         {people.length > 1 && <ForField people={people} value={its} onChange={setIts} />}
+        {drives && <NumberField label="Free seats" value={free} onInput={setFree} min={0} max={SEATS_MAX} steppers width={110} hint="Others on the trip can take one." />}
         {askWho && <Checkbox checked={onlyMe} onChange={setSaid} label={`Keep the ${beside ?? (still ? "phone number" : "code and phone number")} to myself`} />}
         <Disclosure title="More details" defaultOpen={!!(v.place || v.phone || v.note)}>
           <div class="tr-form">

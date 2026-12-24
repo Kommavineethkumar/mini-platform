@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from. Its id is `dev.mini.dashboard`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, turn that to the team's week at a glance, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from. Its id is `dev.mini.dashboard`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |

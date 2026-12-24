@@ -536,6 +536,31 @@ describe("how far a team can read in the owner's own chat", () => {
   });
 });
 
+describe("one answer in a shared chat", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const answer = () => pane()?.querySelector<HTMLElement>(".tc-turn.agent") ?? null;
+  const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
+
+  it("goes in Ben's own new chat as a quote, with the shared chat, and nothing is sent", async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const { c } = await agent(team.person("usr_ben", "Ben")), send = vi.spyOn(c, "send");
+    await opens();
+    await press("Ask about this", answer());
+    await until(() => box()?.value.startsWith("> "));
+    expect(box()?.value.endsWith("\n\n")).toBe(true);
+    expect(c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
+    expect(c.state.conv).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("can be copied by the one who shared it, who has the chat itself to ask in", async () => {
+    await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await opens();
+    expect(button("Copy", answer())).toBeDefined();
+    expect(button("Ask about this", pane())).toBeUndefined();
+  });
+});
+
 describe("typing what a teammate already shared a chat about", () => {
   const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
   const line = () => document.querySelector<HTMLElement>("[aria-label='A chat your team shared']");
@@ -555,7 +580,7 @@ describe("typing what a teammate already shared a chat about", () => {
     await until(line);
     expect(line()?.textContent).toContain("Amy shared “Launch plan”");
     expect(c.state.attachments).toEqual([]);
-    expect(new Set(ben.opened)).toEqual(new Set([CHATS_ROOM]));
+    expect(ben.opened.filter((n) => n !== ASKS_ROOM && n !== CHATS_ROOM)).toEqual([]);
     await press("Add to this chat", line());
     await until(() => c.state.attachments.length === 1 && !line());
     expect(c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
@@ -603,11 +628,12 @@ describe("what is new from the team, where a new chat starts", () => {
     await amyHas();
     const ben = team.person("usr_ben", "Ben"), page = await agent(ben);
     expect(news()).toBeNull();
-    const before = JSON.stringify(team.everything());
+    const before = JSON.stringify(team.held(CHATS_ROOM));
     await until(news);
     expect(chips()).toEqual(["Amy shared “Launch plan”", "Put these away"]);
-    expect(ben.opened).toEqual([CHATS_ROOM]);
-    expect(JSON.stringify(team.everything())).toBe(before);
+    expect(new Set(ben.opened)).toEqual(new Set([CHATS_ROOM, ASKS_ROOM]));
+    expect(JSON.stringify(team.held(CHATS_ROOM))).toBe(before);
+    expect(team.held(ASKS_ROOM)).toEqual([]);
     await act(async () => { news()?.querySelector<HTMLElement>("li button")?.click(); });
     await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
     await page.hide();
@@ -812,6 +838,30 @@ describe("asking the team what the agent asked", () => {
     expect(ben.toast).toHaveBeenCalledWith("Amy can see your answer");
     return ben;
   }
+
+  it("tells Ben of the question where a new chat starts, until he has answered it", async () => {
+    const amy = await amyAsks(), news = () => document.querySelector<HTMLElement>("[aria-label='New from Design']");
+    await press("Ask", dialog());
+    await until(() => asks().length === 1);
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await until(news);
+    expect(news()?.textContent).toContain("Amy asks: Which day suits the launch?");
+    await act(async () => { news()?.querySelector<HTMLElement>("li button")?.click(); });
+    await until(() => pane()?.querySelector("form"));
+    await act(async () => { pane()?.querySelector<HTMLInputElement>("form input")?.click(); });
+    await press("Send answer", pane());
+    await until(() => asks().length === 2);
+    await ben.hide();
+    await ben.show();
+    await settle(110);
+    expect(news()).toBeNull();
+    await ben.hide();
+    // Someone who can only look can't answer, so nothing waits for them.
+    await agent(team.person("usr_zoe", "Zoe", "viewer"));
+    await settle(110);
+    expect(news()).toBeNull();
+  });
 
   it("goes out only when Amy says so, and Ben's answer waits on her card until she sends it", async () => {
     const amy = await amyAsks();

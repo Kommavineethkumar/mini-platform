@@ -46,7 +46,7 @@ function mini() {
   const ctx: Ctx = { cap, actor: { kind: "user" } };
   return {
     toasts, watch: () => (kv.get(WATCH_KV.list) as { watches: Watch[] }).watches[0] as Watch,
-    create: () => watchActions["browser.watch.create.v1"]({ url: PAGE }, ctx),
+    create: () => watchActions["browser.watch.create.v1"]({ url: PAGE, tell: "notice" }, ctx),
     later: (hours: number) => { clock += hours * 3_600_000; return watchActions[TICK_ACTION]({}, ctx); },
   };
 }

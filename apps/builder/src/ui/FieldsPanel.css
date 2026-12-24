@@ -1,0 +1,19 @@
+/* What the app keeps, beside the live app (FieldsPanel.tsx). In a narrow window it stands over the app. */
+.bd-fields { display: flex; flex: none; flex-direction: column; align-self: stretch; box-sizing: border-box; width: 360px; max-width: 48%; min-height: 0; border-left: 1px solid var(--hair); background: var(--raised); outline: none; }
+.bd-stage-view:is(.phone, .tablet) > .bd-fields { margin-left: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-xl); overflow: hidden; }
+.bd-fields:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bd-fields-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-2) 0 var(--sp-3); }
+.bd-fields-head > h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-fields-body { flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-3) var(--sp-3); }
+.bd-fields-body > .mini-seg { align-self: stretch; }
+.bd-fields-body > .mini-seg > button { flex: 1; }
+.bd-fields-hidden { padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.bd-fields-hidden > h3, .bd-fields-hidden > p { margin: 0; font-size: var(--fs-sm); }
+.bd-fields-hidden > h3 { font-weight: var(--fw-semibold); }
+.bd-fields-hidden > ul { display: grid; margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.bd-fields-hidden li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.bd-fields-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+.bd-fields-foot > p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
+@media (max-width: 720px) {
+  .bd-stage-view > .bd-fields, .bd-stage-view:is(.phone, .tablet) > .bd-fields { position: absolute; inset: 0; z-index: 3; /* style-ok: over the app in a narrow window */ width: auto; max-width: none; margin: 0; border: 0; border-radius: inherit; }
+}
