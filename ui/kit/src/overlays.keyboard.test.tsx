@@ -30,6 +30,23 @@ const at = () => document.activeElement as HTMLElement | null;
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const close = () => el('[aria-label="Close"]');
 
+describe("where a sheet starts", () => {
+  const sheet = (start?: "footer", footer: ComponentChildren = <><button type="button" id="settings">Settings</button><button type="button" class="btn primary" id="open">Open</button></>) =>
+    draw(<Sheet title="App" start={start} onClose={() => {}} footer={footer}><button type="button" id="far">Far down</button></Sheet>);
+
+  it("goes to its body's first control, or to the footer's main button when the sheet is one to read", () => {
+    sheet();
+    expect(at()?.id).toBe("far");
+    act(() => { render(null, root); });
+    sheet("footer");
+    expect(at()?.id).toBe("open");
+  });
+  it("still starts in the body when a sheet to read has nothing in its footer", () => {
+    sheet("footer", <span>Installed</span>);
+    expect(at()?.id).toBe("far");
+  });
+});
+
 describe("Tab inside a dialog", () => {
   it("wraps on Linux's unnamed Shift+Tab", () => {
     draw(<Dialog title="T" onClose={() => {}} footer={<button type="button" id="ok">OK</button>}>a</Dialog>);

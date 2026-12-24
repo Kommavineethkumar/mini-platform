@@ -1,5 +1,6 @@
 // Coming up for the team: the shared room behind the card (teamRoom.ts opens and keeps it), and the dates this person adds,
 // changes and removes in it. ui/TeamDates.tsx draws it, ui/DateDialog.tsx writes one.
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import {
   DATES_LAST_KEY, DATES_MAX, DATES_ROOM, FULL, dateId, datesNow, datesProblem, dayShown, longOver, newDate, sameDate,
@@ -46,15 +47,14 @@ export class TeamDates extends TeamRoom<DateValue> {
   list(now: number): TeamDate[] { return datesNow(this.rows.value ?? [], now); }
   full(now: number): boolean { return this.list(now).length >= DATES_MAX; }
 
-  protected conflict(_id: string, theirs: unknown): void {
+  protected conflict(_id: string, theirs: RoomEntry | undefined): void {
     this.store.say(theirs ? "Someone else changed the same date while you were offline, so theirs was kept." : "Someone else removed a date you changed while you were offline.", "info");
   }
-  /** Changes the Portal would not take after all: say so once, and let them go. The words of a new date are kept. */
-  protected unsent(r: Room<DateValue>): void {
-    const lost = r.unsent(), added = lost.flatMap((w) => (w.op === "set" && !r.get(w.id) && datesProblem(w.id, w.value) === null ? [w.value as DateValue] : [])).at(-1);
+  /** Changes the Portal would not take after all: say so once. The words of a new date are kept. */
+  protected unsent(r: Room<DateValue>, lost: readonly CollabUnsentWrite[]): void {
+    const added = lost.flatMap((w) => (w.op === "set" && !r.get(w.id) && datesProblem(w.id, w.value) === null ? [w.value as DateValue] : [])).at(-1);
     if (added && !this.draft.peek()) this.draft.value = { title: added.title, day: added.day, url: added.url ?? "" };
     this.store.say(added ? `“${added.title}” did not reach your team. Its words are kept for when you add a date again.` : "Some of your changes to the team's dates did not reach your team. Check them and make them again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   // ---------------------------------------------------------------- changing the list

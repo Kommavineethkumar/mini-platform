@@ -107,7 +107,7 @@ export const choiceDoing = (intent: string, data: Record<string, unknown>): stri
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -118,10 +118,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes", "open.places", "task.link"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder, a folder for a terminal, the files that changed and the places a text names, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal, the files that changed, the places a text names and a link for a task, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -212,6 +212,8 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
+  // "Add to a task…" in any app (`@mini/sdk/taskLink`)
+  "task.link": { verb: "Add to a task", noun: "links to tasks", one: "a link for a task", doing: "adding links to tasks" },
 };
 /** An intent an app made up itself: its name is for apps, so a person never reads it. */
 const UNKNOWN: IntentWords = { verb: SEND_TO, noun: "this kind of request", one: "something", doing: "this kind of request" };
@@ -326,7 +328,7 @@ export function copyable(intent: string, data: Record<string, unknown>): { text:
 }
 
 /** The apps that match every word typed, in the order they had. */
-export function filterHandlers(handlers: readonly IntentHandler[], q: string): IntentHandler[] {
+export function filterHandlers<T extends IntentHandler>(handlers: readonly T[], q: string): T[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return handlers.filter((h) => { const hay = `${h.title} ${h.appName}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
@@ -335,13 +337,15 @@ export function filterHandlers(handlers: readonly IntentHandler[], q: string): I
 const OFTEN = 2;
 /**
  * The order the apps are offered in: the one used last for this kind of thing, then the ones used often for it on this device, then the
- * others in the host's order (by name). `known`: how many of them lead for having been used.
+ * others in the host's order (by name). `known`: how many of them lead for having been used. One that needs a step first (`offered`)
+ * comes after them all, however often it was used.
  */
-export function ranked(handlers: readonly IntentHandler[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: IntentHandler[]; known: number } {
+export function ranked(all: readonly Offered[], last: string | undefined, used: Readonly<Record<string, number>> = {}): { handlers: Offered[]; known: number } {
+  const handlers = all.filter((h) => !h.first);
   const uses = (h: IntentHandler) => (Object.hasOwn(used, h.id) ? used[h.id] ?? 0 : 0);
   const lead = handlers.filter((h) => h.id === last);
   const often = handlers.filter((h) => h.id !== last && uses(h) >= OFTEN).sort((a, b) => uses(b) - uses(a));
-  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h))], known: lead.length + often.length };
+  return { handlers: [...lead, ...often, ...handlers.filter((h) => !lead.includes(h) && !often.includes(h)), ...all.filter((h) => h.first)], known: lead.length + often.length };
 }
 
 /** The digit of a ⌘-number shortcut (⌘1 … ⌘9), or null. */
@@ -351,14 +355,21 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
 }
 
 // ---------------------------------------------------------------- handlers that cannot take it yet
+/** Whether something a handler depends on is there: `not-yet` when the person can still make it so, `no` when it cannot be here at all. */
+export type Fact = "yes" | "not-yet" | "no";
 /** What the shell knows about this computer that a handler can depend on. */
-export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
-/** Handlers that would only say "not yet": offered once what they need is there. One line each. */
-const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
-  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: Fact }
+/** A handler as it is offered. `first`: the one step it still needs, which its own view leads to with what was sent kept. */
+export type Offered = IntentHandler & { first?: string };
+/** Handlers that need something to be there first, and what the person would do about it. One line each. */
+const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
+  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
 ];
-const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
+const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
 /** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
 export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
-/** `handlers` without those that cannot do anything with it now. */
-export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });
+/** `handlers` as they can be offered now: one whose need can still be met says what comes first, one whose need cannot be is left out. */
+export const offered = (handlers: readonly IntentHandler[], facts: ReadyFacts): Offered[] => handlers.flatMap((h) => {
+  const n = needOf(h), fact = n ? facts[n.fact] : "yes";
+  return fact === "no" ? [] : [n && fact === "not-yet" ? { ...h, first: n.first } : h];
+});

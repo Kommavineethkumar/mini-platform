@@ -102,6 +102,7 @@
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
 .bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-model { margin: var(--sp-2) 0 calc(-1 * var(--sp-15)); padding-inline: var(--sp-1); }
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
 .bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }

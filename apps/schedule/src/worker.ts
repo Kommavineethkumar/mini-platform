@@ -6,11 +6,12 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { ONLY_ME_ROOM, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type ScheduleWidget } from "./widgets";
 import { daysUntilWidget } from "./daysUntil";
+import { eventWhen, type EventWhen } from "./eventWhen";
 import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
-import { listBlocks, mayReadBlocks, type BlockList } from "./blocksList";
+import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
 import type { Occurrence, Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
 import { carried, readAnswers as readTimeAnswers } from "./whichTime";
@@ -41,6 +42,7 @@ export type ScheduleActions = {
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
@@ -352,13 +354,21 @@ export default defineWorker<ScheduleActions>({
     return plannedFor(events, input, Date.now(), capped);
   },
 
+  // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an
+  // Only me event is there, so it is answered to the Dashboard alone (as the host names it) and to the person; its words stay here.
+  async "schedule.event.when.v1"(input, ctx) {
+    if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard can ask when an event pinned there is. Use schedule.events.list.v1."), { code: "forbidden" });
+    const { events, capped } = await readEvents(ctx, { cap: ALL_CAP });
+    return eventWhen(events, input, Date.now(), { includePrivate: ctx.actor?.kind === "user", incomplete: capped });
+  },
+
   // The person's own time blocks, for Focus, the Board and Check-ins (blocksList.ts). Who asks is settled before anything is read.
   async "schedule.blocks.list.v1"(input, ctx) {
     mayReadBlocks(ctx.actor, ctx.task);
     const now = Date.now();
     listBlocks([], input, now); // a day that is not one is refused before anything is read
     const { events, capped } = await readEvents(ctx, { cap: ALL_CAP, own: true });
-    return listBlocks(events, input, now, capped);
+    return listBlocks(events, input, now, { incomplete: capped, todos: mayReadTodos(ctx.actor) });
   },
 
   // Board tasks whose time today is over and not planned again, for the Dashboard's wrap-up of the day: ids and times only.

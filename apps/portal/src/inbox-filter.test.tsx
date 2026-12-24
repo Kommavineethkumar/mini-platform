@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { applyFilter, filterCounts, inboxKind, mentionToast, newMentions, noticePill, visibleFilters } from "./inboxFilter";
+import { applyFilter, filterCounts, inboxKind, mentionToast, newMentions, visibleFilters } from "./inboxFilter";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
 import { setAccount } from "./portal";
