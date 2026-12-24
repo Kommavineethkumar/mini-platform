@@ -18,7 +18,9 @@ export async function sayMade(h: Pick<IntentHandler, "appId" | "appName">, outpu
   const back = hint && (await api.actions().catch((): ActionInfo[] => [])).find((a) => a.id === hint.action && a.appId === h.appId && a.sideEffect !== "external");
   const open = { label: "Open", run: () => { if (here()) { openView({ appId: h.appId, ...(made?.view ? { viewId: made.view } : {}), ...(params ? { params } : {}), ...(made ? { placement: "beside" as const } : {}) }); focusFrontView(); } } };
   const text = `Sent to ${h.appName}.`;
-  if (!hint || !back) { toast(text, { icon: "check", action: open.label, onAction: open.run }); return; }
+  // Open is for the thing itself: with nothing that names it, the notice only says where it went.
+  const known = !!made || !!params;
+  if (!hint || !back) { toast(text, { icon: "check", ...(known ? { action: open.label, onAction: open.run } : {}) }); return; }
   let used = false;
   const undo = async () => {
     if (used || !here()) return;
@@ -33,5 +35,5 @@ export async function sayMade(h: Pick<IntentHandler, "appId" | "appName">, outpu
       } else toast(r.error?.message ?? "It could not be taken back.", { icon: "warn" });
     } catch (e) { toast(explain(e), { icon: "warn" }); }
   };
-  toast(text, { icon: "check", action: "Undo", undo: true, onAction: () => void undo(), second: open });
+  toast(text, { icon: "check", action: "Undo", undo: true, onAction: () => void undo(), ...(known ? { second: open } : {}) });
 }

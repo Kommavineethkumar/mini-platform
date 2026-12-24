@@ -71,8 +71,9 @@ it("after an action, Open in the notice opens what was made; the sending app is 
   const { done } = await open("r1", "create.task", { title: "Call" });
   press("Add to the team board");
   await done;
+  await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("Sent to Board."));
   const t = toasts.value.at(-1);
-  expect([t?.text, t?.action]).toEqual(["Sent to Board.", "Open"]);
+  expect(t?.action).toBe("Open");
   t?.onAction?.();
   expect(fx.openView).toHaveBeenCalledWith({ appId: "dev.mini.teamboard", viewId: "main", params: { task: "t1" }, placement: "beside" });
   expect(Object.keys(reply.mock.calls[0]?.[0]).sort()).toEqual(["handler", "mini", "ok", "output", "re", "status", "type"]);
@@ -84,6 +85,7 @@ it("offers no Open when the host names none, or names another app than the one p
   const { done } = await open("r1", "create.task", { title: "Call" });
   press("Add to the team board");
   await done;
+  await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("Sent to Board."));
   expect(toasts.value.at(-1)?.action).toBeUndefined();
 });
 
