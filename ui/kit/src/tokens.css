@@ -1003,6 +1003,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-dialog .df, .mini-sheet .df { flex-wrap: wrap; }
 /* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
 :is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
+/* The same in an EmptyPanel, whose small buttons keep their height. */
+.mini-empty-panel-actions > .btn:not(.mini-linkbtn) { max-width: 100%; white-space: normal; overflow-wrap: break-word; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 @media (max-width: 560px) {
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
