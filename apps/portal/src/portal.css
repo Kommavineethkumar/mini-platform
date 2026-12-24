@@ -1033,6 +1033,22 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
+/* What a team is working from (sections/TeamItems.tsx): an app's icon, two lines, and when on the right. */
+.pt-team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pt-team-main > .ell { font-size: var(--fs-body); }
+.pt-team-main > .ell + .ell { font-size: var(--fs-meta); }
+.pt-team-end { flex: none; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); }
+.pt-team-off { cursor: default; }
+.pt-team-off:hover { background: transparent; }
+.pt-team-off > .pt-appicon { opacity: .6; }
+.pt-team-off > .pt-team-main { color: var(--muted); }
+.pt-team-note { margin: 0; font-size: var(--pt-fs-sm); }
+/* It holds no place on the page (the margin takes back the gap), and its thin child reaches up to where the list is nearly in view. */
+.pt-team-near { position: relative; height: 0; margin-block-start: calc(-1 * (var(--sp-4) + var(--sp-05))); }
+.pt-team-near > i { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 1px; height: 320px; pointer-events: none; }
+@container (max-width: 520px) { .pt-team-near { margin-block-start: calc(-1 * var(--sp-35)); } }
+@media (max-width: 520px) { .pt-team-end { flex-direction: column; align-items: flex-end; gap: var(--sp-05); } }
+
 /* Since you last looked (sections/SinceLooked.tsx): one line that opens to what changed. It wraps on a narrow pane. */
 .pt-since > .btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .pt-since > .btn.mini-linkbtn > svg { flex: none; }
