@@ -43,7 +43,7 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
   return { open, menu };
 }
 
-/** Left and Right go from day to day; only the newest is a stop for Tab (rowStops.ts). */
+/** Left and Right go from day to day; only the newest is a stop for Tab (the kit's rowStops.ts). */
 function moveDays(e: KeyboardEvent): void {
   const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
   if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

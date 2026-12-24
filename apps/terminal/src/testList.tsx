@@ -1,7 +1,8 @@
 // The tests that failed, over the line after a failure: each opens where it failed, and "Run only these again" runs just them. A place
 // the runner did not print is not made up: such a row opens the file, or says that it can't.
-import { Button, ListRow } from "@mini/kit";
+import { Button, ListRow, useExit } from "@mini/kit";
 import { listStep } from "@mini/kit/src/keys";
+import { useRef } from "preact/hooks";
 import { type Again, type FailedTest, testName, type TestRunFound } from "@mini/kit/src/testResults";
 import type { JSX } from "preact";
 import { shownPath } from "./problems";
@@ -32,6 +33,8 @@ export function whereWords(t: FailedTest, cwd: string): string {
 export const openRows = (box: Element): HTMLElement[] => [...box.querySelectorAll<HTMLElement>(".after-rows button:not(:disabled)")];
 
 export function TestList({ run, cwd, at, again, cover, onOpen, onAgain, onClose }: TestListProps) {
+  const box = useRef<HTMLElement>(null);
+  useExit(box);
   const show = cover ?? ((s: string) => s), total = run.failed + run.files;
   const keys = (e: JSX.TargetedKeyboardEvent<HTMLElement>) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
@@ -40,7 +43,7 @@ export function TestList({ run, cwd, at, again, cover, onOpen, onAgain, onClose 
     if (to !== null) { e.preventDefault(); rows[to]?.focus(); }
   };
   return (
-    <section class="after-tests" aria-label="Tests that failed" onKeyDown={keys}>
+    <section ref={box} class="after-tests" aria-label="Tests that failed" onKeyDown={keys}>
       <ul class="after-rows">
         {run.tests.map((t, i) => {
           const name = show(testName(t)), why = t.why && show(t.why), path = t.path;

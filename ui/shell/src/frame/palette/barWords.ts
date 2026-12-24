@@ -17,6 +17,7 @@
 // Minutes and Title, "open src/app.ts line 40" over the Editor both Path and Line, as one row: "Session Start: 25 minutes,
 // “pricing page”". Never for a field whose text is taken as typed (a command, a prompt, data for a terminal): a number in
 // it stays part of it.
+import { headOf } from "../../state/headOf";
 import { actionPreviewOf, type ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { hasCardNumberIn, isSensitiveField } from "../../state/recdo";
@@ -252,7 +253,7 @@ function humanKey(key: string): string {
 /** The words, shortened for a row's title. */
 export function shortWords(text: string, max = 40): string {
   const one = text.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${headOf(one, max)}…` : one;
 }
 
 /** A row's id for action `a`: one per action, so moving the words keeps the same row (and its form). */

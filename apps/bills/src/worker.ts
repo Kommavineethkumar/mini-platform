@@ -8,7 +8,7 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, toPay,
 } from "./core";
-import { currencyOf, guessCurrency, isCurrency } from "./currencies";
+import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";

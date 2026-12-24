@@ -8872,8 +8872,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.22.0",
-    "sha256": "0b8f839a1d50095c3ec6baaf2a52dc8dff85db08ffaea7e1393dd4561f616dbd",
-    "size": 360272,
+    "sha256": "e4001373b1881eaef69b20c9fd10db6ff297c4593deb2494cc14748219550831",
+    "size": 360324,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -12326,8 +12326,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.28.0",
-    "sha256": "d62e11691bcf7c3f8c4ab256a6afb1e2972f625b78ec37480e1c605b8d29f680",
-    "size": 377721,
+    "sha256": "3e4102d8606491f151e2fd6dc4772169f99866ea200b93f00f2b1da7c23baf55",
+    "size": 377902,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -25930,6 +25930,18 @@
           "default": true
         },
         {
+          "key": "labsReaderExtras",
+          "type": "boolean",
+          "title": "Labs: Reader extras",
+          "description": "In Reader: footnotes in the margin and numbered pages, pinch an article to shorten it, and ask for it rewritten shorter, plainer or for a goal. Shortening and rewriting use your AI model. Off by default; also in Settings › Labs."
+        },
+        {
+          "key": "labsSiteChecks",
+          "type": "boolean",
+          "title": "Labs: Check your website",
+          "description": "Record what you do on a page and run it again to see if it still works, and see the calls a page makes, the failed and slow ones first. Passwords are never recorded, and no model is used. Off by default; also in Settings › Labs."
+        },
+        {
           "key": "labsTypeset",
           "type": "boolean",
           "title": "Labs: Typeset Reader",
@@ -25948,13 +25960,6 @@
           "type": "boolean",
           "title": "Labs: Rewrite an article for you",
           "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsExtHole",
-          "type": "boolean",
-          "title": "Labs: What an extension would do in Mini",
-          "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -31784,8 +31789,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.25.0",
-    "sha256": "9217d085d1b2a25900bca37256594453de7a684bbc1ffad26b6de451ee1503d5",
-    "size": 334798,
+    "sha256": "5ef9728e3d80c639660b88a34ae4b8662c5e92893d0a7c12ee1e472a5619867c",
+    "size": 334993,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -34764,14 +34769,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.30.0",
+    "version": "0.30.1",
     "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
     "size": 401957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.30.0",
+      "version": "0.30.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38790,8 +38795,8 @@
   {
     "packageId": "dev.mini.countdowns",
     "version": "0.1.0",
-    "sha256": "93752584d6e0dc285bdc7671e321a44cd4a9a7ce8d2ed925fd6c35c8500fa577",
-    "size": 268450,
+    "sha256": "63dc551f7ada937f93665f51b0a22f350e6f363634b1defa35daddd118e2b58c",
+    "size": 268456,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.countdowns",
@@ -39604,18 +39609,18 @@
             "subtitle": "coming up",
             "items": [
               {
-                "title": "Exam",
-                "subtitle": "12 days · Friday 14 March",
+                "title": "12 days · Exam",
+                "subtitle": "Friday 14 March",
                 "icon": "cal"
               },
               {
-                "title": "Lisbon",
-                "subtitle": "40 days · Friday 11 April",
+                "title": "40 days · Lisbon",
+                "subtitle": "Friday 11 April",
                 "icon": "cal"
               },
               {
-                "title": "Wedding",
-                "subtitle": "96 days · Friday 6 June, 5 pm",
+                "title": "96 days · Wedding",
+                "subtitle": "Friday 6 June, 5 pm",
                 "icon": "cal"
               }
             ]
@@ -40509,14 +40514,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.34.0",
+    "version": "1.36.0",
     "sha256": "a06364bab3f4595be6d6a2c3debbe6082002e67360ca3c52d2ba9a59e5e3ac95",
     "size": 665890,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.34.0",
+      "version": "1.36.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47215,8 +47220,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.22.1",
-    "sha256": "55285e1ac7dc6968f723d933785f4f621536b30f922d548c11f700a278dd87ca",
-    "size": 355889,
+    "sha256": "39acc6243319ac22de0c53d8cc32f3c882306303db9d920c18a20154dba2493d",
+    "size": 355894,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -53117,8 +53122,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.17.0",
-    "sha256": "ed12d3ee9d77215671a98f50408de28cda1042c605998286553c19a331417189",
-    "size": 320206,
+    "sha256": "0005d4f04f9169b4c66cd1161cfb94f91eb4c5ae71b2015c33589d7f1d7f7671",
+    "size": 320413,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -57053,8 +57058,8 @@
   {
     "packageId": "dev.mini.invoices",
     "version": "0.1.0",
-    "sha256": "db656d1faa3b646f1f2a01046d2027ebb92161f64bd60b07fa6859c6beed3e34",
-    "size": 305312,
+    "sha256": "03a83d4cfa0c81b46e30bfcef8ce983635202d2f46947d8a6bbe5664d051d1e4",
+    "size": 305657,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.invoices",
@@ -61217,8 +61222,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.10.0",
-    "sha256": "d3836cb9c257d9d77bd706b99320217c92c431d6a2fc5c0725c409944ff8213a",
-    "size": 309166,
+    "sha256": "191286db88e971c517d20d9c8a75ea5ec6e19b2b4bdb5e7638c209b4fc846b45",
+    "size": 309232,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -65539,14 +65544,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.68.0",
+    "version": "1.69.0",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.68.0",
+      "version": "1.69.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83706,14 +83711,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.33.0",
+    "version": "1.34.2",
     "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
     "size": 674259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.33.0",
+      "version": "1.34.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -87584,14 +87589,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.79.1",
+    "version": "0.80.0",
     "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
     "size": 582976,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.79.1",
+      "version": "0.80.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -91099,8 +91104,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.21.0",
-    "sha256": "ae43d8f15c8893d7cd862c2ece0b8695ef556a976a6a6756b3257a2b4b8f03b4",
-    "size": 395036,
+    "sha256": "856334edf8ec395b84ebd52cf617f0152f4d0d1020c7ed6eb0a9337030010f0c",
+    "size": 395383,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -98385,8 +98390,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.7.0",
-    "sha256": "10ac6ca8c36098e2c0469f27aa8885c864db908763dbf1d8df894fe8da1b3819",
-    "size": 311734,
+    "sha256": "0f1796d85f181fce3d070a26eb88191e2949c7a7b87122e6f662a9a70330b8b9",
+    "size": 312078,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -102033,14 +102038,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.47.0",
+    "version": "1.48.0",
     "sha256": "beeb71286a65c92e30f8201b8e64cd1ae80a201c25045fd95137fe38b9d16cdb",
     "size": 890138,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -107486,14 +107491,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.27.0",
-    "sha256": "eae59b62e975ea1c93a0d804b11102a8d2b680a2d0e5b86c4b9ce04dbca2d218",
-    "size": 429819,
+    "version": "0.27.3",
+    "sha256": "2e320f3abe4c24f0815134467c4473e522821788538344df5e7de60501c0a76d",
+    "size": 430249,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.27.0",
+      "version": "0.27.3",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -113887,14 +113892,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.21.0",
+    "version": "2.22.0",
     "sha256": "ce5b95befcd7e1226f8df6644ed28fd1773941bb1feb5c3facc3cc4841adfa11",
     "size": 329523,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.21.0",
+      "version": "2.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -114678,14 +114683,14 @@
   },
   {
     "packageId": "dev.mini.watchread",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "sha256": "988624c5da1ea94baf938872d1d278fcb8e16fcac56f50b9ee0cc4b44e29553d",
     "size": 294614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.watchread",
       "name": "Watch and read",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -116760,8 +116765,8 @@
   {
     "packageId": "dev.mini.workouts",
     "version": "0.1.0",
-    "sha256": "37b52919e73403b5367925b329050fc9e4935dfb838d6992fbb5e5bd32541688",
-    "size": 305925,
+    "sha256": "4c7eb16652fbaec6ca03c66160f6cc0400e2d5128fec7bd3c7afc98e0dce457e",
+    "size": 306190,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",
