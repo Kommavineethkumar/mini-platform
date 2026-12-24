@@ -182,10 +182,10 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .msg-actions { display: flex; align-items: center; gap: var(--sp-05); margin: -8px 0 0 -7px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
 .caret-wrap { display: block; margin-top: -4px; }
-/* While an answer is being written the mark follows its last word; it has a line of its own only after a block (code, a table). */
-.md > :is(.md-p, .md-h):has(+ .caret-wrap)::after, .md > .md-list:has(+ .caret-wrap) > li:last-child:not(:has(ul, ol, p, div))::after { content: ""; display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 3px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
-.md > :is(.md-p, .md-h) + .caret-wrap, .md > .md-list:has(> li:last-child:not(:has(ul, ol, p, div))) + .caret-wrap { display: none; }
-@media (prefers-reduced-motion: reduce) { .md > :has(+ .caret-wrap)::after, .md > .md-list > li:last-child::after { animation: none; } }
+/* While an answer is being written the mark follows its last word; it has a line of its own only after a list, code or a table. */
+.md > :is(.md-p, .md-h):has(+ .caret-wrap)::after { content: ""; display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 3px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
+.md > :is(.md-p, .md-h) + .caret-wrap { display: none; }
+@media (prefers-reduced-motion: reduce) { .md > :has(+ .caret-wrap)::after { animation: none; } }
 
 .queue { display: flex; align-items: center; gap: var(--sp-2); padding: 7px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); }
 .queue .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
