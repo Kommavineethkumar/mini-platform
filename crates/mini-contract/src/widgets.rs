@@ -405,6 +405,12 @@ pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 pub const ACTIONS_MAX: usize = 3;
 /// Most entries a row's "More" menu may have (`items[].more`).
 pub const ROW_MORE_MAX: usize = 4;
+/// Longest `hint` of such an entry, in characters: a few quiet words after its label ("Mon 28 Dec").
+pub const HINT_MAX: usize = 24;
+
+fn good_hint(v: Option<&Value>) -> bool {
+    v.is_none_or(|h| h.is_null() || h.as_str().is_some_and(|s| s.chars().count() <= HINT_MAX))
+}
 
 /// A row's `more`: other things to do with it, each an action like the row's own.
 fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
@@ -412,7 +418,10 @@ fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
         None | Some(Value::Null) => Ok(()),
         Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
             Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
-            None => Ok(()),
+            None => match a.iter().position(|a| !good_hint(a.get("hint"))) {
+                Some(i) => Err(inv(format!("{at}.more[{i}].hint must be at most {HINT_MAX} characters"))),
+                None => Ok(()),
+            },
         },
         Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
     }
@@ -779,6 +788,17 @@ mod tests {
             (json!([null]), "items[0].more[0] needs id and label"),
         ] {
             assert_eq!(validate_data(&row(more.clone())).expect_err("refused").message, want, "{more}");
+        }
+    }
+
+    #[test]
+    fn an_entry_of_a_rows_menu_may_have_a_short_hint() {
+        let row = |hint: Value| json!({"kind": "list", "items": [{"title": "A", "more": [{"id": "a.b.v1", "label": "Go"}, {"id": "a.b.v1", "label": "Move to next week", "hint": hint}]}]});
+        for ok in [Value::Null, json!(""), json!("Mon 28 Dec"), json!("é".repeat(24))] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for hint in [json!("é".repeat(25)), json!(28), json!({})] {
+            assert_eq!(validate_data(&row(hint.clone())).expect_err("refused").message, "items[0].more[1].hint must be at most 24 characters", "{hint}");
         }
     }
 

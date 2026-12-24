@@ -66,7 +66,7 @@ return {
 ```
 
 - **`items[].action`** is one button for the row.
-- **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already).
+- **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already). When a label names a time in words, say which day it is in a short `hint` ("Mon 28 Dec", at most 24 characters): it stands quietly after "Move to next week".
 - **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. Pressing that row opens up to four of the widget's rows, its other buttons and its `add` box right there; rows you mark `private: true` are counted there and never named. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
@@ -111,6 +111,8 @@ A person sees your widget beside others, so the same thing has the same name eve
 | Nothing there | what is so, and the next step: "No bills yet. Open Bills to add the first one." | "Empty", "No data" |
 
 - **The large figure** is `value` with the word for it in `subtitle` (up to 15 characters, or the smallest card drops it) or `unit`. Without them Mini counts your rows and calls them "items". Do not say the title again: "Recent files" and "3 files", not "3 recent files".
+- When how many there are says nothing (four settings), send `value: ""`. Mini then draws no figure: `subtitle` stands in its place ("Your settings") and the smallest card shows your first row.
+- **A row's title comes first.** Where a `badge`, a `time` or a button would cut a title, Mini moves them to the second line for the whole list, so keep them to a word or two. A row with no `icon` gets a small point; give it an icon when it has a kind.
 - When the figure does **not** count your rows ("7 cards" over two decks, "14 shapes" on one board), put its word in `unit`. With a `subtitle` Mini takes it for the number of rows and adds "+5 more" under them.
 - **The footer** leads somewhere the rows do not, or says something new ("Review 7 cards", "5 things to buy"). Mini counts the rows it left out, so a footer need not.
 - A row has room for a title and one more thing. Leave out what is true of every row, and the time when there is a badge.
