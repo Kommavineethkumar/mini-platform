@@ -172,7 +172,7 @@ export function App() {
   const sideRows = useRef<SideRows & { keepSpot: (id: string) => Promise<unknown> }>({ press: async () => ({ opened: false }), rename: async () => {}, keepSpot: async () => null });
   const compact = width < 560 || mini.view.slot === "sidebar-panel";
   /** The sources rail beside the list where there is room; a menu button above the list where there is not. */
-  const railOn = !compact && width >= 760;
+  const railFits = !compact && width >= 760;
   // Other apps' things (kept.items): shown here, held in this view's memory only, never handed to Notes' worker.
   const shelf = useShelf();
 
@@ -1243,20 +1243,20 @@ export function App() {
   const handoffVisit = navigation.current;
   const handOff = () => {
     if (composingNote()) {
-      announce("Finish typing before handing off these items.");
+      announce("Finish typing before giving these to-dos to the Agent.");
       return;
     }
     if (handoffVisit !== navigation.current) {
-      announce("The checklist changed. Use the updated note to hand off items.");
+      announce("The checklist changed. Use the updated note.");
       return;
     }
     const latestItems = extractActionItems(draft);
     if (!latestItems.length) {
-      announce("There are no open items to hand off.");
+      announce("There are no open to-dos to give to the Agent.");
       return;
     }
     mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
-    mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
+    mini.ui.toast("Your to-dos are in the Agent’s box. Read them over, then send.");
   };
   // Read the already observed saved revision, never an optimistic row, private draft or fresh room.
   const taskTitleSource = (): TaskTitleSource | undefined => {
@@ -1284,6 +1284,8 @@ export function App() {
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
   const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key), [notes, kind, shelf.rail, shelf.key]);
   const keptEntry = findKept(groups, shelf.key);
+  // A rail that offers only "All notes" is no choice: the note has its room instead.
+  const railOn = railFits && groups.length > 1;
   const railCurrent = keptEntry ? keptEntry.id : kind ? `kind:${kind}` : "all";
   const offersApps = groups.some((g) => g.id.startsWith("app:"));
   const railChoice = useRef(0);

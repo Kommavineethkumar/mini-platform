@@ -227,7 +227,7 @@ export function NoteEditor({
           <BatonStripSlot baton={baton} />
           {actionItems.length > 0 && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
-              <span>{actionItems.length} open {actionItems.length === 1 ? "item" : "items"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace}>{actionItems.length === 1 ? "Hand off item" : "Hand off items"}</Button>
+              <span>{actionItems.length} open {actionItems.length === 1 ? "to-do" : "to-dos"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace} title="Opens the Agent with these to-dos written in its box. Nothing is sent until you send it.">Give to the Agent</Button>
             </div>
           )}
           {taskTitleCopy}
