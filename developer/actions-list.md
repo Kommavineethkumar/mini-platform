@@ -68,7 +68,7 @@ try {
 | [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 4 |
 | [Editor](app-actions/editor.md) | A small code editor for your workspace folder: file tree, tabs, quick open, find in files, Markdown preview, diff, and Explain, Review or Fix a selection with the agent. | 5 |
 | [Files](app-actions/files.md) | Browse, search, preview, copy and move workspace files. | 44 |
-| [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 18 |
+| [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 24 |
 | [Focus](app-actions/focus.md) | A calm focus timer. | 17 |
 | [Habits](app-actions/habits.md) | Keep a few things you want to do regularly, tick them when they are done, and see how it is going. | 17 |
 | [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 18 |
