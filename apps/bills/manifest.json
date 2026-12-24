@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew.",
+  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
