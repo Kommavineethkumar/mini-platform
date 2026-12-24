@@ -208,8 +208,8 @@ it("Settings search finds it", () => {
 // A lab that starts something on its own must not come on with one press for everything. The words below are the ones that give such a
 // lab away; the ones in FREE say them about something the person presses for.
 it("a lab whose words say that it keeps, sends or allows something by itself is in labAsks.ts", () => {
-  const FREE: readonly LabId[] = ["phonepresent", "decide", "filetree"];
-  const tells = /for \d+ days|keeps a (dated )?(record|film|diary)|remembers (which|where|what)|what Mini notes|then on Mini notes|paired phone|your computer (sends|shares)|device you connected|everyone (in the session )?sees (when|where|who)|sees only names|its own next run|what you use is counted|presses .* for you|goes to the voice|agents? you connected|notices the actions|looks at the apps/i;
+  const FREE: readonly LabId[] = ["phonepresent", "decide", "filetree", "filldetails"];
+  const tells = /for \d+ days|keeps a (dated )?(record|film|diary)|remembers (which|where|what)|what Mini notes|then on Mini notes|on this device, sealed|paired phone|your computer (sends|shares)|device you connected|everyone (in the session )?sees (when|where|who)|sees only names|its own next run|what you use is counted|presses .* for you|goes to the voice|agents? you connected|notices the actions|looks at the apps/i;
   expect(LABS.filter((l) => tells.test(l.sentence) && !labAsks(l.id) && !FREE.includes(l.id)).map((l) => l.id)).toEqual([]);
   const ids = LAB_ASKS.flatMap((a) => a.labs);
   expect(new Set(ids).size).toBe(ids.length);

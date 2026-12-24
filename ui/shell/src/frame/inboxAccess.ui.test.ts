@@ -55,7 +55,7 @@ it("lets them change things with one press, and leaves the reply to be sent", as
   expect(grants()).toEqual([]);
   act(() => must(offer()).click());
   await settle();
-  expect(grants()).toEqual([["POST", "workspaces/ws_1/members", { userId: "vic", role: "member" }]]);
+  expect(grants()).toEqual([["POST", "workspaces/ws_1/members", { userId: "vic", role: "member", from: "viewer" }]]);
   expect(offer()).toBeUndefined();
   expect(toasts.value.at(-1)).toMatchObject({ text: "Vic can change things in Design now", undo: true });
   expect(must(panel().querySelector("textarea")).value).toBe("You can change things in Design now.");

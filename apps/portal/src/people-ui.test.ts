@@ -271,18 +271,18 @@ describe("staffing", () => {
     await mount();
     expect(root.textContent).toContain("Lead");
     choose(root.querySelector(`select[aria-label="Bea's role"]`) as HTMLSelectElement, "viewer");
-    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer"]]));
+    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer", "admin"]]));
     await vi.waitFor(() => expect(button(/^Remove Cal/).disabled).toBe(false));
     act(() => button(/^Remove Cal/).click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("They stop being its lead."));
     await confirm();
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal", "member"]));
     const add = [...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Dee, Analyst"))!;
     expect([...add.options].map((o) => o.value)).toEqual(["", "amy", "dee"]);
     await vi.waitFor(() => expect(button(/^Remove Bea/).disabled).toBe(false));
     choose(add, "dee");
     await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "Add") as HTMLButtonElement).click(); });
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member", null]));
     expect(calls.staffing.some((c) => (c as unknown[])[0] === "put")).toBe(false);
   });
 
