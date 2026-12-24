@@ -68,6 +68,8 @@ import { seenKey } from "./since";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
+import type { RequestForm } from "./forms";
+import { useForms } from "./useForms";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
 import { hearing, type Heard } from "./follows";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
@@ -146,6 +148,7 @@ const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.Ta
 const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)); // Labs
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
 const CopyDialog = lazyPanel(() => import("./CopyDialog").then((m) => m.CopyDialog));
+const RequestForms = lazyPanel(() => import("./RequestForms").then((m) => m.RequestForms));
 const LinkFind = lazyPanel(() => import("./LinkFind").then((m) => m.LinkFind));
 /** What other apps sent that this window has dealt with: the board opens anew with the same view params for each project shown here. */
 const workDealtWith = new Set<string>();
@@ -921,6 +924,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const isGone = (id: string) => api.task(id).then(() => false, (e: { code?: unknown; status?: unknown }) => e?.code === "not_found" || e?.status === 404);
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
   hear.current = follows.hear;
+  const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone });
+  /** The request forms are open: on their list, or on the form a link named. */
+  const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(null);
   const commentsOnce = useCommentsOnce(api, tasks);
   const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api: commentsOnce });
   const going = useBoardGoing({ on: !personal, store: prefs, org: ctx.org, meId, boardId: data?.board.id, api, reads: commentsOnce, tasks, columns, doneColumn, people, canWrite: can.write, onAsked: () => void sync(true) });
@@ -1408,11 +1414,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (stay || gone < go.length) mini.ui.toast(gone + skipped < go.length ? `${words}. The rest are still on the board.` : words);
   };
   /** Tasks from a list (Labs), and what another app sent: makes one task as the quick add does, and throws when it is not confirmed, so the list stops there. */
-  const addListed = (item: ListItem): Promise<Task> => {
+  const addListed = (item: ListItem): Promise<Task> => makeOne(listed(item));
+  const listed = (item: ListItem): NewTask => {
     const fields = fieldsPatch(visibleFields(latestBoard.current?.board.fields ?? []), {}, item.fields);
-    return makeOne({ title: item.title, column: item.column, assignee: item.person ? userAddress(item.person) ?? undefined : undefined,
+    return { title: item.title, column: item.column, assignee: item.person ? userAddress(item.person) ?? undefined : undefined,
       ...(item.due ? { due: item.due } : {}), ...(item.notes ? { notes: item.notes } : {}), fields: Object.keys(fields).length ? fields : undefined,
-      ...(item.labels?.length ? { labels: item.labels } : {}), ...(item.via ? { via: item.via } : {}) });
+      ...(item.labels?.length ? { labels: item.labels } : {}), ...(item.via ? { via: item.via } : {}) };
   };
   /** Makes one task and shows it. Throws when it is not confirmed. */
   const makeOne = async (task: NewTask): Promise<Task> => {
@@ -1434,19 +1441,30 @@ export function Board({ ctx }: { ctx: Ctx }) {
   /** The same for a list, which can be taken back in one press. */
   const addForList = async (item: ListItem): Promise<Task> => { const t = await addListed(item); madeNow.current.push(t); return t; };
 
-  /** A new task for what another app sent. One that may have been made although the answer was lost is looked for before anything is said. */
-  const makeForWork = async (title: string, fields: FieldValues): Promise<Task> => {
-    const before = new Set(latestBoard.current?.tasks.map((t) => t.id)), column = firstAddColumn;
-    try { return await addListed({ title, column, person: null, due: null, notes: "", fields }); }
+  /** Makes one task. One that may have been made although the answer was lost is looked for before anything is said. */
+  const makeSure = async (task: NewTask): Promise<Task> => {
+    const before = new Set(latestBoard.current?.tasks.map((t) => t.id));
+    try { return await makeOne(task); }
     catch (e) {
       if (!mayHaveSaved(e)) throw new Error(explain(e));
       const now = await api.board().then((b) => b.tasks, () => null);
       if (!now) throw new Error(`${explain(e)} The task may have been made: look for it on the board before you try again.`);
-      const there = now.find((t) => !before.has(t.id) && t.title === title && t.column === column && (!meId || t.createdBy?.id === meId));
+      const there = now.find((t) => !before.has(t.id) && t.title === task.title && t.column === task.column && (!meId || t.createdBy?.id === meId));
       if (!there) throw new Error(explain(e));
       if (liveBoardApi.current === api) addCard(there);
       return there;
     }
+  };
+  /** A new task for what another app sent. */
+  const makeForWork = (title: string, fields: FieldValues): Promise<Task> => makeSure(listed({ title, column: firstAddColumn, person: null, due: null, notes: "", fields }));
+  /** Somebody's answers to a request form become a task they follow. */
+  const sendRequest = async (task: NewTask, form: RequestForm): Promise<Task> => {
+    const made = await makeSure(task);
+    void sync(true);
+    void forms.asked(made.id, form);
+    follows.follow(made.id, true);
+    say(`${made.title} is on the board. You follow it.`);
+    return made;
   };
   /** It is on the task: show it there, unless the person has gone on or something else on the board is still open. */
   const workAdded = (work: AnyWork, t: Task, shown: boolean) => {
@@ -1925,6 +1943,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [shown.length, tasks.length, filtering, searchPending]);
 
   // ---- render
+  const place = data?.board.project?.name ?? data?.board.workspace?.name ?? "";
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
   const hasTimelineTargets = view === "timeline" && timelineMs.some(m => isDay(m.dueDate));
   const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
@@ -2061,6 +2080,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
+          {can.write && data && !personal && forms.list.some((f) => !f.shut) && <Button size="sm" kind="ghost" icon="hand" class="tb-ask" haspopup="dialog" title={`Ask ${place || "this team"} for something`} onClick={() => setFormsOpen({ start: null })}>Make a request</Button>}
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={14} /> Board</> }, { value: "table", label: <><Icon name="list" size={14} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={14} /> Timeline</> }]} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
@@ -2132,6 +2152,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
+          {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
           {data && <MenuSep />}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
@@ -2228,7 +2249,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onMove={(t, column) => void applyMove(t.id, column, undefined)} onUndo={takesBack(undo) ? undoLast : undefined} covered={labCovered} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {data && !personal && labs.view === "room" && (
-        <WhoHasRoom tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}
+        <WhoHasRoom api={api} ctx={ctx} tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}
           stale={!!boardReadError} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {roomAt && roomColumn && view === "board" && <RoomPanel key={roomColumn.id} name={roomColumn.name} room={room.of(roomColumn.id)} opener={roomAt.opener} onChoose={(n) => room.choose(roomColumn.id, n)} onClose={() => setRoomAt(null)} />}
@@ -2258,6 +2279,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onAdd={async (item) => { const t = await addForList(item); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); return t; }}
           onFound={(t) => { addCard(t); madeNow.current.push(t); sentList.made.push(t.id); origins.keep(t.id, arrived.arrival.from); }}
           onAdded={(n, column) => { listAdded(n, column); if (sentList.made[0]) showCard(sentList.made[0]); }} onClose={() => arrivals.finish(arrived)} />
+      )}
+      {data && !personal && formsOpen && (
+        <RequestForms store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
+          canWrite={can.write} tasks={tasks} start={formsOpen.start} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && !can.write && <NoImport />}
       {data && can.write && (
