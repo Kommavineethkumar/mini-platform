@@ -70,7 +70,7 @@ export type Actions = {
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.widget.clock.v1": { input: Empty; output: ReturnType<typeof worldClock> };
-  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
+  "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
@@ -319,7 +319,8 @@ export default defineWorker<Actions>({
   },
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
-    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, input.first === true);
+    const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
+    const cities = withCity(await citiesOf(ctx), label ? { ...city, label } : city, place, !!label);
     await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
     return { cities };
   },

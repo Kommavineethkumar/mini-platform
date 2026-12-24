@@ -5,7 +5,7 @@ import { makeAppRequest, mini } from "@mini/sdk";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
-import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
+import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow, type Place } from "./api";
 import { Bar, sheetName, SheetTabs } from "./Bar";
 import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
@@ -18,6 +18,7 @@ import { boardPath, useOnBoards } from "./onBoards";
 import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
+import { useSaveFolder } from "./SaveFolder";
 import { useRows } from "./rows";
 import { Start } from "./Start";
 import { TidyPanel } from "./Tidy";
@@ -29,6 +30,8 @@ export function pathIn(raw: unknown): string {
   const path = typeof o.path === "string" ? o.path : o.data && typeof o.data === "object" ? o.data.path : "";
   return typeof path === "string" ? path : "";
 }
+/** An answer the Agent gave, to be shown in the table: its sheet and its question (desk.ts, openAt). */
+const answerIn = (raw: unknown): { sheet?: unknown; ask?: unknown } => { const { sheet, ask } = (raw && typeof raw === "object" ? raw : {}) as { sheet?: unknown; ask?: unknown }; return { sheet, ask }; };
 /** A whole table another app hands over: the `open.table` intent (docs/CONTRACT.md § 3.8). */
 const givenIn = (raw: unknown): unknown => { const o = (raw && typeof raw === "object" ? raw : {}) as { intent?: unknown; data?: unknown }; return o.intent === "open.table" ? o.data ?? null : undefined; };
 
@@ -89,10 +92,10 @@ export function App() {
 
   // ---- what the person asks for ----------------------------------------------------------------------------
   const problem = (e: unknown) => mini.ui.toastError(e instanceof Error ? e.message : String(e));
-  const open = async (path: string) => {
+  const open = async (path: string, at: { sheet?: unknown; ask?: unknown } = {}) => {
     if (gate.closed) { void gate.lookAgain(() => place.disk.stat("")); if (!desk.find(path)) { mini.ui.toastError("Tables can't reach this workspace's folder right now, so the file was not opened."); return; } }
     setFinding(false);
-    try { await desk.open(path); } catch (e) { problem(e); }
+    try { await desk.openAt(path, at.sheet, at.ask); } catch (e) { problem(e); }
   };
   const openFiles = async (files: Iterable<File>) => { setFinding(false); for (const f of [...files].slice(0, MAX_DROP)) await desk.openComputer(f.name, reading(f)); };
   const home = () => { setFinding(false); desk.show(null); comeBack(0); };
@@ -160,7 +163,7 @@ export function App() {
   useEffect(() => {
     const offs = [
       listenToasts(),
-      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path); }),
+      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
         if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
@@ -176,7 +179,7 @@ export function App() {
       mini.handle("tables.open.v1", async (input: { path?: unknown } | undefined) => {
         const path = pathIn(input);
         if (!path) { now.current.home(); return { opened: false }; }
-        const f = await now.current.desk.open(path);
+        const { sheet, ask } = answerIn(input), f = await now.current.desk.openAt(path, sheet, ask);
         if (f.status === "failed") throw new Error(f.problem);
         return { opened: true, name: f.name };
       }),
@@ -305,8 +308,8 @@ export function App() {
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
-      {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
-      {naming && <MadeDialog file={naming} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
+      {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
+      {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => setNaming(null)} save={(name) => desk.saveMade(name, naming)} />}
       {pasting && <PasteDialog onClose={() => setPasting(false)} paste={paste} />}
       {file?.refused && <RefusedDialog file={file} canCopy={file.refused.copy && !gate.closed} onCopy={() => void desk.copyAsCsv(file)} onClose={() => desk.understood()} />}
       {closing && <Dialog alert title={`Close ${closing.name} without saving?`} sub={`Your ${count(desk.unsaved(closing), "change")} are too many to keep for later, so they would be lost.`} width={400} onClose={() => setClosing(null)}
@@ -335,7 +338,7 @@ function NoRows({ words, only, onAll }: { words: string; only: boolean; onAll: (
   return <div class="center" role="status"><Icon name={words ? "search" : "filter"} size={22} /><p>{!words ? "No row fits these conditions." : only ? `No row that fits these conditions has “${words}”.` : `No row has “${words}”.`}</p><Button onClick={onAll}>Show every row</Button></div>;
 }
 
-function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
+function CopyDialog({ file, disk, save, onClose }: { file: OpenFile; disk: Place["disk"]; save: (name: string) => Promise<{ ok: true; path: string } | { ok: false; words: string }>; onClose: () => void }) {
   const [name, setName] = useState(file.path ? suggestCopy(file.name) : file.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -349,8 +352,9 @@ function CopyDialog({ file, save, onClose }: { file: OpenFile; save: (name: stri
     setBusy(false);
     if (r.ok) onClose(); else setError(r.words);
   };
+  const setUp = useSaveFolder(error, disk, () => void go());
   return (
-    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button></>}>
+    <Dialog title="Save a copy" width={400} typed={[name]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button>{setUp ?? <Button kind="primary" disabled={busy} onClick={() => void go()}>Save copy</Button>}</>}>
       <Field label="Name" value={name} onInput={(v) => { setName(v); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
       <p class="hint">{folder ? `It goes in the folder “${folder}”, next to the original.` : "It goes in your workspace folder."}</p>
     </Dialog>

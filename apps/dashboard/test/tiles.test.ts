@@ -157,9 +157,9 @@ describe("tiles queued by the shell", () => {
     expect(back.consumed).toEqual([0]);
     expect(queueTileRemoval({ ids: ["w_own"] }).error).toContain("ids");
     // Added and taken back while the Dashboard was closed: nothing shows, and nothing is said to have been added.
-    const both = applyInbox(own, [a, queueTileRemoval({ ids: [a.id] }).entry, b]);
+    const both = applyInbox(own, [a, queueTileRemoval({ ids: [a.id] }).entry, b], [{ appId: "dev.mini.notes", appName: "Notes", id: "two", title: "Two notes", action: "x", sizes: ["m"], defaultSize: "m", refreshSec: 60 }]);
     expect(both.doc.items.map((i) => i.id)).toEqual(["w_own", b.id]);
-    expect(both.added).toEqual(["two"]);
+    expect(both.added).toEqual(["Two notes"]);
     expect(both.consumed).toEqual([0, 1, 2]);
   });
 

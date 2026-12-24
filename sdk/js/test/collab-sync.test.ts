@@ -1134,6 +1134,35 @@ describe("presence", () => {
     room.close();
   });
 
+  it("tells the shell how many changes still wait to be sent, and when none do", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal();
+    portal.set("a", { title: "A" });
+    const h = fakeCollabHost(teamScope("member"), { request: portal.request });
+    const said = () => h.postsOf("collab.status").at(-1)!.payload;
+    let room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("a", { title: "online" });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(h.postsOf("collab.status").some(({ payload }) => "waiting" in payload)).toBe(false); // sent at once: never counted
+    portal.up = false;
+    await room.update("a", { title: "one" });
+    await room.update("a", { title: "one, again" }); // the same entry is one change
+    await room.update("b", { title: "two" });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(said()).toMatchObject({ status: "offline", waiting: 2 });
+    room.close();
+    // An app opened again still offline counts what an earlier visit left.
+    room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await vi.advanceTimersByTimeAsync(600);
+    expect(said()).toMatchObject({ status: "offline", waiting: 2 });
+    portal.up = true;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(portal.entries.b?.value).toEqual({ title: "two" });
+    expect(said()).toMatchObject({ status: "live" });
+    expect(said()).not.toHaveProperty("waiting");
+    room.close();
+  });
+
   it("#24 collab.status posts are throttled to 2/s", async () => {
     vi.useFakeTimers();
     const h = fakeCollabHost(teamScope("guest"));

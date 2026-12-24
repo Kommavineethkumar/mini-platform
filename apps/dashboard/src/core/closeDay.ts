@@ -25,10 +25,13 @@ export function plannedOf(out: unknown, now: number): Planned[] {
   });
 }
 
-/** Schedule's own form, filled in for the task at the same hour of `day`. `at` keeps a restored window from asking again. */
-export function planAgain(t: { id: string; title: string }, p: Planned, day: string, now: number): OpenTarget {
+/**
+ * Schedule's own form, filled in for the task at the same hour of `day`. `at` keeps a restored window from asking again. `project`:
+ * whose board the task is on, as the Board says it, so that the new time leads back to that one.
+ */
+export function planAgain(t: { id: string; title: string }, p: Planned, day: string, now: number, project?: string): OpenTarget {
   const title = t.title.slice(0, 120).replace(/[\ud800-\udbff]$/, "").trim();
-  return { app: SCHEDULE_APP, view: "main", params: { planFor: { app: BOARD_APP, task: t.id, title, minutes: p.minutes, start: `${day}${p.start.slice(10)}` }, at: now } };
+  return { app: SCHEDULE_APP, view: "main", params: { planFor: { app: BOARD_APP, task: t.id, title, ...(project !== undefined ? { project } : {}), minutes: p.minutes, start: `${day}${p.start.slice(10)}` }, at: now } };
 }
 
 /** Check-ins, asked to gather today: the date and when it was asked, nothing of what the day held. */

@@ -813,6 +813,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
+/* A question over a dialog (Take out, Leave without saving) has the dialog behind it too: dimmed, and not to be pressed. */
+.mini-dialog ~ .mini-scrim { z-index: calc(var(--z-dialog-scrim) + 1); }
 /* --dlg-top: the dialog's top edge (100% is the pane, which can be shorter than the window: its buttons must not end below it); its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
@@ -1223,10 +1225,12 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
 /* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
-.collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
-button.collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover { background: var(--hover); }
 .collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+/* The count stays where the words step back (compact), and keeps its width as it falls. */
+.collab-pill-waiting { flex: none; font-variant-numeric: tabular-nums; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
 /* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
 .collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
