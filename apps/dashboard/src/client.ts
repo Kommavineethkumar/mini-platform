@@ -1,5 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import type { Context } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
@@ -23,20 +24,21 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. `context`: another place the person has, like a project of this workspace; the shell goes there first. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean; context?: Context }
 
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
-export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 /** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
 export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
-  /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
-  invokeRead(action: string, input: unknown): Promise<unknown>;
+  /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. `at`: in another place the person has; the host refuses one they do not. */
+  invokeRead(action: string, input: unknown, at?: Context): Promise<unknown>;
   /**
    * The person's days with the titles of their Only me events (Schedule's `schedule.day.v1`, which answers the Dashboard itself),
    * for a card the Dashboard draws on its own; null when Schedule has no such action here. No tile may read it: a tile's action can

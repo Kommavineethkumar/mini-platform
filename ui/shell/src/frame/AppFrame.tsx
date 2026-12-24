@@ -17,6 +17,7 @@ import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
+import { openConnectModel } from "../state/connectModel";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
@@ -49,6 +50,7 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
+import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
@@ -715,7 +717,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
-          sharedDid(it.id, msg.words);
+          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
@@ -775,6 +777,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
+            // An app with no model to use (`settings {section: "models", connect}`): the sheet over it, not a trip to Settings.
+            else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
@@ -953,7 +957,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         case "unsaved":
-          markUnsaved(it.id, msg.on);
+          markUnsaved(it.id, msg.on, live.current.app.id);
           break;
         case "old.unsaved":
           setOldUnsaved((cur) => (cur === "reading" ? cur : msg.reading ? "reading" : "saving"));
@@ -1025,7 +1029,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         sharedSent = "";
         return;
       }
-      const info = { key: view.key, ...sharedInfoOf(view) };
+      const here = peopleOnItems.value.get(item.id)?.length;
+      const info = { key: view.key, ...sharedInfoOf(view), ...(here ? { here } : {}) };
       const wire = JSON.stringify(info);
       if (wire === sharedSent) return;
       sharedSent = wire;

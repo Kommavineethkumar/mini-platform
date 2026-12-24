@@ -15,12 +15,14 @@ import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
 import { readIcon } from "./draw/iconArt";
+import { type RuleValue, readRule, type TeamRules, teamRules } from "./teamRules";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
 import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";
 import { type PickValue, readPick, type TeamPicks, type TeamVersion, teamPicks } from "./teamPicks";
 import { dropTry, openTeamTry, type TeamTry } from "./teamTry";
-import { isRecord, line, newId, ownerOf, words } from "./teamText";
+import { readWork, type TeamWork, type TeamWorks, teamWorks, type WorkValue } from "./teamWork";
+import { isRecord, line, newId, ownerOf, readPart, type TeamPart, words } from "./teamText";
 
 export const APPS_ROOM = "team-apps";
 /** The most that a comment and a question to the team may say, in characters. */
@@ -62,7 +64,7 @@ export interface TeamApp {
   waiting?: true;
 }
 /** The part of the app that a comment is about: its words ("Button: Add habit") and its place in the page. */
-export interface TeamPart { label: string; path: string }
+export type { TeamPart };
 export interface TeamComment {
   id: string;
   app: string;
@@ -82,6 +84,8 @@ export interface TeamComment {
   done: boolean;
   /** The version that it was done in, when the maker said so. */
   doneIn?: number;
+  /** The teammate who does what it asks for, while it is open (core/teamWork.ts). */
+  work?: TeamWork;
   waiting?: true;
 }
 /** Whether a teammate thinks that a version is good as it is. Each person has one answer for each app: a new one takes its place. */
@@ -91,7 +95,7 @@ export interface TeamPage { header: AppHeader; html: string }
 /** An app on its way to the team. */
 export interface Showing { projectId: string; name: string; about: string; number: number; mark?: AppMark; question?: string; changed?: string; of?: TeamBase; page: TeamPage; other?: { number: number; page: TeamPage } }
 
-export interface TeamApps extends TeamAsks, TeamPicks, TeamHands {
+export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, TeamWorks {
   /** The workspace or project, by its name. */
   name: string;
   canWrite(): boolean;
@@ -122,6 +126,8 @@ export interface TeamApps extends TeamAsks, TeamPicks, TeamHands {
   suggested(key: string): TeamApp[];
   /** The maker has put a suggested version into their app, as version `number`. */
   setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number, both?: boolean): Promise<void>;
+  /** The maker went back to before that version: it is there to try and use again. */
+  dropUsed(suggestion: Pick<TeamApp, "key" | "of">): Promise<void>;
   /** What people who try an app together add to it (teamTry.ts). */
   together(key: string): Promise<TeamTry>;
   onChange(f: () => void): () => void;
@@ -134,7 +140,7 @@ interface CommentValue { v: 1; app: string; text: string; by: string; number: nu
 interface DoneValue { v: 1; app: string; number?: number }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
 interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
-type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue | HandValue | TakeValue;
+type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue | AskValue | WantValue | MakeValue | PickValue | HandValue | TakeValue | WorkValue;
 interface Piece { v: 1; t: string }
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -168,11 +174,6 @@ function readMark(raw: unknown): AppMark | undefined {
   const mark = reviveMark(raw), drawn = mark && isRecord(raw) && raw.drawn !== undefined ? readIcon(raw.drawn) : undefined;
   return mark && { ...mark, ...(drawn?.ok ? { drawn: drawn.art } : {}) };
 }
-function readPart(raw: unknown): TeamPart | undefined {
-  if (!isRecord(raw) || typeof raw.path !== "string" || !raw.path || raw.path.length > 600) return undefined;
-  const label = line(raw.label, 80);
-  return label ? { label, path: raw.path } : undefined;
-}
 function readComment(raw: unknown): CommentValue | undefined {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.app !== "string" || typeof raw.version !== "string" || !SHA.test(raw.version)) return undefined;
   const text = words(raw.text, MAX_COMMENT), part = readPart(raw.part), to = typeof raw.to === "string" && COMMENT_ID.test(raw.to) ? raw.to : undefined;
@@ -185,7 +186,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
 const readUsed = (raw: unknown): UsedValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
-  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : readAskEntry(id, raw);
+  id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : id.startsWith("hand~") || id.startsWith("take~") ? readHandEntry(id, raw) : id.startsWith("pick~") ? readPick(raw) : id.startsWith("rule~") ? readRule(raw) : id.startsWith("work~") ? readWork(raw) : readAskEntry(id, raw);
 
 /** The page as it travels, in pieces small enough for one entry each. No piece ends in the middle of a character: a half one cannot be stored. */
 export function pagePieces(page: TeamPage): string[] {
@@ -280,12 +281,14 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     const kept = old.filter((c) => open.has(c.to ?? c.id)).map((c) => ({ ...c, app: key, from: c.from ?? before.by, ...ticked(c.id, key, ownerOf(key)) }));
     return [...kept, ...commentsOf(key)];
   };
-  const hands = teamHands({ room, me, called, keyOf, list, run });
+  const hands = teamHands({ room, me, called, keyOf, list, run }), works = teamWorks({ room, me, called, list, run });
 
   return {
     ...hands,
+    ...works,
     ...teamAsks({ room, me, called, keyOf, list, run }),
     ...teamPicks({ room, me, called, list, run }),
+    ...teamRules({ room, me, called, run }),
     name: scope.label.project || scope.label.workspace,
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
     ready: () => room.status !== "loading",
@@ -349,7 +352,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       } finally { page.close(); }
       throw new Error(room.status === "offline" ? "You're offline, and this app isn't on this device yet." : "This app didn't arrive whole. Try again in a moment.");
     },
-    comments: (key) => allComments(key).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
+    comments: (key) => allComments(key).map((c) => { const work = c.to || c.done ? undefined : works.workOn(c.id); return work ? { ...c, work } : c; }).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
     reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
     async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
@@ -376,6 +379,10 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       const of = card(suggestion.key)?.of;
       if (!of || ownerOf(of.app) !== me) return;
       await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version, ...(both ? { both: true as const } : {}) }));
+    },
+    async dropUsed(suggestion) {
+      const id = suggestion.of && ownerOf(suggestion.of.app) === me ? usedId(suggestion.key, suggestion.of) : undefined;
+      if (id && room.get(id)) await run(() => room.remove(id));
     },
     async together(key) {
       return openTeamTry(collab, key, loaded).catch((e) => { throw said(e); });

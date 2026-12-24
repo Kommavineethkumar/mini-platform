@@ -200,6 +200,12 @@ export function stateText(row: Row, today: string): string {
   if (where === "decide") return `Renews ${dateText(renewal, today)}. Keep or cancel it ${byText(by, today)}`;
   return `Renews ${whenText(next, today)}`;
 }
+const fold = (s: string): string => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+/** The subscriptions that hold every word of `query`: in the name, in what the team should know, or as somebody who looks after it or says anything about using it. */
+export function search(rows: readonly Row[], query: string): Row[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return words.length ? rows.filter(({ sub, users }) => { const all = fold([sub.name, sub.about, sub.owner.name, ...users.map((u) => u.name)].filter(Boolean).join(" ")); return words.every((w) => all.includes(w)); }) : [...rows];
+}
 /** "up from ₹999", with the price as `say` writes it. Empty when it never changed, or is another amount each time. */
 export function changeText({ sub, past }: Pick<Row, "sub" | "past">, say: (amount: number, currency: string) => string): string {
   const [last] = past;

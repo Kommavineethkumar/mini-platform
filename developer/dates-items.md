@@ -1,0 +1,64 @@
+# Showing your app's dates in Schedule (`dates.items`)
+
+If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can show them beside the person's events. Your app keeps **owning and storing** its things. Schedule asks, shows a quiet item on the day, and opens it in **your** app when it is pressed. It never keeps, copies or shares them.
+
+Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook and Portal. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
+
+It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
+
+## What a provider does
+
+### 1. Declare it
+
+```json
+"provides": [ { "id": "dates.items", "version": "1.0.0" } ]
+```
+
+### 2. Answer one action
+
+Its id is your app's own action namespace followed by `.dates.list.v1`, with `"sideEffect": "none"` and `"handler": "worker"`. Schedule finds it by exactly that.
+
+```ts
+import { datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+
+async "plants.dates.list.v1"(input, ctx) {
+  if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();   // only Schedule and the person
+  const range = parseDatesInput(input);                           // { from, to }: local days, both included, at most 400
+  return { icon: "sun", dates: datesInRange(await waterings(ctx), range) };
+}
+```
+
+`icon` is optional: a name from the kit's icons, for all of your dates.
+
+A date is:
+
+| Field | What it is |
+| --- | --- |
+| `id` | Yours, stable, at most 128 characters. One id for one date: the payment in May is another than the one in June. Keep it when that date moves to another day (so leave the day out of it): Schedule can then offer to move the time a person set aside for it. |
+| `title` | One line, at most 120 characters. |
+| `day` | The local day, `YYYY-MM-DD`; the first one if it runs over several. |
+| `until?` | The last day, included. Not together with `time`. |
+| `time?`, `minutes?` | Local time, `HH:mm`, and how long it lasts (5 to 1440; 30 when left out). |
+| `detail?` | A few more words, at most 120 characters. |
+| `open` | `{ view, params? }` in your own app, as for `kept.items`: where a press goes. |
+
+At most 300 dates are read from one answer.
+
+## What to give, and what to leave out
+
+* **Think of a shared screen.** People show their calendar to others. Give a name and a day, never an amount, a code, an address, a phone number or a note.
+* **Only days that matter still.** A paid bill or a finished chore is not a date any more. What is late belongs on today, with words that say so.
+* **Keep the check.** `mayReadDates` lets in Schedule and the person, and nobody else: no other app, and no assistant. What an assistant may read of your app is what your other actions give it.
+
+## What Schedule does
+
+It drops a date it cannot trust (a day that does not exist, an end before its start, an `open` with no view) and never guesses another day for it. It waits 4 seconds for an answer; after that, or when the answer is not one, what was read before stays. An app with many dates on one day shows two in a week or a month, and one line with how many more.
+
+## Testing it
+
+Hold your answer to the parser Schedule uses: nothing should be dropped or cut.
+
+```ts
+const out = await host.run(worker, "plants.dates.list.v1", { from: "2027-01-01", to: "2027-12-31" }, { actor: { kind: "app", appId: "dev.mini.schedule" } });
+expect(parseDatesList(out)).toEqual(out);
+```

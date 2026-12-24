@@ -101,14 +101,14 @@ it("drops what was typed when the form closes or the save is on its way, and giv
 
 it("asks once before Escape drops a form that holds something, and only then", async () => {
   await start("Wi-Fi");
-  const escape = async () => { await act(async () => { must(host.querySelector("form")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); };
+  const pressEscape = async () => { await act(async () => { must(host.querySelector("form")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); };
   await type(input("wifi-network"), "Home");
-  await escape();
+  await pressEscape();
   expect(host.textContent).toContain("Press Esc again to drop what you typed.");
-  await escape();
+  await pressEscape();
   expect(host.querySelector(".create-card")).toBeNull();
   await press("New item"); await press("Secure note"); await press("Identity document");
-  await escape(); // only a first choice nobody made
+  await pressEscape(); // only a first choice nobody made
   expect(host.querySelector(".create-card")).toBeNull();
 });
 

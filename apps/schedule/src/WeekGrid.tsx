@@ -9,7 +9,8 @@ import {
   DAY_MINUTES, MINUTE, addDays, atMinute, clock, dayKey, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
   startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
-import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+import { folded } from "./appDates";
+import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
 import { iconFor, kindSaid } from "./about";
@@ -17,6 +18,7 @@ import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
+import type { Ghost } from "./weekBlocks";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
@@ -62,7 +64,8 @@ export interface WeekGridProps {
   draftAudience?: Visibility;
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
-  onOpenItem: (item: OverlayItem) => void;
+  /** `at`: what was pressed, for a menu that opens beside it. */
+  onOpenItem: (item: OverlayItem, at: HTMLElement) => void;
   /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
   onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
@@ -74,6 +77,8 @@ export interface WeekGridProps {
   loads?: { days: DayLoad[]; said: string | null } | undefined;
   /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
+  /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
+  planned?: readonly Ghost[] | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
   /** The whole grid, for the settle when another view takes its place. */
@@ -108,7 +113,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -138,6 +143,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
+
+  // Blocks to choose from start in the morning, wherever the grid was: from the first one's half hour on.
+  const firstPlanned = planned?.length ? Math.min(...planned.map((g) => minuteOfDay(g.start))) : null;
+  useLayoutEffect(() => { if (firstPlanned !== null && scroller.current) scroller.current.scrollTop = px(Math.max(0, firstPlanned - 30)); }, [firstPlanned]);
 
   /** The day column and the minute under a pointer, or null when the days are not laid out. */
   const locate = (x: number, y: number, cached?: DOMRect | null): { day: number; minute: number } | null => {
@@ -240,7 +249,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
   }, [entries, gesture]);
 
   const overlaysByDay = useMemo(() => days.map((d) => overlaysOnDay(overlays, d)), [days, overlays]);
-  const allDay = useMemo(() => overlaysByDay.map((x) => x.allDay), [overlaysByDay]);
+  // A day on its own has room for all of them.
+  const allDay = useMemo(() => overlaysByDay.map((x) => (days.length > 1 ? folded(x.allDay) : x.allDay)), [overlaysByDay]);
   const sharedByDay = useMemo(() => days.map(d => sharedMilestones?.filter(item => item.day === dayKey(d)) ?? []), [days, sharedMilestones]);
   const anyAllDay = !!sharedMilestones?.length || allDay.some(x => x.length > 0);
   const layouts = useMemo(() => {
@@ -431,10 +441,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
         class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
-        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-          <span class="ev-title"><Icon name={OVERLAY_ICON[it.source]} size={12} /><span class="t">{it.title}</span></span>
+        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
+          <span class="ev-title"><Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
-          {size === "md" && <span class="ev-meta">{OVERLAY_APP[it.source]}{it.detail ? ` · ${it.detail}` : ""}</span>}
+          {size === "md" && <span class="ev-meta">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>}
         </button>
       </div>
     );
@@ -457,7 +467,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
   };
 
   const itemLabel = (it: OverlayItem, when: string) =>
-    `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
+    `${it.title}, from ${overlayApp(it)}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${overlayApp(it)}`;
 
   /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
   const columnLabel = (d: number, i: number) => {
@@ -494,8 +504,8 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (
-                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in Notes` : `Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
-                  <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
+                  <Icon name={overlayIcon(it)} size={11} /><span class="t">{it.title}</span>
                 </button>
               ))}
             </div>
@@ -531,6 +541,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
               >
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
+                {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (
+                  <div key={g.id} class="ev ghost" style={{ top: px(minuteOfDay(g.start)), height: px((g.end - g.start) / MINUTE), left: 0, width: "100%" }}>
+                    <span class="ev-title"><span class="t">{g.title}</span></span>
+                    {g.end - g.start >= 60 * MINUTE && <span class="ev-time">{rangeLabel(g.start, g.end, hour12)}</span>}
+                  </div>
+                ))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (
                   <div class="ev ghost" style={{ top: px(gesture.from), height: Math.max(px(gesture.to - gesture.from), 14), left: 0, width: "100%" }}>
                     <span class="ev-time">{rangeLabel(atMinute(d, gesture.from), atMinute(d, Math.max(gesture.to, gesture.from + STEP)), hour12)}</span>

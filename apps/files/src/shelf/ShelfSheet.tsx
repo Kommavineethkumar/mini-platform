@@ -2,7 +2,7 @@
 import { Banner, Button, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, relativeTime } from "../core";
-import { focusFell } from "../focus";
+import { focusFell, useRowKeys } from "../focus";
 import { AskDialog } from "./AskDialog";
 import { filterNeeds } from "./asks";
 import { Detail, SAVED_MARK } from "./Detail";
@@ -66,15 +66,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
     else if (focusFell()) (pane.current ?? list.current)?.focus({ preventScroll: true });
     if (pick !== undefined) from.current = pick;
   });
-  const step = (event: KeyboardEvent) => {
-    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
-    const buttons = [...(list.current?.querySelectorAll<HTMLElement>("li > button") ?? [])], at = buttons.indexOf(document.activeElement as HTMLElement);
-    const next = buttons[at + by];
-    if (at < 0 || !next) return;
-    event.preventDefault();
-    next.focus();
-  };
+  const keys = useRowKeys(list, "li > button");
 
   const askFor = host.readOnly || !host.me || asks.state !== "ready" ? undefined : { label: "Ask for a file…", icon: "plus", haspopup: "dialog" as const, onClick: () => setAsking(true) };
   const both = !narrow, detail = pick !== undefined && (file || gone || missing);
@@ -99,7 +91,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                   {asks.state === "failed" && <p class="shelf-quiet">Requests can't be opened right now. <button type="button" class="shelf-link" onClick={asks.retry}>Try again</button></p>}
                   <Needed host={host.needed} needs={needs} now={now} onOpen={(f) => choose(f.id)} />
                   {needs.length > 0 && <h4 class="shelf-files">Files</h4>}
-                  <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" onKeyDown={step}>{shown.map((r) => {
+                  <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" {...keys}>{shown.map((r) => {
                     const mark = host.mark(r), { note } = host.told(r);
                     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`shelf-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
                       <Tile name={r.name} />

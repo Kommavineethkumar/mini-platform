@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
+import { launcherNote } from "../src/core/app/launch";
 import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { sampleOf } from "../src/core/app/smoke";
@@ -293,17 +294,20 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.contacts.add.v1", "local"],
       ["com.acme.pipeline.contacts.update.v1", "local"],
       ["com.acme.pipeline.contacts.remove.v1", "destructive"],
+      ["com.acme.pipeline.contacts.import.v1", "local"],
       ["com.acme.pipeline.leads.list.v1", "none"],
       ["com.acme.pipeline.leads.add.v1", "local"],
       ["com.acme.pipeline.leads.update.v1", "local"],
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
+      ["com.acme.pipeline.leads.import.v1", "local"],
+      ["com.acme.pipeline.launcher.records.v1", "none"],
     ]);
-    expect(m.actions[5]?.title).toBe("Add a lead to Pipeline");
-    expect(m.actions[5]?.input.required).toEqual(["company"]);
-    expect(m.actions[5]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
+    expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
+    expect(m.actions[6]?.input.required).toEqual(["company"]);
+    expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual(recordNotes(tablesOf(APP)));
+    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP))]);
     expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
@@ -328,6 +332,32 @@ describe("the actions the Agent and other apps call", () => {
     expect(page2).toMatchObject({ total: 3, items: [{ company: "Birch" }] });
     expect((await run("leads.list", { id: "Acme" })).items[0]).toMatchObject({ contactName: "Jo Park", stage: "Talking" });
     await expect(run("leads.list", { stage: "Lost" })).rejects.toThrow("Use New, Talking or Won.");
+  });
+
+  it("import: many in one call, matched by a field, with what does not fit said by its place", async () => {
+    const mini = fakeMini();
+    const run = worker(mini);
+    await run("contacts.add", { name: "Jo Park" });
+    await run("leads.add", { company: "Acme", stage: "Talking" });
+    const out = await run("leads.import", { match: "company", records: [{ company: "acme", value: 5 }, { company: "Birch", contact: "Jo Park", tags: ["a"] }, { value: 3 }, { company: "Cedar", stage: "Lost" }, { company: "birch", hot: true }, { company: "ACME", value: 5 }] });
+    expect(out).toEqual({ added: 1, updated: 1, skipped: 1, problems: [{ row: 3, message: "Give the company of the lead." }, { row: 4, message: '"Lost" is not a stage. Use New, Talking or Won.' }] });
+    const { items } = await run("leads.list");
+    expect(items).toMatchObject([{ company: "Acme", stage: "Talking", value: 5 }, { company: "Birch", contactName: "Jo Park", hot: true }]);
+    expect(await run("leads.import", { records: Array.from({ length: 500 }, (_, i) => ({ company: `C${i}` })) })).toMatchObject({ added: 500, problems: [] });
+    expect((await run("leads.list", { limit: 200, skip: 2 })).items.map((r: Rec) => r.company).slice(0, 3)).toEqual(["C0", "C1", "C2"]);
+    await expect(run("leads.import", { records: [] })).rejects.toThrow("Give the leads to bring in");
+    await expect(run("leads.import", { records: Array(501).fill({ company: "x" }) })).rejects.toThrow("at most 500 leads at a time");
+    await expect(run("leads.import", { records: [{ company: "x" }], match: "owner" })).rejects.toThrow("must be a field");
+  });
+
+  it("import: says how many were saved when Mini stops halfway, and never goes over what an app keeps", async () => {
+    const seed: Record<string, unknown> = {};
+    for (let i = 0; i < 19_990; i++) seed[`tb:leads:r${i}`] = { id: `r${i}`, company: `C${i}`, createdAt: i, updatedAt: i };
+    const mini = fakeMini(seed);
+    await expect(worker(mini)("leads.import", { records: Array.from({ length: 11 }, (_, i) => ({ company: `N${i}` })) })).rejects.toThrow("There is room for 20,000 leads, and this would make 20,001.");
+    expect(mini.kv.size).toBe(19_990);
+    mini.breakWrites(1);
+    await expect(worker(mini)("leads.import", { records: [{ company: "N" }] })).rejects.toThrow("Nothing was saved. Mini is restarting.");
   });
 
   it("change and remove one record by id or by its exact name", async () => {
@@ -421,7 +451,13 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
-      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Change them in Pipeline, or with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
+      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Open Pipeline to add or change them\. The Agent does it with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
+    expect(JSON.stringify([...mini.kv])).toBe(before);
+  });
+
+  it("an import is refused like a single add", async () => {
+    const mini = shared(), before = JSON.stringify([...mini.kv]);
+    await expect(worker(mini)("leads.import", { records: [{ company: "X" }] })).rejects.toThrow("These leads are shared with the workspace.");
     expect(JSON.stringify([...mini.kv])).toBe(before);
   });
 

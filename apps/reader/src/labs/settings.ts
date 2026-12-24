@@ -5,11 +5,12 @@ import { mini } from "@mini/sdk";
 
 /** The tools that open in the panel beside the page, one at a time. */
 export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables" | "blanks";
-/** Those, and the ones that have no panel: what a reference points to, time left in a chapter, review notes on the page (reviewMarks/), and reading aloud (aloud/). */
-export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud";
+/** Those, and the ones that have no panel: what a reference points to, time left in a chapter, review notes on the page (reviewMarks/),
+ * reading aloud (aloud/), and filling in a form (fill/). */
+export type LabSwitch = LabKind | "references" | "reviewMarks" | "chapterTime" | "aloud" | "fillSign";
 export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud" };
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", blanks: "labsFormBlanks", references: "labsReferences", reviewMarks: "labsReviewMarks", chapterTime: "labsChapterTime", aloud: "labsReadAloud", fillSign: "labsFillSign" };
 const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */

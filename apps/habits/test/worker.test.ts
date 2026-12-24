@@ -5,6 +5,7 @@ import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import { dateText, localDay } from "../src/days";
+import { ASKS } from "../src/follow";
 import worker, { type Actions } from "../src/worker";
 import { problems, type Schema } from "./schema";
 
@@ -307,6 +308,8 @@ describe("the manifest", () => {
       expect(a.description.length, a.id).toBeGreaterThan(20);
       if ("preview" in a) expect(checkActionPreview(a.preview, a.input), a.id).toMatchObject({ ok: true });
     }
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify", "actions.invoke"]);
+    // It may ask two things of other apps, both of which only read.
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: Object.values(ASKS).map((a) => a.action) });
   });
 });

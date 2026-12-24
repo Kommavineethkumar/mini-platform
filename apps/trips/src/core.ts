@@ -14,6 +14,8 @@ export const PLAN_MAX = 600;
 export const BOOKINGS_MAX = 100;
 export const PACKING_MAX = 400;
 export const BRING_MAX = 100;
+export const DATES_MAX = 12;
+export const FOR_MAX = 50;
 export const AMOUNT_MAX = 99;
 export const NAME_MAX = 80;
 export const LINE_MAX = 200;
@@ -53,18 +55,22 @@ export interface Booking {
   code?: string; place?: string; phone?: string; note?: string;
   /** On a shared trip: who added it, and who has its code or phone number without sharing it. */
   by?: Teammate; keeper?: Teammate;
-  /** On a shared trip: the code and the phone number here are known to this person alone. */
-  mine?: true;
+  /** On a shared trip: the code and the phone number here are known to this person alone, or only the one it names. */
+  mine?: true | "code" | "phone";
   /** On a shared trip: who booked it. Left out: whoever added it. */
   who?: Teammate;
   /** On a shared trip: nobody booked it yet. */
   open?: true;
+  /** On a shared trip: who it is for. Left out: everyone who goes. */
+  for?: Teammate[];
 }
 /** On a shared trip, a thing that one person brings for everyone. Without `who` nobody brings it yet. */
 export interface Bring { id: string; name: string; amount: number; packed: boolean; who?: Teammate; by?: Teammate }
+/** On a shared trip without dates, days that somebody suggested, and who can make them. */
+export interface DateIdea { id: string; from: string; to: string; by?: Teammate; can?: Teammate[] }
 export interface PackItem { id: string; name: string; group: string; amount: number; packed: boolean }
-export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[] }
-export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; removed: Removed[] }
+export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[] }
+export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; bring: Bring[]; dates: DateIdea[]; removed: Removed[] }
 
 /** A sentence for the person; the worker's errors are all of these. */
 export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
@@ -101,10 +107,10 @@ export function readTrip(v: unknown): Trip | null {
   return { v: 1, id: v.id as string, name: v.name as string, ...(dated ? { from: v.from as string, to: v.to as string } : some({ when: text(v.when) })), ...some({ places: text(v.places), note: text(v.note), team: readTeam(v.team) }) };
 }
 
-const readWants = (v: unknown): Teammate[] | undefined => { const all = (Array.isArray(v) ? v : []).flatMap((w) => readTeammate(w) ?? []); return all.length ? all : undefined; };
+const readMates = (v: unknown): Teammate[] | undefined => { const all = (Array.isArray(v) ? v : []).flatMap((w) => readTeammate(w) ?? []); return all.length ? all : undefined; };
 const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
   const words = text(o.text);
-  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readWants(o.wants) }) } : null;
+  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readMates(o.wants) }) } : null;
 });
 const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
@@ -115,10 +121,14 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     id, title, type: isType(o.type) ? o.type : "other",
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
-    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true ? (true as const) : undefined }),
-    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined }),
+    ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
+    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, for: readMates(o.for) }),
   };
 });
+/** Whether a booking is for `self`: on a shared trip, some are only for others. */
+export const isFor = (b: Pick<Booking, "for">, self: string | undefined): boolean => !self || !b.for || b.for.some((p) => p.id === self);
+/** What of a trip is this person's to know of when it comes near: without what is only for others. */
+export const forSelf = (c: Contents, self: string | undefined): Contents => (c.bookings.every((b) => isFor(b, self)) ? c : { ...c, bookings: c.bookings.filter((b) => isFor(b, self)) });
 const amountOf = (v: unknown): number => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : 1);
 const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
   const name = text(o.name);
@@ -128,14 +138,18 @@ const readBring = (v: unknown): Bring[] => each(v, (o, id) => {
   const name = text(o.name), who = readTeammate(o.who);
   return name ? { id, name, amount: amountOf(o.amount), packed: !!who && o.packed === true, ...some({ who, by: readTeammate(o.by) }) } : null;
 });
+const readDates = (v: unknown): DateIdea[] => each(v, (o, id) => {
+  const from = day(o.from), to = day(o.to);
+  return from && to && from <= to && daysBetween(from, to) < DAYS_MAX ? { id, from, to, ...some({ by: readTeammate(o.by), can: readMates(o.can) }) } : null;
+});
 
 export function readContents(v: unknown): Contents {
   const o = isObj(v) ? v : {};
   const removed = (Array.isArray(o.removed) ? o.removed : []).flatMap((r) =>
-    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring) }] : []));
-  return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), bring: readBring(o.bring), removed };
+    (isObj(r) && text(r.key) && isDay(r.on) ? [{ key: r.key as string, on: r.on, plan: readItems(r.plan), bookings: readBookings(r.bookings), packing: readPacking(r.packing), bring: readBring(r.bring), dates: readDates(r.dates) }] : []));
+  return { v: 1, plan: readItems(o.plan), bookings: readBookings(o.bookings), packing: readPacking(o.packing), bring: readBring(o.bring), dates: readDates(o.dates), removed };
 }
-export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], bring: [], removed: [] });
+export const emptyContents = (): Contents => ({ v: 1, plan: [], bookings: [], packing: [], bring: [], dates: [], removed: [] });
 
 // ---------------------------------------------------------------- what a person or the Agent gives
 
@@ -260,7 +274,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "for";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
@@ -318,16 +332,16 @@ export function setAside(c: Contents, ids: readonly string[], key: string, today
   const wanted = new Set(ids);
   const of = <T extends { id: string }>(all: T[]) => all.filter((x) => wanted.has(x.id));
   const kept = c.removed.filter((r) => daysBetween(r.on, today) <= REMOVED_DAYS).slice(0, REMOVED_MAX - 1);
-  return { ...c, removed: [{ key, on: today, plan: of(c.plan), bookings: of(c.bookings), packing: of(c.packing), bring: of(c.bring) }, ...kept] };
+  return { ...c, removed: [{ key, on: today, plan: of(c.plan), bookings: of(c.bookings), packing: of(c.packing), bring: of(c.bring), dates: of(c.dates) }, ...kept] };
 }
 /** Takes out everything with one of these ids, and says what that was. */
 export function takeOut(c: Contents, ids: readonly string[], key: string, today: string): { contents: Contents; names: string[] } {
   const kept = setAside(c, ids, key, today), [r] = kept.removed;
-  const names = r ? [...r.plan.map((x) => x.text), ...r.bookings.map((x) => x.title), ...[...r.packing, ...r.bring].map((x) => x.name)] : [];
+  const names = r ? [...r.plan.map((x) => x.text), ...r.bookings.map((x) => x.title), ...[...r.packing, ...r.bring].map((x) => x.name), ...r.dates.map((x) => rangeText(x.from, x.to, today))] : [];
   if (!names.length) throw problem("That is not in this trip any more.", "not_found");
   const gone = new Set(ids);
   const left = <T extends { id: string }>(all: T[]) => all.filter((x) => !gone.has(x.id));
-  return { contents: { ...kept, plan: left(c.plan), bookings: left(c.bookings), packing: left(c.packing), bring: left(c.bring) }, names };
+  return { contents: { ...kept, plan: left(c.plan), bookings: left(c.bookings), packing: left(c.packing), bring: left(c.bring), dates: left(c.dates) }, names };
 }
 export function putBack(c: Contents, key: string): Contents {
   const r = c.removed.find((x) => x.key === key);
@@ -335,7 +349,7 @@ export function putBack(c: Contents, key: string): Contents {
   const join = <T extends { id: string }>(all: T[], back: T[]) => [...all.filter((a) => !back.some((b) => b.id === a.id)), ...back].sort(byId);
   // A thing is on one packing list: the person's own, or the one for everyone.
   const off = <T extends { id: string }>(all: T[], other: readonly { id: string }[]) => all.filter((a) => !other.some((o) => o.id === a.id));
-  return full({ v: 1, plan: join(c.plan, r.plan), bookings: join(c.bookings, r.bookings), packing: join(off(c.packing, r.bring), r.packing), bring: join(off(c.bring, r.packing), r.bring), removed: c.removed.filter((x) => x !== r) });
+  return full({ v: 1, plan: join(c.plan, r.plan), bookings: join(c.bookings, r.bookings), packing: join(off(c.packing, r.bring), r.packing), bring: join(off(c.bring, r.packing), r.bring), dates: join(c.dates, r.dates), removed: c.removed.filter((x) => x !== r) });
 }
 /** The same contents, or a sentence when there is more than a trip holds. */
 export function full(c: Contents): Contents {
@@ -343,6 +357,7 @@ export function full(c: Contents): Contents {
   if (c.bookings.length > BOOKINGS_MAX) throw problem(`A trip holds at most ${BOOKINGS_MAX} bookings. Delete some first.`, "conflict");
   if (c.packing.length > PACKING_MAX) throw problem(`A packing list holds at most ${PACKING_MAX} things. Delete some first.`, "conflict");
   if (c.bring.length > BRING_MAX) throw problem(`There can be at most ${BRING_MAX} things for everyone. Delete some first.`, "conflict");
+  if (c.dates.length > DATES_MAX) throw problem(`There can be at most ${DATES_MAX} suggested dates. Delete some first.`, "conflict");
   return c;
 }
 

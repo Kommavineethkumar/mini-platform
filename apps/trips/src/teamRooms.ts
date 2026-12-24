@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { didWords } from "./did";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, wantsOf, wantsRow, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -21,8 +21,8 @@ const READ_AGAIN_MS = 60_000;
 /** A list that did not open is tried again after this long, and then again after a longer while. */
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
 
-/** What a change was made on: an undo gives way to what a teammate did since, and so does a form that was open meanwhile. */
-export interface Made { undo?: boolean; read?: { id: string; was: string | null } }
+/** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`was`: what it showed, from `shownOf`). */
+export interface Made { undo?: boolean; read?: { id: string; was: string } }
 
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
@@ -55,7 +55,7 @@ export class TeamTrips {
   readonly copies = new Set<string>();
   private list: Room | null = null;
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
-  /** How each entry read after this view last wrote it. */
+  /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
   private readonly wrote = new Map<string, string | null>();
   private readonly readAt = new Map<string, number>();
   private busy = 0;
@@ -69,6 +69,8 @@ export class TeamTrips {
   private shown: { id: string; let: () => void } | null = null;
   private line: Promise<unknown> = Promise.resolve();
   private filling = false;
+  /** The list changed while trips were being read. */
+  private refill = false;
   /** The list did not open the last time. */
   private failed = false;
   private first: Promise<void> = Promise.resolve();
@@ -96,16 +98,20 @@ export class TeamTrips {
     const l = this.listed(id);
     return !!l && this.canWrite && (l.by.id === this.scope?.self?.id || this.scope?.role === "owner" || this.scope?.role === "admin");
   }
-  /** How an entry of a trip's room (`t`, `p.<id>`, `b.<id>`, `k.<id>`) reads now, for a form that opens on it. Undefined while the room is not open. */
-  readsNow(trip: string, row: string): string | null | undefined {
-    const r = this.rooms.get(trip)?.open;
-    return r?.get("t") ? reads(row, r.get(row)?.value) : undefined;
-  }
   /** Whether the team shares a trip with this key. Null when that cannot be said, without a connection. */
   async has(id: string): Promise<boolean | null> {
     await this.first;
     if (this.listed(id)) return true;
     return !this.scope || this.list?.status === "live" ? false : null;
+  }
+  /** Whether a change to a trip goes through its room. The list of shared trips takes a moment to open, and this waits for it. */
+  async owns(id: string): Promise<boolean> {
+    if (this.copies.has(id)) return true;
+    const { trip } = await openTrip(this.ctx(), id);
+    if (!trip.team) return false;
+    const there = await this.has(id);
+    if (there || this.copies.has(id)) return true;
+    throw there === null ? this.plain(offline()) : refuse(`“${trip.name}” is not shared with you any more.`);
   }
   /** Keeps the room of the trip on screen open. */
   show(id: string | null): void {
@@ -185,7 +191,12 @@ export class TeamTrips {
       }) };
       h = made;
       this.rooms.set(id, made);
-      made.room.catch(() => { if (this.rooms.get(id) === made) this.rooms.delete(id); });
+      made.room.catch(() => {
+        if (this.rooms.get(id) !== made) return;
+        this.rooms.delete(id);
+        // The next time it is shown it is opened again.
+        if (this.shown?.id === id) this.shown = null;
+      });
     }
     const held = h;
     held.holds++;
@@ -214,7 +225,7 @@ export class TeamTrips {
   /** A change that waited for a connection and was then refused. It is said once, and let go. */
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
-    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gw]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
+    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gwc]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
     this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
   }
@@ -248,13 +259,14 @@ export class TeamTrips {
       if (r !== this.list || !this.scope || r.status === "loading" || r.status === "closed") return;
       const { key } = this.scope, shut = r.status === "access-removed", ctx = this.ctx();
       const listed = new Map((shut ? [] : r.entries()).flatMap((e) => { const l = readListed(e.id, e.value); return l ? [[e.id, l] as const] : []; }));
-      const kept = await allTrips(ctx), left: string[] = [];
+      const kept = await allTrips(ctx), left: string[] = [], shown = this.shown?.id;
       for (const t of kept) {
         if (t.team?.scope !== key || listed.has(t.id)) continue;
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
           if (own) left.push(own.name);
+          else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
           this.copies.delete(t.id);
           this.readAt.delete(t.id);
         } else this.copies.add(t.id);
@@ -263,6 +275,8 @@ export class TeamTrips {
         const was = kept.find((t) => t.id === id);
         if (was && !was.team) continue;
         this.copies.add(id);
+        // Its name or dates are others by now: what was read of it is old, however short a time ago that was.
+        if (was && (["name", "from", "to"] as const).some((k) => was[k] !== l.head[k])) this.readAt.delete(id);
         if (!was || was.team?.unread) await keepCopy(ctx, id, (own, there) => (there && !there.team?.unread ? null : { trip: unreadCopy(l, this.whereBy(l.by)), contents: own }));
       }
       for (const name of left) this.deps.tell(`“${name}” is not shared with ${this.place} any more. What you added and packed is in a trip of your own now.`);
@@ -273,7 +287,8 @@ export class TeamTrips {
 
   /** Reads the trips that are not on screen, the ones never read before first. */
   private async fill(): Promise<void> {
-    if (this.filling || this.list?.status !== "live") return;
+    if (this.filling) { this.refill = true; return; }
+    if (this.list?.status !== "live") return;
     this.filling = true;
     const { turn } = this;
     try {
@@ -291,11 +306,14 @@ export class TeamTrips {
         } catch { /* it stays as it was, and is read the next time */ } finally { release(); }
       }
     } catch { /* storage of another workspace by now */ } finally { this.filling = false; }
+    if (this.refill) { this.refill = false; void this.fill(); }
   }
 
   // ---------------------------------------------------------------- changes
 
   private teammate(r: Room, user: string | undefined): string { return goingIn(r.entries()).find((p) => p.id === user)?.name ?? "a teammate"; }
+  /** Who changed an entry last, unless that was the person: then a teammate's change was put together with theirs. */
+  private changer(r: Room, user: string | undefined): string | null { return user !== undefined && user === this.scope?.self?.id ? null : capital(this.teammate(r, user)); }
   private plain(e: unknown): unknown {
     switch (codeOf(e)) {
       case "collab_forbidden": return refuse(`You can look at what is shared with ${this.place}, not change it.`, "conflict");
@@ -337,14 +355,14 @@ export class TeamTrips {
         const there = r.get(c.id), now = reads(c.id, there?.value), mine = `${id}/${c.id}`;
         // The copy was behind the room: it is read again, and the change made on that.
         if (now !== c.was) return false;
-        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this since, so it was not undone.`);
-        if (made.read?.id === c.id && made.read.was !== now) throw refuse(`${capital(this.teammate(r, there?.by))} changed this while you had it open. Close it and look at it again.`);
+        if (made.undo && this.wrote.has(mine) && this.wrote.get(mine) !== now) { const by = this.changer(r, there?.by); throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone."); }
+        if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) { const by = this.changer(r, there?.by); throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`); }
         // Two people's changes go together field by field, but only one of them can bring the tent.
         const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
         ops.push(c.value ? { op: "set", id: c.id, value: c.value, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
       }
       try { await this.send(r, ops); } catch (e) { if (codeOf(e) === "collab_conflict" && changes.length === 1 && changes[0]?.claims) return false; throw e; }
-      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, r.get(c.id)?.value));
+      for (const c of changes) this.wrote.set(`${id}/${c.id}`, reads(c.id, c.value ?? undefined));
       if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
@@ -426,19 +444,23 @@ export class TeamTrips {
       await this.mirror(id);
     });
   }
-  /** Says whether the person wants to do something on the plan. All they want is in one entry that only they write. */
-  async want(id: string, item: string, yes: boolean): Promise<void> {
-    const self = this.scope?.self;
+  /** Says whether the person wants to do something on the plan. */
+  want(id: string, item: string, yes: boolean): Promise<void> { return this.vote("w", id, `p.${item}`, yes); }
+  /** Says whether suggested dates suit the person. */
+  can(id: string, dates: string, yes: boolean, quiet?: boolean): Promise<void> { return this.vote("c", id, `d.${dates}`, yes, quiet); }
+  /** All that a person says of the ideas, or of the dates, is in one entry that only they write. */
+  private async vote(vote: Vote, id: string, about: string, yes: boolean, /** It goes without saying. */ quiet = false): Promise<void> {
+    const self = this.scope?.self, kind = about.slice(0, 2), item = about.slice(2);
     await this.within(id, async (r) => {
       this.writable(r, this.listed(id)?.head.name ?? "This trip");
       if (!self) return;
-      if (yes && !r.get(`p.${item}`)) throw refuse("A teammate deleted this idea.", "not_found");
+      if (yes && !r.get(about)) throw refuse(vote === "w" ? "A teammate deleted this idea." : "A teammate deleted these dates.", "not_found");
       // Their Mini on another computer can write at the same moment: then it is read once more.
       for (let again = false; ; again = true) {
-        const there = r.get(wantsRow(self, []).id), had = wantsOf(there?.value).filter((x) => r.get(`p.${x}`)), { id: row, value } = wantsRow(self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        const there = r.get(votesRow(vote, self, []).id), had = votesOf(there?.value).filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
         try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
       }
-      if (yes) this.did(r, id, "picked an idea");
+      if (yes && !quiet) this.did(r, id, vote === "w" ? "picked an idea" : "said which dates suit them");
       await this.mirror(id);
     });
   }

@@ -9,6 +9,7 @@
 // One record for each event: what was brought to one date of a repeating event says which (`day`), and without it comes every time.
 import { openable } from "./meetingLinks";
 import { dayFromKey } from "./model";
+import { appName } from "./origin";
 
 export const BRING_PREFIX = "schedule.bring.v1/";
 /** The most one time of an event holds. */
@@ -190,7 +191,7 @@ const APPS: Record<string, AppWords> = {
   "dev.mini.agent": { name: "Agent", icon: "agent", one: "A chat" },
   "dev.mini.tables": { name: "Tables", icon: "grid", one: "A table" },
 };
-export const appWords = (app: string): AppWords => (Object.hasOwn(APPS, app) ? (APPS[app] as AppWords) : { name: "another app", icon: "box", one: "Something" });
+export const appWords = (app: string): AppWords => (Object.hasOwn(APPS, app) ? (APPS[app] as AppWords) : { name: appName(app, null), icon: "box", one: "Something" });
 export const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
 export const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
 const folderOf = (path: string): string => path.split(/[\\/]/).slice(0, -1).join("/");

@@ -28,13 +28,14 @@ afterEach(() => { vi.useRealTimers(); });
 const ev = (type: string, extra: Record<string, unknown> = {}) => ({ type, at: Date.now(), ...extra }) as any;
 
 describe("host events in the shell store", () => {
+  // The first test here loads the whole store, about 4 s alone.
   it("activity.appended bumps the tick that live pages watch", async () => {
     const s = await import("./store");
     const before = s.activityTick.value;
     s.handleEvent(ev("activity.appended", { activity: { id: "act_1" } }));
     s.handleEvent(ev("activity.appended", { activity: { id: "act_2" } }));
     expect(s.activityTick.value).toBe(before + 2);
-  });
+  }, 60_000);
 
   it("request.created and request.decided refetch the pending requests (debounced)", async () => {
     const s = await import("./store");

@@ -13,6 +13,7 @@ import { laterKey } from "./core/readLater";
 import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamPagesProblem, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
 import { teamGroupProblem, teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
 import { teamPassageProblem, teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
+import { teamPickProblem, teamPickRows, type TeamChoice, type TeamPicked, type TeamPicks } from "./core/teamPicks";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
 import { activeTab, tabs, uid } from "./state";
@@ -26,21 +27,23 @@ export const teamPages = signal<readonly TeamRow[]>([]);
 export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 /** The passages teammates point each other to on the pages of the list, by page (teamPassages.ts), also from that room. */
 export const teamPassages = signal<TeamPassages>({});
+/** Who picked which pages of the shared groups, and what was chosen (teamPicks.ts), also from that room. */
+export const teamPicks = signal<TeamPicks>({});
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
 export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
 /** Which list the Read later page shows. "team" counts only while there is a team. */
 export const laterSide = signal<"mine" | "team">("mine");
 /** What the dialog is asked to add or change. */
-export const teamAsk = signal<{ offer: Offer; row?: TeamRow } | null>(null);
+export const teamAsk = signal<{ offer: Offer; row?: TeamRow; /** Once it is on the list, pick the teammate to send it to. */ send?: true } | null>(null);
 /** Pages whose line over the page was put away here. It comes back with the next start, until the page is marked as read. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice;
 type Room = CollabRoom<Held, never>;
 const problemOf = (id: string, value: unknown): string | null => {
-  for (const wrong of [teamGroupProblem, teamPassageProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
+  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
   return teamPagesProblem(id, value);
 };
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
@@ -73,11 +76,12 @@ export function teamWhy(e: unknown, what: string, full = FULL): string {
 function look() {
   if (!room) return;
   const rows = teamRows(listEntries(room), me()?.id), was = teamPages.peek();
-  const groups = teamGroupRows(room.entries(), me()?.id), passages = teamPassageRows(room.entries(), rows, me()?.id);
+  const groups = teamGroupRows(room.entries(), me()?.id), passages = teamPassageRows(room.entries(), rows, me()?.id), picks = teamPickRows(room.entries(), groups, me()?.id);
   // Set only when something a person can see changed: a confirmed write tells the room's listeners even when it did not.
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
   if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
+  if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   const { label, projectId } = room.scope;
   const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
   if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
@@ -91,6 +95,7 @@ function leave() {
   teamPages.value = [];
   teamGroups.value = [];
   teamPassages.value = {};
+  teamPicks.value = {};
   teamAsk.value = null;
   discussed.value = null;
   hidden.value = new Set();
@@ -155,6 +160,21 @@ export function askTeamPage(p: { url: string; title: string; private?: boolean }
   if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
   teamAsk.value = { offer, row: findTeamPage(teamPages.peek(), offer.url) };
 }
+/** Send a page to one teammate: from the list where it is on it, and otherwise once the person has added it, as the dialog says. */
+export function sendPage(p: { url: string; title: string; private?: boolean }): void {
+  const offer = teamOffer(p);
+  if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
+  const row = findTeamPage(teamPages.peek(), offer.url);
+  if (row) void discussTeamPage(row, "handOver"); else teamAsk.value = { offer, send: true };
+}
+/** Add the page, then ask who it is for. */
+export async function addAndSend(offer: Offer, title: string, words: string): Promise<string | null> {
+  const sorry = await putTeamPage(`p:${uid("t")}`, offer, title, words);
+  if (sorry) return sorry;
+  const row = findTeamPage(teamPages.peek(), offer.url);
+  if (row) void discussTeamPage(row, "handOver");
+  return null;
+}
 export const editTeamPage = (row: TeamRow): void => {
   const offer = teamOffer(row);
   if (typeof offer === "object") teamAsk.value = { offer, row };
@@ -196,8 +216,11 @@ export async function changeTeamPage(id: string, title: string, words: string): 
 export async function removeTeamPage(id: string): Promise<string | null> {
   const at = teamHere();
   if (!at) return TEAM_CLOSED;
-  if (!at.room.get(id)) return null;
-  try { await at.room.remove(id); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  const was = at.room.get(id)?.value;
+  if (!was) return null;
+  // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
+  const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
@@ -227,8 +250,8 @@ export const teamNoteFor = (t: Tab | null | undefined): TeamRow | undefined => {
 export const hideNote = (id: string): void => { hidden.value = new Set([...hidden.value, id]); };
 
 const DISCUSS_WAIT_MS = 6_000;
-/** Open the discussion of a page that is in front, or is opened for it. */
-export async function discussTeamPage(row: TeamRow): Promise<void> {
+/** Open the discussion of a page that is in front, or is opened for it; or, there, "Hand to a teammate", where Mini tells the one picked. */
+export async function discussTeamPage(row: TeamRow, act: "discuss" | "handOver" = "discuss"): Promise<void> {
   if (!await bringUp(row)) return;
   // Mini says what it has on a page a moment after the page was named, unless it was named already.
   let off = () => {};
@@ -238,7 +261,7 @@ export async function discussTeamPage(row: TeamRow): Promise<void> {
   });
   off();
   if (discussed.peek()?.key !== row.id) return;
-  if (opened) mini.shared.discuss(); else mini.ui.toastError("Couldn’t open the discussion. Check your connection, then try again.");
+  if (opened) mini.shared[act](); else mini.ui.toastError(`Couldn’t ${act === "discuss" ? "open the discussion" : "look up your teammates"}. Check your connection, then try again.`);
 }
 
 /** The page in the tab in front, in one that has it already, or in a new one: the tab, or undefined when it is not in front after all. */

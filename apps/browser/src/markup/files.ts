@@ -7,7 +7,7 @@ type Answer = { status: "ok"; output: unknown } | { status: "pending"; request?:
 interface Failure { code?: string; message?: string; detail?: { reason?: string; detail?: { reason?: string } } }
 
 /** Why Files did not keep a picture, as the end of "Couldn't keep the picture in Files." Never the host's own words for a program. */
-export function keepProblem(e: unknown, app: "Files" | "Notes" = "Files"): string {
+export function keepProblem(e: unknown, app: "Files" | "Notes" | "Board" = "Files"): string {
   const { code, message = "", detail } = (e ?? {}) as Failure;
   if (code === "not_found" && /installed app|no action/i.test(message)) return `The ${app} app is not installed, is switched off or needs an update.`;
   // The reason comes from the disk through Files' own answer, one level down.

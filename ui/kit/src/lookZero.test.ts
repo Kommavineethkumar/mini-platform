@@ -18,6 +18,12 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Tabs in a sheet or dialog that scrolls keep their height instead of being squeezed to nothing (tokens.css).
+  ":is(.mini-sheet, .mini-dialog) .db > .mini-tabs{flex: none;}",
+  // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
+  "[data-keys] .mi:focus{background: var(--accent-fill);color: var(--on-accent, #fff) !important;outline: none;}",
+  "[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *){color: var(--on-accent, #fff) !important;}",
+  "@media (forced-colors: active){[data-keys] .mi:focus{background: Highlight;color: HighlightText !important;forced-color-adjust: none;}}",
   // A segmented control wider than its place scrolls by itself, and its cut edge fades (tokens.css).
   ".mini-seg{max-width: 100%;}",
   ".mini-seg[data-more-x]{overflow-x: auto;overscroll-behavior-x: contain;scrollbar-width: none;}",
@@ -28,6 +34,16 @@ const ADDED_RULES: readonly string[] = [
   // An offer stands on the ground it is on: a Banner without its wash (offerLine.css).
   ".mini-banner.mini-offer{background: transparent;}",
   ".mini-banner.mini-offer .mini-banner-glyph{color: var(--muted);}",
+  // The "Plan time" panel Board and Canvas share: a length, the open times as menu rows and one muted line (planTime.css).
+  ".plan-pop{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-15);}",
+  ".plan-pop .mini-seg{display: flex;}",
+  '.plan-pop [role="radio"]{flex: 1;justify-content: center;text-align: center;}',
+  ".plan-pop p{margin: 0;padding: 0 var(--sp-2);color: var(--muted);font-size: var(--fs-sm);line-height: 1.4;}",
+  ".plan-times{display: flex;flex-direction: column;}",
+  ".plan-times .mi{font-variant-numeric: tabular-nums;}",
+  ".plan-times p:not(:first-child){padding-top: var(--sp-15);}",
+  ".plan-times p{padding-bottom: var(--sp-1);}",
+  ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
@@ -103,7 +119,7 @@ const ADDED_RULES: readonly string[] = [
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-settle, .mini-settle-sm){animation-name: mini-fade;}}',
   // K1: the checkbox, badge, tile, segmented fallback and group rules that replaced inline styles or are new.
   ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--ctl-line);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
-  ".mini-check > .box[data-checked]{background-color: var(--accent-fill);color: var(--on-accent);box-shadow: none;}",
+  ".mini-check > .box[data-checked]{background-color: var(--accent-fill);color: var(--on-accent);box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18);}",
   ".mini-badge{border-radius: var(--r-sm);}",
   ".mini-badge:not([data-kind]){background: var(--fill2);color: var(--muted);}",
   ".mini-tile{display: inline-flex;align-items: center;justify-content: center;color: var(--ink);background: var(--raised);border-radius: 8px;box-shadow: var(--pill-shadow);}",
@@ -148,11 +164,10 @@ const ADDED_RULES: readonly string[] = [
   ':root[data-motion="reduced"] :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}',
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}}',
   // Below a 2x screen the light text box ring is a whole pixel one step lighter: a half-pixel ring can lose an edge in WebKit.
-  "@media (max-resolution: 1.99dppx){.inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03)}}",
   // The light button rings the same way, as token values: a whole pixel about a third lighter below a 2x screen.
-  "@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}",
+  "@media (max-resolution: 1.99dppx){:root, .mini{--field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);--pill-shadow:0 0 0 1px rgba(0,0,0,.13),0 1px 1px rgba(0,0,0,.05),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);--fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 1px rgba(0,0,0,.16),0 2px 5px -1px rgba(0,0,0,.22);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}",
   // And every card, menu, dialog and window edge.
-  "@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 2px rgba(0,0,0,.05);--card-lift:0 0 0 1px rgba(0,0,0,.065),0 1px 2px rgba(0,0,0,.05),0 2px 10px rgba(0,0,0,.10);--pop-shadow:0 0 0 1px rgba(0,0,0,.09),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);--win-shadow:0 0 0 1px rgba(0,0,0,.09),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);--canvas-shadow:0 0 0 1px rgba(0,0,0,.085),0 1px 3px rgba(0,0,0,.06);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}",
+  "@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 1px rgba(0,0,0,.03),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);--card-lift:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.05),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);--pop-shadow:0 0 0 1px rgba(0,0,0,.11),0 1px 2px rgba(0,0,0,.05),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);--win-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 4px rgba(0,0,0,.04),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);--canvas-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 2px rgba(0,0,0,.04),0 6px 18px -8px rgba(0,0,0,.09);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}",
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.

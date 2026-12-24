@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.32.0",
+  "version": "1.38.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2682,6 +2682,10 @@
       "privacy": "private"
     },
     {
+      "id": "collab.messages",
+      "reason": "Tell a teammate you name in a comment on a team note's text, or ask to read a team note: one short message to them in your team's messages, with the start of your comment or the note's title, and a link. Only when you post a comment that names them, or press Ask. Notes reads none of your messages"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
@@ -2789,6 +2793,13 @@
       "default": false
     },
     {
+      "key": "labsTableAsk",
+      "type": "boolean",
+      "title": "Labs: Ask a table in a note",
+      "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPrint",
       "type": "boolean",
       "title": "Labs: Print a note",
@@ -2843,6 +2854,27 @@
       "title": "Labs: Format the words you choose",
       "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsNoteComments",
+      "type": "boolean",
+      "title": "Labs: Comments on the text",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNoteReads",
+      "type": "boolean",
+      "title": "Labs: Ask people to read this",
+      "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -2853,6 +2885,11 @@
   "consumes": [
     {
       "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "work.glance.creative",
       "range": "^1.0.0",
       "optional": true
     }

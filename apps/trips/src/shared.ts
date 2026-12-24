@@ -3,7 +3,9 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { addBring, giveBring, tickBring, updateBring, type BringFields } from "./bring";
 import { problem } from "./core";
+import { suggestDates } from "./dates";
 import { localDay } from "./days";
+import { shownOf } from "./team";
 import type { Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
 
@@ -32,26 +34,33 @@ const CHANGES = /^trips\.(plan|booking)\.|^trips\.(update|remove|putback)\./;
 const own = mini.typed<Actions>();
 /** Calls the worker. Only this view reaches the team's rooms, so a change to a shared trip runs the same action right here. */
 export const trips = {
-  call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
+  async call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamTrips["ctx"]>) => Promise<Actions[K]["output"]>, { trip } = (input ?? {}) as { trip?: unknown };
-    return team && typeof trip === "string" && team.copies.has(trip) && CHANGES.test(action) ? run(input, team.ctx(made)) : own.call(action, input);
+    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? run(input, team.ctx(made)) : own.call(action, input);
   },
-  /** For a form that opens on something of a shared trip: its change gives way when a teammate made one meanwhile. */
-  reading(trip: string, row: string): Made | undefined {
-    const was = team?.copies.has(trip) ? team.readsNow(trip, row) : undefined;
-    return was === undefined ? undefined : { read: { id: row, was } };
-  },
+  /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
+  reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),
 };
-const roomOf = (trip: string): TeamTrips => { if (!team?.copies.has(trip)) throw problem("This trip is not shared with you any more.", "conflict"); return team; };
+const roomOf = async (trip: string): Promise<TeamTrips> => { if (!team || !(await team.owns(trip))) throw problem("This trip is not shared with you any more.", "conflict"); return team; };
 /** The things that one person brings for everyone on a shared trip. */
 export const bring = {
-  add: (trip: string, typed: string) => addBring(roomOf(trip).ctx(), trip, typed),
-  update: (trip: string, id: string, f: BringFields, made?: Made) => updateBring(roomOf(trip).ctx(made), trip, id, f),
-  tick: (trip: string, id: string, packed: boolean) => tickBring(roomOf(trip).ctx(), trip, id, packed),
-  give: (trip: string, id: string) => giveBring(roomOf(trip).ctx(), trip, id),
+  add: async (trip: string, typed: string) => addBring((await roomOf(trip)).ctx(), trip, typed),
+  update: async (trip: string, id: string, f: BringFields, made?: Made) => updateBring((await roomOf(trip)).ctx(made), trip, id, f),
+  tick: async (trip: string, id: string, packed: boolean) => tickBring((await roomOf(trip)).ctx(), trip, id, packed),
+  give: async (trip: string, id: string) => giveBring((await roomOf(trip)).ctx(), trip, id),
 };
 /** Says whether the person wants to do an idea of a shared trip. */
-export const want = (trip: string, item: string, yes: boolean): Promise<void> => roomOf(trip).want(trip, item, yes);
+export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** The dates that people suggest for a shared trip. */
+export const dates = {
+  /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
+  suggest: async (trip: string, from: string, to: string) => {
+    const rooms = await roomOf(trip), r = await suggestDates(rooms.ctx(), trip, from, to);
+    await rooms.can(trip, r.id, true, true).catch(() => {});
+    return r;
+  },
+  can: async (trip: string, id: string, yes: boolean): Promise<void> => (await roomOf(trip)).can(trip, id, yes),
+};
 /** What the person may do with trips in the team this view is in. */
 export interface Sharing {
   /** "Mini HQ", or "the project Launch". */
