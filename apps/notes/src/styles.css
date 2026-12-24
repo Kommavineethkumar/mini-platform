@@ -201,7 +201,7 @@ body { overflow: hidden; background: var(--ground); }
 }
 @media (forced-colors: active) {
   .notes .md .md-code { border: 1px solid CanvasText; }
-  .notes .item[aria-current="true"], .notes .hist-toggle.on, .notes .rail-row[aria-current="page"], .notes .brief-section.sel { outline: 1px solid Highlight; }
+  .notes .item[aria-current="true"], .notes .hist-toggle.on, .notes .rail-row:is([aria-current="page"], [aria-pressed="true"]), .notes .brief-section.sel { outline: 1px solid Highlight; }
 }
 @media (pointer: coarse) {
   .notes button { min-height: 44px; min-width: 44px; }
