@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actionId } from "../src/actionItems";
 import { cardTaskId, type CardTask } from "../src/cardTaskItems";
 import { readBoard } from "../src/cardTasks";
 import { LAST_ALL_DONE, type LastTime } from "../src/lastTime";
@@ -88,6 +89,16 @@ describe("with the Board", () => {
     expect(fx.call.mock.calls.map(([x]) => x)).not.toContain(CREATE);
     // The one that is done was not taken up here.
     expect(["a", "b", "c"].map((i) => (old.value(i) as Card).taken?.session)).toEqual(["new", undefined, "new"]);
+  });
+
+  it("knows the task of an action item that was sent before a card had one task, and brings it as the card's own", async () => {
+    const sent = (of: string, task: string): Entry<Item> => ({ id: actionId(of), value: { t: "todo", card: of, owner: null, due: null, by: BEN, at: THEN + 4, task: { id: task, by: BEN, at: THEN + 5 } } });
+    put([...CARDS, sent("a", "t1"), sent("b", "t2")]);
+    const a = await open();
+    expect(a.line()).toBe(`Last time, on ${DAY}: 2 actions still open, 1 done on the Board`);
+    await a.press("Bring them in");
+    expect(a.cards()).toEqual([["Book the venue", "Priya · To do"], ["Draft the invite", undefined]]);
+    expect(links().map((id) => (board.value(id) as CardTask & { task: string }).task)).toEqual(["t1"]);
   });
 
   it("Undo takes the cards and their links off again; a task made since keeps its card", async () => {
