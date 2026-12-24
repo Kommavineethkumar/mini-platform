@@ -77,6 +77,10 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
+.notes .foot { container-type: inline-size; }
+@container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
@@ -116,6 +120,12 @@ body { overflow: hidden; background: var(--ground); }
 .notes .mini-dialog .db > :is(p, dl) { margin: 0; }
 /* The comparison of a shared note opens from a muted strip; its words are there to be read. */
 .notes .collaboration .mini-dialog { color: var(--ink); }
+.notes .publish-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+/* No room for the three buttons on one line: they stack at one width, not each at an edge of its own. */
+@media (max-width: 440px) {
+  .notes .mini-dialog:has(.publish-says) .df > .btn { flex: 1 1 auto; }
+  .notes .mini-dialog:has(.publish-says) .df > span { display: none; }
+}
 .notes .shared-note-changes { display: flex; flex-direction: column; gap: var(--sp-2); }
 .notes .shared-note-changes > * { margin: 0; }
 .notes .shared-note-changes h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -167,6 +177,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .panes.mode-split textarea.body { border-right: 0; border-bottom: 1px solid var(--hair); }
 .notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; } /* style-ok: the write box's own column, line for line (textarea.body above) */
 .notes.compact .preview { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); } /* style-ok: the write box's own column, line for line (textarea.body above) */
+/* The reading measure is of each half: taken from the whole width, a wide window left a strip a word wide in both. */
+.notes:not(.compact) .panes.mode-split :is(textarea.body, .preview) { padding-inline: max(28px, calc((50% - 720px) / 2)); } /* style-ok: the same measure and edge as textarea.body above */
 .notes .preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .notes .md > :first-child { margin-top: 0; }
@@ -190,8 +202,8 @@ body { overflow: hidden; background: var(--ground); }
 /* A task is a line of the note like any other: the kit's checkbox sets its label a size smaller and its box for that size,
    so here the label takes the note's text and the box sits in the middle of its first line. */
 .notes .md .md-task { --fs-body: 1em; align-items: flex-start; }
-.notes .md .md-task > .mini-check > .box { position: relative; top: calc(.5lh - var(--sp-2) - var(--bw)); }
-.notes .md .md-task.done .md-task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+.notes .md .md-task.done .md-task-text { color: var(--muted); }
+.notes .md .md-done-words { text-decoration: line-through; text-decoration-color: var(--hair3); }
 /* Read only (Trash, a view-only space, a quote): the box is dimmed, since it cannot be ticked; the words are there to be read. */
 .notes .md .md-task > .mini-check.disabled { opacity: 1; }
 .notes .md .md-task > .mini-check.disabled > .box { opacity: var(--op-dim); }
