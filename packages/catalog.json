@@ -36579,14 +36579,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.26.0",
-    "sha256": "4a30b0a416aeea6bec332b820fee0ec35452a21aeef1d0eb66f61937bc9ae20d",
-    "size": 562240,
+    "version": "1.27.0",
+    "sha256": "ca7ec02d22f814fa45723bf829d5da15a1d09a111d4d6c535941e3b7a6bbe9fa",
+    "size": 567931,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41033,14 +41033,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.9.0",
-    "sha256": "026f4965ee7dda4800a7e60e1a58c1a50fe81458a087f0f4fb75dc7270606c98",
-    "size": 1468985,
+    "version": "0.10.0",
+    "sha256": "e374d71cec3c761be792ff7fa0d7b194ebe4d1c1505fce8622dbfc1b5dca3a42",
+    "size": 1540039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
