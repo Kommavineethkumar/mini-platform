@@ -1,8 +1,8 @@
 {
-  "passed": 35,
-  "modelCalls": 261,
-  "toolCalls": 208,
-  "usd": 2.2982,
+  "passed": 37,
+  "modelCalls": 272,
+  "toolCalls": 215,
+  "usd": 2.3762,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -213,6 +213,18 @@
       "modelCalls": 2,
       "toolCalls": 1,
       "usd": 0.0206
+    },
+    "a birthday, a gift and a promise": {
+      "passed": true,
+      "modelCalls": 6,
+      "toolCalls": 4,
+      "usd": 0.039
+    },
+    "a call with one of two people of a name": {
+      "passed": true,
+      "modelCalls": 5,
+      "toolCalls": 3,
+      "usd": 0.039
     }
   }
 }
