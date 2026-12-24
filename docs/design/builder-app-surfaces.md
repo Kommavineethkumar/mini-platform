@@ -17,7 +17,7 @@ app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/ind
 | Scheduled jobs | `<script type="text/mini-job">` blocks | has one | an action and two `background` triggers per job ([builder-app-jobs.md](builder-app-jobs.md)) |
 | Files | `<input type="file">` + `FileReader`; `Blob` + `URL.createObjectURL` + `a[download]` | n/a | nothing: no permission, no worker |
 
-Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`.
+Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`. What an app can work out or look up for them is a tool: `builder-app-tools.md`.
 
 When any of the middle three is on, the package also ships `worker.js`: one plain script with no imports, generated
 from functions in `surfaces.ts` (no toolchain), whose default export is the action table.

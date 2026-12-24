@@ -6,6 +6,7 @@ import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVEN
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
+import { useHeld } from "./drafts";
 import { AppTiles, type CatalogueStatus, DayPicker, EventTrigger, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
@@ -17,8 +18,8 @@ export function tzName(off: number, zone?: string): string {
   return `${validZone(zone) ? zone + " " : ""}(UTC${sign}${hh}${mm ? ":" + String(mm).padStart(2, "0") : ""})`;
 }
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void;
+export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? recipe.title);
@@ -57,6 +58,11 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
+  // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed.
+  const wordsWith = (inputs: Record<string, string>) => JSON.stringify([label, kind, every, unit, at, days, cron, catchUp, trigger, cooldown, notify, respectFocus, bot, botEvent, botSend, allow, inputs]);
+  const words = wordsWith(values);
+  const [asSaved, setAsSaved] = useState(() => wordsWith(initialValues(recipe, routine?.inputs)));
+  useHeld(busy !== null || words !== asSaved, onHeld);
   const [runNote, setRunNote] = useState<string>();
 
   const form: ScheduleForm = kind === "interval" ? { kind: unit, every: Number(every) } : kind === "cron" ? { kind: "cron", cron } : { kind, at, ...(kind === "days" ? { days } : {}) };
@@ -131,6 +137,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     try {
       await api.saveRoutine(r);
       setSaved(r);
+      setAsSaved(words);
       if (andRun) {
         setRan(null);
         setRunNote(undefined);
