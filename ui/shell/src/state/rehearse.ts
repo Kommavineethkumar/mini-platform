@@ -167,7 +167,8 @@ export function rehearsalFor(id: StepId, s: Scene, keys?: string): Rehearsal {
     case "look": {
       const w = clampW(s.window.w * 0.24, 240, 320);
       const panel: Box = { x: s.window.w - w - 16, y: 56, w, h: clampW(s.window.h * 0.5, 220, 360) };
-      const sw: Box = { x: panel.x + 16, y: panel.y + 56, w: panel.w - 32, h: 32 };
+      // Under the panel's three lines (rehearse.css draws them from 36 to 80), so the switch never lands on top of them.
+      const sw: Box = { x: panel.x + 16, y: panel.y + 100, w: panel.w - 32, h: 32 };
       return { path: [], keys, ghosts: [{ kind: "panel", box: panel, label: "Look", rows: 3, delay: 0 }, { kind: "switch", box: sw, label: "Accent", delay: 0.22 }] };
     }
     case "agent": {
@@ -192,6 +193,6 @@ export function rehearsalWords(id: StepId, keys?: string): string {
     case "split": return "Showing a second app beside the one in front. Nothing has changed.";
     case "look": return `Showing the Look panel${keys ? `, ${keys}` : ""}. Nothing has changed.`;
     case "agent": return "Showing the Agent opening beside your work. Nothing has changed.";
-    case "labs": return "Showing a switch in Settings, Labs. Nothing has changed.";
+    case "labs": return "Showing a switch in Settings › Advanced › Labs. Nothing has changed.";
   }
 }

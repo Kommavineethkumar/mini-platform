@@ -120,4 +120,4 @@ export function remember(list: readonly FinishedRun[], runs: readonly FinishedRu
 }
 
 /** The sentence under the Agents tab when nothing is going on. */
-export const AGENTS_EMPTY = "Nothing from your agents right now. When one needs you, is working or finishes, it shows up here.";
+export const AGENTS_EMPTY = "When an agent needs you, is working or finishes, it shows up here.";

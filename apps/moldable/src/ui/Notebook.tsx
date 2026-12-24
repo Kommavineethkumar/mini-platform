@@ -6,6 +6,7 @@ import type { SurfaceProps } from "../services";
 import { useNav } from "./nav";
 import { NotebookPage } from "./NotebookPage";
 import { PageList } from "./PageList";
+import { Panel } from "./Panel";
 import "./surfaces.css";
 
 /** The page asked for. `id` null: none, the person closed it. `chosen`: the person picked, made or edited it in this view. */
@@ -83,7 +84,7 @@ export function Notebook(p: SurfaceProps) {
   return (
     <div ref={root} class="sf sf-nb">
       <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage(untitled(pages)))} />
-      <main class="sf-main">
+      <Panel id={page?.id}>
         {missing && (
           <Banner tone="warn" layout="bleed" role="alert" action={<>
             <Button size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
@@ -95,7 +96,7 @@ export function Notebook(p: SurfaceProps) {
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} markdown={markdown} onMarkdown={setMarkdown} onChange={change}
             onOpenTitle={openTitle} onOpenPage={select} onImport={add} onDelete={() => remove(page)} />
         )}
-      </main>
+      </Panel>
     </div>
   );
 }

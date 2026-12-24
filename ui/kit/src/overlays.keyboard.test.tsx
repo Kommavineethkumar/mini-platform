@@ -1,0 +1,297 @@
+// @vitest-environment happy-dom
+// The keyboard in and out of overlays: what Tab stops on and wraps between, where focus lands when a layer opens, and where it
+// goes when the control it came from is gone.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, type ComponentChildren } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { Chip, Dialog, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, rovingNext, useKeepFocus, type StackToast } from "./index";
+
+const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  // happy-dom lays nothing out: everything has a box unless it says `data-no-box`.
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (this: HTMLElement) { return (this.closest("[data-no-box]") ? [] : [{}]) as unknown as DOMRectList; });
+});
+afterEach(() => { act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove(); vi.restoreAllMocks(); });
+
+// biome-ignore lint/complexity/noUselessFragments: render() takes a vnode, and the children may be a list
+const draw = (v: ComponentChildren) => act(() => { render(<>{v}</>, root); });
+const tab = (shiftKey = false, init: KeyboardEventInit = { key: "Tab" }) => {
+  const ev = new KeyboardEvent("keydown", { shiftKey, bubbles: true, cancelable: true, ...init });
+  act(() => { (document.activeElement ?? document.body).dispatchEvent(ev); });
+  return ev;
+};
+const press = (key: string, init: KeyboardEventInit = {}) => { const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }); act(() => { (document.activeElement ?? document.body).dispatchEvent(ev); }); return ev; };
+const el = <T extends HTMLElement = HTMLElement>(sel: string) => present(document.querySelector<T>(sel));
+const at = () => document.activeElement as HTMLElement | null;
+const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const close = () => el('[aria-label="Close"]');
+
+describe("Tab inside a dialog", () => {
+  it("wraps on Linux's unnamed Shift+Tab", () => {
+    draw(<Dialog title="T" onClose={() => {}} footer={<button type="button" id="ok">OK</button>}>a</Dialog>);
+    act(() => close().focus());
+    expect(tab(true, { key: "Unidentified", code: "Tab" }).defaultPrevented).toBe(true);
+    expect(at()?.id).toBe("ok");
+  });
+
+  it("reaches a disclosure, an editable, a player and a page that come last, and wraps from them", () => {
+    // biome-ignore lint/a11y/useMediaCaption: a player with no sound, only its Tab stop is asked about
+    const audio = <audio key="a" id="x" controls />;
+    for (const last of [<details key="d"><summary id="x">More</summary><button type="button" id="inside">In</button></details>, <div key="e" id="x" contentEditable>t</div>,
+      audio, <iframe key="f" id="x" title="p" />]) {
+      draw(<Dialog title="T" onClose={() => {}}><button type="button" id="b">B</button>{last}</Dialog>);
+      act(() => el("#b").focus());
+      expect(tab().defaultPrevented, last.type as string).toBe(false); // the browser goes on to it
+      act(() => close().focus());
+      tab(true);
+      expect(at()?.id, last.type as string).toBe("x");
+      draw(null);
+    }
+  });
+
+  it("does not count what a closed disclosure holds, and does once it is open", () => {
+    const d = (open: boolean) => <Dialog title="T" onClose={() => {}}><details open={open}><summary id="s" tabIndex={0}>More</summary><button type="button" id="in">In</button></details></Dialog>;
+    draw(d(false));
+    act(() => el("#s").focus());
+    expect(tab().defaultPrevented).toBe(true);
+    expect(at()).toBe(close());
+    draw(d(true));
+    act(() => el("#s").focus());
+    expect(tab().defaultPrevented).toBe(false);
+  });
+
+  it("treats a radio group as one stop at either end", () => {
+    const group = <fieldset><input type="radio" name="g" id="r1" /><input type="radio" name="g" id="r2" checked /><input type="radio" name="g" id="r3" /></fieldset>;
+    draw(<Dialog label="T"><button type="button" id="b">B</button>{group}</Dialog>);
+    act(() => el("#r2").focus());
+    expect(tab().defaultPrevented).toBe(true); // r3 is not after it: Tab would leave the dialog
+    expect(at()?.id).toBe("b");
+    tab(true);
+    expect(at()?.id).toBe("r2"); // and Shift+Tab comes in at the chosen one
+    draw(null);
+    draw(<Dialog label="T">{group}<button type="button" id="b">B</button></Dialog>);
+    act(() => el("#r2").focus());
+    expect(tab(true).defaultPrevented).toBe(true);
+    expect(at()?.id).toBe("b");
+  });
+
+  it("does not count a button in a disabled fieldset as the last one", () => {
+    draw(<Dialog label="T"><button type="button" id="a">A</button><button type="button" id="b">B</button><fieldset disabled><button type="button">Off</button></fieldset></Dialog>);
+    act(() => el("#b").focus());
+    expect(tab().defaultPrevented).toBe(true);
+    expect(at()?.id).toBe("a");
+  });
+
+  it("keeps focus that Tab brings out of an embedded page", () => {
+    draw(<><button type="button" id="behind">Behind</button><Dialog label="T"><button type="button" id="a">A</button><iframe id="f" title="p" /></Dialog><button type="button" id="after">After</button></>);
+    act(() => { el("#f").focus(); });
+    expect(at()?.id).toBe("f");
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    act(() => el("#after").focus());
+    expect(at()?.id).toBe("a");
+  });
+
+  it("steps on inside the dialog from a menu opened in it", async () => {
+    draw(<><button type="button" id="behind">Behind</button><Dialog title="T" onClose={() => {}}>
+      <Listbox ariaLabel="Who" value="a" options={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} onChange={() => {}} /><button type="button" id="next">Next</button></Dialog></>);
+    act(() => el(".mini-listbox").focus());
+    press("ArrowDown");
+    await settle();
+    expect(at()?.getAttribute("role")).toBe("option");
+    tab();
+    await settle(5);
+    expect(document.querySelector(".mini-menu")).toBeNull();
+    expect(at()?.id).toBe("next");
+  });
+
+  it("stays in the dialog when the menu's opener was its last control", async () => {
+    draw(<><Dialog title="T" onClose={() => {}}><Listbox ariaLabel="Who" value="a" options={[{ value: "a", label: "A" }]} onChange={() => {}} /></Dialog><button type="button" id="after">After</button></>);
+    act(() => el(".mini-listbox").focus());
+    press("ArrowDown");
+    await settle();
+    tab();
+    await settle(5);
+    expect(at()).toBe(close());
+  });
+});
+
+describe("where focus lands when a dialog opens", () => {
+  it("skips a field that is off or not shown", () => {
+    draw(<Dialog label="T"><select disabled /><input type="hidden" /><details><summary>x</summary><input id="folded" /></details><button type="button" id="b">B</button></Dialog>);
+    expect(at()?.id).toBe("b");
+  });
+  it("lands on the chosen radio and the chosen tab, not the first of them", () => {
+    draw(<Dialog label="T"><input type="radio" name="g" /><input type="radio" name="g" id="r2" checked /></Dialog>);
+    expect(at()?.id).toBe("r2");
+    draw(null);
+    draw(<Dialog label="T"><Tabs label="t" value="b" onChange={() => {}} items={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} /></Dialog>);
+    expect(at()?.textContent).toBe("B");
+  });
+});
+
+describe("a long body with nothing to stop on", () => {
+  const tall = (yes: boolean) => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(yes ? 900 : 100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  };
+  it.each([["dialog", Dialog], ["sheet", Sheet]] as const)("can be focused to scroll it: %s", (_n, C) => {
+    tall(true);
+    draw(<C title="Terms" onClose={() => {}} footer={<button type="button" id="ok">OK</button>}>Long words</C>);
+    const body = el(".db");
+    expect(body.tabIndex).toBe(0);
+    expect(body.getAttribute("aria-label")).toBe("Terms");
+    act(() => close().focus());
+    expect(tab().defaultPrevented).toBe(false);
+  });
+  it("is no stop when it fits or holds a control", () => {
+    tall(true);
+    draw(<Dialog title="T"><button type="button">B</button></Dialog>);
+    expect(el(".db").hasAttribute("tabindex")).toBe(false);
+    draw(null);
+    tall(false);
+    draw(<Dialog title="T">Short</Dialog>);
+    expect(el(".db").hasAttribute("tabindex")).toBe(false);
+  });
+});
+
+describe("focus after the opener has gone", () => {
+  function List({ late = 0 }: { late?: number }) {
+    const [rows, setRows] = useState(["one", "two", "three"]);
+    const [ask, setAsk] = useState<string | null>(null);
+    const drop = (r: string) => setRows((was) => was.filter((x) => x !== r));
+    return (
+      <div><button type="button" id="new">New</button>
+        <ul>{rows.map((r) => <li key={r}><button type="button" class="open">{r}</button><button type="button" class="del" id={`del-${r}`} onClick={() => setAsk(r)}>Delete</button></li>)}</ul>
+        {ask && <Dialog label="Delete?" footer={<button type="button" id="yes" onClick={() => { const r = ask; setAsk(null); if (late) setTimeout(() => drop(r), late); else drop(r); }}>Delete</button>}>Sure?</Dialog>}
+      </div>
+    );
+  }
+  const remove = (name: string) => { act(() => el(`#del-${name}`).focus()); act(() => el(`#del-${name}`).click()); expect(at()?.id).toBe("yes"); act(() => el("#yes").click()); };
+
+  it("goes to the same button of the next row, then the one before, then what is left", async () => {
+    draw(<List />);
+    remove("two"); await settle();
+    expect(at()?.id).toBe("del-three");
+    remove("three"); await settle();
+    expect(at()?.id).toBe("del-one");
+    remove("one"); await settle();
+    expect(at()?.id).toBe("new");
+  });
+
+  it("also when the row goes a moment after the dialog", async () => {
+    draw(<List late={20} />);
+    remove("one");
+    expect(at()?.id).toBe("del-one");
+    await settle(40);
+    expect(at()?.id).toBe("del-two");
+  });
+
+  it("does not take focus that has moved somewhere else meanwhile", async () => {
+    draw(<List late={20} />);
+    remove("one");
+    act(() => el("#new").focus());
+    await settle(40);
+    expect(at()?.id).toBe("new");
+  });
+
+  it("goes past an opener that turned itself off", async () => {
+    const page = (open: boolean) => draw(<div><button type="button" id="buy" disabled={!open && bought}>Buy</button><button type="button" id="beside">Beside</button>{open && <Dialog label="T">x<button type="button">y</button></Dialog>}</div>);
+    let bought = false;
+    page(false);
+    act(() => el("#buy").focus());
+    page(true);
+    bought = true;
+    page(false); await settle();
+    expect(at()?.id).toBe("beside");
+  });
+
+  it("a menu that deletes its own row leaves the keyboard on the next row's menu button", async () => {
+    function Rows() {
+      const [rows, setRows] = useState(["a", "b"]);
+      const [open, setOpen] = useState<string | null>(null);
+      return <ul>{rows.map((r) => <li key={r}><button type="button" class="more" id={`m-${r}`} onClick={() => setOpen(r)}>…</button></li>)}
+        {open && <Popover x={1} y={1} onClose={() => setOpen(null)}><MenuItem onClick={() => { setRows((w) => w.filter((x) => x !== open)); setOpen(null); }}>Remove</MenuItem></Popover>}</ul>;
+    }
+    draw(<Rows />);
+    act(() => el("#m-a").focus());
+    act(() => el("#m-a").click());
+    expect(at()?.textContent).toBe("Remove");
+    act(() => at()?.click());
+    await settle();
+    expect(at()?.id).toBe("m-b");
+  });
+
+  it("useKeepFocus moves on from a control that is removed or turns off, and only then", async () => {
+    function Notes({ items, off }: { items: string[]; off?: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useKeepFocus(ref);
+      return <><div ref={ref}>{items.map((i) => <p key={i}><button type="button" id={i} disabled={off && i === "b"}>Dismiss</button></p>)}<button type="button" id="all">All</button></div><button type="button" id="out">Out</button></>;
+    }
+    draw(<Notes items={["a", "b", "c"]} />);
+    act(() => el("#a").focus());
+    draw(<Notes items={["b", "c"]} />); await settle();
+    expect(at()?.id).toBe("b");
+    draw(<Notes items={["b", "c"]} off />); await settle();
+    expect(at()?.id).toBe("c");
+    act(() => el("#out").focus());
+    draw(<Notes items={["b"]} />); await settle();
+    expect(at()?.id).toBe("out");
+    act(() => { el("#b").focus(); el("#b").blur(); }); // a click on empty ground
+    await settle();
+    draw(<Notes items={[]} />); await settle();
+    expect(at()).toBe(document.body);
+  });
+
+  it("a chip that only leaves once the server agreed hands the keyboard to the next chip", async () => {
+    function Tokens() {
+      const [c, setC] = useState(["a", "b"]);
+      return <div>{c.map((x) => <Chip key={x} onRemove={() => setTimeout(() => setC((w) => w.filter((y) => y !== x)), 20)}>{x}</Chip>)}</div>;
+    }
+    draw(<Tokens />);
+    act(() => el('[aria-label="Remove a"]').focus());
+    act(() => el('[aria-label="Remove a"]').click());
+    await settle(40);
+    expect(at()?.getAttribute("aria-label")).toBe("Remove b");
+  });
+});
+
+describe("toasts", () => {
+  it("a toast that leaves with the keyboard hands it back to where the person was", async () => {
+    const t = (id: number): StackToast => ({ id, text: `t${id}`, actions: [{ label: `Undo ${id}`, run: () => {} }] });
+    const page = (items: StackToast[]) => draw(<><button type="button" id="work">Work</button><ToastStack items={items} onDismiss={() => {}} /></>);
+    page([t(1), t(2)]);
+    act(() => el("#work").focus());
+    const undo = (id: number) => present([...document.querySelectorAll<HTMLButtonElement>(".mini-toast button")].find((b) => b.textContent === `Undo ${id}`));
+    act(() => undo(2).focus());
+    page([t(1)]); await settle();
+    expect(at()?.id).toBe("work");
+    act(() => undo(1).focus());
+    act(() => el("#work").focus()); // left on purpose: a toast that goes later moves nothing
+    act(() => el("#work").blur());
+    page([]); await settle();
+    expect(at()).toBe(document.body);
+  });
+});
+
+describe("tabs and segments", () => {
+  const items = [{ value: "a", label: "A" }, { value: "b", label: "B" }, { value: "c", label: "C" }];
+  it("rovingNext swaps the arrows right to left", () => {
+    expect(rovingNext(items, "b", "ArrowLeft", true)?.value).toBe("c");
+    expect(rovingNext(items, "b", "ArrowRight", true)?.value).toBe("a");
+    expect(rovingNext(items, "b", "ArrowRight")?.value).toBe("c");
+  });
+  it.each([["Segmented", Segmented], ["Tabs", Tabs]] as const)("%s follows the eye right to left and leaves chords alone", (_n, C) => {
+    const on = vi.fn();
+    draw(<div><C label="t" items={items} value="b" onChange={on} /></div>);
+    act(() => el('[role="tab"][aria-selected="true"]').focus());
+    expect(press("ArrowLeft", { altKey: true }).defaultPrevented).toBe(false);
+    expect(on).not.toHaveBeenCalled();
+    el('[role="tablist"]').style.direction = "rtl";
+    press("ArrowLeft");
+    expect(on).toHaveBeenLastCalledWith("c");
+  });
+});

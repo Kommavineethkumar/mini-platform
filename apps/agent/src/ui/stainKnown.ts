@@ -11,6 +11,7 @@
 // None of this changes a call, the stain the host is told about or the host's card: a wash only changes what the Agent's
 // card says, and the host still asks with only Allow once and Don't allow.
 import type { Context } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { normalizeStain } from "../core/stain";
 
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -39,9 +40,9 @@ type PortalLike = { context?: Context; portal?: { request: <T>(account: string, 
 
 const bare = (id: string) => id.split("/").at(-1) ?? "";
 
-/** The account and team workspace people can be read for, or undefined (a personal or local workspace). */
+/** The account and team workspace people can be read for, or undefined (a personal workspace). */
 export function stainPeopleKey(c: Context | undefined): string | undefined {
-  if (!c?.account || !c.workspace || c.workspace.startsWith("local:") || !bare(c.workspace)) return undefined;
+  if (!isTeamWorkspace(c) || !bare(c.workspace)) return undefined;
   return `${c.account}\n${bare(c.workspace)}`;
 }
 

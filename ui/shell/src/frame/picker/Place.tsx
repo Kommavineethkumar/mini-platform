@@ -57,6 +57,9 @@ function PlaceView(props: { place: Place; top: boolean; host: PlaceHost; push: (
     // A Return still held from the step before never answers this one; in a box of several lines it is a line break.
     <div class="lp" hidden={!props.top} data-place={place.kind} onKeyDownCapture={(e) => {
       if (e.key === "Enter" && e.repeat && (e.metaKey || e.ctrlKey || (e.target as Element).tagName !== "TEXTAREA")) { e.preventDefault(); e.stopPropagation(); }
+    }} onKeyDown={(e) => {
+      // ⌘K is a row's actions in here. A form has none, so the press does nothing: it never closes the launcher with what was typed.
+      if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); }
     }}>
       {place.kind === "form" ? <FormPlace {...props} place={place} /> : place.kind === "ask" ? <AskPlace {...props} place={place} /> : <ScreenPlace {...props} place={place} />}
     </div>
@@ -331,6 +334,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
         {menu && <ActionsMenu title={menu.title} actions={menu.actions} onClose={() => setMenu(null)} />}
       </div>
       {error && <div class="lp-problem" role="alert"><Icon name="warn" size={13} /><span>{place.title}: {error}</span><Button size="sm" onClick={() => void ask(q.trim() && byApp ? q.trim() : "")}>Try again</Button></div>}
+      <span class="sr-only" role="status" aria-live="polite">{listed && !busy && top ? (items.length ? `${items.length} result${items.length === 1 ? "" : "s"}` : listed.empty?.title ?? "No results") : ""}</span>
       <Foot name={title} main={actions[0] ? { label: actions[0].title, key: "Enter", run: actions[0].run } : undefined} actions={actions.length ? () => openMenu(cur, actions) : undefined} />
     </>
   );
@@ -370,14 +374,14 @@ function filtered(l: LauncherListScreen, q: string): LauncherListScreen["section
 function Mark({ it, size }: { it: LauncherItem; size: number }) {
   if (it.color) return <span class="lp-mark" style={{ width: size, height: size, background: it.color }} aria-hidden="true" />;
   if (it.mark) return <span class="lp-mark" style={{ width: size, height: size, fontSize: textPx(Math.round(size * 0.62)) }} aria-hidden="true">{it.mark}</span>;
-  return <Tile icon={it.icon ?? "doc"} size={size} radius={8} />;
+  return <Tile icon={it.icon ?? "doc"} size={size} radius={size > 24 ? 10 : 7} />;
 }
 
 function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
     <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
-      <Mark it={it} size={grid ? 44 : 28} />
+      <Mark it={it} size={grid ? 44 : 24} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>
       {!grid && it.tags?.map((t, i) => <Pill key={i} kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={11} />}{t.text}</Pill>)}
     </button>
@@ -397,9 +401,9 @@ function Detail({ d, heading, wide }: { d: LauncherDetail; heading?: string; wid
 /** The foot of every place: where you are, what Return does, and the Actions menu. */
 export function Foot({ name, main, actions }: { name?: string; main?: { label: string; key: string; run: () => void; busy?: boolean }; actions?: () => void }) {
   return (
-    <div class="pal-foot lp-foot">
+    <div class="pal-foot">
       <span class="lp-foot-name">{name}</span>
-      {main && <button type="button" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}>{main.label} <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
+      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="pal-foot-word">{main.label}</span> <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
       {actions && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={actions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
     </div>
   );

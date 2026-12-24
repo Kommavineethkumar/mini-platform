@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Segmented, Select, SettingRow, Spinner, Toggle, inShell } from "@mini/kit";
+import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
@@ -103,6 +103,14 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     const next = Object.assign({}, saved.current, ...pending.current);
     settings.current = next; setCfg(next);
   };
+  // Another section takes the place of the last one: what is under the head settles. It has no wrapper of its own.
+  const root = useRef<HTMLDivElement>(null), shownSection = useRef(section);
+  useLayoutEffect(() => {
+    if (shownSection.current === section) return;
+    shownSection.current = section;
+    const body = root.current?.lastElementChild;
+    if (body instanceof HTMLElement && personActed()) settle(body, SETTLE_SM);
+  }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "debrief" ? "debrief" : "live"); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
   const held = useRef(false);
@@ -153,7 +161,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   };
 
   return (
-    <div class="voice mini-root" data-state={s.face} data-section={section}>
+    <div ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
       {section !== "settings" && (
         <div class="vhead">
           <ModeNav section={section} onSection={setSection} />

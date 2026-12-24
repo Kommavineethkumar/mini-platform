@@ -64,8 +64,8 @@ describe("the words", () => {
     expect(listWords([])).toBe("");
     expect(listWords(["Theme"])).toBe("Theme");
     expect(listWords(["Theme", "Density", "Theme"])).toBe("Theme and Density");
-    expect(listWords(["Theme", "Density", "Accent color"])).toBe("Theme, Density and Accent color");
-    expect(keptWords([{ title: "Density" }, { title: "Sidebar color" }] as PointChange[])).toBe("Changed from pointing: Density and Sidebar color.");
+    expect(listWords(["Theme", "Density", "Accent colour"])).toBe("Theme, Density and Accent colour");
+    expect(keptWords([{ title: "Density" }, { title: "Sidebar colour" }] as PointChange[])).toBe("Changed from pointing: Density and Sidebar colour.");
     expect(undoneWords({ undone: ["Density"], left: [] })).toBe("Undid Density.");
     expect(undoneWords({ undone: ["Density"], left: ["Sort notes by"] })).toBe("Undid Density. Left Sort notes by as it is now.");
     expect(undoneWords({ undone: [], left: ["A", "B"] })).toBe("Left A and B as they are now.");
@@ -88,7 +88,7 @@ describe("Undo after the panel closes", () => {
     expect(pointUndo.value).toEqual([]);
     const t = kept();
     expect(t).toHaveLength(1);
-    expect(t[0]?.text).toBe("Changed from pointing: Density and Sidebar color.");
+    expect(t[0]?.text).toBe("Changed from pointing: Density and Sidebar colour.");
     expect(t[0]?.action).toBe("Undo");
     expect(t[0]?.undo).toBe(true);
     expect(t[0]?.ttl).toBe(POINT_KEEP_MS);
@@ -113,7 +113,7 @@ describe("Undo after the panel closes", () => {
     await pressUndo();
     expect(densityPref.value).toBe("comfortable");
     expect(sidebarTint.value).toBe("blue");
-    expect(toasts.value.at(-1)?.text).toBe("Undid Density. Left Sidebar color as it is now.");
+    expect(toasts.value.at(-1)?.text).toBe("Undid Density. Left Sidebar colour as it is now.");
   });
 
   it("several changes to one row go back to the value before the first", async () => {

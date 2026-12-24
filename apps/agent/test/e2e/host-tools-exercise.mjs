@@ -22,7 +22,7 @@ const EXPECTED = {
   "agent.chat.fork.v1": /chat does not exist/i,
   "agent.conversations.read.v1": /no longer there/i,
   "agent.skill.read.v1": /no such skill/i,
-  "checkin.check.preview.v1": /organisation workspace/i,
+  "checkin.check.preview.v1": /team workspace/i,
   "checkin.check.save.v1": /depends on/i,
   "checkin.check.pause.v1": /no such check/i,
   "checkin.check.approve.v1": /no such check/i,
