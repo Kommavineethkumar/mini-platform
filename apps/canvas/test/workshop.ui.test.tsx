@@ -1043,9 +1043,9 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
           await resumed.click("Check publication");
           await vi.waitFor(() => expect(held).toBe(true));
           await live.click("Check publication");
-          await vi.waitFor(() => expect(live.text()).toContain("Published to Teamboard"));
+          await vi.waitFor(() => expect(live.text()).toContain("Published to the Board"));
           b.resync();
-          await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+          await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
           const shown = must(readSession(live.room.entries())?.publication, "published receipt");
           expect(shown.state).toBe("published");
           expect([shown.decisionTask?.id, ...(shown.tasks ?? []).map(task => task.id)].sort()).toEqual(recorded.tasks.map(task => task.id).sort());
@@ -2313,7 +2313,7 @@ describe("a facilitated workshop", () => {
 
     actor = asha;
     await a.click("Publish decision and tasks");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(board.tasks.map(task => task.title)).toEqual(["Protect this draft", "Choose the checklist"]);
   });
 
@@ -2349,7 +2349,7 @@ describe("a facilitated workshop", () => {
     expect(a.host.querySelector<HTMLInputElement>(follow)?.value).toBe("Revised follow-up");
 
     await a.click("Publish decision and tasks");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
@@ -2394,7 +2394,7 @@ describe("a facilitated workshop", () => {
       await reopened.type(follow, "Write the checklist");
       await reopened.choose(owner, ben.id);
       await reopened.click("Publish decision and tasks");
-      await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+      await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
       expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "Make onboarding shorter"]);
     } finally { confirm(); }
   });
@@ -2422,7 +2422,7 @@ describe("a facilitated workshop", () => {
     await a.type(selector, "Completed follow-up");
     await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
     await a.click("Publish decision and tasks");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(board.tasks.map(task => task.title)).toEqual(["Completed follow-up", "An onboarding checklist"]);
   });
 
@@ -2454,7 +2454,7 @@ describe("a facilitated workshop", () => {
     expect(board.tasks).toEqual([]);
     await a.click("Review retry");
     await a.click("Confirm retry");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(tries).toBe(2);
     expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "An onboarding checklist"]);
   });
@@ -2564,13 +2564,13 @@ describe("a facilitated workshop", () => {
       await vi.waitFor(() => expect(held).toBe(1));
       expect(board.tasks).toHaveLength(2);
       expect(sessionIn(net)?.publication?.state).toBe("publishing");
-      expect(a.text()).not.toContain("Published to Teamboard");
+      expect(a.text()).not.toContain("Published to the Board");
       expect(a.text()).toContain("Confirming this workshop’s publication…");
       expect(a.button("Start a new workshop")).toBeNull();
-      expect(b.text()).not.toContain("Published to Teamboard");
+      expect(b.text()).not.toContain("Published to the Board");
       await act(() => release());
       await vi.waitFor(() => expect(b.text()).toContain('Decision "Onboarding checklist" published by'));
-      expect(a.text()).toContain("Published to Teamboard");
+      expect(a.text()).toContain("Published to the Board");
       expect(a.button("Start a new workshop")).not.toBeNull();
       expect(board.tasks).toHaveLength(2);
       expect(held).toBe(1);
@@ -2625,7 +2625,7 @@ describe("a facilitated workshop", () => {
       expect(privateCopy(other)).toBeNull();
       expect(privateCopy(b)).toBeNull();
       await act(() => release());
-      await vi.waitFor(() => expect(a.text()).toContain("Published to Teamboard"));
+      await vi.waitFor(() => expect(a.text()).toContain("Published to the Board"));
       exactCopy();
       expect(privateCopy(other)).toBeNull();
       expect(privateCopy(b)).toBeNull();
@@ -2817,7 +2817,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     await a.click("Publish decision and tasks");
   }
   if (boardPickup) {
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(sent).toHaveLength(1);
     const saved = must(sessionIn(net)?.publication, "shared publication");
     expect(saved.state).toBe("published");
@@ -2854,7 +2854,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
 
     await a.click("Review retry");
     await a.click("Confirm retry");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual(sent[0]);
     const { tasks } = await call<{ tasks: { id: string; title: string; assignee: string }[] }>(reviewer, "GET", boardPath);
@@ -2899,7 +2899,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     await a.click("Review retry");
     expect(sent).toHaveLength(1);
     await a.click("Confirm retry");
-    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
     expect(target).toEqual([transition.origin, url.origin]);
     expect(sent[1]).toEqual(sent[0]);
     const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
@@ -2922,7 +2922,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     must(a.button("Check publication"), "check button").click();
     must(other.button("Check publication"), "check button").click();
   });
-  await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+  await vi.waitFor(() => expect(b.text()).toContain("Published to the Board"));
   expect(sent).toHaveLength(1);
   expect(checks).toHaveLength(2);
   expect(checks[1]).toBe(checks[0]);
