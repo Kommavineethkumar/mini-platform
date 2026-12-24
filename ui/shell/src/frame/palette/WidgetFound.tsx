@@ -59,5 +59,6 @@ function AddIt({ found }: { found: AskedWidget }) {
     const widget = { key: `${app}/${def.id}`, appId: app, appName, widget: def.id, title: def.title, description: def.description ?? "", sizes, defaultSize, placements, availability: "installed" as const, needsInput: false };
     placeWidget({ widget, target: to, size: defaultSize }).then((said) => toast(said, { icon: "check" }), (e) => failToast(e));
   };
-  return <Button size="sm" icon="plus" onClick={add}>{TARGET_LABEL[to]}</Button>;
+  // The side is narrow, and the widget's name needs the room: the place is in the tip and the spoken name, and the notice says it.
+  return <Button size="sm" icon="plus" title={TARGET_LABEL[to]} label={TARGET_LABEL[to]} onClick={add}>Add</Button>;
 }

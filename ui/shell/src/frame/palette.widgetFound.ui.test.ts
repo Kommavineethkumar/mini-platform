@@ -53,7 +53,7 @@ it("shows the widget for a plain word once the typing rests, does a tick there, 
   expect(rows()).toEqual(before);
   await act(async () => { must(card()?.querySelector<HTMLElement>("[data-wact]")).click(); });
   expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ action: "habits.done.v1", input: { id: "w" } }));
-  const add = () => [...must(card()).querySelectorAll("button")].find((b) => b.textContent === "Add to sidebar");
+  const add = () => [...must(card()).querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Add to sidebar");
   await act(async () => { must(add()).click(); });
   await settle();
   expect(sidebarWidgets.value).toMatchObject([{ app: APP, widget: "today" }]);
