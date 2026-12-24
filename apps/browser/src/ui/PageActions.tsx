@@ -5,6 +5,7 @@ import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, 
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
+import { READ_PAGE_LABEL, readPageAloud } from "../readAloud";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
@@ -81,6 +82,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     <MenuItem icon="note" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
+    {!isPrivate && <MenuItem icon="speaker" onClick={() => { if (claim()) void readPageAloud(tabId, reviewed); }}>{READ_PAGE_LABEL}</MenuItem>}
     <MenuItem icon="wand" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="sidepanel" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>
@@ -96,7 +98,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
       <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
       {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="share" onClick={() => { if (claim()) void askTeamPassage(tabId, selection, reviewed); }}>{POINT_OUT_LABEL}</MenuItem>}
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
-      {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
+      <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>
     </>}
     <PageLayoutItems tabId={tabId} onDone={claim} />
   </>;

@@ -137,6 +137,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
 .kv > label, .kv > .k { color: var(--muted); }
+/* A name beside more than one line stands level with the field, not between the field and what is under it. */
+.kv > .k:has(+ .stack) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }

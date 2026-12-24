@@ -22,7 +22,7 @@ import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
 import { SEND_TO } from "@mini/sdk/sendTo";
-import { answerRequest, questionOf, replySelection, sendAnswer } from "./sendTo";
+import { answerRequest, questionOf, readAnswer, replySelection, sendAnswer } from "./sendTo";
 import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
@@ -366,6 +366,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toApp}>
                   <span class="l"><Icon name="send" size={14} />{SEND_TO}</span>
                   {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
+                </button>
+              )}
+              {notes && what === "answer" && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.part; close(); readAnswer(c, notes, itemId, text, part); }}>
+                  <span class="l"><Icon name="speaker" size={13} />Read aloud</span>
+                  {open.part ? <span class="s">Only the part you selected</span> : null}
                 </button>
               )}
               {readable && open.words && (
