@@ -1,0 +1,21 @@
+/* The last look before a commit (Labs, commit/LeftoverLine.tsx): a line above Commit, the list under it, and what Commit asks once. */
+.ed .lo { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ed .lo-line { display: flex; align-items: baseline; gap: var(--sp-15); width: 100%; box-sizing: border-box; padding: var(--sp-1) 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; line-height: 1.45; text-align: left; cursor: pointer; }
+.ed .lo-line > svg { flex: none; align-self: flex-start; height: 1lh; color: var(--muted); }
+.ed .lo-line:hover { color: var(--ink); }
+.ed .lo-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .lo-list { margin: 0 calc(-1 * var(--sp-15)); padding: 0; max-height: 200px; overflow: auto; list-style: none; }
+.ed .lo-list > li { display: flex; align-items: center; border-radius: var(--r-sm); }
+.ed .lo-list > li:hover { background: var(--hover); }
+.ed .lo-list > li > .btn { flex: none; }
+.ed .lo-list .run-row { flex-direction: column; align-items: stretch; gap: 0; }
+.ed .lo-list .run-row .m { flex: none; }
+.ed .lo-list .run-row .l { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
+.ed .lo-list .lo-still { cursor: default; }
+.ed .lo-list > .lo-more { padding: var(--sp-1) var(--sp-15); color: var(--muted); }
+.ed .lo-list > .lo-more:hover { background: none; }
+.ed .lo-ask { padding: var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
+.ed .lo-ask p { margin: 0; color: var(--ink); font-weight: var(--fw-medium); line-height: 1.45; }
+.ed .lo-ask .lo-list { margin: 0 calc(-1 * var(--sp-15)); }
+.ed .lo-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ed .lo-acts .btn { flex: 1 1 auto; justify-content: center; }

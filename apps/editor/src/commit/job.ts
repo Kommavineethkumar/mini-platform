@@ -74,7 +74,8 @@ export interface CommitHost {
   message(): string;
   setMessage(text: string): void;
   diff(c: Change): Promise<FileDiff>;
-  commit(paths: readonly string[], message: string): Promise<boolean>;
+  /** `ask`: a last look at exactly the files that go in, once they are saved; false when the person is asked something first. */
+  commit(paths: readonly string[], message: string, ask?: (chosen: readonly Change[]) => Promise<boolean>): Promise<boolean>;
   send(): Promise<void>;
   markFixed(c: Change): Promise<void>;
   /** Whether putting `c` back can be undone: its text can be kept. */
@@ -273,7 +274,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
       const d = await mini.git.diff({ repo: state.repo, base: "HEAD", paths: c.paths });
       return rowsOf(d.patch ?? "", d.truncated);
     },
-    async commit(paths, text) {
+    async commit(paths, text, ask) {
       const said = tidyMessage(text);
       let made = false;
       if (state.busy === "putting") await pressed; // a file being put back is over in a moment, so the press is not lost
@@ -302,6 +303,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
           }
           plan = planOf(chosen, "merge");
         }
+        if (ask && (!await ask(chosen) || !live(at))) return null;
         tell({ busy: "committing" });
         const before = await marksOf(pathsNow()), told = await wroteAt(), known = new Set(pathsNow());
         /** What reads otherwise than before the check ran. */

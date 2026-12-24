@@ -13,7 +13,7 @@ const GIT_CAP = "host.git";
 const SETTLE_MS = 300;
 
 /** The person's ticks and the file they were on, kept while the view is closed, for the workspace they are in. */
-export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean }
+export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean; /** What was waved off for this commit (leftovers.ts). */ fine?: ReadonlySet<string> }
 
 export interface CommitView {
   on: boolean;
