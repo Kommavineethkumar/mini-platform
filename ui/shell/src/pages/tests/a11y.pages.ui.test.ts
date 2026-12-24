@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // What a screen reader is given on Mini's own pages: names, descriptions, headings, and what is said when a list changes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { Button, Segmented, Select, Toggle } from "@mini/kit";
 import type { ActivityEvent, ApprovalRequest, InstalledApp, WidgetInfo } from "@mini/types";
@@ -33,7 +33,7 @@ const byIds = (el: Element, attr: string) => (el.getAttribute(attr) ?? "").split
 const headings = () => [...root.querySelectorAll("h1,h2,h3,h4")].map((x) => `${x.tagName.toLowerCase()} ${x.textContent}`);
 const statuses = () => [...root.querySelectorAll('[role="status"]')].map((x) => x.textContent).filter(Boolean);
 const type = (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
-const show = (v: ReturnType<typeof h>) => act(() => { render(v, root); });
+const show = (v: ComponentChild) => act(() => { render(v, root); });
 
 describe("a setting's row", () => {
   it("names a select nobody named after the setting and reads the line of explanation with it", () => {

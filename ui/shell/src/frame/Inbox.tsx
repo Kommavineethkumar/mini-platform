@@ -174,6 +174,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 
   const waiting = needsCount(agents);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
     <div class="inbox" onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
         <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
