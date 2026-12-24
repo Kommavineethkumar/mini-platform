@@ -133,8 +133,8 @@ export function neighbor(l: Layout, from: string, dir: "left" | "right" | "up" |
 export function cycle(l: Layout, from: string, step: 1 | -1): string {
   const ids = panes(l);
   const i = ids.indexOf(from);
-  if (i < 0) return ids[0]!;
-  return ids[(i + step + ids.length) % ids.length]!;
+  if (i < 0) return ids[0];
+  return ids[(i + step + ids.length) % ids.length];
 }
 
 // ------------------------------------------------------------------ tabs
@@ -149,7 +149,7 @@ export function moveTab(tabs: Tab[], from: number, to: number): Tab[] {
   if (from === to || from < 0 || from >= tabs.length) return tabs;
   const next = [...tabs];
   const [t] = next.splice(from, 1);
-  next.splice(Math.max(0, Math.min(next.length, to)), 0, t!);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, t);
   return next;
 }
 
@@ -180,7 +180,7 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
     if (!layout) continue;
     const ids = panes(layout);
     ids.forEach((x) => seen.add(x));
-    out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
+    out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0] });
   }
   for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
   return out;
@@ -213,7 +213,7 @@ export function readTabs(raw: unknown): Tab[] {
     if (!t || typeof t !== "object") continue;
     const o = t as Record<string, unknown>;
     if (typeof o.key !== "string" || !isLayout(o.layout)) continue;
-    out.push({ key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 80) : "", layout: o.layout, focus: typeof o.focus === "string" ? o.focus : panes(o.layout)[0]!, ...(o.broadcast === true ? { broadcast: true } : {}) });
+    out.push({ key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 80) : "", layout: o.layout, focus: typeof o.focus === "string" ? o.focus : panes(o.layout)[0], ...(o.broadcast === true ? { broadcast: true } : {}) });
   }
   return out;
 }
@@ -251,8 +251,8 @@ export function reopenTab(c: ClosedTab): { tab: Tab; places: Record<string, Plac
   const ids = new Map(panes(c.tab.layout).map((id, i) => [id, `${key}-pane-${i}`]));
   const walk = (l: Layout): Layout => (l.kind === "pane" ? pane(ids.get(l.id)!) : { ...l, a: walk(l.a), b: walk(l.b) });
   return {
-    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0]! },
-    places: Object.fromEntries([...ids].flatMap(([old, id]) => (Object.hasOwn(c.places, old) ? [[id, c.places[old]!]] : []))),
+    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0] },
+    places: Object.fromEntries([...ids].flatMap(([old, id]) => (Object.hasOwn(c.places, old) ? [[id, c.places[old]]] : []))),
   };
 }
 

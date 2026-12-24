@@ -42,7 +42,7 @@ describe("notes worker actions", () => {
     const found = await worker["notes.search.v1"]({ query: "milk" }, ctx);
     expect(found.notes).toHaveLength(1);
     expect(found.notes[0]).toMatchObject({ id: a.id, title: "Groceries" });
-    expect(found.notes[0]!.snippet).toContain("milk");
+    expect(found.notes[0].snippet).toContain("milk");
 
     const upd = await worker["notes.update.v1"]({ id: a.id, text: "Groceries\nmilk, eggs, tea", pinned: true }, ctx);
     expect(upd.note).toMatchObject({ pinned: true });

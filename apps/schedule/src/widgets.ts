@@ -79,7 +79,7 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   for (const k of keys) {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
-    const prefix = m[1]!;
+    const prefix = m[1];
     if (prefix === ONLY_ME_ROOM) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
@@ -142,7 +142,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** "Today", "Tomorrow" or the weekday: no locale is assumed, the worker may not have one. */
 function dayWord(ts: number, now: number): string {
   const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000);
-  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : WEEKDAYS[new Date(ts).getDay()]!;
+  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : WEEKDAYS[new Date(ts).getDay()];
 }
 
 /** The words for when the next thing starts, shown even where the title is hidden: no title, only how soon. */
@@ -229,7 +229,7 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
       return { id: o.id, title: o.value.title, subtitle: what.filter(Boolean).join(" · "), time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o) };
     }),
     ...joinButton(next, now), add: ADD,
-    glance: glanceOf(next[0]!.value, now),
+    glance: glanceOf(next[0].value, now),
   };
 }
 

@@ -26,7 +26,7 @@ export function AppSettings() {
         isEmpty={(apps) => apps.length === 0}
         empty={<Empty icon="puzzle" title="No app has settings yet" sub="Some apps have settings an organisation can choose. Install one from the catalog and it shows up here." />}>
         {(apps) => {
-          const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
+          const current = apps.find((a) => a.appId === appId) ?? apps[0];
           return (
             <div class="adm-list-detail">
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>

@@ -14,7 +14,7 @@ function matchIn(query: string, text: string, offset: number): { score: number; 
   let end = t.length - 1;
   for (let qi = q.length - 1; qi >= 0; qi--) {
     if (end < 0) return null;
-    const found = t.lastIndexOf(q[qi]!, end);
+    const found = t.lastIndexOf(q[qi], end);
     if (found < 0) return null;
     latest[qi] = found;
     end = found - 1;
@@ -22,18 +22,18 @@ function matchIn(query: string, text: string, offset: number): { score: number; 
   const positions: number[] = [];
   let score = 0, ti = 0, prev = -2;
   for (let qi = 0; qi < q.length; qi++) {
-    const c = q[qi]!;
+    const c = q[qi];
     let found = -1;
     // prefer a word-start occurrence within a short lookahead, else the next occurrence
     const first = t.indexOf(c, ti);
     if (first < 0) return null;
     found = first;
-    for (let k = first; k <= Math.min(latest[qi]!, first + 11); k++) {
-      if (t[k] === c && (k === 0 || SEP.has(text[k - 1]!) || (text[k] === text[k]!.toUpperCase() && text[k] !== text[k]!.toLowerCase()))) { found = k; break; }
+    for (let k = first; k <= Math.min(latest[qi], first + 11); k++) {
+      if (t[k] === c && (k === 0 || SEP.has(text[k - 1]) || (text[k] === text[k].toUpperCase() && text[k] !== text[k].toLowerCase()))) { found = k; break; }
     }
     positions.push(found + offset);
     if (found === prev + 1) score += 8; // consecutive
-    if (found === 0 || SEP.has(text[found - 1]!)) score += 7; // word start
+    if (found === 0 || SEP.has(text[found - 1])) score += 7; // word start
     score += 1 - Math.min(5, (found - ti)) * 0.4; // small penalty for gaps
     prev = found; ti = found + 1;
   }

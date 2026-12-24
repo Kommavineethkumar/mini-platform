@@ -692,7 +692,7 @@ function linkEnv(hash: string) {
   let phoneSnap: RemoteSnapshot = snapshot();
   const env = {
     location: loc,
-    history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p!; loc.hash = h ? `#${h}` : ""; }) },
+    history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p; loc.hash = h ? `#${h}` : ""; }) },
     storage: [{ getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }],
     userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
     platform: "iPhone",
@@ -793,7 +793,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(es.closed).toBe(true);
     expect(FakeES.all.length).toBe(2);
     expect(host.querySelector(".m-desk")?.textContent).toContain("Agent");
-    await act(async () => { FakeES.all[1]!.open(); });
+    await act(async () => { FakeES.all[1].open(); });
     expect(host.querySelector(".conn-pill")?.textContent).toContain("Live");
     expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
   });
@@ -832,7 +832,7 @@ describe("phone remote over a relay pairing link", () => {
 
     it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {
       const env = await phoneWith(snapshot({ requests: [sendReq, { ...sendReq, id: "rq8" }] }));
-      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0]!.querySelector("button")!); // Don't allow
+      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0].querySelector("button")!); // Don't allow
       expect(authenticate).not.toHaveBeenCalled();
       expect(decided(env)).toEqual(["deny"]);
 
@@ -840,7 +840,7 @@ describe("phone remote over a relay pairing link", () => {
       await guard();
       await click(btn("Allow once"));
       expect(authenticate).toHaveBeenCalledTimes(1);
-      expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");
+      expect(authenticate.mock.calls[0][0]).toContain("Send the report to ada@studio.example");
       expect(decided(env)).toEqual(["deny"]);
       expect(host.textContent).toContain("Nothing was allowed. It still needs you.");
 

@@ -172,7 +172,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { sayWhat(values); return; } setPublishing(true); }}>Publish…</Button>
         </span>}
       </div>
-      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
+      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 

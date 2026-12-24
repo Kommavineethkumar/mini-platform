@@ -772,7 +772,7 @@ function PieceMark(p: { s: Piece; mark?: string; dashed?: boolean }) {
   const shape = s.kind === "ellipse"
     ? <ellipse cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={fill} stroke={line} vector-effect="non-scaling-stroke" />
     : <rect x={s.x} y={s.y} width={s.w} height={s.h} fill={s.kind === "frame" ? "none" : fill} stroke={s.kind === "frame" ? "var(--hair3)" : line} vector-effect="non-scaling-stroke" />;
-  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0]!.slice(0, 60) : "";
+  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0].slice(0, 60) : "";
   return (
     <g transform={turn}>
       {shape}

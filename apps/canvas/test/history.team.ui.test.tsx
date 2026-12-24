@@ -686,7 +686,7 @@ describe("restoring with two editors on the board", () => {
     try {
       await asha.draw([10, 20], [130, 100]);
       await pass(L.quietMs + 2 * WATCH_MS);
-      const id = timeline().moments[0]!.id;
+      const id = timeline().moments[0].id;
       expect(shapesAt(0)).toBe(1);
       await asha.draw([300, 20], [420, 100]);
       const original = mine.ids(), writes = net.log.length;

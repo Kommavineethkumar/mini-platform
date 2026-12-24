@@ -812,7 +812,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
   for (const l of lanes) laneById.set(l.lane.id, l);
-  const firstLane = lanes[0]!;
+  const firstLane = lanes[0];
   for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
   const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
@@ -905,10 +905,10 @@ export function keepViews(prev: Board | null, next: Board): Board {
     const cards = l.cards.map((c, j) => {
       const o = old.get(c.id);
       const kept = o !== undefined && signed(o) === signed(c) ? o : c;
-      if (laneSame && was!.cards[j] !== kept) laneSame = false;
+      if (laneSame && was.cards[j] !== kept) laneSame = false;
       return kept;
     });
-    if (laneSame) return was!;
+    if (laneSame) return was;
     same = false;
     return { lane: l.lane, cards };
   });
@@ -1029,7 +1029,7 @@ export function nextLabel(label: Label | null | undefined): Label | null {
 
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
-  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
+  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0];
 }
 
 /** The writes that take a card away together with every vote for it. */

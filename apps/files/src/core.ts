@@ -149,10 +149,10 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
       const nextOff = (i + 1) * stride;
       for (let j = n - 1; j >= 0; j--) {
         if (ai === b[prefix + j]) {
-          table[rowOff + j] = table[nextOff + j + 1]! + 1;
+          table[rowOff + j] = table[nextOff + j + 1] + 1;
         } else {
-          const down = table[nextOff + j]!;
-          const right = table[rowOff + j + 1]!;
+          const down = table[nextOff + j];
+          const right = table[rowOff + j + 1];
           table[rowOff + j] = down >= right ? down : right;
         }
       }
@@ -160,7 +160,7 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
     let i = 0, j = 0;
     while (i < m || j < n) {
       if (i < m && j < n && a[prefix + i] === b[prefix + j]) { out.push(` ${a[prefix + i]}`); i++; j++; }
-      else if (j < n && (i === m || table[i * stride + j + 1]! >= table[(i + 1) * stride + j]!)) out.push(`+${b[prefix + j++]}`);
+      else if (j < n && (i === m || table[i * stride + j + 1] >= table[(i + 1) * stride + j])) out.push(`+${b[prefix + j++]}`);
       else out.push(`-${a[prefix + i++]}`);
       if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
     }

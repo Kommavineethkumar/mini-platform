@@ -52,16 +52,16 @@ describe("reading model on synthetic pages", () => {
     const m = buildModel([page([run("A Big Title", 72, 720, 26), ...[0, 1, 2, 3, 4, 5].map(body)])]);
     expect(types(m)[0]).toBe("heading");
     expect(m.headings[0]).toMatchObject({ text: "A Big Title", level: 1 });
-    expect(m.blocks[1]!.type).toBe("paragraph");
+    expect(m.blocks[1].type).toBe("paragraph");
   });
 
   it("detects bulleted and numbered lists, with wrapped item text", () => {
     const m = buildModel([page([run("• first item", 72, 700), run("• second item", 72, 686), run("continues here", 90, 672), run("1. one", 72, 640), run("2. two", 72, 626)])]);
     const lists = m.blocks.filter((b) => b.type === "list");
     expect(lists).toHaveLength(2);
-    expect(lists[0]!.type === "list" && lists[0]!.ordered).toBe(false);
-    expect(lists[0]!.text).toContain("second item continues here");
-    expect(lists[1]!.type === "list" && lists[1]!.ordered).toBe(true);
+    expect(lists[0].type === "list" && lists[0].ordered).toBe(false);
+    expect(lists[0].text).toContain("second item continues here");
+    expect(lists[1].type === "list" && lists[1].ordered).toBe(true);
   });
 
   it.each([["•", "•", false], ["1.", "1.", true]] as const)(
@@ -93,9 +93,9 @@ describe("reading model on synthetic pages", () => {
   it("uses printed page labels and gives every block a stable id", () => {
     const input = [page([run("Preface text goes here for the reader.", 72, 600)], { label: "iv" })];
     const a = buildModel(input), b = buildModel(input);
-    expect(a.pages[0]!.label).toBe("iv");
-    expect(a.blocks[0]!.id).toBe(b.blocks[0]!.id);
-    expect(a.blocks[0]!.id).toMatch(/^p1-b0-[a-z0-9]+$/);
+    expect(a.pages[0].label).toBe("iv");
+    expect(a.blocks[0].id).toBe(b.blocks[0].id);
+    expect(a.blocks[0].id).toMatch(/^p1-b0-[a-z0-9]+$/);
   });
 
   it("an empty page and a page with only whitespace yield no blocks and no crash", () => {

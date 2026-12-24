@@ -13,7 +13,7 @@ async function open(script?: string) {
   if (script !== undefined) await f.store.set("play:source", script);
   current = mount(<App services={f.services} />);
   await settle();
-  return { ...f, ...current! };
+  return { ...f, ...current };
 }
 const editor = () => current!.q("textarea")!;
 const panes = () => current!.qa("[data-pane]");
@@ -45,7 +45,7 @@ describe("Play", () => {
     runKey(true);
     await vi.waitFor(() => { expect(panes().length).toBeGreaterThan(0); });
     await settle();
-    const pane = panes()[0]!;
+    const pane = panes()[0];
     expect(pane.getAttribute("aria-label")).toBe("Array(2), pane 1 of 1");
     expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("Table");
     expect(current!.qa('.mo-tabs [role="tab"]').map((t) => t.textContent)).toEqual(expect.arrayContaining(["Table", "Items", "Raw", "Meta"]));
@@ -244,11 +244,11 @@ describe("inspector dock", () => {
     click(current!.byText('.mo-tabs [role="tab"]', "Raw"));
     await settle();
   }
-  const rows = (pane: number) => panes()[pane]!.querySelectorAll<HTMLElement>('[role="row"]');
+  const rows = (pane: number) => panes()[pane].querySelectorAll<HTMLElement>('[role="row"]');
 
   it("activating an item opens a new pane to the right and moves focus there", async () => {
     await openRaw();
-    key(rows(0)[0]!, "Enter");
+    key(rows(0)[0], "Enter");
     await settle();
     expect(panes().map((p) => p.getAttribute("aria-label"))).toEqual(["Array(2), pane 1 of 2", "0: { a }, pane 2 of 2"]);
     expect(document.activeElement).toBe(panes()[1]);
@@ -257,27 +257,27 @@ describe("inspector dock", () => {
 
   it("activating in pane 1 again replaces the pane on its right, unless that pane is pinned", async () => {
     await openRaw();
-    key(rows(0)[0]!, "Enter");
+    key(rows(0)[0], "Enter");
     await settle();
-    key(rows(0)[1]!, "Enter");
+    key(rows(0)[1], "Enter");
     await settle();
     expect(panes()).toHaveLength(2);
-    expect(panes()[1]!.getAttribute("aria-label")).toContain("1: { a }");
+    expect(panes()[1].getAttribute("aria-label")).toContain("1: { a }");
 
     click(must(panes()[1]).querySelector<HTMLElement>('button[aria-label="More"]'));
     click(menuItem("Keep this pane open"));
-    key(rows(0)[0]!, "Enter");
+    key(rows(0)[0], "Enter");
     await settle();
     expect(panes()).toHaveLength(3);
   });
 
   it("Alt+W closes the pane and focus goes to its left neighbour; Alt+Left moves between panes", async () => {
     await openRaw();
-    key(rows(0)[0]!, "Enter");
+    key(rows(0)[0], "Enter");
     await settle();
-    key(panes()[1]!, "ArrowLeft", { altKey: true, code: "ArrowLeft" });
+    key(panes()[1], "ArrowLeft", { altKey: true, code: "ArrowLeft" });
     expect(document.activeElement).toBe(panes()[0]);
-    key(panes()[1]!, "w", { altKey: true, code: "KeyW" });
+    key(panes()[1], "w", { altKey: true, code: "KeyW" });
     await settle();
     expect(panes()).toHaveLength(1);
     expect(document.activeElement).toBe(panes()[0]);

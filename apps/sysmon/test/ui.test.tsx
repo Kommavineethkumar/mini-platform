@@ -82,12 +82,12 @@ describe("Diagnostics (full page)", () => {
     expect(qa(".tile")).toHaveLength(4);
     expect(qa("svg[role=slider]").length).toBeGreaterThanOrEqual(2);
     // a legend for >= 2 series, naming each part of Mini
-    const legend = host.textContent!;
+    const legend = host.textContent;
     for (const n of ["Mini", "Web pages", "Chromium engine", "Terminals"]) expect(legend).toContain(n);
     // disk ranked largest first, tiny folders hidden
     const names = qa(".bars[aria-label='Disk use by folder'] .bar-name").map((e) => e.textContent);
     expect(names).toEqual(["Engine packs", "Caches", "Browser data", "Mini data", "App packages"]);
-    expect(qa("table").some((t) => t.textContent!.includes("WebKitWebProcess"))).toBe(true);
+    expect(qa("table").some((t) => t.textContent.includes("WebKitWebProcess"))).toBe(true);
     expect(host.textContent).toContain("Response delay");
     expect(q('[title="Event loop lag"]')).not.toBeNull();
   });
@@ -191,7 +191,7 @@ describe("Diagnostics (full page)", () => {
     await more();
     await act(() => { pick("Copy diagnostics").click(); });
     await flush();
-    const text = copy.mock.calls[0]![0] as string;
+    const text = copy.mock.calls[0][0] as string;
     expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
     expect(text).not.toMatch(/https?:|@|\/Users\//);
     expect(q("main > [role=status]")?.textContent).toMatch(/Diagnostics copied/);

@@ -112,7 +112,7 @@ const GAP = 2;
 
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
   a.length === b.length && a.every((x, i) => {
-    const y = b[i]!;
+    const y = b[i];
     return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && x.fg === y.fg && sameAgent(x, y);
   });
 
@@ -877,9 +877,9 @@ export function App() {
       const tabsBefore = tabsRef.current;
       const at = tabsBefore.findIndex((t) => panes(t.layout).includes(id));
       const next = closePane(tabsBefore, id);
-      const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at]!.key);
+      const gone = at >= 0 && !next.some((t) => t.key === tabsBefore[at].key);
       if (gone && kept) didClose(kept);
-      setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
+      setTabs(next, gone && tabsBefore[at].key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
       await refresh();
       return true;
     }).finally(() => { closing.current.delete(id); });
@@ -1149,7 +1149,7 @@ export function App() {
   const stepTab = (d: 1 | -1) => {
     const list = tabsRef.current;
     const i = list.findIndex((t) => t.key === activeTabRef.current);
-    if (list.length > 1) setTabs(list, list[(i + d + list.length) % list.length]!.key);
+    if (list.length > 1) setTabs(list, list[(i + d + list.length) % list.length].key);
   };
   const toggleBroadcast = (key = activeTabRef.current) => {
     const t = tabsRef.current.find((x) => x.key === key);
@@ -1194,7 +1194,7 @@ export function App() {
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
       if (ptyTaken()) { if (name !== ownName(t)) setHeld("rename"); return; }
-      try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
+      try { await mini.pty.rename(ids[0], name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
     } else setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name } : x)));

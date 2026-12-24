@@ -403,7 +403,7 @@ const HISTORY_MAX = 200;
 /** A new change: its inverse goes on the undo stack and the redo stack is dropped. `extend` folds it into the last step (a drag written in parts). */
 export function record(h: History, inverse: DocOp[], extend = false): History {
   if (!inverse.length) return h;
-  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]!])], redo: [] };
+  if (extend && h.undo.length) return { undo: [...h.undo.slice(0, -1), squash([...inverse, ...h.undo[h.undo.length - 1]])], redo: [] };
   return { undo: [...h.undo, inverse].slice(-HISTORY_MAX), redo: [] };
 }
 
@@ -510,7 +510,7 @@ export function withContents(tree: Tree, ids: ShapeId[]): ShapeId[] {
 export function edgePos(doc: Doc, tree: Tree, parent: ParentId, side: "front" | "back"): string {
   const list = tree.children.get(parent) ?? [];
   if (!list.length) return between(null, null);
-  return side === "front" ? between(doc.get(list[list.length - 1]!)!.parent.pos, null) : between(null, doc.get(list[0]!)!.parent.pos);
+  return side === "front" ? between(doc.get(list[list.length - 1])!.parent.pos, null) : between(null, doc.get(list[0])!.parent.pos);
 }
 
 /** Bring to front or send to back, keeping the shapes' order among themselves. */
@@ -608,7 +608,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
     return best;
   }
   for (let i = tree.order.length - 1; i >= 0; i--) {
-    const id = tree.order[i]!, s = doc.get(id)!;
+    const id = tree.order[i], s = doc.get(id)!;
     if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
     if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;

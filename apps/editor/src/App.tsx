@@ -984,7 +984,7 @@ export function App() {
       if (wantActive && tabsRef.current.some((t) => t.path === wantActive) && activeRef.current !== wantActive) {
         activate(wantActive, frontAt(wantActive, s), true);
       } else if (!activeRef.current && tabsRef.current.length) {
-        activate(tabsRef.current[0]!.path, undefined, true);
+        activate(tabsRef.current[0].path, undefined, true);
       }
     } catch (e) {
       if (!(e instanceof EditorCoreError)) throw e;
@@ -1197,7 +1197,7 @@ export function App() {
     autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path); database.forget(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
-    if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
+    if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1]).path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
     return file;
   }, [activate, saver]);
 

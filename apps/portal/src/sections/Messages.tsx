@@ -340,7 +340,7 @@ export function Messages() {
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
-          const c = list[at]!;
+          const c = list[at];
           const head = Math.max(c.head, seq);
           const mine = m
             ? c.mine.map((x) => {
@@ -1536,7 +1536,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           }
         }
         e.preventDefault();
-        pick(choices[current === query ? active : 0] ?? choices[0]!, current);
+        pick(choices[current === query ? active : 0] ?? choices[0], current);
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
@@ -1857,7 +1857,7 @@ function NewConversation({ initial, initialTo = "", initialProject = "", msgs, m
         const to = dmTo.commit();
         if (!to) return;
         if (!to.length) { setError("Pick the person to message."); return; }
-        const conversation = await msgs.create({ kind: "dm", members: [to[0]!.address] });
+        const conversation = await msgs.create({ kind: "dm", members: [to[0].address] });
         if (live.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();

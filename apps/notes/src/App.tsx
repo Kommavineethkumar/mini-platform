@@ -125,7 +125,7 @@ function wordCount(t: string): number {
   let inWord = false;
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]));
     if (ws) inWord = false;
     else if (!inWord) { inWord = true; count++; }
   }
@@ -300,7 +300,7 @@ export function App() {
   /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
   const publishOrg = team || personalCopy ? ctx?.org : undefined;
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
-  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope!.capabilities.canWrite);
+  const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
 
   const openingRead = useRef<NoteReading>();

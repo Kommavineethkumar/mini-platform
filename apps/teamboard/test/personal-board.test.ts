@@ -323,7 +323,7 @@ describe("worker actions in a local workspace", () => {
     const { task } = await create({ title: "Org task" }, ctx);
     expect(task.title).toBe("Org task");
     expect(p.calls.map((c) => c.path)).toEqual(["projects/prj_1/tasks", "projects/prj_1/board"]);
-    await expect(worker["teamboard.task.delete.v1"]({ id: p.tasks[0]!.id }, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(worker["teamboard.task.delete.v1"]({ id: p.tasks[0].id }, ctx)).rejects.toMatchObject({ code: "forbidden" });
     expect(p.tasks).toHaveLength(1);
   });
 });
@@ -331,7 +331,7 @@ describe("worker actions in a local workspace", () => {
 // ---------------------------------------------------------------- Run with Agent
 
 const sample = (over: Partial<Task> = {}): Task => ({
-  ...seedState("local:ws_1", 1_000).tasks[0]!,
+  ...seedState("local:ws_1", 1_000).tasks[0],
   title: "Fix the flaky login test", column: "doing", notes: "Fails one run in five on CI.\nSee test/login.spec.ts.", fields: { priority: "high" }, due: "2026-12-01", labels: ["Bug"],
   ...over,
 });
@@ -389,15 +389,15 @@ describe("Board view in a local workspace", () => {
     expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To do", "Doing", "Done"]);
     expect(host.querySelectorAll("[data-task]")).toHaveLength(3);
     expect(sdk.kv.has(personalKey("local:ws_ui"))).toBe(true);
-    expect(sdk.mini.kv.set.mock.calls[0]![2]).toBe("local:ws_ui"); // writes are guarded by the workspace
+    expect(sdk.mini.kv.set.mock.calls[0][2]).toBe("local:ws_ui"); // writes are guarded by the workspace
     expect(sdk.mini.portal.request).not.toHaveBeenCalled();
 
     const run = host.querySelector('.t-run[aria-label="Run with Agent"]') as HTMLButtonElement;
     const titleId = run.getAttribute("aria-describedby")!;
-    const title = host.querySelector(`#${titleId}`)!.textContent!;
+    const title = host.querySelector(`#${titleId}`)!.textContent;
     await act(async () => { run.click(); });
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
-    const opts = sdk.mini.ui.openView.mock.calls[0]![0] as ReturnType<typeof agentHandoff>;
+    const opts = sdk.mini.ui.openView.mock.calls[0][0] as ReturnType<typeof agentHandoff>;
     expect(opts).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { send: false, source: "teamboard" } });
     expect(opts.params.prompt).toContain(`Task: ${title}`);
     expect(opts.params.prompt).toContain("Status: To do");
