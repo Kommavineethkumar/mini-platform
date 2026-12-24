@@ -137,7 +137,9 @@ describe("what stays with the person", () => {
   });
   it("puts neither the page nor what it says in the team's room, a file, a copy, a list, the widget or a notice", async () => {
     await link(SECRET); host.clock.advance(HOUR); change("Seat 14A ROSSI", "Seat 20C ROSSI"); await page();
-    const whole: Whole = { trip: readTrip(host.kv.get(`trip:${trip}`))!, contents: readContents(host.kv.get(`in:${trip}`)) };
+    const head = readTrip(host.kv.get(`trip:${trip}`));
+    if (!head) throw new Error("No trip");
+    const whole: Whole = { trip: head, contents: readContents(host.kv.get(`in:${trip}`)) };
     const out = [
       rowsFor(toShare(whole, { id: "u1", name: "Ann" }, true)), tripEvents(whole.trip, whole.contents, true), tripMarkdown(whole.trip, whole.contents, true, "2027-05-05"),
       await run("trips.get.v1", { trip, bookings: true }), await run("trips.list.v1", {}), await run("trips.next.v1", {}), await host.run(worker, "trips.widget.next.v1", {}), await host.run(worker, "trips.launcher.open.v1", {}),

@@ -87,7 +87,7 @@ export function paceOf(b: Pick<Booking, "type" | "from" | "fromTime" | "to" | "t
   return {
     stop,
     every: Math.min(...spans.filter(([from, to]) => now >= from && now < to).map(([, , every]) => every)),
-    next: Math.min(stop, ...spans.flatMap(([from, to]) => [from, to]).filter((at) => at > now)),
+    next: Math.min(stop, ...spans.flatMap((s) => s.slice(0, 2)).filter((at) => at > now)),
   };
 }
 const EVERY: Record<number, string> = { 15: "every 15 minutes", 60: "every hour", 180: "every 3 hours", 720: "twice a day", 1440: "once a day" };

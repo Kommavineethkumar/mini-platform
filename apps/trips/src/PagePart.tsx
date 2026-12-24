@@ -51,7 +51,7 @@ export function newsText(news: PageOut["news"]): string {
 }
 
 /** How the watch is doing, in one line. */
-function stateText(p: PageOut, now: number): string {
+function stateText(p: PageOut): string {
   if (p.state === "signin") return `${p.site} asks for a sign-in, so Mini cannot read this page`;
   if (p.state === "failed") return `${p.site} did not open the last time, and Mini tries again`;
   return `Watching ${p.site}`;
@@ -64,7 +64,7 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
     <section class="tr-found tr-page" aria-label={`What changed on the page of ${b.title}`}>
       <Icon name="bell" size={16} />
       <div>
-        {news.lines.map((l) => <p key={`${l.was} ${l.now}`}>{l.now ? <strong>{`“${l.now}”`}</strong> : <strong>No longer there</strong>}{l.was && <span class="muted">{` before: “${l.was}”`}</span>}</p>)}
+        {news.lines.map((l) => <p key={`${l.was} ${l.now}`}>{l.now ? <strong>{`“${l.now}”`}</strong> : <strong>No longer there</strong>}{l.was && <span class="muted">{`, was “${l.was}”`}</span>}</p>)}
         <p class="muted tr-small">{dots(`From ${p.site}`, news.times > 1 && `changed ${news.times} times`, sinceText(news.at, now), shared && "only you see this")}</p>
         <div class="tr-page-do">
           {onEdit && <Button size="sm" haspopup="dialog" onClick={onEdit}>{time ? `Change the time to ${time}…` : "Change the booking…"}</Button>}
@@ -75,7 +75,7 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
   );
   if (p.state === "ended") return <p class="muted tr-small tr-shared"><Icon name="eye" size={13} /><span>{`${p.site} is not watched any more`}</span>{pages.can && !b.over && <Button size="sm" kind="ghost" onClick={() => void attempt(desk, () => pages.link(b, p.url))}>Watch it again</Button>}</p>;
   if (!p.every) return null;
-  return <p class="muted tr-small tr-shared"><Icon name={p.state === "signin" || p.state === "failed" ? "warn" : "eye"} size={13} /><span>{dots(stateText(p, now), p.state !== "signin" && everyText(p.every), !!p.checked && `checked ${sinceText(p.checked, now)}`)}</span></p>;
+  return <p class="muted tr-small tr-shared"><Icon name={p.state === "signin" || p.state === "failed" ? "warn" : "eye"} size={13} /><span>{dots(stateText(p), p.state !== "signin" && everyText(p.every), !!p.checked && `checked ${sinceText(p.checked, now)}`)}</span></p>;
 }
 
 export function LinkPage({ b, shared, pages, onClose }: { b: BookingOut; shared: boolean; pages: Pages; onClose: () => void }) {
