@@ -1272,7 +1272,7 @@
     {
       "id": "trips.next.v1",
       "title": "Read the next trip",
-      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "description": "Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1384,6 +1384,10 @@
           "text": {
             "type": "string",
             "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”"
+          },
+          "todo": {
+            "type": "string",
+            "description": "What is still to do before it, one box to tick on each line"
           },
           "plan": {
             "type": "string",
