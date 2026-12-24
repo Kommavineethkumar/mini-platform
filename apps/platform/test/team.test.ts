@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
@@ -21,6 +21,18 @@ const onShelf = (key: string, over: Partial<ShelfEntry> = {}): [string, unknown]
 type Out = Record<string, any>;
 const run = (id: string, input: unknown, p: FakePortal, over: Partial<WorkerCtx> = {}): Promise<Out> => (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<Out>>)[id](input, p.ctx(over));
 const failed = async (p: Promise<unknown>): Promise<{ code?: string; message: string }> => p.then(() => { throw new Error("it did not fail"); }, (e) => e);
+
+describe("where the actions run", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  // An app's worker is no web page: what a test has and the worker does not would fail only in Mini.
+  it("answers without what only a page has", async () => {
+    const p = fakePortal({ shelf: [onShelf("a/b (1)")], items: [talk("a/b (1)")] });
+    for (const g of ["URL", "URLSearchParams", "structuredClone", "atob", "btoa", "fetch", "process", "Buffer"]) vi.stubGlobal(g, undefined);
+    const [items, recap, people] = [await run("platform.team.items.v1", {}, p), await run("platform.team.recap.v1", { hours: 1 }, p), await run("platform.team.people.v1", {}, p)];
+    expect(items.items[0].link).toMatch(/^mini:\/\/open\?/);
+    expect([recap.untrusted, people.untrusted].every(Boolean)).toBe(true);
+  });
+});
 
 describe("platform.team.items", () => {
   it("lists what is with the person, the shelf and the talk as one row for each item, and says whose words they are", async () => {

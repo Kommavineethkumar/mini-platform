@@ -78,7 +78,7 @@
 .th-list .sb-item[data-back] .sb-fw { opacity: .62; }
 .th-list .sb-item[data-back]:hover .t, .th-list .sb-item[data-back]:focus-within .t, .th-list .sb-item[data-back].sel .t { color: var(--sb-label); }
 .th-list .sb-item[data-back]:hover .sb-fw, .th-list .sb-item[data-back]:focus-within .sb-fw, .th-list .sb-item[data-back].sel .sb-fw { opacity: 1; }
-.th-list [data-back] > .th-ghead, .th-list [data-back] .th-card .nm { color: var(--sb-label3); }
+.th-list [data-back] > .th-ghead, .th-list [data-back] .th-card :is(.nm, .sub) { color: var(--sb-label3); }
 .th-list [data-back] .sb-pile { opacity: .7; }
 
 /* Now: the marker on top of the spine. A button when there is a ribbon to open. */

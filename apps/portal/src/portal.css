@@ -485,12 +485,6 @@
 /* No card inside a card: an inner card is a plain group, set apart from its neighbours by a gap, not a second box. */
 .portal-page .card .card { background: transparent; box-shadow: none; border-radius: 0; padding: 0; }
 .portal-page .card .card + .card { margin-top: var(--sp-3); }
-.portal-stats .num {
-  font-family: var(--mono);
-  font-feature-settings: var(--mono-features);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--tracking-tight, -.02em);
-}
 
 @container (max-width: 760px) {
   .portal-split { grid-template-columns: minmax(0, 1fr); }
@@ -817,6 +811,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-touch-legend { display: flex; gap: var(--sp-25); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); }
 .pt-touch-key { display: inline-block; width: 9px; height: 9px; margin-right: var(--sp-1); border-radius: var(--r-sm); background: var(--fill2); vertical-align: -1px; }
 .pt-touch-key[data-k="lit"] { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.dark .pt-touch-key[data-k="lit"] { background: color-mix(in srgb, var(--accent) 75%, transparent); } /* at 40% it was lost on the dark page */
 .pt-touch-key[data-k="amber"] { background: var(--warn-ink); }
 .pt-touch-key[data-k="new"] { background: var(--accent); }
 .pt-touch-summary, .pt-touch-compare, .pt-touch-foot { margin: 0; font-size: var(--pt-facts-small-size); overflow-wrap: anywhere; }
@@ -1039,12 +1034,27 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { display: block; margin: var(--sp-2) 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type]), select):where(:not([style])) { display: block; margin-top: var(--sp-1); }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input:not([type])):where(:not([style])) { width: 100%; }
+/* Its words read like the kit's field labels, and what is typed keeps its own weight. A bare tick box is the kit's size, a step before its words. */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label):where(:not([class], [style])):where(:has(> :is(input:not([type="checkbox"], [type="radio"]), select, textarea))) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+:is(.portal-page, .mini-sheet, .mini-dialog) label:not([class]) > :is(input, select, textarea) { font-weight: var(--fw-regular); } /* with weight of its own: the kit has fields inherit their font */
+:where(.portal-page, .mini-sheet, .mini-dialog) :where(label:not([class])) > :where(input[type="checkbox"], input[type="radio"]):where(:not([style])) { width: 16px; height: 16px; margin: var(--sp-05) var(--sp-1) var(--sp-05) 0; vertical-align: -3px; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(select) { max-width: 100%; }
 /* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
 :where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-policy-nav, .portal-policy-main, .portal-fold-stack, .pt-touch-areas, .adm-list-detail, .pt-bundle, .pt-bundle-last, .pt-queue-detail, .msg-note, .msg-more, .msg-list-head) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label) { margin-block: 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where([style*="display: flex"], [style*="display: grid"]) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label, input, select, textarea) { margin-block: 0; }
 /* A lone button in a column is as wide as its words, not a bar across the page or the dialog. */
 :where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, .msg-members-add, :is(.portal-page, .adm-queue-main, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.btn) { align-self: flex-start; }
+/* So is a switch between two views: stretched, its grey track ran on past the last choice. */
+:where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, :is(.portal-page, .adm-queue-list, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.mini-seg) { align-self: flex-start; }
+/* A status line with nothing to say yet takes no gap in its dialog. */
+:where(.mini-sheet > .db, .mini-dialog > .db) > :where([role="status"]:empty) { position: absolute; }
+/* A section's title keeps its line; the longer words beside it are the ones that wrap. */
+:where(.portal-page) section > div > h3:has(+ .muted) { flex: 0 0 auto; max-width: 60%; }
+/* The button after a row's words stands a step away from them. */
+.portal-list > li > strong ~ .btn { margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); }
+.portal-row:empty { display: none; }
+/* Keyboard focus on the page itself draws inside its edges, where the pane would cut all but one side of the ring. */
+.portal-pane > main:focus-visible { outline-offset: -2px; }
 /* Buttons in running markup keep a gap between them, and between their lines when they wrap. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(section, article, li, div, .portal-fieldset):where(:not([class]:not(.portal-fieldset), [style*="flex"], [style*="grid"])) > :where(.btn):where(:has(+ .btn)) { margin: var(--sp-05) var(--sp-2) var(--sp-05) 0; }
 

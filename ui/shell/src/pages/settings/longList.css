@@ -4,6 +4,8 @@
 .set-long-n { font-size: var(--fs-sm); }
 .set-long-bulk { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: auto; }
 .set-long-more { padding: var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }
+/* Its words start on the rows' own edge, and the fill under the pointer reaches a little past them. */
+.set-long-more > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* Quicklinks: rows of fields, spaced as their editor spaces them, with no lines between. */
 .ql-ed > .set-long { padding: 0 0 var(--sp-1); }
 .ql-ed > .set-long-rows { display: flex; flex-direction: column; gap: var(--sp-2); }

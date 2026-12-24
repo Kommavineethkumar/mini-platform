@@ -145,7 +145,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-filter { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.pop > .lg-overlay { background: var(--lg-tint-strong); }
+.pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
 .pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 .pop.more { width: min(250px, calc(100% - 20px)); }
@@ -204,7 +204,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: calc(11.5px * var(--text-scale)); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.findbar input { flex: 1; min-width: 0; height: 26px; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
 .findbar .count { font-size: calc(11.5px * var(--text-scale)); color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -264,8 +264,10 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
+  /* Their width is what is left as well, or the bar runs over the panel on one side and out of the window on the other. */
   .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
-  .reader:has(.side) .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
+  .reader:has(.side) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(240px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 400px)); }
+  .reader:has(.side) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
@@ -603,7 +605,7 @@ button.reader-at:hover { background: var(--hover); }
 .findbar:focus-within .find-key { display: none; }
 
 /* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
-.readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: var(--lg-tint-strong); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
 .readleft .kept { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--lg-ink); }
 .reader[data-chrome="away"] .readleft { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }

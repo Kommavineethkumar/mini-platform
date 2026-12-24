@@ -3,7 +3,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { ago } from "@mini/kit";
 import { hereRef, markSeen, parseLooks, putLook, teamRows, type Look, type TeamNote, type TeamRow, type Thing } from "./homeTeam";
-import { inboxItems, inboxTeam } from "./inbox";
+import { inboxHeard, inboxMutes, inboxTeam } from "./inbox";
 import { TEAMBOARD_APP, bare, group, isDiscussion, targetOf, type InboxItem } from "./inboxLogic";
 import { activeTeamScope, indexOf, noteWords, readSeq } from "./itemDiscussions";
 import { unreadIn } from "./itemDiscussionsLogic";
@@ -73,7 +73,7 @@ function notesHere(now: number): TeamNote[] {
     // What the person's own bot did is not a teammate's doing; the Agent and "Right now" say it.
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
   };
-  return group(contexts.value, inboxItems.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
+  return group(contexts.value, inboxHeard.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
     const n = v.item.note, app = "packageId" in n;
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
@@ -87,9 +87,12 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
   const scope = activeTeamScope.value;
   if (!scope?.self) return [];
   const me = scope.self.id, layout = layoutHere();
+  // A discussion muted in the inbox stays off this list too, until something in it is given to this person.
+  const muted = new Set(inboxMutes.value.filter((m) => m.kind === "conversation").map((m) => bare(m.id)));
+  for (const { note: n } of muted.size ? inboxHeard.value : []) if (n.readAt === null && n.kind === "message") muted.delete(bare(n.conversationId));
   return teamRows({
     me, look, covered, now, people: peopleHere.value, gone: gone.value,
-    entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE) : [],
+    entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE && !muted.has(bare(e.conversation))) : [],
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
     notes: notesHere(now),
     layout: layout && layout.rev !== ownLayoutRev.value ? layout : null,

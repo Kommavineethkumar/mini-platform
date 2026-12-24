@@ -295,7 +295,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       onFocusIn={tellLeft} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setLeftText(""); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !fixed) { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
-      <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      <span class="tt" title={clampedTitle(t)}>{t.sub ? <><span class="tl">{t.text}</span><span class="ts">{t.sub}</span></> : t.text}</span>
       {t.detail != null && t.detail !== false && <span class="td">{t.detail}</span>}
       {t.actions && t.actions.length > 0 && (
         <span class="ta">

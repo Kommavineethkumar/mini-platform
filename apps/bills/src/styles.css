@@ -14,7 +14,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- head */
 .bi-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .bi-sum { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--sp-05); }
-.bi-to-come { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); text-wrap: balance; }
+.bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
 

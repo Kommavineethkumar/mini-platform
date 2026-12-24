@@ -13,6 +13,12 @@
 button.adm-stat:hover .card { background: var(--hover); }
 button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* Server's counts: every tile the same width, four and four where there is room. */
+.adm-server-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: var(--sp-3); }
+
+/* Groups and roles: a permission's name is part of its row, so it takes the row's tint under the pointer. */
+.adm-roles .tbl tbody th { position: static; background: transparent; }
+.adm-roles .tbl tbody tr:hover th { background: var(--hover); }
 /* Groups and roles: the permission table needs the whole pane; the memberships sit beside it only when there is room for both. */
 .adm-roles { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); align-items: start; }
 .adm-roles-main { min-width: 0; display: flex; flex-direction: column; }

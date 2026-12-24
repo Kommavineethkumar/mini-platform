@@ -8,8 +8,10 @@
 // action reads or writes the list, and no other app is told of it.
 import { computed, effect, signal } from "@preact/signals";
 import type { CollabRoom } from "@mini/sdk";
+import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./core/readLater";
 import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamPagesProblem, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
+import { teamGroupProblem, teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
 import { activeTab, tabs, uid } from "./state";
@@ -19,6 +21,8 @@ import { activate, openTab } from "./tabActions";
 export type TeamPagesStatus = "none" | "loading" | "unavailable" | "ready";
 export const teamPagesStatus = signal<TeamPagesStatus>("none");
 export const teamPages = signal<readonly TeamRow[]>([]);
+/** The tab groups the team shares (teamGroups.ts), which live in the same room. */
+export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
 export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
 /** How many pages are new to the person. None for somebody who may only look: they cannot say they read one, so the number would never go. */
@@ -32,7 +36,10 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Room = CollabRoom<TeamEntry, never>;
+type Held = TeamEntry | TeamGroup | TeamGroupPage;
+type Room = CollabRoom<Held, never>;
+const problemOf = (id: string, value: unknown) => { const p = teamGroupProblem(id, value); return p === undefined ? teamPagesProblem(id, value) : p; };
+const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
 let opening = 0;
 /** A teammate's link that came before the list did. */
@@ -49,9 +56,9 @@ export const REFUSED: Record<Refusal, string> = {
 const FULL = `The team reading list is full (${TEAM_PAGES_MAX} pages). Remove some, then add this one.`;
 const GONE = "That page is no longer on the team reading list.";
 /** The reason a change did not go, after what did not happen. */
-function why(e: unknown, what: string): string {
+export function teamWhy(e: unknown, what: string, full = FULL): string {
   const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
-  if (code === "collab_too_large") return FULL;
+  if (code === "collab_too_large") return full;
   if (code === "collab_forbidden") return `${what} Your access here is view only.`;
   if (code === "collab_closed") return `${what} The workspace changed. Open the list again.`;
   return `${what} Check your connection, then try again.`;
@@ -61,9 +68,11 @@ function why(e: unknown, what: string): string {
 
 function look() {
   if (!room) return;
-  const rows = teamRows(room.entries(), me()?.id), was = teamPages.peek();
+  const rows = teamRows(listEntries(room), me()?.id), was = teamPages.peek();
+  const groups = teamGroupRows(room.entries(), me()?.id);
   // Set only when something a person can see changed: a confirmed write tells the room's listeners even when it did not.
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
+  if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   const { label, projectId } = room.scope;
   const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
   if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
@@ -75,6 +84,7 @@ function leave() {
   room?.close();
   room = null;
   teamPages.value = [];
+  teamGroups.value = [];
   teamAsk.value = null;
   discussed.value = null;
   hidden.value = new Set();
@@ -89,7 +99,7 @@ export async function openTeamPages(): Promise<void> {
   teamPagesStatus.value = "loading";
   try {
     // No presence: that somebody looks at the list, or is in the Browser at all, is nobody else's to know.
-    const next = await c.room<TeamEntry, never>(TEAM_PAGES_ROOM, { scope: "team", validate: teamPagesProblem, presenceMs: 0, notifySetConfirmation: true });
+    const next = await c.room<Held, never>(TEAM_PAGES_ROOM, { scope: "team", validate: problemOf, presenceMs: 0, notifySetConfirmation: true });
     if (turn !== opening) { next.close(); return; }
     room = next;
     for (const ev of ["change", "status", "access", "replaced"] as const) next.subscribe(ev, () => { if (room === next) look(); });
@@ -146,53 +156,53 @@ export const editTeamPage = (row: TeamRow): void => {
 
 // ---------------------------------------------------------------- changing. Each answers why it did not happen, or null.
 
-const here = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
-const CLOSED = "The team reading list is not open. Try again in a moment.";
+export const teamHere = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
+export const TEAM_CLOSED = "The team reading list is not open. Try again in a moment.";
 
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
 
 export async function addTeamPage(offer: Offer, title: string, words: string): Promise<string | null> {
-  const at = here();
-  if (!at?.self) return CLOSED;
+  const at = teamHere();
+  if (!at?.self) return TEAM_CLOSED;
   if (at.room.entries().filter((e) => e.id.startsWith("p:")).length >= TEAM_PAGES_MAX) return FULL;
   const reason = cleanWhy(words), id = `p:${uid("t")}`;
   // Its title goes through the same cleaning as the page's own.
   const named = teamOffer({ url: offer.url, title });
   const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
-  try { await at.room.update(id, value); said(at.room, id, "Added to the team reading list."); return null; } catch (e) { return why(e, "That page was not added."); }
+  try { await at.room.update(id, value); said(at.room, id, "Added to the team reading list."); return null; } catch (e) { return teamWhy(e, "That page was not added."); }
 }
 
 export async function changeTeamPage(id: string, title: string, words: string): Promise<string | null> {
-  const at = here(), was = at?.room.get(id);
-  if (!at) return CLOSED;
+  const at = teamHere(), was = at?.room.get(id);
+  if (!at) return TEAM_CLOSED;
   if (!was || !("url" in was.value) || was.by !== at.self?.id) return GONE;
-  const { why: _old, ...rest } = was.value, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
-  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return why(e, "That was not saved."); }
+  const { why: _old, ...rest } = was.value as TeamPage, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
+  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
 }
 
 export async function removeTeamPage(id: string): Promise<string | null> {
-  const at = here();
-  if (!at) return CLOSED;
+  const at = teamHere();
+  if (!at) return TEAM_CLOSED;
   if (!at.room.get(id)) return null;
-  try { await at.room.remove(id); return null; } catch (e) { return why(e, "That page was not removed."); }
+  try { await at.room.remove(id); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
 export async function restoreTeamPage(row: TeamRow): Promise<string | null> {
-  const at = here();
-  if (!at?.self) return CLOSED;
+  const at = teamHere();
+  if (!at?.self) return TEAM_CLOSED;
   const { id, v, url, title, at: added, by, why: reason } = row;
-  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}) }); return null; } catch (e) { return why(e, "That page is not back."); }
+  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}) }); return null; } catch (e) { return teamWhy(e, "That page is not back."); }
 }
 
 export async function markTeamPage(id: string, read: boolean): Promise<string | null> {
-  const at = here();
-  if (!at?.self) return CLOSED;
+  const at = teamHere();
+  if (!at?.self) return TEAM_CLOSED;
   const { room: r, self } = at, key = `r:${self.id}`;
   const old = r.get(key)?.value;
   const live = new Set(r.entries().map((e) => e.id));
-  try { await r.update(key, markedReads(old && "read" in old ? old as TeamReads : undefined, { id: self.id, name: self.name }, id, read, live)); return null; } catch (e) { return why(e, "That was not saved."); }
+  try { await r.update(key, markedReads(old && "read" in old ? old as TeamReads : undefined, { id: self.id, name: self.name }, id, read, live)); return null; } catch (e) { return teamWhy(e, "That was not saved."); }
 }
 
 // ---------------------------------------------------------------- the line over a page, and talking about it
