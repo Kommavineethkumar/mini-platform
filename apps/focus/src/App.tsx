@@ -1,4 +1,4 @@
-import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, reducedMotion, settle, useListMotion } from "@mini/kit";
+import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, reducedMotion, settle, useListMotion, useMakesRoom, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -846,6 +846,8 @@ export function App() {
   // One problem shows at a time, in its own place. The reply to the person's own Save comes first; then the timer, then a
   // refused action, then presets and history reads (the top "Try again" re-runs every read that failed).
   const presetsFailed = presetStatus === "unavailable" || presetStatus === "stale";
+  // Most saves and reads end within a moment: words that came and went would push the page down and up again.
+  const slowSave = useDelayed(savingPreset), slowPresets = useDelayed(presetStatus === "loading");
   const problem = presetError ? "presets" : statusError ? "status" : error ? "action" : presetsFailed ? "presets" : digestError ? "history" : null;
   const retryAll = () => {
     if (statusError) refreshStatus.current();
@@ -921,6 +923,9 @@ export function App() {
     shownBefore.current = showing;
     if (swapped && stage.current && personActed()) settle(stage.current, SETTLE_SM);
   }, [showing]);
+  // Within one stage (a break after a block, and the end of it) the line that says so comes in, and the dial and the rest make room.
+  const whole = shownBefore.current === "timer" || showing === "timer", nowhere = useRef<HTMLElement>(null);
+  useMakesRoom(whole ? nowhere : stage, showing, ":scope > .done-row");
   // The bars say the week's total themselves, so the line above them leaves it out.
   // The opened goal draws the week itself.
   const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
@@ -975,10 +980,11 @@ export function App() {
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {/* What just ended, and a break, come before the next block: in one place, so nothing typed in them moves. */}
       {afterBlock}
-      {dryStart
+      {/* One box whichever dial is in it, so it slides from where the last one stood. */}
+      <div class="dial-place">{dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
         : breakUntil !== undefined ? <BreakDial until={breakUntil} minutes={breakLength} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
-        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}
+        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}</div>
       {composing && <label class="intention">
         <span class="sr-only">Intention (optional)</span>
         <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
@@ -1030,9 +1036,9 @@ export function App() {
             }}
             placeholder="e.g. Writing" /></label>
           <label class="mins">Minutes<input ref={presetMinutesInput} aria-invalid={!!presetError && !presetLengthOk(presetMinutes)} aria-describedby={presetError ? "preset-error" : undefined} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
-          <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
+          <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{slowSave ? "Saving preset…" : "Save"}</button>
         </div>
-        {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
+        {slowPresets && <p role="status">Checking focus presets…</p>}
         {problem === "presets" && (presetError
           ? <p id="preset-error" role="alert" class="custom-error">{presetError}</p>
           : <div>

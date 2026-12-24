@@ -4,9 +4,11 @@
 //   l:<line>   one thing to buy, with the parts it is made of; fields merge
 //   g:<line>   "I got it"
 //   w:<line>   "I'll get it", while it is still to buy: only ever said for oneself, and whoever says it last gets it
+//   b:<thing>  something people wrote on the list themselves and bought, offered again (buyAgain.ts)
 // Ticking never touches the thing itself, so it cannot fail because someone corrected the amount in the same moment, and who got
 // it is the `by` the Portal recorded. Everything else is worked out by the same rules as a person's own list (shopping.ts):
 // a change is made on a `Shopping` read from the room, and what differs afterwards is what is written.
+import { type Bought, type BoughtValue, isBought, isBoughtKey } from "./buyAgain";
 import { groupsOf, isLeft, type ItemOut, type Line, linesOf, listText, type Part, readShopping, type Shopping, THING_MAX } from "./shopping";
 import type { ListOut } from "./worker";
 
@@ -21,7 +23,7 @@ export type LineValue = Pick<Line, "name" | "group" | "parts" | "at">;
 /** `name` is empty when a tick was put back by Undo: whoever pressed that did not get it. */
 export interface GotValue { name: string }
 export type GetsValue = GotValue;
-export type SharedValue = LineValue | GotValue | GetsValue;
+export type SharedValue = LineValue | GotValue | GetsValue | BoughtValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number }
 export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue } | { op: "del"; id: string };
 
@@ -46,6 +48,7 @@ const readLine = (id: string, value: unknown): Line | undefined => (typeof value
 
 /** For the room: why a value is not one of ours, or null. */
 export function entryProblem(id: string, value: unknown): string | null {
+  if (isBoughtKey(id)) return isBought(value) ? null : "bought";
   const key = keyOf(id);
   if (!key) return "id";
   if (key.kind !== "l") { const name = (value as GotValue | null)?.name; return typeof name === "string" && name.length <= NAME_MAX ? null : "name"; }
@@ -77,6 +80,8 @@ export function readShared(entries: readonly SharedEntry[]): SharedList {
   }
   return { shopping, got, gets };
 }
+
+export const readBought = (entries: readonly SharedEntry[]): Bought[] => entries.flatMap((e) => (isBoughtKey(e.id) && isBought(e.value) ? [{ ...e.value, id: e.id }] : []));
 
 /** The list as the page draws it, with who got what. */
 export function sharedOut({ shopping, got, gets }: SharedList, me: string, today: string): ListOut {

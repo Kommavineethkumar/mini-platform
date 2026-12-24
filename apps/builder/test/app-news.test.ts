@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
 import { MAX_NEWS, NEWS_KEY, newsLine, newsStart, newsText, notesFor, reviveNotes } from "../src/core/app/news";
 import { draftOf } from "../src/core/blueprints";
-import { newsToTell, reviveSent } from "../src/core/published";
+import { givenVersion, newsToTell, putBack, reviveSent } from "../src/core/published";
 import { sendingOf } from "../src/core/sending";
 import type { Draft } from "../src/core/types";
 import { unzipStored } from "../src/core/zip";
@@ -66,6 +66,14 @@ describe("the line in the app", () => {
     expect(a.line()).toBeUndefined();
     expect(kept[NEWS_KEY]).toBe("1.0.3");
     expect((await opened(kept)).line()).toBeUndefined();
+  });
+  it("leaves the keyboard on the app's page when it goes", async () => {
+    const a = await opened({ [NEWS_KEY]: "1.0.2" }), page = a.win.document.querySelector(".page");
+    (a.line()?.querySelector("button") as unknown as HTMLElement | undefined)?.focus();
+    a.ok();
+    expect(a.win.document.activeElement).toBe(page);
+    (page as unknown as HTMLElement).blur();
+    expect(page?.hasAttribute("tabindex")).toBe(false);
   });
   it("lists more than one for who missed a version", async () => {
     expect((await opened({ [NEWS_KEY]: "1.0.0" })).said().slice(1)).toEqual(["Due dates.", "Export."]);
@@ -132,6 +140,31 @@ describe("a version that is shared", () => {
     // Other words: people may have it with the first ones already.
     expect((await sendingOf(sent.draft, { ...sent.draft, version: "1.0.3" }, true, { text: "Due dates!", before: [] })).draft.version).toBe("1.0.3");
     expect(reviveSent(JSON.parse(JSON.stringify(sent.draft.sent)))).toEqual(sent.draft.sent);
+  });
+
+  it("never changes once it was given to someone or waits for an admin", async () => {
+    const start = await made(), first = await sendingOf(start, { ...start, version: "1.0.1" });
+    const asked = { ...first.draft, sent: first.draft.sent?.map((x) => ({ ...x, out: ["asked" as const] })) };
+    expect((await sendingOf(asked, { ...asked, version: "1.0.2" })).base64).toBe(first.base64);
+    expect((await sendingOf(asked, { ...asked, version: "1.0.2" }, true, { text: "Hello.", before: [] })).draft.version).toBe("1.0.2");
+  });
+
+  it("keeps its words when it gets a new number to be added here again", async () => {
+    const start = await made(), before = await changed(out((await sendingOf(start, { ...start, version: "1.0.1" })).draft), TWO, "Add a due date");
+    const told = await sendingOf(before, { ...before, version: "1.0.2" }, true, { text: "Due dates.", before: [] });
+    // Not given to anyone yet: the words are the new number's. Given: whoever read them is not told twice.
+    expect((await sendingOf(told.draft, { ...told.draft, version: "1.0.3" }, false)).draft.sent?.[0]?.news).toEqual([{ version: "1.0.3", text: "Due dates." }]);
+    expect((await sendingOf(out(told.draft), { ...told.draft, version: "1.0.3" }, false)).draft.sent?.[0]?.news).toEqual([{ version: "1.0.2", text: "Due dates." }]);
+  });
+
+  it("does not tell of what was taken out again by going back", async () => {
+    const start = await made(), first = out((await sendingOf(start, { ...start, version: "1.0.1" })).draft);
+    const next = await changed(first, TWO, "Add a due date");
+    const second = out((await sendingOf(next, { ...next, version: "1.0.2" }, true, { text: "Due dates.", before: [] })).draft);
+    expect(newsToTell(await changed(second, page('"done":"yesno","dueDate":"date","who":"text"'), "Add who"), givenVersion(second))?.before).toEqual([{ version: "1.0.2", text: "Due dates." }]);
+    const back = await putBack(second, "1.0.1");
+    expect(newsToTell(back, givenVersion(back))).toMatchObject({ before: [], text: "" });
+    expect(newsToTell(await changed(back, page('"done":"yesno","who":"text"'), "Add who"), givenVersion(back))?.before).toEqual([]);
   });
 });
 

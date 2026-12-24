@@ -221,7 +221,15 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
     out.push(pick.a.action);
   }
   // An app that is offered at all is offered its plain way in too: a narrower read ("the next meeting") seldom does alone.
-  for (const [owner, door] of best) if (taken.has(owner) && !out.includes(door.action)) out.push(door.action);
+  // It is one of the app's first three, not behind everyone's, where the list may be full.
+  for (const [owner, door] of best) {
+    if (!taken.has(owner)) continue;
+    const own = out.filter((a) => a.id.split(".")[0] === owner);
+    const second = own[1] ?? own[0];
+    if (own.indexOf(door.action) >= 0 && own.indexOf(door.action) < 2) continue;
+    if (own.includes(door.action)) out.splice(out.indexOf(door.action), 1);
+    out.splice(second ? out.indexOf(second) + 1 : out.length, 0, door.action);
+  }
   return out;
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Checkbox, Dialog, formatShortcut, Icon, IconButton, listStep, Spinner } from "@mini/kit";
 import { fileIcon } from "../fileIcon";
+import { useOpened } from "../motion";
 import { basename, dirname } from "../paths";
 import type { Desk } from "./desk";
 import { isGoing, names, type Phase, type RunError, statusLine } from "./model";
@@ -56,7 +57,8 @@ export function RunResults({ run, desk }: { run: Run; desk: Desk }) {
 }
 
 function Panel({ run, desk }: { run: Run; desk: Desk }) {
-  const s = useDesk(desk), list = useRef<HTMLDivElement>(null);
+  const s = useDesk(desk), list = useRef<HTMLDivElement>(null), root = useRef<HTMLElement>(null);
+  useOpened(root);
   const what = s.what, found = s.result?.found, going = isGoing(s.phase);
   useSeconds(s.phase === "running");
   const acts = useRef<HTMLSpanElement>(null), stay = useStay(s.phase, () => acts.current?.querySelector<HTMLElement>("button"));
@@ -76,7 +78,7 @@ function Panel({ run, desk }: { run: Run; desk: Desk }) {
   const say = s.phase === "passed" ? "Nothing to fix." : s.note;
 
   return (
-    <section class="run-panel" aria-label="Run results" data-phase={s.phase} onKeyDown={key} data-mini-region="run-results" data-mini-region-label="Run results">
+    <section ref={root} class="run-panel" aria-label="Run results" data-phase={s.phase} onKeyDown={key} data-mini-region="run-results" data-mini-region-label="Run results">
       <div class="run-head">
         <h2><Mark phase={s.phase} /><span>{statusLine(desk.told())}</span></h2>
         <span class="run-cmd" title={`${what.command}${what.folder ? `\nin ${what.folder}` : ""}`}><code>{what.command}</code>{what.folder && <> in {what.folder}</>}</span>

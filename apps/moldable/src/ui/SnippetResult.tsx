@@ -10,11 +10,13 @@ interface Props {
   changed?: boolean;
   session: Session;
   onInspect: Inspect;
+  /** One more run with a result of the same kind: it takes the last one's place without moving. */
+  again?: boolean;
   /** Pins this result to the page, on a page a team shares. `again`: the person has one there already. */
   pin?: { again: boolean; onPress(): void };
 }
 
-export function SnippetResult({ run, changed, session, onInspect, pin }: Props) {
+export function SnippetResult({ run, changed, session, onInspect, again, pin }: Props) {
   const old = changed && <p class="sf-muted"><Icon name="refresh" size={14} /> Changed since you ran it. This result is from before.</p>;
   if (run.state === "running") return <p role="status" class="sf-muted"><Spinner /> Running…</p>;
   const printed = run.printed.length > 0 && <pre class="sf-printed" aria-label="Printed">{run.printed.join("\n")}</pre>;
@@ -32,7 +34,7 @@ export function SnippetResult({ run, changed, session, onInspect, pin }: Props) 
       <p role="status" class="sf-muted sf-done"><Icon name="check" size={14} /> Done in {Math.round(run.ms)} ms.</p>
       {old}
       {printed}
-      {run.value !== undefined && <ValuePeek value={run.value} session={session} onInspect={onInspect} />}
+      {run.value !== undefined && <ValuePeek value={run.value} session={session} onInspect={onInspect} again={again} />}
       {/* Not the result of a script that has changed since: running it again gives the one to show. */}
       {pin && !changed && hasResult(run) && <Button size="sm" icon="pin" onClick={pin.onPress}>{pin.again ? "Replace my pin…" : "Pin this result…"}</Button>}
     </div>

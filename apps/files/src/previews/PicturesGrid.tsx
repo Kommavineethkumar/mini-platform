@@ -25,7 +25,7 @@ function Tile({ entry, selected, tabIndex, onOpen }: { entry: FileEntry; selecte
   const [state, undrawable] = usePicture(near && !big ? entry.path : null, entry.size, { small: true, turn: entry.mtime ?? 0 });
   const [head, tail] = splitName(entry.name);
   const problem = big ? "Too large to show" : state.kind === "failed" ? "Can't be shown" : "";
-  return <li ref={cell} data-grid-cell>
+  return <li ref={cell} data-grid-cell data-flip-key={entry.path}>
     <button type="button" class="pv-tile" data-grid-focus tabIndex={tabIndex} aria-current={selected || undefined} aria-label={problem ? `${entry.name}. ${problem}` : entry.name} title={entry.path} onClick={onOpen}>
       <span class={`pv-thumb${state.kind === "ready" ? " drawn" : ""}`}>{state.kind === "ready" ? <img src={state.url} alt="" draggable={false} decoding="async" onError={undrawable} />
         : problem ? <span class="pv-problem"><Icon name="image" size={16} />{problem}</span> : null}</span>

@@ -3,6 +3,7 @@ import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
@@ -725,7 +726,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
-          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: msg.whole && reg.ctx.context ? { ...reg.ctx.context, project: undefined } : reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
@@ -1180,31 +1181,31 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         </div>
       )}
       {phase === "ready" && oldUnsaved && !fault?.blank && (
-        <div class="mini-toast frame-fault" role="alert">
+        <FrameSays class="mini-toast frame-fault" role="alert">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {oldUnsaved === "saving"
             ? <span class="tt">Your latest change in {app.manifest.name} may not be saved<span class="ts">Keep it open, copy what you need, then make the change again.</span></span>
             : <span class="tt">{app.manifest.name} couldn't open what you saved<span class="ts">Reload it before you add anything. What you add now isn't kept.</span></span>}
           {oldUnsaved === "reading" && <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>}
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setOldUnsaved(null)}><Icon name="x" size={13} /></button>
-        </div>
+        </FrameSays>
       )}
       {phase === "ready" && fault && !fault.blank && !faultQuiet.current && !oldUnsaved && (
-        <div class="mini-toast frame-fault" role="status">
+        <FrameSays class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {labPremended.value
             ? <span class="tt" title={fault.message || undefined}><span class="tl">{faultNote(app.manifest.name).head}</span><span class="ts">{faultNote(app.manifest.name).line}</span></span>
             : <span class="tt" title={fault.message || undefined}><span class="tl">{app.manifest.name} ran into a problem</span><span class="ts">Reload if something looks wrong.</span></span>}
           <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
-        </div>
+        </FrameSays>
       )}
       {phase === "ready" && fault?.blank && labPremended.value && (() => {
         // Pre-mended (STA-11 after start): the three-part card. The one fix is Reload, which only reloads this frame; the
         // app's own message is its text, not Mini's, so it waits behind Details.
         const w = stoppedCard(app.manifest.name, { again: fault.again, message: fault.message, version: app.version });
         return (
-          <div class="frame-note frame-note-card" data-testid="frame-stopped">
+          <FrameSays class="frame-note frame-note-card" data-testid="frame-stopped">
             <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
               <div style={{ width: "100%", maxWidth: 520 }}>
                 <ErrorCard title={w.title} happened={w.happened} safe={w.safe} todo={w.todo} details={w.details}
@@ -1212,18 +1213,18 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
                   attrs={{ "data-stopped": fault.again ? "again" : "once" }} />
               </div>
             </div>
-          </div>
+          </FrameSays>
         );
       })()}
       {phase === "ready" && fault?.blank && !labPremended.value && (
-        <div class="frame-note">
+        <FrameSays class="frame-note">
           <StatePanel kind="error" title={`${app.manifest.name} stopped working`} message={fault.message || "Its page ran into a problem and has nothing left to show."} action={{ label: "Reload", onClick: () => setAttempt((n) => n + 1) }} />
-        </div>
+        </FrameSays>
       )}
       {phase === "error" && labPremended.value && (
         // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
         // reach Mini and could not change anything; the other frames are separate documents and keep running.
-        <div class="frame-note frame-note-card" data-testid="frame-error">
+        <FrameSays class="frame-note frame-note-card" data-testid="frame-error">
           <ErrorState
             title={`${app.manifest.name} could not start`}
             error={err || "It stopped before it was ready."}
@@ -1231,13 +1232,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             onRetry={() => setAttempt((n) => n + 1)}
             autoRetry={false}
           />
-        </div>
+        </FrameSays>
       )}
       {phase === "error" && !labPremended.value && (
         // The kit's error state, as on every page: the same icon tile, title, reason and retry in every theme.
-        <div class="frame-note" role="alert">
+        <FrameSays class="frame-note" role="alert">
           <StatePanel kind="error" title={`${app.manifest.name} could not start`} message={err} action={{ label: "Try again", onClick: () => setAttempt((n) => n + 1) }} />
-        </div>
+        </FrameSays>
       )}
     </>
   );
@@ -1249,6 +1250,13 @@ const SLOW_BOOT_MS = 6000;
 const SILENT_MS = 2500;
 const slowWords = (name: string) =>
   connection.value === "online" && !hostQuiet.value ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`;
+
+/** What the shell says over a frame that stopped or did not start. Reload takes it away at once, and it fades off the app that starts again (kit exit.ts). */
+function FrameSays(props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref">) {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div {...props} ref={ref} />;
+}
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */

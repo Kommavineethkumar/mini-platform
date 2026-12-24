@@ -125,10 +125,14 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
-            {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
-            {phone && <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />}
-            {phone && <Changes digest={s.changes ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendChanges} haptic={ctl.haptic} />}
-            {phone && <CheckinCard digest={s.checkin ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendCheckin} haptic={ctl.haptic} />}
+            {phone && (
+              <div class="ms-group">
+                <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />
+                <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />
+                <Changes digest={s.changes ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendChanges} haptic={ctl.haptic} />
+                <CheckinCard digest={s.checkin ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendCheckin} haptic={ctl.haptic} />
+              </div>
+            )}
             {ctl.target.app && <h2 class="m-h">Actions</h2>}
             <ActionsList ctl={ctl} />
             <AppOptions ctl={ctl} />
