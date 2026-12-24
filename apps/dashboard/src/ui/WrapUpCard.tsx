@@ -26,16 +26,17 @@ function veiled(i: WrapInput): WrapInput {
   return { ...i, runs: veil(i.runs), focus: veil(i.focus), notes: veil(i.notes), board: veil(i.board), schedule: veil(i.schedule) };
 }
 
-export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean }) {
+export function WrapUpCard({ store, setupOn, behind = false, onAsk }: { store: Store; setupOn: boolean; /** Your week in review stands above it. */ behind?: boolean; onAsk?: () => void }) {
   const wrap = useMemo(() => new WrapUp(store), [store]);
   useEffect(() => () => wrap.dispose(), [wrap]);
   const [anyway, setAnyway] = useState(false); // opened by hand while the setup checklist shows
+  useEffect(() => { setAnyway(false); }, [behind]);
   void audience.value; // subscribe: `redact` reads the current audience
   const now = store.minute.value, scope = store.boardScope();
   const record = wrap.record.value;
   const seen = full("private");
   const phase = record ? phaseOf(record, now) : "not-yet";
-  const waits = setupOn && !anyway;
+  const waits = (setupOn || behind) && !anyway;
   const open = seen && phase === "open" && !waits;
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
@@ -57,7 +58,7 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   return (
     <div ref={back} class="wu" data-mini-region="wrapup" data-mini-region-label="Wrap up the day">
       <Morning store={store} wrap={wrap} now={now} carried={carried} />
-      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => setAnyway(true)}>Wrap up the day</Button>}
+      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Wrap up the day</Button>}
       {open && <Card store={store} wrap={wrap} now={now} from={record.from} onDone={() => fold(true)} />}
       {phase === "folded" && !waits && (
         <div class="wu-folded"><Icon name="check" size={13} /><span>Done for today</span>

@@ -40,6 +40,7 @@ import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKe
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
+import { isOutcomeEntry, outcomeDays, outcomesOf, sharedIn, type MeetingOutcome } from "./outcomes";
 import { askedIds, everyonesRoom, lastChange, mayAskTaskEvents, taskEvents, type TaskEvents } from "./taskEvents";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -69,6 +70,7 @@ export type ScheduleActions = {
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
+  "schedule.meetings.outcomes.v1": { input: { from: string; to: string }; output: { meetings: MeetingOutcome[]; incomplete?: true; problem?: string } };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -493,6 +495,26 @@ export default defineWorker<ScheduleActions>({
     const now = Date.now();
     const replies = me ? await readAnswers(ctx, keys, events, sharedAhead(events, now)).catch(() => undefined) : undefined;
     return { meetings: nextMeetings(events, now, { me, onlyMe, replies }) };
+  },
+
+  // What came of the person's meetings on some days (outcomes.ts), for the Dashboard's "Your week in review". Who asks is settled first.
+  async "schedule.meetings.outcomes.v1"(input, ctx) {
+    if (!mayAskToday(ctx.actor, ctx.task)) throw Object.assign(new Error("Only the Dashboard and you can ask what came of your meetings."), { code: "forbidden" });
+    const days = outcomeDays(input);
+    if (!days) throw Object.assign(new Error("Give the first and the last day as YYYY-MM-DD, at most 31 days."), { code: "invalid_input" });
+    try {
+      const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), personHere(ctx)]);
+      const room = talkRoom(keys, scheduleRooms(keys, ctx.context));
+      // Nothing is written down in common where nobody else is, or before Schedule was open here.
+      if (!room || !me) return { meetings: [] };
+      const at = `${room}/e/`, ids = keys.filter((k) => k.startsWith(at) && isOutcomeEntry(k.slice(at.length)));
+      const [kept, replies] = await Promise.all([readMany(ctx, ids), readAnswers(ctx, keys, events, sharedIn(events, days)).catch(() => undefined)]);
+      const entries = ids.flatMap((k) => {
+        const r = kept.get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+        return r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id: k.slice(at.length), value: r.value, by: r.by, seq: r.seq, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
+      });
+      return { meetings: outcomesOf({ events, entries, replies, me, days, now: Date.now() }), ...(capped ? { incomplete: true as const } : {}) };
+    } catch (e) { return { meetings: [], problem: readProblem(e) }; }
   },
 
   // The events that name a web page (interface `page.links`, pageLinks.ts), for the Browser acting for the person and nobody

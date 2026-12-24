@@ -52,6 +52,19 @@ it("and the time set aside for tasks, which carries their names", async () => {
   expect(await h.readBlocks?.({})).toBeNull();
 });
 
+it("and what came of the person's meetings", async () => {
+  const OUTCOMES = "schedule.meetings.outcomes.v1", h = host();
+  here = [{ id: OUTCOMES, sideEffect: "none" }];
+  await expect(h.invokeRead(OUTCOMES, {})).rejects.toMatchObject({ code: "forbidden" });
+  await expect(h.invokePerson(OUTCOMES, {})).rejects.toMatchObject({ code: "forbidden" });
+  expect(await h.actions()).toEqual([]);
+  expect(calls).toEqual([]);
+  await h.readOutcomes?.({ from: "2026-01-12", to: "2026-01-18" });
+  expect(calls).toEqual([{ action: OUTCOMES, input: { from: "2026-01-12", to: "2026-01-18" } }]);
+  here = [];
+  expect(await h.readOutcomes?.({})).toBeNull();
+});
+
 it("does not ask a Schedule that has no such action", async () => {
   here = [{ id: "schedule.events.list.v1", sideEffect: "none" }];
   expect(await host().readDay?.({})).toBeNull();
