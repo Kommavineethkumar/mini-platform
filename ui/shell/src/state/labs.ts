@@ -187,6 +187,7 @@ export type LabId =
   | "cmdlist"
   | "openerrors"
   | "afterfail"
+  | "afterpull"
   | "stickycmd"
   | "localsite"
   | "outputfilter"
@@ -352,6 +353,7 @@ export type LabId =
   | "cutout"
   | "scripts"
   | "runerrors"
+  | "seevalue"
   | "codeleftoff"
   | "noteconnections"
   | "asknotes"
@@ -3223,6 +3225,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsYourPage" },
   },
   {
+    id: "seevalue",
+    name: "See a value when it runs",
+    sentence: "Put the cursor on a variable and the Editor adds one line of code that prints it. Run your program in Terminal and the value stands beside that line, with how often it ran. Take the lines out one by one, or all of them in one press.",
+    get where() { return `Editor: right-click a variable, or ${formatShortcut("Shift+Alt+V")}`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsSeeValue" },
+  },
+  {
     id: "twofiles",
     name: "Keep a second file in view",
     sentence: "Puts one file beside the file you write in, to read while you work. It follows edits to it as they happen, and Swap trades the two places. The second file is read only.",
@@ -4110,9 +4119,16 @@ export const LABS: readonly Lab[] = [
   {
     id: "afterfail",
     name: "What to do after a command fails",
-    sentence: "One line at the foot of the terminal has the buttons. Run the command again and it says how many errors are left, or that it passes now. Nothing runs or is sent until you press it, and it is kept in memory only.",
+    sentence: "One line at the foot of the terminal has the buttons. Run the command again and it says how many errors are left, or that it passes now. When it worked before, it says which files changed since. Nothing runs or is sent until you press it, and it is kept in memory only.",
     where: "Terminal, the foot of the pane after a command fails",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsAfterFail" },
+  },
+  {
+    id: "afterpull",
+    name: "What came in after a pull",
+    sentence: "After a git pull, a merge or a change of branch, one line at the foot of the terminal says how many files came in and shows them in the Editor. Its buttons put the next step at the prompt, such as installing packages. Nothing runs until you press Enter.",
+    where: "Terminal, the foot of the pane after git pull, git merge or git switch",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAfterPull" },
   },
   {
     id: "stickycmd",

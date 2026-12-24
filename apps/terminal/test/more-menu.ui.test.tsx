@@ -66,7 +66,7 @@ vi.mock("../src/live", async (actual) => {
     shown = false;
     constructor(_: HTMLElement, private o: { hooks: LiveHooks }) {}
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
-    term = { getSelection: () => fixture.selection, getSelectionPosition: () => undefined, cols: 80, rows: 24 };
+    term = { getSelection: () => fixture.selection, getSelectionPosition: () => undefined, cols: 80, rows: 24, parser: { registerEscHandler: () => ({ dispose() {} }) } };
     lastOutput() { return fixture.output; }
     last = { entry: null, output: () => null };
     clear() {}

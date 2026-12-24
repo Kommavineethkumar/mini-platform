@@ -325,6 +325,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
   codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
   branchwork: "Change branch, and the Editor offers the files you had open on it.",
+  seevalue: "Adds a line that prints a variable, and shows its value beside that line when you run it.",
   runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   pageafter: "Shows your page before and now under the answer that changed it.",
   yourpage: "Marks the lines behind your page's errors, and looks again after each save.",
@@ -351,6 +352,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
+  afterpull: "After a git pull: see what came in and what to do before the project runs again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   readaloud: "Listen to a PDF with a voice on this computer.",
