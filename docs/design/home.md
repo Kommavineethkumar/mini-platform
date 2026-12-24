@@ -20,7 +20,8 @@ The cards other labs put on the start page (Seasons, Mise en place, The next thi
 place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it. In a
 team's workspace or project where nobody has made anything yet, the suggestion is to start it with a set of first items
 (`project-starters.md`); it waits while another is shown. Someone who has just been added there gets a welcome instead, and every
-suggestion waits for it; in a place that has been going for a while it offers the story so far. The others are told that somebody joined, with a way to give them a first task and a hello; that one goes before
+suggestion waits for it; in a place that has been going for a while it offers the story so far. Under it are the team's own first steps, if the team wrote any, which stay
+until they are done or put away. The others are told that somebody joined, with a way to give them a first task and a hello; that one goes before
 the other suggestions.
 
 ## Rules
