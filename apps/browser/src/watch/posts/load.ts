@@ -10,7 +10,7 @@ import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
 import { readingProblem, worthOpening } from "../core/health";
 import { readHtml, watchUrl } from "../core/page";
 import type { PostsFrom, ProblemCode, Via } from "../core/types";
-import { askedFor, opened, rulesFor, type LoadCtx, type Rules } from "../load";
+import { askedFor, opened, rulesFor, type Blocked, type LoadCtx, type Rules } from "../load";
 
 export type Listed = { ok: true; posts: ParsedPost[]; /** What the page or the feed calls itself. */ title: string; url: string; from: PostsFrom; via: Via; bytes: number; /** The site says that it is as it was: `posts` is empty. */ same?: true } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
@@ -65,7 +65,7 @@ export function postsHere(html: string, url: string, place?: string): { posts: P
 }
 
 /** `was`: where the posts were read last time. A feed that is gone is looked for again on the page. */
-export async function loadPosts(ctx: LoadCtx, url: string, o: { was?: PostsFrom; allowed?: { loadMs: number; loadBytes: number }; waiting?: boolean; blocked?: (url: string) => boolean } = {}): Promise<Listed> {
+export async function loadPosts(ctx: LoadCtx, url: string, o: { was?: PostsFrom; allowed?: { loadMs: number; loadBytes: number }; waiting?: boolean; blocked?: Blocked } = {}): Promise<Listed> {
   const rules = await rulesFor(ctx, url, o.blocked), { was } = o;
   const no = (problem: ProblemCode, bytes: number, retryAfter?: number): Listed => ({ ok: false, problem, bytes, ...(retryAfter ? { retryAfter } : {}) });
   const own = rules.never(url);
