@@ -8,7 +8,7 @@ import { apps, contexts, dismissToast, paletteOpen, toasts } from "../state/stor
 import { clipboardHistory, closeFloatingPalette, dispatchPalettePayload, paletteSession, receiveClipboardHistory } from "../state/desktopBridge";
 import { __resetClipKeepForTests } from "../state/clipKeepStore";
 import { must } from "../testSupport";
-import { closeFloating, floatSaid, handOver } from "./palette/floating";
+import { __mainThereForTests, closeFloating, floatSaid, handOver } from "./palette/floating";
 import { Palette } from "./Palette";
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
@@ -35,11 +35,11 @@ const button = (t: string) => must([...root.querySelectorAll<HTMLButtonElement>(
 /** What Mini's window answers comes when it comes: a busy computer takes longer. */
 const until = (check: () => void) => vi.waitFor(check, { timeout: 2000, interval: 5 });
 const sent = () => vi.mocked(dispatchPalettePayload).mock.calls.map((c) => c[0]);
-/** The launcher is shown, and has heard that Mini's window is there: until then a pick is handed over as before, and how long the answer takes is up to the computer. */
+/** The launcher is shown, and has heard that Mini's window is there: until then a pick is handed over as before. */
 const shown = async (show: () => void) => {
-  const ear = new BroadcastChannel("mini.launcher.link");
-  const heard = main && !paletteSession.peek().locked && new Promise<void>((r) => { ear.onmessage = (e: MessageEvent) => { if (e.data?.answer === true) r(); }; });
-  await act(async () => { show(); }); await heard; await flush(20); ear.close();
+  await act(async () => { show(); });
+  if (main && !paletteSession.peek().locked) await until(() => expect(__mainThereForTests()).toBe(true));
+  await flush(20);
 };
 const open = async () => { await shown(() => render(h(Palette, { standalone: true }), root)); field().focus(); };
 /** Mini's window: answers what it is asked, and says `said` of what it is handed. */
