@@ -14,10 +14,14 @@ export function passageQuote(params: { quote?: unknown; url?: unknown; tabId?: u
   return parseSource({ kind: "chat", id: "q", quote: params.quote })?.quote ?? "";
 }
 
+/** Whether a link may be answered with this tab: never a snoozed, private or agent one. With `profile`, only one signed in as it. */
+export const mayShowPage = (t: Tab, profile?: string | null): boolean =>
+  !t.snoozedUntil && !t.private && !t.agent && (profile === undefined || (t.profile ?? null) === profile);
+
 /** The open tab that shows the page at `url`: never a snoozed, private or agent tab. With `profile`, only one signed in as it. */
 export function tabShowing(url: unknown, tabs: readonly Tab[], profile?: string | null): Tab | undefined {
   const key = keyOf(url);
-  return key ? tabs.find((t) => !t.snoozedUntil && !t.private && !t.agent && (profile === undefined || (t.profile ?? null) === profile) && keyOf(t.url) === key) : undefined;
+  return key ? tabs.find((t) => mayShowPage(t, profile) && keyOf(t.url) === key) : undefined;
 }
 
 /** How long a quote must be before its start alone is worth looking for. */

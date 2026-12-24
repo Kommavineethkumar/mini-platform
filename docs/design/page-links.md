@@ -55,3 +55,36 @@ There is no timer. The Browser looks about a second and a half after it is up, t
 It asks four apps at a time and waits at most four seconds for each. If a call fails for a passing reason, that app's last answer
 stays. An app that is gone or refuses is dropped. If a rule says to ask first, Mini asks once and that app is then left alone until
 the Browser is opened again.
+
+## A link goes to the page you already have open
+
+You press a link in a note, a task, an event, a chat or a terminal. If that page is open already, the Browser shows that tab instead of
+opening one more. One line says **This page was already open**, with **Open another copy**.
+
+Labs switch: **A link goes to the page you already have open** (Browser setting `labsSameTab`, off by default). Off, a link opens as before.
+
+**Which tab.** The same page is `samePage` above. Only tabs in the profile the link would open in count. A private, agent or snoozed tab, a
+preview, or a tab being closed never does. A sleeping tab counts and wakes. Among several, first a tab at the link's own address, then the
+one the same thing opened before, then the one used last (`openPageOf` in `apps/browser/src/core/sameTab.ts`). If another pane shows the
+tab, that pane comes forward and keeps it.
+
+**When the link points somewhere else on the page.** The person may have typed something there, or be watching something, so a page is
+never loaded over the one that is open:
+
+| The link differs in | The Browser |
+|---|---|
+| nothing that matters ("www.", tracking parameters), or it names no section | shows the tab where it is |
+| its `#section` only | shows the tab and goes to the section, if that is safe |
+| a query, a sub page such as `/files`, a short link | shows the tab as it is |
+
+When the tab is not where the link points, the line says **This page was already open, at another address**, with **Open the link itself**,
+which opens a tab of its own. That is said even when the tab was already in front, or the press would seem to do nothing.
+
+Going to a section keeps the page, but some sites read `#` as "show something else" and throw away a half-written form. So the Browser
+first asks the page if its form fields are as they loaded. It is the same question it asks before it puts a tab to sleep (`formIsClean` in
+`pages.ts`). A changed field, no answer within 0.8 seconds, or a page that plays sound means "do not move". A tab that was asleep
+is not asked, because its page is made new. A video that plays without sound is not noticed, but a section does not stop it.
+
+**What stays as it was.** Previews (`peek`), `fresh`, a single element (`popElement`), a live card, the Browser's own links ("Open beside",
+its history) and a tab named by its id. The tab keeps its history and does not say it was opened from the thing you pressed. No app is
+told whether a page was open.

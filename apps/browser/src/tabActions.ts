@@ -243,6 +243,8 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
 
 /** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
 const pagesClosing = new Map<string, Promise<void>>();
+/** The person closed this tab; it is in the list only until its page is gone. */
+export const isClosing = (id: string): boolean => pagesClosing.has(id);
 
 /**
  * Reserve a tab's page in `pagesClosing` (synchronously, so a same-turn reopen queues behind it), run `finish` once `ready` is

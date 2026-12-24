@@ -24,6 +24,9 @@ const ONE_THING: readonly { host: RegExp; path: RegExp; key(m: RegExpExecArray, 
   { host: /./, path: /^(\/.+?\/-\/(?:merge_requests|issues)\/\d+)(?=\/|$)/, key: (m, site) => `${site}${m[1]}` },
 ];
 
+/** An address's host and port without a leading "www.". */
+export const siteOf = (a: { authority: string }): string => a.authority.replace(/^www\.(?=[^.]+\.)/, "");
+
 /**
  * What makes an address the page it is, or null when it is not an http(s) address (never throws). On top of `parseKeptAddress`:
  * http and https are one, a leading "www." does not matter, and a fragment counts only when it is a route ("#/inbox", "#!/inbox").
@@ -31,7 +34,7 @@ const ONE_THING: readonly { host: RegExp; path: RegExp; key(m: RegExpExecArray, 
 export function pageIdentity(url: unknown): PageIdentity | null {
   const a = parseKeptAddress(url);
   if (!a || typeof url !== "string") return null;
-  const site = a.authority.replace(/^www\.(?=[^.]+\.)/, "");
+  const site = siteOf(a);
   for (const rule of ONE_THING) {
     if (!rule.host.test(site)) continue;
     const m = rule.path.exec(a.path);

@@ -4175,6 +4175,13 @@
       "title": "Labs: What links to this page",
       "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSameTab",
+      "type": "boolean",
+      "title": "Labs: A link goes to the page you already have open",
+      "description": "When you press a web link in another Mini app and that page is already open, the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays. Private tabs, the Agent's tabs and tabs in another profile are never used. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
