@@ -73,7 +73,7 @@ body { overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .fc-goal { transition: none; }
 @media (forced-colors: active) { .fc, .fc-goal { border: 1px solid ButtonText; } }
 
-.blank, .blank-start { max-width: 420px; margin: 12vh auto 0; }
+.blank, .blank-start { max-width: 420px; margin: 12vh auto 0; } /* style-ok: the space above grows with the window */
 .blank { padding: var(--sp-6); text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); background: transparent; box-shadow: none; }
 .toast-pos { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; animation: mini-rise var(--t-move) var(--dash-ease); }
 
