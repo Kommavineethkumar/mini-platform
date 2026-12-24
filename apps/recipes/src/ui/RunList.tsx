@@ -192,7 +192,7 @@ function Row({ row, actions, onUndone }: { row: ListRow; actions: readonly Actio
     <span class="rlist-word">{undone ?? ROW_WORD[row.state]}</span>
   </>;
   return (
-    <li data-state={row.state}>
+    <li data-state={undone && undone !== "Undone" ? "partly" : row.state}>
       {row.run ? <button type="button" class="rlist-row" aria-expanded={open} title={open ? "Hide the steps" : "Show the steps"} onClick={() => setOpen(!open)}>{words}</button> : <div class="rlist-row">{words}</div>}
       {open && row.run && <RunResult run={row.run} actions={actions} onUndone={onUndone} />}
     </li>
