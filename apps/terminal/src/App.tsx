@@ -28,15 +28,20 @@ import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
+import { type LastRunLink, lastRunLink } from "./lastRunLink";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
+import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
+import { EndedRun, putBack } from "./endedRun";
+import { keepRuns, type LastRun, readRuns } from "./keptRun";
+import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -68,6 +73,7 @@ const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
+const NO_SESSIONS: readonly SessionView[] = [];
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
 const AGENT_COMMANDS_KEY = "agent-commands/v1";
@@ -312,11 +318,14 @@ export function App() {
   // ---- persistence of the arrangement (tabs, splits, per-session colours, and where each pane's shell was)
   /** Folder and name of each pane's session, kept after the session is gone so a new one can open in the same place. */
   const places = useRef<Record<string, Place>>({});
+  /** What was run last in each pane and how it ended (keptRun.ts), for the ones whose shell is gone when Terminal opens again. */
+  const runs = useRef<Record<string, LastRun>>({});
   const saveLayout = useRef(debounce(() => {
     const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
     const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
-    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where });
+    runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
+    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, active: activeTabRef.current, schemes: sch, places: where, runs: runs.current });
   }, 300, 1200)).current;
   const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) void kvSet(HISTORY_KEY, history.toJSON()); }, 1000, 5000)).current;
 
@@ -332,6 +341,9 @@ export function App() {
   const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
   /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
   const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
+
+  /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
+  const lastRuns = useRef<LastRunLink | null>(null);
 
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
@@ -414,18 +426,21 @@ export function App() {
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      agentChanges.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: () => activityRefresh(),
+    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
+    onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
+    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
+      lastRuns.current?.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
@@ -435,7 +450,9 @@ export function App() {
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, lookingRef.current && activeRef.current === id, s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
+      scripts.current?.finished(id);
       metaRefresh();
+      saveLayout();
     },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
@@ -450,8 +467,12 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
+  const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
+  /** Labs: Run a project's scripts (scriptsLab.tsx). */
+  const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
@@ -666,6 +687,7 @@ export function App() {
         return again;
       });
       const id = String(created.id);
+      agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
@@ -714,6 +736,12 @@ export function App() {
       if (opening.current.delete(s)) setBusy(opening.current.size > 0);
     }
   }, [folderOf, forgetEnded, newLive, refresh, setTabs]);
+
+  /** A new session where an ended pane is; `command`, the one that was run there last, waits at its prompt. */
+  const startAgain = async (id: string, command?: string) => {
+    const at = places.current[id], made = await newSession({ into: id, cwd: at?.cwd, name: at?.name });
+    if (made && command) void putBack(() => live.current.get(made), command);
+  };
 
   const focusPane = useCallback((id: string) => {
     const t = tabOf(tabsRef.current, id);
@@ -1110,6 +1138,7 @@ export function App() {
       case "snippets": openSnippets(); break;
       case "leave": focusTab(activeTabRef.current); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
+      case "scripts": scripts.current?.show(); break;
       case "runAgain": void runAgain(); break;
       case "sayIt": sayIt.current?.toggle(); break;
       default:
@@ -1275,7 +1304,9 @@ export function App() {
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
     // "Open in Terminal" from another app (openTerminal.ts).
-    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id) });
+    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
+      session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
+      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); } });
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1326,7 +1357,7 @@ export function App() {
         void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
       }
       const [saved, prof] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown }>(LAYOUT_KEY),
+        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
         mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
@@ -1336,6 +1367,7 @@ export function App() {
         tabsRef.current = readTabs(saved.tabs);
         activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
         places.current = readPlaces(saved.places);
+        runs.current = readRuns(saved.runs, settingsRef.current.persistHistory);
         for (const [id, v] of Object.entries(saved.schemes ?? {})) if ((SCHEME_IDS as readonly unknown[]).includes(v)) schemes.current[id] = v as SchemeId;
         // Into the rendered state too: the first refresh only calls setTabs when reconciling changes something.
         setTabsState(tabsRef.current);
@@ -1372,9 +1404,11 @@ export function App() {
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
       setups.current?.refresh();
+      scripts.current?.refresh();
       sayIt.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
+      if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
@@ -1481,6 +1515,10 @@ export function App() {
       if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
       return { ok: true };
     });
+    lastRuns.current = lastRunLink({
+      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
+      show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
+    });
     // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
     const offShow = mini.handle("terminal.show.v1", async (input: { sessionId?: string } | undefined, ctx) => {
       const id = input?.sessionId ?? "";
@@ -1508,14 +1546,14 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsSayIt);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList, settingsRef.current.labsSayIt, settingsRef.current.labsScripts);
       // In a field (a snippet, a chat message, a tab's name) this chord is not about the terminal; held down, it is not another press.
       if (sc === "runAgain" && (e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")))) return;
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
@@ -1671,11 +1709,20 @@ export function App() {
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
+  const scriptsLab = useScripts({
+    settings: () => settingsRef.current, os: OS, activeId, others: !!histOpen || !!snipOpen || find.open,
+    view: (id) => sessionsRef.current.find((s) => s.id === id), folder: folderOf, live: (id) => live.current.get(id), all: () => live.current.values(),
+    start: (o) => newSession(o), held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, library: openLibrary,
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); }, alone: () => { setHistOpen(null); setSnipOpen(null); if (findRef.current.open) closeFind(); },
+  });
+  scripts.current = scriptsLab;
+  const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
+  agentChanges.current = changes;
   const say = useSayIt({
-    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen, history: () => history.list(), snippets, focusPane,
+    os: OS, settings: () => settingsRef.current, activeId, run, short: compact, aside: find.open || !!histOpen || !!snipOpen || scriptsLab.open, history: () => history.list(), snippets, focusPane,
     session: (id) => live.current.get(id), view: (id) => sessionsRef.current.find((s) => s.id === id), rect: (id) => (tab && !chatPanes.has(id) ? rects(tab.layout).get(id) : undefined),
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
-    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); },
+    closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
   const actions = (
@@ -1699,6 +1746,7 @@ export function App() {
           ))}
         </span>
       )}
+      {changes.button}
       {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
@@ -1807,7 +1855,7 @@ export function App() {
           : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
-          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={(e) => !(e.target as HTMLElement).closest?.("[data-chat-view]") && activeId && !find.open && !histOpen && !snipOpen && !scriptsLab.open && live.current.get(activeId)?.focus()}>
             {tab && dividers(onScreen(tab)).map((d) => (
               <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
                 tabIndex={0} aria-label={d.dir === "row" ? "Resize the panes side by side" : "Resize the panes above and below"} title="Drag, or use the arrow keys. Enter evens the panes out."
@@ -1828,6 +1876,7 @@ export function App() {
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {scriptsLab.picker}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
@@ -1837,11 +1886,13 @@ export function App() {
               <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
                 style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
                 <EmptyPanel icon="term" level={2} title="Session ended"
-                  body={places.current[id]
+                  body={<>{places.current[id]
                     ? <>This shell stopped when Mini quit or while Terminal was closed. A new session opens in <span class="endcwd">{places.current[id].cwd}</span></>
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
+                    {runs.current[id] && <EndedRun run={runs.current[id]} />}</>}
                   actions={<>
-                    <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
+                    <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void startAgain(id)}>New session</Button>
+                    {runs.current[id]?.command && <Button disabled={noStart} title="Opens a new session here with that command at the prompt. It runs only when you press Enter" onClick={() => void startAgain(id, runs.current[id]?.command)}>Put it back at the prompt</Button>}
                     {id === leadEnded && ended.size > 1 && <Button disabled={noStart} onClick={() => void startEnded([...ended])}>{`Start all ${ended.size}`}</Button>}
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
@@ -1850,7 +1901,7 @@ export function App() {
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => chatPanes.has(id) && !ended.has(id)).map(([id, r]) => {
               const view = sessions.find((s) => s.id === id);
               return (
-                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} busy={!!cmdRuns[id] && cmdRuns[id].took === undefined} onTerminal={() => setChat(id, false)}
+                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} busy={!!cmdRuns[id] && cmdRuns[id].took === undefined} onTerminal={() => setChat(id, false)} onFile={(f) => openFileLink({ start: 0, end: 0, path: f.path, ...(f.line ? { line: f.line } : {}), ...(f.column ? { col: f.column } : {}) }, view?.cwd || "")}
                   source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data), transcript: view?.agent?.id === "claude" ? () => readTranscript(id) : undefined }}
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );
@@ -1943,10 +1994,12 @@ export function App() {
             <MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {scriptsLab.row(() => setMoreMenu(null))}
             {say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
