@@ -93,7 +93,7 @@ it("shows the Delete key beside Delete in an entry's menu", async () => {
   expect(all('[role=menuitem][aria-keyshortcuts="Delete"]')).toHaveLength(1);
 });
 
-it("goes on to New group when the only group is deleted", async () => {
+it("goes on to Add group when the only group is deleted", async () => {
   const id = await goa();
   await open({ group: id });
   if (!all("h1[tabindex]").length) await press(/^Goa/);
@@ -103,6 +103,6 @@ it("goes on to New group when the only group is deleted", async () => {
   await press("More");
   await press(/^Delete group/, "button,[role=menuitem]");
   await settle(120);
-  expect(nameOf(document.activeElement as HTMLElement)).toBe("New group");
+  expect(nameOf(document.activeElement as HTMLElement)).toBe("Add group");
   expect(document.activeElement?.isConnected).toBe(true);
 });

@@ -332,7 +332,7 @@ describe("a habit that ticks itself", () => {
   it("is set in its details, is ticked at once for what was done today, and says so with a way back", async () => {
     offer("flashcards.answered.v1"); answered(3);
     await open();
-    await press("Add a habit"); await type("Name", "Spanish"); await press("More details");
+    await press("Add habit"); await type("Name", "Spanish"); await press("More details");
     expect([...document.querySelectorAll("select option")].map((o) => o.textContent)).toEqual(["No, I tick it myself", "When I answer cards in Flashcards"]);
     await choose("Tick it for me", "flashcards"); await type("Only decks with this in their name", "spanish"); await press("Add habit"); await settle();
     expect(heading()).toBe("1 of 1 done");
@@ -352,7 +352,7 @@ describe("a habit that ticks itself", () => {
   it("is not offered when neither app is there", async () => {
     offer("notes.list.v1");
     await open();
-    await press("Add a habit"); await press("More details");
+    await press("Add habit"); await press("More details");
     expect(document.querySelector("select")).toBeNull();
   });
 });

@@ -332,7 +332,7 @@ describe("a teammate", () => {
     await says("Milk");
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 20?" }).catch((e: Error) => expect(e.message).toContain("You wrote this down yourself")); });
     expect(document.querySelector(".who")).toBeNull();
-    for (const what of ["Bus", "Tea"]) { await press("Add a cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
+    for (const what of ["Bus", "Tea"]) { await press("Add cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
     ids = [...document.querySelectorAll<HTMLElement>("[data-entry]")].filter((e) => /Bus|Tea/.test(e.textContent ?? "")).map((e) => e.dataset.entry ?? "");
     await until("Asha has them", async () => ((await run(asha.host, "costs.list", { group: flat })) as unknown as { entries: unknown[] }).entries.length === 5);
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 10?" }); });

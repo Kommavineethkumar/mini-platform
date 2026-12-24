@@ -243,7 +243,7 @@ describe("a cost that comes every month", () => {
   it("is offered again from its day on, one month at a time, and says when the next one comes", async () => {
     await goa(["Ana"], "Flat");
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type("What for", "Rent");
     await type("Amount (₹)", "900");
     await type("Day", "2026-10-20");
@@ -527,7 +527,7 @@ describe("text from another app", () => {
     expect(document.querySelector(".mini-dialog")?.textContent).toContain("Make one, and the cost comes next.");
     await type("Name", "Flat");
     await type("Who else is in it", "Dan");
-    await press("Make group");
+    await press("Add group");
     expect([field("What for"), field(/^Amount/)]).toEqual(["Lunch", "44.00"]);
     await press("Cancel");
     expect(document.querySelector("h1")?.textContent).toBe("Flat");
@@ -647,7 +647,7 @@ describe("to a screen reader (a11y)", () => {
   const spoken = (role: "status" | "alert"): string[] => all(`.sr-only[role="${role}"]`).map((n) => n.textContent ?? "").filter(Boolean);
   it("says that a group was made", async () => {
     await open();
-    await press("New group");
+    await press("Add group");
     await type("Name", "Goa");
     await enter();
     const who = control("Who else is in it");
@@ -672,7 +672,7 @@ describe("to a screen reader (a11y)", () => {
   it("says what a cost comes to once the typing rests, and a problem once", async () => {
     await goa();
     await open();
-    await press("Add a cost");
+    await press("Add cost");
     await type(/^Amount/, "80");
     expect(said()).toBe("Each pays ₹20; you get back ₹60.");
     expect(spoken("status")).toEqual([]);
