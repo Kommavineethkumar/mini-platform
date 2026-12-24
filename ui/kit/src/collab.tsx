@@ -9,6 +9,7 @@
 import { cloneElement, isValidElement, type ComponentChildren, type JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Portal, useFocusScope } from "./components";
+import { useExit } from "./exit";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -313,6 +314,7 @@ const POP_WIDTH = 300;
 function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPillState; offline: boolean; anchor: { current: HTMLElement | null }; onClose: () => void }) {
   const { scope, peers = [], state, offline, anchor } = p;
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const close = useRef(p.onClose);
   close.current = p.onClose;
   // Under the pill, kept inside the window. Placed from the first draw: a panel still hidden while it waits for its place cannot
