@@ -768,7 +768,7 @@
       "key": "labsFillPdf",
       "type": "boolean",
       "title": "Labs: Fill in a PDF",
-      "description": "Adds “Fill in…” to a PDF. Type into its form fields and tick its boxes, or put words, ticks and dates anywhere on a page that has no fields. What you typed is kept on this device until you finish. You save it as a copy, and the PDF you opened stays as it is. Nothing is sent or signed for you. Off by default; also in Settings › Labs.",
+      "description": "Adds “Fill in…” to a PDF. Type into its form fields and tick its boxes, or put words, ticks and dates anywhere on a page. What you typed is kept on this device until you clear it. You save it as a copy, and the PDF you opened stays as it is. Nothing is sent or signed for you. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
