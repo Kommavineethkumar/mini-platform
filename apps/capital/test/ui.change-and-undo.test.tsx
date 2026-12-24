@@ -301,3 +301,24 @@ it("shows categories in everyday words and saves the name Capital has always kep
   expect([...store.values()].find(h => (h as { intention?: string }).intention === "Slides")).toMatchObject({ category: "Artifact Creation" });
   expect(host.textContent).not.toMatch(/Artifact Creation|Domain Depth|Opportunity Development/);
 });
+
+it("moves what a press changed: the hour that goes, the close-out that comes, and nothing when the page opens", async () => {
+  keep("draft"); keep("review", { startTime: "11:00" });
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const moved: string[] = [];
+  proto.animate = function (this: HTMLElement) { moved.push(`${this.hasAttribute("data-exit") ? `left ${this.textContent?.includes("draft") ? "draft" : ""}` : this.dataset.flipKey ?? this.tagName}`); return { cancel() {}, finish() {} }; };
+  const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const y = [...host.querySelectorAll("section, article")].indexOf(this) * 20;
+    return { left: 0, top: y, right: 100, bottom: y + 20, width: 100, height: 20, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  try {
+    await open();
+    expect(moved).toEqual([]);
+    await press("Close out review");
+    expect(moved).toContain("close/review");
+    moved.length = 0;
+    await press("More for draft"); await press("Remove from plan");
+    expect(moved).toContain("left draft");
+    expect(moved).toContain("review");
+  } finally { delete proto.animate; at.mockRestore(); }
+});
