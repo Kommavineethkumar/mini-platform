@@ -43,7 +43,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
  * Order and tidy the selection: front and back for any selection, tidy up and align for two or more top-level shapes. Distribute
  * needs three, and waits behind "More…", shown in place.
  */
-export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void; onLineUp?: (() => void) | null }) {
+export function ArrangeMenu({ count, loose = count, onOrder, onTidy, onLineUp = null }: { count: number; /** How many shapes Tidy up would move: with one frame selected, those in it. */ loose?: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void; onLineUp?: (() => void) | null }) {
   const [at, toggle, shut] = useAnchored();
   const [showAll, setShowAll] = useState(false);
   const mark = useRef<HTMLSpanElement>(null);
@@ -58,8 +58,8 @@ export function ArrangeMenu({ count, onOrder, onTidy, onLineUp = null }: { count
         <Popover x={at.x} y={at.y} width={260} onClose={close} label="Arrange selected shapes">
           <MenuItem icon="up" shortcut="]" onClick={() => { close(); onOrder("front"); }}>Bring to front</MenuItem>
           <MenuItem icon="down" shortcut="[" onClick={() => { close(); onOrder("back"); }}>Send to back</MenuItem>
-          {count >= 2 && <MenuSep />}
-          {count >= 2 && onLineUp && <MenuItem icon="grid" shortcut={TIDY_UP_KEY} onClick={() => { close(); onLineUp(); }}>Tidy up</MenuItem>}
+          {(count >= 2 || (loose >= 2 && onLineUp)) && <MenuSep />}
+          {loose >= 2 && onLineUp && <MenuItem icon="grid" shortcut={TIDY_UP_KEY} onClick={() => { close(); onLineUp(); }}>{count === 1 ? "Tidy up this frame" : "Tidy up"}</MenuItem>}
           {count >= 2 && tidy(TIDY_ITEMS.filter((it) => "align" in it.action))}
           <span ref={mark} hidden />
           {far.length > 0 && (showAll ? tidy(far) : <MenuItem icon="more" onClick={() => setShowAll(true)}>More…</MenuItem>)}
