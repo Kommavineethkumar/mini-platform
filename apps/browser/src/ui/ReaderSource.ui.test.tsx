@@ -7,12 +7,15 @@ import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS } from "../core/types";
 import type { Article } from "../core/reader";
 
-const copyPassage = vi.fn(async () => true), share = vi.fn(async () => {}), copyAndToast = vi.fn(async () => true);
+const copyPassage = vi.fn(async () => true), share = vi.fn(async () => {}), copyAndToast = vi.fn(async () => true), askTeamPassage = vi.fn(async () => {});
+const team = signal(false);
 const toasts: string[] = [], rich: { text: string; html: string }[] = [], opened: { app: string; view: string; params: Record<string, unknown> }[] = [];
 vi.mock("../copyPassage", () => ({ copyPassage }));
 vi.mock("../integrations", () => ({ capturePageActionSource: (tabId: string) => ({ tabId }), isCurrentPageActionSource: () => true, pageActionChanged: "changed", sharePageAction: share }));
 vi.mock("../tabActions", () => ({ copyAndToast }));
-vi.mock("../state", () => ({ settings: signal({ ...DEFAULT_SETTINGS }), activeTab: signal(null) }));
+vi.mock("../state", () => ({ settings: signal({ ...DEFAULT_SETTINGS }), activeTab: signal(null), tabs: signal({ tabs: [{ id: "t" }] }) }));
+vi.mock("../teamPages", () => ({ canAskTeamPage: (t?: { id: string }) => team.value && t?.id === "t" }));
+vi.mock("../teamPassages", () => ({ POINT_OUT_LABEL: "Point this out to the team…", askTeamPassage }));
 vi.mock("../live", () => ({ quietToast: (t: string) => toasts.push(t) }));
 vi.mock("../clipboardRich", () => ({ copyRich: async (r: { text: string; html: string }) => { rich.push(r); return true; } }));
 vi.mock("../mini", () => ({ mini: { kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, on: () => () => {}, ui: { openView: (o: (typeof opened)[number]) => { opened.push(o); } } } }));
@@ -49,6 +52,21 @@ it("offers the selection's steps on a right-click with words selected, and leave
   await rightClick('[data-b="0"]');
   await press("Save selection to Notes");
   expect(share).toHaveBeenCalledExactlyOnceWith("t", "noteSelection", "Pick the plan that fits.", { tabId: "t" });
+});
+
+it("points selected words out to the team where there is one, and never from a private tab", async () => {
+  team.value = true;
+  await show();
+  document.getSelection()?.selectAllChildren(root.querySelector('[data-b="0"]') as Element);
+  await rightClick('[data-b="0"]');
+  await press("Point this out to the team…");
+  expect(askTeamPassage).toHaveBeenCalledExactlyOnceWith("t", "Pick the plan that fits.", { tabId: "t" });
+  act(() => render(null, root));
+  await show(true);
+  document.getSelection()?.selectAllChildren(root.querySelector('[data-b="0"]') as Element);
+  await rightClick('[data-b="0"]');
+  expect(labels()).toEqual(["Copy", "Copy with source", "Copy link to this passage"]);
+  team.value = false;
 });
 
 it("on a private tab offers the copies only, and no table is saved to Notes", async () => {
