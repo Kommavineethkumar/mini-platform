@@ -124,3 +124,11 @@ describe("where a decision on Board came from", () => {
     }
   });
 });
+
+it("the sheet shares no class name with the tables Notes draws, whose styles would pull it apart", async () => {
+  const { readFileSync } = await import("node:fs");
+  const names = (file: string) => new Set(readFileSync(new URL(file, import.meta.url), "utf8").match(/\.[a-z]{2}-[a-z-]+/g));
+  const theirs = names("../../../ui/tables/src/view/tables.css");
+  expect(theirs.size).toBeGreaterThan(20);
+  expect([...names("../src/board/board.css")].filter((c) => theirs.has(c))).toEqual([]);
+});

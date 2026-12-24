@@ -133,7 +133,7 @@ describe("a personal workspace", () => {
     expect(m.create.mock.calls.map((c) => c[0])).toEqual([
       { title: "Maya: send the guest list", due: "2030-01-12", notes: "From Design review" }, { title: "Book the big room", notes: "From Design review" }]);
     expect(m.calls.every((c) => c.opts.context.workspace === "local:ws_1")).toBe(true);
-    expect(sheet()?.querySelector(".tb-said")?.textContent).toBe("2 tasks added to Board.");
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("2 tasks added to Board.");
     expect(m.api.update).not.toHaveBeenCalled();
     await press(button("Close") ?? null);
     expect(sheet()).toBeNull();
@@ -155,7 +155,7 @@ describe("a personal workspace", () => {
     m.create.mockResolvedValueOnce({ status: "denied", error: { code: "denied_by_rule", message: "A rule blocks it." }, invocation: "i" });
     await start(); await open(); await press(button("Add 2 tasks"));
     expect(sheet()?.querySelector('[role="alert"]')?.textContent).toBe("Not added. One of your rules does not let Notes do this on Board.");
-    expect(sheet()?.querySelector(".tb-said")?.textContent).toBe("1 task added to Board, 1 not added.");
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("1 task added to Board, 1 not added.");
     await press(button("Try again, 1 task"));
     expect(m.create).toHaveBeenCalledTimes(3);
     expect(m.tasks.map((t) => t.title)).toEqual(["Book the room", "Maya: send the guest list"]);
@@ -164,9 +164,9 @@ describe("a personal workspace", () => {
     let allow = () => {};
     m.create.mockImplementationOnce((_i: unknown, o: Opts) => new Promise((done) => { o.onPending?.("req_1"); allow = () => { o.onAllowed?.(); done({ status: "ok", output: { task: { id: "tsk_5" } }, invocation: "i" }); }; }));
     await start("# A\n- [ ] Book the room"); await open(); await press(button("Add 1 task"));
-    expect(sheet()?.querySelector(".tb-said")?.textContent).toBe("Waiting for your OK in Requests.");
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("Waiting for your OK in Requests.");
     allow(); await tick();
-    expect(sheet()?.querySelector(".tb-said")?.textContent).toBe("1 task added to Board.");
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("1 task added to Board.");
   });
   it("ticks what is finished on Board in the note, through the note's own save, and can put it back", async () => {
     await start(); await open(); await press(button("Add 2 tasks")); await press(button("Close") ?? null);
@@ -281,7 +281,7 @@ describe("a team's board", () => {
   it("asks once for a field the board needs, and stops at one only Board can fill in", async () => {
     const { add } = await mount({}, [{ id: "pr", name: "Priority", type: "select", required: true, options: [{ id: "hi", label: "High" }] }]);
     expect(button("Add 2 tasks")?.disabled).toBe(true);
-    expect(sheet()?.querySelector(".tb-said")?.textContent).toBe("Fill in Priority first.");
+    expect(sheet()?.querySelector(".nb-said")?.textContent).toBe("Fill in Priority first.");
     await choose(selects()[0], "hi");
     await press(button("Add 2 tasks"));
     expect(add.mock.calls[0]?.[0]).toMatchObject({ fields: { pr: "hi" } });
