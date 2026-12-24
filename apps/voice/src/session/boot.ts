@@ -7,14 +7,18 @@ import type { AccessChange } from "@mini/types/accessChange";
 import { parseSayIt, SAYIT_COMMAND } from "@mini/types/sayIt";
 import { MIC_CAP as MICROPHONE } from "../accessTaken";
 import { VoiceController } from "../controller";
+import { MESSAGES_KEY, readMessages } from "../core/messages";
 import { readSettings } from "../core/settings";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
+import { Messenger } from "./messenger";
 import { SessionProvider, type ActivityApi } from "./provider";
 
 const text = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : "");
 
 export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSettings }) {
+  const messenger = new Messenger({ store: mini.kv, now: () => Date.now(), after: host.platform.after, ask: (prompt, id, mustExist) => host.platform.ask!(prompt, id, mustExist), notify: (t) => mini.ui.toast(t) });
+  host.platform.leave = (to, words) => messenger.leave(to, words);
   const ctl = new VoiceController(host.platform);
   let shortcut: VoiceSessionState["shortcut"] = { accelerator: settings.current.shortcut, supported: true, registered: false };
   const provider = new SessionProvider({
@@ -24,6 +28,18 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   });
   void host.refreshAgent();
   void ctl.refreshChoice();
+  // Messages kept from before (Mini was closed, or another view asked to send one again) are looked at now and whenever the list changes.
+  const told = new Set<string>();
+  const fromBots = async (say: boolean) => {
+    for (const m of readMessages(await mini.kv.get(MESSAGES_KEY).catch(() => undefined))) {
+      if (m.state !== "left" || told.has(m.id)) continue;
+      told.add(m.id);
+      if (say && !m.heard) mini.ui.toast(`${m.who} left you a voice message.`);
+    }
+  };
+  void fromBots(false);
+  void messenger.run();
+  mini.on("storage.changed", (e) => { if (e.key === MESSAGES_KEY) { void messenger.run(); void fromBots(true); } });
   // "Keep my last 5 transcripts" off: nothing stays kept, also when it was turned off while Voice was not running.
   if (!settings.current.keepRecent) void host.forgetRecent();
 

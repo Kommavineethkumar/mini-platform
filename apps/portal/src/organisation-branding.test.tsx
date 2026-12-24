@@ -220,13 +220,12 @@ it("sets the logo from a chosen picture, says what is wrong with one that cannot
     if (!input) throw new Error("Missing logo picker");
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    await vi.waitFor(() => { if (!root.querySelector('img[alt="Logo preview"], [role="alert"]')) throw new Error("waiting"); });
   });
   try {
     await act(() => render(<Organisation />, root));
     expect(button("Remove logo")).toBeUndefined();
     await choose(new File(["not a picture"], "notes.svg", { type: "image/svg+xml" }));
-    expect(root.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("could not read that picture"));
     expect(button("Save changes")?.disabled).toBe(true);
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';
     await choose(new File([`<?xml version="1.0"?>${svg}`], "logo.svg", { type: "image/svg+xml" }));
@@ -234,6 +233,7 @@ it("sets the logo from a chosen picture, says what is wrong with one that cannot
     expect(root.querySelector('[role="alert"]')).toBeNull();
     await act(async () => button("Save changes")?.click());
     expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { logoSvg: svg });
+    await vi.waitFor(() => expect(button("Remove logo")?.disabled).toBe(false));
     await act(() => button("Remove logo")?.click());
     expect(root.querySelector('img[alt="Logo preview"]')).toBeNull();
   } finally {
