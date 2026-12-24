@@ -436,7 +436,8 @@ body {
 /* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
 .coming { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
-.coming-words { color: var(--ink2); }
+.coming-words, .coming-news { color: var(--ink2); }
+.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
 .coming-who { font-size: var(--fs-meta); }
 .coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
 .coming > .mini-linkbtn { justify-self: start; }

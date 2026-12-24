@@ -46,7 +46,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { pageFrom, pdfFrom } from "../core/sources";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_ATTACHMENTS, MAX_PREFILL, NEW_CHAT, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
@@ -167,7 +167,7 @@ import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMoved
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
-import { askProjectNames, projectNamesOn } from "./projectNames";
+import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -630,7 +630,7 @@ export class Controller {
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     platform.stainWashes = (runId) => this.stainRecord(runId);
-    platform.projectNames = { offered: projectNamesOn, look: askProjectNames };
+    platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -1865,6 +1865,24 @@ export class Controller {
   }
 
   /**
+   * Adds the one chip `read` gives (yourwork/: the last errors, what changed, a place in a file), read at the press. The same thing
+   * pressed again takes the place of its older chip, also of one that another app handed over (Terminal's "Ask the Agent about it").
+   * What `read` throws is said as it is: whoever reads writes plain words.
+   */
+  async attachRead(kind: AttachSource["kind"], read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(kind);
+    let error: string | undefined;
+    try {
+      const chip = await read();
+      if (reading.current()) this.set({ attachments: [...this.state.attachments.filter((a) => (a.refId ? a.refId !== chip.refId : a.kind !== chip.kind || a.label !== chip.label)), chip] });
+    } catch (e) {
+      error = errMessage(e);
+    } finally {
+      reading.finish(error);
+    }
+  }
+
+  /**
    * Reads one context source into the message. `tab` is an open tab picked from the "@" list: that tab's page is read by its
    * id, as a page like "This page" (so it is wrapped as untrusted and cut the same), and the Browser's own approval for a
    * person's tab applies. Its failures are told in plain words, never the Browser's message.
@@ -2298,6 +2316,45 @@ export class Controller {
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
   }
 
+  /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
+  async chatOfLaunch(l: Launch): Promise<string | undefined> {
+    if (!l.chat || l.chat === NEW_CHAT) return undefined;
+    const conv = await this.store.getConversation(l.chat).catch(() => undefined);
+    return conv && !conv.archived ? conv.id : undefined;
+  }
+
+  /** What is said when the chat a hand-off names can no longer take it. */
+  sayNewChat(l: Launch) {
+    if (l.chat && l.chat !== NEW_CHAT) this.set({ info: "The chat that worked on this is archived or gone, so this is a new one." });
+  }
+
+  /** What was last said of a command in a chat's box ("It still fails: …"), so the next word on it is not added under the old one. */
+  private readonly saidOf = new Map<string, string>();
+
+  /** How a command went, as a draft in the open chat. */
+  applyResult(l: Launch) {
+    const id = this.state.conv?.id ?? "", before = this.saidOf.get(id);
+    this.applyLaunch(l);
+    if (l.prefill) this.saidOf.set(id, l.prefill);
+    if (before && before !== l.prefill && this.state.prefill?.text === l.prefill) this.set({ prefill: { ...this.state.prefill, instead: before } });
+  }
+
+  /** A hand-off for one chat (`ask.agent` with `chat`): opens that chat with the draft after what is typed there, or starts a new one. */
+  private async launchInChat(l: Launch): Promise<void> {
+    const id = await this.chatOfLaunch(l);
+    if (!id) {
+      this.enterNewChat(false);
+      void this.loadTemplates();
+      void this.restoreReview(undefined);
+      this.applyLaunch(l);
+      this.sayNewChat(l);
+      return;
+    }
+    const shown = this.state.conv?.id === id || (await this.open(id, undefined, { fresh: true }).catch(() => false));
+    if (shown && this.state.conv?.id === id) this.applyResult(l);
+    else this.set({ error: "The chat this was for could not be opened, so nothing was added." });
+  }
+
   /**
    * Customs (labs), round fifty-nine: a crossing is used once. A hand-off whose crossing was already used here (the Room's
    * saved arrangement reopened with the Agent pane's old params) is no hand-off: the chat list opens as it would, and the
@@ -2511,12 +2568,13 @@ export class Controller {
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
-        } else if (launch.source === "customs") {
+        } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
           // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
           // A hand-off with no crossing (an older shell) is taken at once, as before.
+          // Projects (labs): "New chat" inside a project is a new chat too, whatever chat this view shows.
           const take = (l: Launch) => {
             if (!hasLaunch(l)) return;
             this.enterNewChat(false);
@@ -2526,7 +2584,8 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
-        } else this.applyLaunch(launch);
+        } else if (launch.chat) void this.launchInChat(launch);
+        else this.applyLaunch(launch);
       }
     });
   }

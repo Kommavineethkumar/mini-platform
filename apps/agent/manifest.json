@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.35.0",
+  "version": "1.36.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4963,6 +4963,21 @@
       "features": [
         "calls"
       ]
+    },
+    {
+      "id": "coding.lastrun",
+      "range": "^1.1.0",
+      "optional": true
+    },
+    {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "provides": [

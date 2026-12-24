@@ -88,6 +88,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
@@ -117,6 +118,7 @@ import {
   REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
+  PROJECT_ASK,
   PROJECTS_LOOK,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
@@ -297,7 +299,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
@@ -2486,6 +2488,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
+    if (tu.name === PROJECT_ASK) return execProjectAsk(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
     return undefined;
@@ -2775,6 +2778,43 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       catch (e) { return err(errMessage(e)); }
     }
     return start();
+  };
+
+  /** Labs (Projects): a question to another of the person's projects (core/project-ask.ts). */
+  const declinedPairs = new Set<string>();
+  const execProjectAsk = async (tu: ToolUse): Promise<ContentBlock> => {
+    const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
+    if (!lookNames?.pair || !p.ask || !virtualBase.delegate) return err("Other projects can't be asked in this run.");
+    if (hasSharingLimit(run.prompt)) return err("The person limited who may get this. Ask them before another project is asked.");
+    const inp = parseProjectAsk(tu.input);
+    if (!inp) return err("project and question are both needed.");
+    const pair = (allow?: true) => lookNames.pair?.({ chat: conv?.id ?? "", project: inp.project, ...(runContext?.workspace ? { workspace: runContext.workspace } : {}), ...(allow ? { allow } : {}) }, signal).catch(() => null);
+    const silent = "Mini's window did not answer. Go on without the other project.";
+    let a = await pair();
+    if (!a) return err(silent);
+    if ("problem" in a) return err(pairProblem(a.problem));
+    if (!a.allowed) {
+      const two = JSON.stringify([a.from, a.to]);
+      const no = `The person did not allow “${a.from}” and “${a.to}” to ask each other. Do not ask again in this run; go on without it.`;
+      if (declinedPairs.has(two)) return err(no);
+      const { res: said, error } = await askPerson(pairQuestion(a, inp.question), `Asked you: let ${a.from} and ${a.to} ask each other?`);
+      if (error) return err(error);
+      if (said?.status !== "answered" || said.choiceId !== ALLOW) { declinedPairs.add(two); return err(no); }
+      const asked = a;
+      a = await pair(true);
+      if (!a) return err(silent);
+      if ("problem" in a) return err(pairProblem(a.problem));
+      // The yes was for the two on the card. A project renamed or moved meanwhile is asked about again.
+      if (!a.allowed || a.from !== asked.from || a.to !== asked.to) return err("The projects changed while the person was asked. Try once more.");
+    }
+    const { to, brief } = a, roleSpec = projectRole(to, brief), task = projectTask(a, brief, inp.question);
+    const { mode, maxSteps: childMaxSteps, model, thinking } = childSettings({}, roleSpec);
+    return together.run(() => withBudget(tu, undefined, (tokenBudget) => runSubAgent(tu, {
+      virtual: "delegate", action: "agent.delegate.v1", title: `Asked ${to} · ${inp.question.slice(0, 70)}`, text: task,
+      stepInput: { project: to, question: inp.question, mode, maxSteps: childMaxSteps, role: roleSpec.id },
+      mode, maxSteps: childMaxSteps, model, thinking, research: false, roleSpec, tokenBudget, allowed: allowedActions,
+      tag: "project_answer", intro: `The answer from the project “${to}”.`, failure: `${to} could not answer`,
+    })));
   };
 
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {

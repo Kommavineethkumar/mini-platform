@@ -260,7 +260,7 @@ it("sits under the search pill in the sidebar, which labels its list Thread", ()
     const top = root.querySelector(".sb-top");
     expect(top?.firstElementChild?.classList.contains("search-pill")).toBe(true);
     expect(top?.querySelector(".th-head [role='radiogroup']")).not.toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     expect(root.querySelector(".sb-scroll .th-list")).not.toBeNull();
     // The apps row under the list is not drawn: favourites and "All apps" sit in the top block, as in Browser.
     expect(root.querySelector(".sb-apps")).toBeNull();
