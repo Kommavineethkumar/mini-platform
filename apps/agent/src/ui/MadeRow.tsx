@@ -61,9 +61,14 @@ export function MadeChips({ things, c }: { things: readonly MadeThing[]; c: Cont
   );
 }
 
-/** The row under a finished answer. */
-export function MadeRow({ run, c }: { run: Run; c: Controller }) {
-  return <MadeChips things={useMade(c, run, true)} c={c} />;
+/** The keys of what a list of changes made (TogetherCard.tsx): each opens from its own line there, so it gets no chip as well. */
+export function useMadeInList(c: Controller, run: Run): ReadonlySet<string> {
+  const s = c.state as UiState | undefined;
+  const runs = s?.runs, actions = s?.actions;
+  return useMemo(() => {
+    const ids = new Set(run.steps.flatMap((x) => x.together?.changes.flatMap((y) => (y.state === "made" && y.stepId ? [y.stepId] : [])) ?? []));
+    return new Set(run.steps.flatMap((x) => (ids.has(x.id) ? madeByStep(x, run, runs, actions)?.key ?? [] : [])));
+  }, [run, runs, actions]);
 }
 
 /** "Open in Board" on an opened step that made one thing. A file written by the Editor has that on its diff already. */

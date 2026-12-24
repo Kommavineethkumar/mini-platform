@@ -57,10 +57,10 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
-import { MadeRow, OpenMade } from "./MadeRow";
+import { MadeChips, OpenMade, useMade, useMadeInList } from "./MadeRow";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
-import { AppsUsed, useAppsUsed } from "./AppsUsed";
+import { AppsUsed, Dot, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
@@ -1159,22 +1159,28 @@ export interface RunHooks {
   menu?: (run: Run, reply: string) => ComponentChildren;
   /** The row under the chat's latest answer when it is a list of things to do or one moment (AnswerNext.tsx). */
   next?: (run: Run, reply: string) => ComponentChildren;
+  /** Undo for what the run changed, beside what it made (RunReceipt.tsx). `listed`: that is named there, so it needs no count. */
+  undo?: (listed: boolean) => ComponentChildren;
 }
 
 /**
- * The line under a finished run (AGT-02, `runSummaryLine`): how long it took and what it changed ("3.3s · Nothing changed on
- * your computer"), the price only when the run has a spending cap ("about $0.11 of $2.00"), then the way to its steps. The count of
- * steps, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
+ * The one line under a finished run (AGT-02, `runSummaryLine`): the reply's own buttons, how long it took, which apps it read or
+ * changed ("3s · Read Notes · Changed Habits"), the price only when the run has a spending cap ("about $0.11 of $2.00"), and the way
+ * to its steps. The count of steps and attempts, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
-function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: ComponentChildren }) {
+function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: ComponentChildren; /** The reply's own buttons, first on the line. */ actions?: ComponentChildren }) {
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
-  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, useAppsUsed(c, run).apps.some((u) => u.changed.size > 0)), price].filter(Boolean).join(" · ");
+  const { apps } = useAppsUsed(c, run);
+  const named = apps.some((u) => u.changed.size > 0) ? "changed" : apps.some((u) => u.read.size > 0) ? "read" : undefined;
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, named), price].filter(Boolean).join(" · ");
   const steps = stepCount(run);
   const meta = [
     steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
     costTip(run.cost, run.costBudgetUsd),
+    tries > 1 ? `${tries} attempts` : "",
+    run.escalatedAt ? `Moved to a stronger model${run.escalationReason ? `: ${run.escalationReason}` : ""}` : "",
     t && (t.inputTokens || t.outputTokens) ? `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out${t.cachedInputTokens ? ` (${kTokens(t.cachedInputTokens)} cached)` : ""}` : "",
     run.model ?? "",
   ].filter(Boolean);
@@ -1182,14 +1188,13 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
     <div class="run-foot">
+      {(actions || menu) && <div class="msg-actions">{actions}{menu}</div>}
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
-      {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
-      {tries > 1 && <span class="run-tries">{tries} attempts</span>}
-      <AppsUsed c={c} run={run} />
+      <AppsUsed c={c} run={run} dot={!!summary} />
+      {(summary || apps.length > 0) && <Dot />}
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
-      {menu}
     </div>
   );
 }
@@ -1405,7 +1410,7 @@ function RunPlan({ run, c, live, actions }: { run: Run; c: Controller; live: boo
   return <details class="ag-fold plan-past"><summary>{what}: {kept.title}</summary>{card}</details>;
 }
 
-export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, menu, next, undo, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -1434,6 +1439,21 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
   // does not say "Waiting for you" under it again.
   const cardShown = held.length > 0 || (!!waiting && grouped.has(waiting.id));
+  const rests = !compact && !live;
+  const made = useMade(c, run, rests), inList = useMadeInList(c, run);
+  const things = made.filter((t) => !inList.has(t.key));
+  // An answer that simply ended has one line under it: its buttons, then what the run did. One that failed or was stopped keeps
+  // the buttons with the words, for how it ended comes between.
+  const one = rests && run.status === "done";
+  const buttons = (reply || (acts.latest && run.status === "done")) && (
+    <>
+      {shareAnswer && rests && <ChatAnswerShare run={run} c={c} />}
+      {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
+      {acts.latest && run.status === "done" && (typeof c.canRegenerate === "function" && c.canRegenerate(run.id)
+        ? <IconButton icon="refresh" size={14} label="Ask again for a new answer. This one is kept" onClick={() => void c.regenerateAnswer(run.id).catch((e: unknown) => toastError(c, e instanceof Error ? e.message : String(e)))} />
+        : <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />)}
+    </>
+  );
   return (
     <>
       {groups.map((g, i) =>
@@ -1453,7 +1473,8 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
             {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
-            <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />
+            {/* The card of a list of changes says that they were made, or that the person said no. */}
+            <AnsweredLines lines={g.steps.flatMap((st) => (st.together ? [] : answeredLine(st) ?? []))} />
           </>
         ),
       )}
@@ -1471,13 +1492,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {!compact && reply && next?.(run, reply)}
       {/* The reply's own controls stay with the reply: how the run ended, and what to do about it, comes after them. */}
-      {(reply || (acts.latest && run.status === "done")) && (
-        <div class="msg-actions">
-          {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
-          {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)} />}
-          {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
-        </div>
-      )}
+      {!one && buttons && <div class="msg-actions">{buttons}</div>}
       {run.status === "interrupted" && (
         <div class="run-stopped">
           <span>Interrupted. Resume from the last saved step?</span>
@@ -1503,11 +1518,11 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
-      {!compact && !live && <MadeRow run={run} c={c} />}
+      {rests && (things.length > 0 || undo) && <div class="run-result"><MadeChips things={things} c={c} />{undo?.(made.length > 0)}</div>}
       {!compact && !live && <PutBack run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
-      {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
+      {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} actions={one && buttons} />}
       {!compact && isResearchReport(run, reply) && <ResearchReport run={run} reply={reply} c={c} />}
     </>
   );

@@ -1510,14 +1510,20 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
 /* What an answer is plainly for (AnswerNext.tsx): two small buttons with the answer, their marks under its first letter. */
 .ag-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
-/* Under an answer's icons the line about its run belongs to them: near them, not a whole turn's gap below. */
-.msg-actions + .run-foot { margin-top: calc(-1 * var(--sp-25)); }
+/* What a run made and Undo for it, on one line (MadeRow.tsx, RunReceipt.tsx). */
+.run-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.run-result:empty { display: none; }
+.run-result > .ag-rewind-row { margin-top: 0; }
+.run-result > .ag-check-again { flex: 1 0 100%; margin-top: 0; }
+/* Under an answer, the line about its run is the last of it: near the words, not a whole turn's gap below. */
+.msg-agent + .run-foot { margin-top: -8px; }
+.run-foot > .msg-actions { align-self: center; margin-block: 0; }
+.run-dot { color: var(--faint); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-tries { color: var(--muted); }
 .run-foot > .run-facts { min-width: 0; }
 /* Open trace is part of the muted line: its size and weight, the muted ink (the link's own hover brings ink and the
    underline), standing on the summary's baseline; the keyboard's focus underlines it too. */
-.run-foot > :is(.run-facts, .run-tries, .run-escalated, .run-trace, .run-apps) { align-self: baseline; }
+.run-foot > :is(.run-facts, .run-dot, .run-trace, .run-apps) { align-self: center; }
 .run-foot > :is(.run-trace, .run-apps).btn { height: auto; min-height: 0; padding-block: var(--sp-1); line-height: inherit; /* the same line box as the words beside it, so neither stands half a pixel lower */ font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
 .run-foot > :is(.run-trace, .run-apps).btn:focus-visible { text-decoration-color: currentColor; }
 /* Which apps a run used (AppsUsed.tsx): the line is one more quiet link of the footer; its list opens under the whole row. */
@@ -1757,7 +1763,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* ---------------------------------------------------------------- Workspace 2.0: run timeline */
 .run-clock { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-escalated { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .run-waiting { padding: var(--sp-05) 0; }
 .run-steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .step-escalate { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }

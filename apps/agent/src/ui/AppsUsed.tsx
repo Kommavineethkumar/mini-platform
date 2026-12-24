@@ -42,8 +42,11 @@ export function AppsUsedList({ c, run, heading }: { c: Controller; run: Run; hea
   );
 }
 
+/** Parts two facts of one muted line, as the words on either side of it are parted. */
+export const Dot = () => <span class="run-dot" aria-hidden="true">·</span>;
+
 /** The line and, once pressed, its list: two items of the run's footer row, or of a row of its own in the side panel. */
-export function AppsUsed({ c, run }: { c: Controller; run: Run }) {
+export function AppsUsed({ c, run, dot }: { c: Controller; run: Run; /** Something stands before it on the line. */ dot?: boolean }) {
   const [open, setOpen] = useState(false);
   // A helper's run is read once when it is not here yet, as after a restart: what it did belongs on this line too.
   const runs = (c.state as Controller["state"] | undefined)?.runs;
@@ -55,6 +58,7 @@ export function AppsUsed({ c, run }: { c: Controller; run: Run }) {
   if (!line) return null;
   return (
     <>
+      {dot && <Dot />}
       <LinkButton tone="muted" class="run-apps" expanded={open} onClick={() => setOpen(!open)}>{line}</LinkButton>
       {open && <AppsUsedList c={c} run={run} />}
     </>

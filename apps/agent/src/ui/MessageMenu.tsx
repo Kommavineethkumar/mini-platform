@@ -1,6 +1,5 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Save as a skill (core/skillFromChat.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
+// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Save as a skill (core/skillFromChat.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -128,11 +127,6 @@ export interface MessageMenuProps {
   sources?: readonly Source[];
   /** Whether the answer may go on a board: false for a run that used a private tab, ran Incognito or is walled in a Room. */
   board?: boolean;
-  /**
-   * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
-   * The answer it replaces is kept as another version of the turn, so nothing is asked first.
-   */
-  onRegenerate?: () => void;
   /** The finished run behind an answer: "Where does this come from?" and "Check against its sources" look in what it read. */
   run?: Run;
   /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
@@ -170,7 +164,7 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, keepSteps, run }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRoutine, keepSteps, run }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   // Whether "More…" brought its rows in; a menu that opens again starts short.
@@ -347,7 +341,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canMakeApp = makeApp && what === "answer" && !!notes && !!text.trim();
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
-  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, onRegenerate, true].filter(Boolean).length;
+  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -473,12 +467,6 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               {!long ? rarer : all ? <div ref={revealed} style={{ display: "contents" }}>{rarer}</div> : (
                 <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}>
                   <span class="l"><Icon name="more" size={14} />More…</span>
-                </button>
-              )}
-              {onRegenerate && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRegenerate(); }}>
-                  <span class="l"><Icon name="refresh" size={14} />Regenerate</span>
-                  <span class="s">Ask again for a new answer. This one is kept.</span>
                 </button>
               )}
               {what === "message" && typeof c.askGoBack === "function" && (
