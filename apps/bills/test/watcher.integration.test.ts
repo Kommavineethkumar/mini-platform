@@ -1,15 +1,16 @@
-// Bills beside the Browser's real page watcher, each on a host of its own: from linking the page to the notice, as Mini's schedule would
+// Bills beside the Browser's real page watcher and price reader, each on a host of its own: from linking the page to the notice, as Mini's schedule would
 // run it. The site is a small page that changes.
 import { createTestHost } from "@mini/sdk/testing";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import browserManifest from "../../browser/manifest.json";
-import { plansOn } from "../../browser/src/shop/core/plans";
-import { readHtml } from "../../browser/src/watch/core/page";
 import { watchActions } from "../../browser/src/watch/worker";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { BROWSER } from "./browser";
 import { fakeSchedule } from "./schedule";
+
+// The watcher's rules sit beside a file of the Browser's window, which keeps one signal. Bills has no such package, and no window opens here.
+vi.mock("@preact/signals", () => ({ signal: <T>(value: T) => ({ value }) }));
 
 const PAGE = "https://plans.example/pricing", BILLS = { kind: "app" as const, appId: manifest.id }, USER = { kind: "user" as const };
 const words = Array.from({ length: 14 }, (_, i) => `<p>Paragraph ${"abcdefghijklmn"[i]} says something of its own about songs, albums and listening together.</p>`).join("");
@@ -33,8 +34,7 @@ beforeEach(async () => {
   bills = createTestHost({
     manifest, now: new Date(2026, 11, 20, 10), caps: schedule.caps,
     actions: {
-      ...Object.fromEntries(["plan", "create", "edit", "remove"].map((a) => [`browser.watch.${a}.v1`, toBrowser(`browser.watch.${a}.v1`)])),
-      "browser.prices.read.v1": () => { const r = fetch(); if (r.status !== 200) throw new Error("no page"); return { prices: plansOn(readHtml(r.body, PAGE)) }; },
+      ...Object.fromEntries(["browser.prices.read.v1", ...["plan", "create", "edit", "remove"].map((a) => `browser.watch.${a}.v1`)].map((id) => [id, toBrowser(id)])),
     },
   });
   // One clock for both: the hosts' own would hide each other's.

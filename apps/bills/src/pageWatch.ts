@@ -15,6 +15,8 @@ export const LOOK = "bills.price.look.v1", CHANGED = "bills.price.changed.v1";
 const MINUTE = 60_000, AGAIN_MS = 6 * 60 * MINUTE;
 /** Read in one go, and tried again after a page could not be read. */
 const AT_ONCE = 5, TRIES_MAX = 4;
+/** The Browser was busy with other pages: asked again after this, or when it says. A run that took this long leaves the rest for the next. */
+const BUSY_MS = 20 * MINUTE, RUN_MS = 2 * MINUTE;
 /** A watch ends by itself after this many days unless it is wanted still, which is said this often. */
 const DAYS = 366, RENEW_DAYS = 7;
 /** The time of the daily run, when nothing is due before. */
@@ -73,12 +75,16 @@ async function watchOf(ctx: WorkerCtx, url: string, id: string | undefined): Pro
   try { return (await ctx.invoke<{ watch: { id: string } }>("browser.watch.create.v1", { url, every: "day", once: false, days: DAYS, tell: "quiet", call: CHANGED, check: false })).watch.id; } catch { return undefined; }
 }
 
-/** What the page's prices are now, as the Browser reads them. */
-async function read(ctx: WorkerCtx, url: string): Promise<Look> {
+/** What the page's prices are now, as the Browser reads them. Mini can be busy with other pages, which says nothing of this one: `busy` is when to ask again. */
+async function read(ctx: WorkerCtx, url: string): Promise<Look | { busy: number }> {
   try {
     const r = await ctx.invoke<{ prices?: unknown }>("browser.prices.read.v1", { url });
     return Array.isArray(r.prices) ? { prices: r.prices as PlanPrice[] } : { failed: true };
-  } catch { return { failed: true }; }
+  } catch (e) {
+    if (codeOf(e) !== "conflict") return { failed: true };
+    const { detail } = e as { detail?: unknown }, now = Date.now(), at = isObj(detail) && whole(detail.retryAt) ? detail.retryAt : 0;
+    return { busy: Math.min(Math.max(at, now + BUSY_MS), now + 24 * 60 * MINUTE) };
+  }
 }
 
 /** One entry in Mini's schedule while a page is linked: for the one that is due first, else for tomorrow. */
@@ -111,14 +117,20 @@ export async function lookAtPages(ctx: WorkerCtx, wanted: readonly Wanted[], not
   }));
 
   const due = Object.entries(pages.pages).filter(([, k]) => k.due !== undefined && k.due <= now).slice(0, AT_ONCE), after: Record<string, Kept> = {}, news: string[] = [];
+  let asked = 0;
   for (const [url, { watch, tries = 0 }] of due) {
-    const look = await read(ctx, url), failed = "failed" in look, { again, news: here } = await note(url, look), more = failed ? tries < TRIES_MAX : again;
+    if (Date.now() - now > RUN_MS) break;
+    const look = await read(ctx, url);
+    // Those not asked for yet would be turned away too.
+    if ("busy" in look) { for (const [u, k] of due.slice(asked)) after[u] = { ...k, due: look.busy }; break; }
+    asked++;
+    const failed = "failed" in look, { again, news: here } = await note(url, look), more = failed ? tries < TRIES_MAX : again;
     news.push(...here);
     after[url] = { ...(watch ? { watch } : {}), ...(more ? { due: now + AGAIN_MS } : {}), ...(failed ? { tries: Math.min(tries + 1, TRIES_MAX) } : {}) };
   }
   const left = due.length ? await changePages(ctx, (p) => ({ ...p, pages: Object.fromEntries(Object.entries(p.pages).map(([url, k]) => [url, after[url] && k.due !== undefined && k.due <= now ? after[url] : k])) })) : pages;
-  await plan(ctx, await tellNews(ctx, left, news, browser.quietUntil, now, tell), now);
-  return { there: true, looked: due.length };
+  await plan(ctx, await tellNews(ctx, left, news, browser.quietUntil, now, tell), Date.now());
+  return { there: true, looked: asked };
 }
 
 /** What is told is let go of first, so two runs at once never tell twice. */

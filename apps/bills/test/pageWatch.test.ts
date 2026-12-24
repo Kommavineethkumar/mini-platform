@@ -148,6 +148,16 @@ describe("when a new price is told", () => {
 });
 
 describe("a page that cannot be read", () => {
+  it("asks again soon when Mini is busy with other pages, and does not call the page unread", async () => {
+    browser.pages[PAGE] = "busy"; await add();
+    expect(await look()).toEqual({ there: true, looked: 0 });
+    expect((await list()).bills[0]?.pricePage).toMatchObject({ state: "waiting" });
+    expect((await list()).bills[0]?.pricePage?.trouble).toBeUndefined();
+    expect(entry()?.spec.at).toBe("10:20");
+    browser.pages[PAGE] = [solo(999)]; at(20, 10, 20);
+    expect(await look()).toEqual({ there: true, looked: 1 });
+    expect((await list()).bills[0]?.pricePage?.state).toBe("same");
+  });
   it("is tried a few times more, hours apart, and the bill says since when", async () => {
     browser.pages[PAGE] = "down"; await add(); await look();
     expect((await list()).bills[0]?.pricePage).toMatchObject({ state: "waiting", trouble: { why: "unread" } });
