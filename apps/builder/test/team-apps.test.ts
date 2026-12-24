@@ -1,9 +1,15 @@
 // Apps shown to the team while they are being made: what goes into the rooms, what is taken from them, and whose word counts for what.
 import { describe, expect, it, vi } from "vitest";
 import type { AppHeader } from "../src/core/app/format";
-import { snapshotSha } from "../src/core/app/history";
+import { commit, snapshotSha, undo, withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
+import { revive } from "../src/core/edit";
 import { answerLines, beforePublish, olderAnswers, people } from "../src/core/teamAnswers";
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
+import { teamCopy } from "../src/core/teamCopy";
+import { threads } from "../src/ui/TeamComments";
+import { asksMore, baseOf, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
+import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
 const HEADER: AppHeader = { name: "Habits", description: "Tick what you did", icon: "", permissions: [] };
@@ -85,6 +91,24 @@ describe("apps shown to the team", () => {
     await ben.say(shown, "Nice"); const [c] = ben.comments(shown.key);
     team.put(APPS_ROOM, `done~${c.id}~ua`, "ub", { v: 1, app: shown.key }); expect(asha.comments(shown.key)[0].done).toBe(false);
   });
+  it("keeps an answer to a comment with that comment, from either side", async () => {
+    const { asha, ben, team } = await two();
+    await asha.show(app()); const [card] = ben.list();
+    await ben.say(card, "The title is small");
+    await asha.reply(asha.list()[0], asha.comments(card.key)[0], " Bigger how? ");
+    const [first, answer] = ben.comments(card.key);
+    expect(answer).toMatchObject({ text: "Bigger how?", by: "Asha", to: first.id });
+    // An answer to an answer stands under the same comment, and an empty one is not sent.
+    await ben.reply(card, answer, "Twice"); await ben.reply(card, answer, "  ");
+    expect(ben.comments(card.key).map((c) => c.to)).toEqual([undefined, first.id, first.id]);
+    expect(threads(ben.comments(card.key)).map((t) => [t.c.text, t.replies.map((r) => r.text)])).toEqual([["The title is small", ["Bigger how?", "Twice"]]]);
+    // What it answers is another person's word: anything but a comment's id is left out.
+    team.put(APPS_ROOM, "say~zz~ux", "ux", { v: 1, app: card.key, text: "Odd", by: "X", number: 3, version: card.version, to: "../../etc" });
+    expect(ben.comments(card.key).at(-1)).not.toHaveProperty("to");
+    // When the comment is deleted, what was said under it still stands.
+    await ben.unsay(first.id);
+    expect(threads(ben.comments(card.key)).map((t) => t.c.text)).toEqual(["Bigger how?", "Twice", "Odd"]);
+  });
   it("takes the page, the card and the comments away when its maker stops showing it, and nothing else", async () => {
     const { asha, ben, team } = await two(); await asha.show(app()); await ben.show(app({ projectId: "other", name: "Trips" }));
     const mine = ben.list().find((a) => a.name === "Habits"); if (!mine) throw new Error("not shown");
@@ -145,5 +169,73 @@ describe("what the team thinks of an app", () => {
     expect(beforePublish([a("Ben", false), a("Chen", true)], "new")).toBe("Ben wants changes in this version.");
     expect(beforePublish([a("Ben", true)], "new")).toBe("Ben says it looks good.");
     expect(beforePublish([a("Ben", true, "old")], "new")).toBeUndefined();
+  });
+});
+
+describe("a version suggested for a teammate's app", () => {
+  const HTML = (words: string) => page(words).html;
+  async function suggested() {
+    const t = await two();
+    await t.asha.show(app());
+    const [from] = t.ben.list();
+    const copy = await teamCopy({ ...draftOf("focus"), projectId: "ben-1" }, from, await t.ben.page(from));
+    const changed = withApp(copy, await commit(copy.app, { html: HTML("<h1>Better</h1>"), ask: "Make it better.", status: "done" }));
+    await t.ben.show({ projectId: "ben-1", name: "Habits", about: "", number: 2, question: whatChanged(changed.app), page: { header: HEADER, html: HTML("<h1>Better</h1>") }, of: baseOf(changed) });
+    return { ...t, from, changed };
+  }
+  it("knows where a copy came from, also after it was stored, and whom it can be suggested to", async () => {
+    const { ben, asha, from, changed } = await suggested();
+    expect(changed.fromTeam).toEqual({ app: from.key, number: 3, version: from.version });
+    expect(revive(JSON.parse(JSON.stringify(changed)), "focus").fromTeam).toEqual(changed.fromTeam);
+    expect(revive({ ...changed, fromTeam: { app: "../x", number: 1, version: from.version } } as Draft, "focus").fromTeam).toBeUndefined();
+    expect(suggestTo(changed, ben.list())?.by).toBe("Asha");
+    expect(suggestTo(changed, asha.list())).toBeUndefined();
+    expect(suggestTo({}, ben.list())).toBeUndefined();
+  });
+  it("is with the app it is for, and says once its maker has used it", async () => {
+    const { asha, ben, from, changed } = await suggested();
+    const [idea] = asha.suggested(from.key);
+    expect(idea).toMatchObject({ by: "Ben", question: "Make it better", of: { app: from.key, number: 3 } });
+    expect((await asha.page(idea)).html).toContain("<h1>Better</h1>");
+    await ben.setUsed(idea, 4);
+    expect(asha.suggested(from.key)[0].used).toBeUndefined();
+    await asha.setUsed(idea, 4);
+    const own = ben.list().find((a) => a.key === idea.key);
+    expect(own?.used).toMatchObject({ number: 4, version: idea.version });
+    // The next one starts from the version that the maker took.
+    expect(baseOf(changed, own)).toEqual({ app: from.key, number: 4, version: idea.version });
+    await ben.show({ projectId: "ben-1", name: "Habits", about: "", number: 3, page: page("<h1>Third</h1>"), of: baseOf(changed, own) });
+    expect(asha.suggested(from.key)[0]).toMatchObject({ number: 3, of: { number: 4 } });
+    expect(asha.suggested(from.key)[0].used).toBeUndefined();
+  });
+  it("is nobody's own app under another name, and not used on another person's word", async () => {
+    const { asha, team, from } = await suggested();
+    const [idea] = asha.suggested(from.key);
+    team.put(APPS_ROOM, `used~${idea.key}~ua`, "ub", { v: 1, app: idea.key, number: 4, version: idea.version });
+    expect(asha.suggested(from.key)[0].used).toBeUndefined();
+    const mine = team.of(APPS_ROOM).get(from.key)?.value as object;
+    team.put(APPS_ROOM, from.key, "ua", { ...mine, of: { app: "app~other~ua", number: 1, version: from.version } });
+    expect(asha.list().find((a) => a.key === from.key)?.of).toBeUndefined();
+  });
+  it("becomes the maker's next version under the maker's own name and icon, and says what more it asks for", async () => {
+    const { asha, from } = await suggested(), [idea] = asha.suggested(from.key);
+    let mine = await commit(undefined, { html: HTML("<h1>Habits</h1>"), header: { ...HEADER, icon: "check" }, ask: "Habits", status: "done" });
+    mine = await commit(mine, { html: HTML("<h1>Mine</h1>"), ask: "More", status: "done" });
+    const got = { header: { ...HEADER, name: "Ben's habits", icon: "star", permissions: ["notify" as const] }, html: HTML("<h1>Better</h1>") };
+    const next = await withSuggested(withApp(draftOf("focus"), mine), idea, got);
+    expect(next.app?.header).toMatchObject({ name: "Habits", icon: "check", permissions: ["notify"] });
+    expect(next.app?.turns.map((t) => t.ask)).toEqual(["Habits", "More", "Use the version that Ben suggested."]);
+    expect(undo(next.app as AppDraft).html).toContain("<h1>Mine</h1>");
+    const reaches = (...hosts: string[]) => ({ header: { ...HEADER, permissions: ["net.fetch" as const] }, html: HTML(`<script>${hosts.map((h) => `mini.fetch("https://${h}/x");`).join("")}</script>`) });
+    expect(asksMore(reaches("api.weather.gov"), page("x"))).toContain("api.weather.gov");
+    const more = asksMore(reaches("api.weather.gov", "example.org"), reaches("api.weather.gov"));
+    expect(more).toContain("example.org"); expect(more).not.toContain("weather");
+    expect(asksMore(page("x"), reaches("api.weather.gov"))).toBe("");
+  });
+  it("starts the note with what was asked for since the copy, whole asks only", async () => {
+    let a = await commit(undefined, { html: HTML("1"), header: HEADER, ask: "Start", status: "done" });
+    expect(whatChanged(a)).toBe(""); expect(whatChanged(undefined)).toBe("");
+    for (const ask of ["x".repeat(150), "Bigger title.", "Blue\nbuttons"]) a = await commit(a, { html: HTML(ask), ask, status: "done" });
+    expect(whatChanged(a)).toBe("Bigger title; Blue buttons");
   });
 });

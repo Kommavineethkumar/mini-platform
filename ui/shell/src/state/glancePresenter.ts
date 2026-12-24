@@ -34,6 +34,12 @@ export function sendGlanceAct(act: GlanceAct): Promise<GlanceActResult> {
   });
 }
 
+/** Say something nobody answers: the microphone's levels and its recording. */
+export function postGlanceAct(act: GlanceAct): void {
+  seq += 1;
+  postDesktop({ type: "glance.act", id: `m${Date.now().toString(36)}-${seq.toString(36)}`, act });
+}
+
 /** `window.__MINI_SHELL__.glanceResult({id, ok, message?})`. An answer to a press nobody is waiting on is dropped. */
 export function receiveGlanceResult(raw: unknown): boolean {
   if (typeof raw !== "object" || raw === null) return false;

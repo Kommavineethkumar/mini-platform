@@ -40,6 +40,10 @@ export const PRELOAD_LIMIT = 2000;
 export const FLUSH_MS = 300;
 /** The host's per-call batch limit for `setMany` / `deleteMany`. */
 export const BATCH_MAX = 500;
+/** The most the host keeps under one key, as JSON (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). */
+export const VALUE_MAX = 1024 * 1024;
+/** The longest wait between tries at a save Mini refused, in ms. */
+export const RETRY_MAX_MS = 30_000;
 
 import { reachBootSource } from "./reach";
 
@@ -80,13 +84,15 @@ interface BootConfig {
   limit: number;
   flushMs: number;
   batch: number;
+  valueMax: number;
+  retryMax: number;
   /** Capability id → what the in-frame host answers instead of reaching outside the preview. */
   notes: Record<string, string>;
 }
 
 /** The source the generated page runs before the model's script. */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links">, html = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, flushMs: FLUSH_MS, batch: BATCH_MAX, valueMax: VALUE_MAX, retryMax: RETRY_MAX_MS, notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
   return `(${bootRuntime.toString()})(window,${JSON.stringify(config)});\n${reachBootSource()}${surfaceBootSource(surfaces)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
@@ -111,7 +117,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
 
   // Storage-like object over a Map. `onWrite` / `onRemove` let localStorage persist; sessionStorage
   // passes neither.
-  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void) =>
+  const storage = (map: Map<string, string>, onWrite?: (k: string, v: string) => void, onRemove?: (k: string) => void, refuse?: (k: string, v: string) => void) =>
     Object.freeze({
       get length() {
         return map.size;
@@ -126,6 +132,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       setItem(k: string, v: unknown) {
         const key = String(k);
         const value = String(v);
+        refuse?.(key, value);
         map.set(key, value);
         onWrite?.(key, value);
       },
@@ -156,6 +163,75 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
   let refresh: (keys: string[]) => Promise<void> = async () => {};
   const session = storage(new Map());
 
+  // What could not be saved or read, by who says it (`values`, `records`, a file), until it works again. The person sees one
+  // notice at the foot of the app. It sits in a shadow root, outside the app's own page: neither styles the other.
+  type Trouble = "save" | "load" | "full";
+  const troubles = new Map<string, Trouble>();
+  let notice: HTMLElement | null = null;
+  const TEXT: Record<Trouble, [title: string, what: string, button: string]> = {
+    save: ["Your latest changes aren't saved.", "Keep this app open so you don't lose them. Mini keeps trying.", "Try again"],
+    load: ["This app couldn't read what you saved.", "Nothing was deleted, but changes you make now aren't kept.", "Open again"],
+    full: ["Your latest changes aren't saved.", "One list in this app is longer than Mini can keep. Take some of it out, or ask for a change in Builder so the app can hold more.", ""],
+  };
+  const showNotice = () => {
+    const kinds = Array.from(troubles.values());
+    const kind = (["load", "full", "save"] as const).find((k) => kinds.includes(k));
+    if (!kind) {
+      notice?.remove();
+      notice = null;
+      return;
+    }
+    if (notice?.getAttribute("data-mini-notice") === kind) return;
+    notice?.remove();
+    const el = doc.createElement("div");
+    notice = el;
+    el.setAttribute("data-mini-notice", kind);
+    el.setAttribute("data-no-print", "");
+    const root = el.attachShadow({ mode: "open" });
+    const style = doc.createElement("style");
+    style.textContent =
+      ":host{position:fixed;left:0;right:0;bottom:16px;z-index:2147483000;display:flex;justify-content:center;padding:0 16px;pointer-events:none}" + // style-ok: in a shadow root over an app whose own layers are unknown
+      "div{pointer-events:auto;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;max-width:560px;padding:12px 16px;background:var(--card);color:var(--text);border:1px solid var(--danger);border-radius:var(--r-lg);box-shadow:var(--shadow-2);font:14px/1.4 var(--font,system-ui)}" + // style-ok: the size is the generated app's own body text, kit.ts
+      "p{margin:0;flex:1 1 240px}strong{display:block;font-weight:600}span{color:var(--muted)}" +
+      "button{font:inherit;color:inherit;background:transparent;border:1px solid var(--border);border-radius:var(--r-md);min-height:32px;padding:4px 12px;cursor:pointer}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}" + // style-ok: a button the shadow root keeps the kit's classes from
+      "@media print{:host{display:none}}";
+    const [title, what, button] = TEXT[kind];
+    const box = doc.createElement("div");
+    box.setAttribute("role", "alert");
+    const words = doc.createElement("p");
+    const strong = doc.createElement("strong");
+    strong.textContent = title;
+    const more = doc.createElement("span");
+    more.textContent = what;
+    words.append(strong, more);
+    box.append(words);
+    if (button) {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.textContent = button;
+      b.addEventListener("click", () => {
+        if (kind === "load") win.location.reload();
+        else void saveAll();
+      });
+      box.append(b);
+    }
+    root.append(style, box);
+    doc.documentElement.append(el);
+  };
+  const trouble = (who: string, kind: Trouble | null, err?: unknown) => {
+    if (kind === null) {
+      if (troubles.delete(who)) showNotice();
+      return;
+    }
+    const known = troubles.get(who) === kind;
+    troubles.set(who, kind);
+    if (!known) {
+      const why = err === undefined ? "" : `: ${err instanceof Error ? err.message : String(err)}`;
+      post({ type: "app-storage-error", message: `${kind === "load" ? "Could not load saved data" : "Could not save"}${why}` });
+    }
+    showNotice();
+  };
+
   const kv = (h: typeof host, opts?: { notify?: boolean; reach?: unknown; use?: boolean; uses?: string[] }) => {
     if (ready) return local;
     host = h;
@@ -173,24 +249,41 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     const schedule = () => {
       if (persist && !timer) timer = setTimeout(() => void flush(), config.flushMs);
     };
-    const chunks = <T>(items: T[]) => {
-      const out: T[][] = [];
-      for (let i = 0; i < items.length; i += config.batch) out.push(items.slice(i, i + config.batch));
-      return out;
-    };
+    let failed = 0;
     flush = async () => {
       if (timer) clearTimeout(timer);
       timer = null;
       if (!persist || !host || (!sets.size && !dels.size)) return;
-      const entries = Array.from(sets, ([k, v]) => [config.prefix + k, v] as const);
-      const keys = Array.from(dels, (k) => config.prefix + k);
+      const entries = Array.from(sets);
+      const keys = Array.from(dels);
       sets.clear();
       dels.clear();
       try {
-        for (const part of chunks(entries)) await host.cap("storage.kv", "setMany", { entries: Object.fromEntries(part) });
-        for (const part of chunks(keys)) await host.cap("storage.kv", "deleteMany", { keys: part });
+        while (entries.length > 0) {
+          const part = entries.slice(0, config.batch);
+          await host.cap("storage.kv", "setMany", { entries: Object.fromEntries(part.map(([k, v]) => [config.prefix + k, v])) });
+          entries.splice(0, part.length);
+        }
+        while (keys.length > 0) {
+          const part = keys.slice(0, config.batch);
+          await host.cap("storage.kv", "deleteMany", { keys: part.map((k) => config.prefix + k) });
+          keys.splice(0, part.length);
+        }
+        // Another save may still be waiting for its next try, or have been refused meanwhile.
+        if (sets.size || dels.size) return;
+        failed = 0;
+        trouble("values", null);
       } catch (e) {
-        post({ type: "app-storage-error", message: `Could not save: ${e instanceof Error ? e.message : String(e)}` });
+        // What was not saved is sent again, always as the app has it now: a later save may already have gone through.
+        for (const k of [...entries.map(([key]) => key), ...keys]) {
+          if (sets.has(k) || dels.has(k)) continue;
+          const now = values.get(k);
+          if (now === undefined) dels.add(k);
+          else sets.set(k, now);
+        }
+        failed += 1;
+        trouble("values", "save", e);
+        if (!timer) timer = setTimeout(() => void flush(), Math.min(config.retryMax, 1000 * 2 ** failed));
       }
     };
     // What a job saved behind this page (jobs.ts): read again, unless the page has a newer write of its own on the way.
@@ -213,7 +306,16 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       (k) => {
         sets.delete(k);
         dels.add(k);
+        trouble(`full:${k}`, null);
         schedule();
+      },
+      // As a browser's own localStorage does when it is full: the app is told at once, and what was kept before stays.
+      (k, v) => {
+        if (v.length * 6 + 2 <= config.valueMax || new TextEncoder().encode(JSON.stringify(v)).length <= config.valueMax) return trouble(`full:${k}`, null);
+        const err = new Error(`"${k}" is larger than the 1 MB Mini keeps under one key, so it was not saved. Keep a list this long as records, with mini.table.`);
+        err.name = "QuotaExceededError";
+        trouble(`full:${k}`, "full");
+        throw err;
       },
     );
     ready = (async () => {
@@ -230,7 +332,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
         persist = true;
         schedule();
       } catch (e) {
-        post({ type: "app-storage-error", message: `Could not load saved data: ${e instanceof Error ? e.message : String(e)}` });
+        trouble("values", "load", e);
       }
     })();
     return local;
@@ -440,6 +542,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
     if (typeof first === "function") before.push(first);
   };
 
+  const saveAll = () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined);
   const onHide = () => void flush();
   add("pagehide", onHide);
   doc.addEventListener("visibilitychange", () => {
@@ -460,9 +563,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig) {
       kv,
       memory,
       start,
-      flush: () => Promise.all([flush(), ...saves.map((save) => save())]).then(() => undefined),
+      flush: saveAll,
       refresh: (keys: string[]) => refresh(keys),
       errors,
+      trouble,
       plug,
     }),
     configurable: false,
