@@ -9,6 +9,8 @@ import { useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { titleOf, type NoteView } from "../core";
 import { PICK_ACCEPT, importFiles, importSummary, runImport, saveTextFile, type SendImport } from "../noteFiles";
+import { labSwitchOn } from "../labSwitch";
+import { picturesForPage } from "../pictures/host";
 import { exportNote, type ExportFormat, type ImportFile, type ImportReport } from "../portable";
 import type { Announce, Ref } from "./types";
 
@@ -33,9 +35,10 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
   const [working, setWorking] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  const exportAs = (format: ExportFormat) => {
+  const exportAs = async (format: ExportFormat) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format);
+    const pictures = format === "html" && labSwitchOn("labsPictures") && draft.includes("![") ? await picturesForPage(draft) : undefined;
+    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(`Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
@@ -100,5 +103,5 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
       )}
     </>
   );
-  return { exportAs, exportSlides, pick: canImport ? () => input.current?.click() : undefined, view };
+  return { exportAs: (format) => void exportAs(format), exportSlides, pick: canImport ? () => input.current?.click() : undefined, view };
 }

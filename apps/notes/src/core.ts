@@ -180,16 +180,30 @@ function isWs(c: number): boolean {
   return c === 32 || c === 9 || c === 13 || c === 11 || c === 12 || c === 160 || c === 0xfeff;
 }
 
-/** Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is none. */
+/** A picture of this workspace as a note names it: `![label](Pictures/name.png)`. A web address or a path from the disk's top is not one. */
+const PICTURE = /!\[([^\]\n]*)\]\((?![a-z][\w+.-]*:|\/)[^()\s]+\.(?:png|jpe?g|webp|gif)\)/gi;
+/** `line` without the pictures in it: the words that are left are what it says. */
+export const withoutPictures = (line: string): string => (line.includes("![") ? line.replace(PICTURE, " ").trim() : line);
+/** A line that holds pictures and nothing else. */
+export const isPictureLine = (line: string): boolean => line.includes("![") && !withoutPictures(line);
+
+/**
+ * Where a note's title stands in its text (first non-empty line, minus markdown heading/list markers); null when there is
+ * none. Pictures at the top are not the title: it is the first line with words, or the first picture's label when no line has any.
+ */
 export function titleSpan(text: string): { start: number; end: number } | null {
   const len = text.length;
   let start = 0;
+  let label: { start: number; end: number } | null = null;
   while (start <= len) {
     let end = text.indexOf("\n", start);
     if (end < 0) end = len;
     let i = start;
     while (i < end && isWs(text.charCodeAt(i))) i++;
-    if (i < end) {
+    if (text.charCodeAt(i) === 33 /* ! */ && isPictureLine(text.slice(i, end))) {
+      const close = text.indexOf("]", i);
+      if (!label && close > i + 2 && text.slice(i + 2, close).trim()) label = { start: i + 2, end: close };
+    } else if (i < end) {
       const c = text.charCodeAt(i);
       if (c === 35 /* # */) {
         let j = i;
@@ -220,7 +234,7 @@ export function titleSpan(text: string): { start: number; end: number } | null {
     if (end === len) break;
     start = end + 1;
   }
-  return null;
+  return label;
 }
 
 /** First non-empty line, minus markdown heading/list markers. */
@@ -293,22 +307,34 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
   return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
 }
 
-/** Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows. */
+/**
+ * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
+ * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
+ */
 export function previewOf(text: string, max = 110): string {
-  const start = text.search(/\S/);
+  const first = text.search(/\S/);
+  // Pictures above the title: the text after it starts under the title's own line.
+  const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
-  if (end < 0) return max < 0 ? "…" : "";
+  if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
   let preview = "", item = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) preview = joinPlain(preview, line, item && isItem);
     item = isItem;
     if (max > 0 && preview.length > max) break;
     at = stop + 1;
   }
+  if (!preview) return picturesSay(text, max);
   return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
+}
+
+/** "2 pictures", for a note that holds nothing but its title and pictures. Empty when it holds none. */
+function picturesSay(text: string, max: number): string {
+  const n = text.includes("![") ? (text.match(PICTURE)?.length ?? 0) : 0;
+  return n && max > 12 ? `${n} ${n === 1 ? "picture" : "pictures"}` : "";
 }
 
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */

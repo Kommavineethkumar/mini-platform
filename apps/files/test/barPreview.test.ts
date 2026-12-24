@@ -198,9 +198,11 @@ describe("the edges", () => {
     expect(lineCount("a\r\nb")).toBe(2);
   });
   it("declares a valid preview on every action it draws, and on none it does not", () => {
+    // Other apps' and the Agent's calls: its sentence is the whole preview, with nothing to draw in the pane.
+    const wordsOnly = new Set(["files.picture.keep.v1"]);
     const drawn = new Set(["files.rename.v1", "files.create.v1", "files.write.v1", "files.checkpoint.restore.v1", "files.checkpoint.create.v1", "files.bookmark.add.v1", "files.bookmark.remove.v1"]);
     for (const a of (manifest as { actions: Array<{ id: string; preview?: unknown; input?: unknown; sideEffect: string }> }).actions) {
-      if (!drawn.has(a.id)) { expect(a.preview, a.id).toBeUndefined(); continue; }
+      if (!drawn.has(a.id) && !wordsOnly.has(a.id)) { expect(a.preview, a.id).toBeUndefined(); continue; }
       expect(checkActionPreview(a.preview, a.input), a.id).toMatchObject({ ok: true });
       expect(a.sideEffect, a.id).toBe("local");
     }

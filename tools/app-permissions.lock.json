@@ -211,7 +211,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -230,7 +230,9 @@
           "teamboard.fields.list.v1",
           "teamboard.task.create.v1",
           "portal.page.publish.v1",
-          "portal.page.takeDown.v1"
+          "portal.page.takeDown.v1",
+          "files.picture.keep.v1",
+          "files.picture.read.v1"
         ]
       },
       "shell.sidebar": {

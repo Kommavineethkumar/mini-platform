@@ -3,6 +3,7 @@
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
 /** A note as a file: what to call it, what it is, and its whole text. */
@@ -68,7 +69,7 @@ const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const INLINE_RE = new RegExp([
   "(`+)([\\s\\S]*?)\\1", // 1 2: code span
   WIKI_LINK, // 3 4: [[title|shown]]
-  "\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url)
+  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
@@ -100,8 +101,22 @@ function bareLink(url: string): string {
 /** A link out of the page: only an address `safeUrl` passes, and it tells the site nothing about where it was pressed. */
 const anchor = (url: string, label: string) => `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${label}</a>`;
 
-/** One line of a note's Markdown as HTML text. */
-export function inlineHtml(text: string): string {
+/** The place of a workspace picture, filled by `withPictures`. Nothing a note says can write one: its text is escaped. */
+const pictureSlot = (label: string, path: string) => `<img data-picture="${escapeHtml(path)}" alt="${escapeHtml(label.trim() || pictureName(path))}">`;
+/**
+ * The pictures of the page put into it as `data:` addresses, by workspace path, so the file still stands alone. One that is
+ * not among them (the worker has none; a picture kept on another computer) is named in words.
+ */
+const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): string =>
+  html.replace(/<img data-picture="([^"]*)" alt="([^"]*)">/g, (_, path: string, label: string) => {
+    const data = pictures && [...pictures].find(([p]) => escapeHtml(p) === path)?.[1];
+    return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}">` : `<em>[Picture: ${label}]</em>`;
+  });
+
+/** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
+export const inlineHtml = (text: string): string => withPictures(inline(text));
+
+function inline(text: string): string {
   let out = "";
   let at = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -111,13 +126,16 @@ export function inlineHtml(text: string): string {
     if (m[1] !== undefined) { const code = m[2] ?? ""; out += `<code>${escapeHtml(code.trim() || code)}</code>`; }
     else if (m[3] !== undefined) out += `<span class="wiki">${escapeHtml((m[4] ?? m[3]).trim())}</span>`;
     else if (m[5] !== undefined) {
+      const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
+      if (path) { out += pictureSlot(m[5], path); continue; }
+      if (image) out += "!";
       const url = safeUrl(m[6]);
-      const label = inlineHtml(m[5] || (m[6] ?? ""));
+      const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
       out += url ? anchor(url, label) : `<span>${label}</span>`;
-    } else if (m[7] !== undefined) out += `<strong>${inlineHtml(m[7])}</strong>`;
-    else if (m[8] !== undefined) out += `<del>${inlineHtml(m[8])}</del>`;
-    else if (m[9] !== undefined) out += `<em>${inlineHtml(m[9])}</em>`;
+    } else if (m[7] !== undefined) out += `<strong>${inline(m[7])}</strong>`;
+    else if (m[8] !== undefined) out += `<del>${inline(m[8])}</del>`;
+    else if (m[9] !== undefined) out += `<em>${inline(m[9])}</em>`;
     else if (m[10] !== undefined) {
       const raw = bareLink(m[10]);
       const url = safeUrl(raw);
@@ -161,7 +179,7 @@ function blocks(lines: string[]): string[] {
     }
 
     const h = text.match(HEADING);
-    if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inlineHtml(h[2] ?? "")}</h${level}>`); i++; continue; }
+    if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inline(h[2] ?? "")}</h${level}>`); i++; continue; }
 
     if (RULE.test(text)) { out.push("<hr>"); i++; continue; }
 
@@ -179,10 +197,10 @@ function blocks(lines: string[]): string[] {
       const rows: string[] = [];
       while (i < lines.length && line(lines, i).trim() && line(lines, i).includes("|")) {
         const r = cells(line(lines, i));
-        rows.push(`<tr>${head.map((_, k) => `<td${align[k] ?? ""}>${inlineHtml(r[k] ?? "")}</td>`).join("")}</tr>`);
+        rows.push(`<tr>${head.map((_, k) => `<td${align[k] ?? ""}>${inline(r[k] ?? "")}</td>`).join("")}</tr>`);
         i++;
       }
-      out.push(`<table><thead><tr>${head.map((c, k) => `<th scope="col"${align[k] ?? ""}>${inlineHtml(c)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
+      out.push(`<table><thead><tr>${head.map((c, k) => `<th scope="col"${align[k] ?? ""}>${inline(c)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
       continue;
     }
 
@@ -195,24 +213,31 @@ function blocks(lines: string[]): string[] {
         const style = depth ? ` style="margin-left:${depth * 18}px"` : "";
         const task = raw.match(TASK_LINE);
         const marker = m?.[2] ?? "";
-        if (task) items.push(`<li class="task"${style}><input type="checkbox" disabled${task[2] !== " " ? " checked" : ""}> ${inlineHtml((task[3] ?? "").slice(1).trim())}</li>`);
-        else if (/\d/.test(marker)) items.push(`<li class="num"${style}><span class="marker">${escapeHtml(marker.replace(")", "."))}</span> ${inlineHtml(m?.[3] ?? "")}</li>`);
-        else items.push(`<li${style}>${inlineHtml(m?.[3] ?? "")}</li>`);
+        if (task) items.push(`<li class="task"${style}><input type="checkbox" disabled${task[2] !== " " ? " checked" : ""}> ${inline((task[3] ?? "").slice(1).trim())}</li>`);
+        else if (/\d/.test(marker)) items.push(`<li class="num"${style}><span class="marker">${escapeHtml(marker.replace(")", "."))}</span> ${inline(m?.[3] ?? "")}</li>`);
+        else items.push(`<li${style}>${inline(m?.[3] ?? "")}</li>`);
         i++;
       }
       out.push(`<ul>\n${items.join("\n")}\n</ul>`);
       continue;
     }
 
+    if (pictureRow(text)) {
+      const row: string[] = [];
+      while (pictureRow(line(lines, i))) { row.push(inline(line(lines, i).trim())); i++; }
+      out.push(`<p class="pictures">${row.join(" ")}</p>`);
+      continue;
+    }
+
     const para: string[] = [];
-    while (i < lines.length && line(lines, i).trim() && (para.length === 0 || !startsBlock(lines, i))) { para.push(inlineHtml(line(lines, i).trim())); i++; }
+    while (i < lines.length && line(lines, i).trim() && (para.length === 0 || !startsBlock(lines, i))) { para.push(inline(line(lines, i).trim())); i++; }
     out.push(`<p>${para.join("<br>")}</p>`);
   }
   return out;
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export const markdownHtml = (text: string): string => blocks(text.split(/\r\n|\r|\n/)).join("\n");
+export const markdownHtml = (text: string, pictures?: ReadonlyMap<string, string>): string => withPictures(blocks(text.split(/\r\n|\r|\n/)).join("\n"), pictures);
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [
@@ -228,8 +253,11 @@ const PAGE_STYLE = [
   "footer{margin-top:3em;font-size:.85em}", // style-ok: the exported page stands alone, without Mini's tokens
 ].join("");
 
+/** Added only to a page that holds pictures. */
+const PICTURE_STYLE = "img{max-width:100%;max-height:30rem;height:auto;border-radius:6px;vertical-align:middle}li img,td img{max-height:6rem}.pictures{display:flex;flex-wrap:wrap;gap:.5rem}.pictures img{flex:0 1 auto;min-width:0}.pictures img:not(:only-child){max-width:calc(50% - .25rem);object-fit:contain}"; // style-ok: the exported page stands alone, without Mini's tokens
+
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
-export function noteHtml(note: Exportable): string {
+export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
   const updated = isoOf(note.updatedAt);
@@ -241,11 +269,11 @@ export function noteHtml(note: Exportable): string {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     ...(tags.length ? [`<meta name="keywords" content="${escapeHtml(tags.join(", "))}">`] : []),
-    `<style>${PAGE_STYLE}</style>`,
+    `<style>${PAGE_STYLE}${pictures?.size ? PICTURE_STYLE : ""}</style>`,
     "</head>",
     "<body>",
     "<article>",
-    markdownHtml(note.text),
+    markdownHtml(note.text, pictures),
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
@@ -259,11 +287,11 @@ export function noteHtml(note: Exportable): string {
   ].join("\n");
 }
 
-/** The note as a file in `format`, named after its title. */
-export function exportNote(note: Exportable, format: ExportFormat): ExportedFile {
+/** The note as a file in `format`, named after its title. `pictures`: the bytes of its pictures, for a web page to hold. */
+export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>): ExportedFile {
   const title = titleOf(note.text);
   return format === "html"
-    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note), title }
+    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures), title }
     : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note), title };
 }
 
