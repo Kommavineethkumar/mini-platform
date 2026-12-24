@@ -2,6 +2,7 @@
 import { Banner, Button, Dialog, Field, Icon, ProgressLine } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, formatBytes } from "../core";
+import { useFocusBack } from "../focus";
 import { OFFLINE, ShelfProblem } from "./copy";
 import { lookAt, readOwn } from "./disk";
 import { type Bytes, FULL, shelfWords } from "./jobs";
@@ -34,6 +35,7 @@ export function ShareMany({ paths, workspace, team, wait, draft, shared, share, 
   const [states, setStates] = useState<Record<string, State>>({});
   const [run, setRun] = useState<{ at: number; of: number; name: string; part: number; stopping: boolean }>();
   const [end, setEnd] = useState("");
+  useFocusBack(!!run);
   const job = useRef<AbortController>();
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; job.current?.abort(); }, []);

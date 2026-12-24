@@ -4,6 +4,7 @@
 // the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
 import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
+import { MAX_SOURCE_BYTES } from "./history";
 import { pagelessScripts, readJobs } from "./jobs";
 import { readSamples } from "./samples";
 import { readTools, toolUseProblems } from "./tools";
@@ -41,7 +42,6 @@ export interface Problem {
 }
 
 const SIZE_WARN_BYTES = 48 * 1024;
-const SIZE_ERROR_BYTES = 96 * 1024;
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
@@ -76,7 +76,7 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open)\b/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send)\b/g,
   /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|inbox|table)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
   /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use)\s*(?=[;,)\n}]|\.bind\b)/g,
@@ -124,7 +124,7 @@ const RGB_RE = /\brgba?\(/gi;
 const WHITE_HEX = new Set(["#fff", "#ffffff"]); // style-ok: values the checker matches, not styling
 const SHADOW_PROPS = new Set(["box-shadow", "text-shadow"]);
 
-export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: readonly string[] = []): Problem[] {
+export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: readonly string[] = [], limit = MAX_SOURCE_BYTES): Problem[] {
   const found = new Found(html);
   const scripts = scriptBodies(html);
   const markup = maskedMarkup(html);
@@ -187,8 +187,8 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
 
   const bytes = new TextEncoder().encode(html).length;
   const kb = Math.round(bytes / 1024);
-  if (bytes > SIZE_ERROR_BYTES) {
-    found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${SIZE_ERROR_BYTES / 1024} KB.`);
+  if (bytes > limit) {
+    found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${limit / 1024} KB.`);
   } else if (bytes > SIZE_WARN_BYTES) {
     found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
   }

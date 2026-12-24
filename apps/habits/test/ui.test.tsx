@@ -104,12 +104,12 @@ describe("today", () => {
     await run("habits.add.v1", { name: "Piano", days: ["fri"] });
     await open();
     expect(rows()).toEqual(["Read", "Walk"]);
-    await press("Read, done today");
-    expect(control("Read, done today").getAttribute("aria-pressed")).toBe("true");
+    await press("Read, today");
+    expect(control("Read, today").getAttribute("aria-checked")).toBe("true");
     expect(heading()).toBe("1 of 2 done");
     expect(rows()).toEqual(["Read", "Walk"]);
     expect(root.querySelector("[role=status]")?.textContent).toBe("Read: done. 1 of 2 done.");
-    await press("Read, done today");
+    await press("Read, today");
     expect(heading()).toBe("0 of 2 done");
     await press("Not today (1)");
     expect(rows()).toEqual(["Read", "Walk", "Piano"]);
@@ -145,7 +145,7 @@ describe("today", () => {
     expect(heading()).toBe("0 of 2 done, 1 skipped");
     expect(text()).toContain("Skipped today");
     await press("More for Read"); await press("Do not skip today");
-    await press("Walk, done today"); await press("More"); await press("Skip the rest of today");
+    await press("Walk, today"); await press("More"); await press("Skip the rest of today");
     expect(heading()).toBe("1 of 1 done, 2 skipped");
     await press("Undo");
     expect(heading()).toBe("1 of 3 done");
@@ -205,6 +205,9 @@ describe("today", () => {
     expect(select).toHaveBeenCalled(); // so that typing 20 is not 3020
     select.mockRestore();
     expect((control("How much you did") as HTMLInputElement).value).toBe("30");
+    await type("How much you did", ""); await press("Save");
+    expect(control("How much you did").getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(control("How much you did").getAttribute("aria-describedby") ?? "")?.textContent).toBe("Give a whole number, or 0 for none.");
     await type("How much you did", "20"); await act(async () => { control("How much you did").focus(); }); await key("Enter");
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(text()).toContain("20 of 30 minutes");
@@ -216,11 +219,11 @@ describe("today", () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
     fake.fail = "habits.tick.v1";
-    await press("Read, done today");
+    await press("Read, today");
     expect(root.querySelector("[role=alert]")?.textContent).toBe("Storage is not available.");
     expect(heading()).toBe("0 of 1 done");
     fake.fail = "";
-    await press("Read, done today");
+    await press("Read, today");
     expect(root.querySelector("[role=alert]")).toBeNull();
     expect(heading()).toBe("1 of 1 done");
   });
@@ -249,7 +252,7 @@ describe("when things change elsewhere", () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
     host.clock.set(new Date(2026, 11, 25, 0, 0, 5));
-    await press("Read, done today");
+    await press("Read, today");
     expect((await run("habits.history.v1", { name: "Read", weeks: 1 })).days.at(-2)).toMatchObject({ date: "2026-12-24", state: "done" });
   });
 });
@@ -307,6 +310,38 @@ describe("a habit's own page", () => {
   });
 });
 
+describe("a habit that ticks itself", () => {
+  const offer = (...ids: string[]) => { const cap = fake.cap; fake.cap = (c, op, args) => (c === "actions.invoke" ? Promise.resolve({ actions: ids.map((id) => ({ id })) }) : cap(c, op, args)); };
+  const choose = async (label: string, value: string) => { const e = [...document.querySelectorAll("select")].find((x) => nameOf(x) === label || x.labels?.[0]?.textContent === label); if (!e) throw new Error(`no ${label}`); await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); };
+  const answered = (n: number) => { host.ctx.invoke = async <T,>() => ({ days: [{ date: back(0), decks: [{ id: "d", name: "Spanish verbs", answers: n }] }] }) as T; };
+  it("is set in its details, is ticked at once for what was done today, and says so with a way back", async () => {
+    offer("flashcards.answered.v1"); answered(3);
+    await open();
+    await press("Add a habit"); await type("Name", "Spanish"); await press("More details");
+    expect([...document.querySelectorAll("select option")].map((o) => o.textContent)).toEqual(["No, I tick it myself", "When I answer cards in Flashcards"]);
+    await choose("Tick it for me", "flashcards"); await type("Only decks with this in their name", "spanish"); await press("Add habit"); await settle();
+    expect(heading()).toBe("1 of 1 done");
+    expect(document.body.textContent).toContain("Spanish ticked, from Flashcards.");
+    await press("Undo");
+    expect(heading()).toBe("0 of 1 done");
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle();
+    expect(heading()).toBe("0 of 1 done");
+    answered(4);
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle();
+    expect(heading()).toBe("1 of 1 done");
+    await press("Spanish");
+    expect(text()).toContain("Ticks itself when you answer cards in a deck with “spanish” in its name.");
+    await press("Edit"); await choose("Tick it for me", "none"); await press("Save changes");
+    expect(text()).not.toContain("Ticks itself");
+  });
+  it("is not offered when neither app is there", async () => {
+    offer("notes.list.v1");
+    await open();
+    await press("Add a habit"); await press("More details");
+    expect(document.querySelector("select")).toBeNull();
+  });
+});
+
 describe("the evening reminder", () => {
   it("is off until it is turned on, and turned off again", async () => {
     await run("habits.add.v1", { name: "Read" });
@@ -322,5 +357,30 @@ describe("the evening reminder", () => {
     await press("Remind me in the evening"); await press("Evening reminder"); await press("Save");
     expect(plan.entries.size).toBe(0);
     expect(fake.settings).toMatchObject({ remind: false });
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const status = () => root.querySelector('[role="status"]')?.textContent;
+  it("offers a day as a box that is ticked or not, and never calls it done before it is", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open();
+    const box = () => control("Read, today");
+    expect([box().getAttribute("role"), box().getAttribute("aria-checked"), box().hasAttribute("aria-pressed")]).toEqual(["checkbox", "false", false]);
+    await press("Read, today");
+    expect(box().getAttribute("aria-checked")).toBe("true");
+    await press("More for Read"); await press("Delete");
+    await run("habits.add.v1", { name: "Walk" }); await run("habits.skip.v1", { name: "Walk" }); await changed();
+    expect(control("Walk, today, skipped").getAttribute("aria-checked")).toBe("false");
+  });
+  it("says where a moved habit stands, and what a past day is now", async () => {
+    for (const name of ["Read", "Walk", "Write"]) await run("habits.add.v1", { name, from: back(5) });
+    await open();
+    await press("More for Read"); await press("Move down");
+    expect(status()).toBe("Read moved down, now 2 of 3.");
+    await press("More for Read"); await press("Move down");
+    expect(status()).toBe("Read moved down, now 3 of 3.");
+    await press("Wednesday 23 December: not done"); await press("Done");
+    expect(status()).toMatch(/^Wednesday 23 December: done\./);
   });
 });
