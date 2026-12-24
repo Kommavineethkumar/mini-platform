@@ -106,11 +106,13 @@ button.tb-br-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 
 /* ---------------------------------------------------------------- notes: the talk about one line */
 .tb-br-noted { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); }
-.tb-br-note { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); font-size: var(--fs-sm); animation: tb-br-note-in var(--dur-enter) var(--ease); }
+.tb-br-note { box-sizing: border-box; margin-block: var(--sp-2); white-space: normal; line-height: var(--lh); user-select: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); font-size: var(--fs-sm); animation: tb-br-note-in var(--dur-enter) var(--ease); }
+/* A note in the text is a block of its own, so the line break before it would be one too many. */
+.tb-br-noted:not([data-beside]) .tb-br-note + .tb-br-break { display: none; }
 .tb-br-noted[data-beside] > .tb-in-body { max-width: min(66ch, calc(100% - 268px - var(--sp-6))); }
-.tb-br-noted[data-beside] > .tb-br-note { position: absolute; right: 0; width: 268px; transition: top var(--dur-layout) var(--ease); }
+.tb-br-noted[data-beside] .tb-br-note { margin: 0; position: absolute; right: 0; width: 268px; transition: top var(--dur-layout) var(--ease); }
 /* A short lead from the note towards the words it is about. */
-.tb-br-noted[data-beside] > .tb-br-note[data-level]::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
+.tb-br-noted[data-beside] .tb-br-note[data-level]::before { content: ""; position: absolute; right: 100%; top: 19px; width: var(--sp-4); height: 1px; background: var(--hair3); }
 @keyframes tb-br-note-in { from { opacity: 0; transform: translateX(6px); } }
 .tb-br-note p { margin: 0; }
 .tb-br-about { font-size: var(--fs-meta); color: var(--muted); border-left: 2px solid var(--warn); padding-left: var(--sp-2); }
@@ -153,7 +155,7 @@ button.tb-br-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-in[data-narrow] .tb-br-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
 .tb-in[data-narrow] :is(.tb-br-fold, .tb-br-came) > button { padding-inline: var(--sp-35); }
 
-@media (prefers-reduced-motion: reduce) { .tb-br-note, .tb-br-points { animation: none; } .tb-br-noted[data-beside] > .tb-br-note, .tb-br-value > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tb-br-note, .tb-br-points { animation: none; } .tb-br-noted[data-beside] .tb-br-note, .tb-br-value > svg { transition: none; } }
 :root:is([data-motion="reduced"], [data-motion-off]) :is(.tb-br-note, .tb-br-points) { animation: none; }
 @media (forced-colors: active) {
   .tb-br-turn, .tb-br-ask, .tb-br-note, .tb-br-letter, .tb-br-first ul { border: 1px solid CanvasText; }

@@ -413,12 +413,20 @@ function Noted({ b, m, margin, names, me, canAnswer, onDm, onAnswer }: {
   const lines = useMemo(() => linesOf(m.body), [m.body]);
   const box = useRef<HTMLDivElement>(null);
   const parts: ComponentChildren[] = [];
-  let at = 0;
+  // Notes about lines of the paragraph being written out: they follow it, so an answer is never a long letter away from its question.
+  const row: ComponentChildren[] = [];
+  let at = 0, notes = 0;
+  const between = (text: string, key: number) => {
+    const end = row.length ? text.indexOf("\n") : -1;
+    if (end < 0) { if (text) parts.push(text); return; }
+    if (end) parts.push(text.slice(0, end));
+    parts.push(...row.splice(0), <span key={`${key}:n`} class="tb-br-break">{"\n"}</span>, text.slice(end + 1));
+  };
   for (const l of lines) {
     const key = lineKey(m.id, l);
     const got = b.answers.get(key);
     const open = l.question && b.brief.open.some((q) => q.key === key);
-    if (l.start > at) parts.push(m.body.slice(at, l.start));
+    between(m.body.slice(at, l.start), l.start);
     parts.push(
       <span key={key} data-line={key} class="tb-br-line" data-quoted={l.quoted ? "" : undefined} data-open={open ? "" : undefined} data-noted={(margin && got) || b.answering === key ? "" : undefined} data-lit={b.lit === key ? "" : undefined}>
         <Words text={m.body.slice(l.start, l.end)} names={names} me={me} onDm={onDm} />
@@ -428,30 +436,31 @@ function Noted({ b, m, margin, names, me, canAnswer, onDm, onAnswer }: {
       const first = got[0]?.message;
       parts.push(" ", <button key={`${key}:n`} type="button" class="tb-br-ask" data-done="" onClick={() => { if (first && !first.pending) b.go(first.id); }}>{got.length === 1 ? "1 answer" : `${got.length} answers`}</button>);
     }
+    if (b.answering === key || (margin && got)) {
+      notes++;
+      row.push(<Note key={`${key}:w`} b={b} m={m} line={l} answers={margin ? got : undefined} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />);
+    }
     at = l.end;
   }
-  if (at < m.body.length) parts.push(m.body.slice(at));
-  const notes = lines.filter((l) => { const key = lineKey(m.id, l); return b.answering === key || (margin && b.answers.has(key)); });
-  useBeside(box, !!margin && notes.length > 0, [notes.length, b.answering, b.answers]);
+  between(m.body.slice(at), m.body.length);
+  parts.push(...row);
+  useBeside(box, !!margin && notes > 0, [notes, b.answering, b.answers]);
   return (
-    <div ref={box} class="tb-br-noted" data-notes={notes.length && margin ? "" : undefined}>
-      <p class="tb-in-body">{parts}</p>
-      {notes.map((l) => (
-        <Note key={l.start} b={b} m={m} line={l} answers={margin ? b.answers.get(lineKey(m.id, l)) : undefined} names={names} me={me} canAnswer={canAnswer} onDm={onDm} onAnswer={onAnswer} />
-      ))}
+    <div ref={box} class="tb-br-noted" data-notes={notes && margin ? "" : undefined}>
+      <div class="tb-in-body">{parts}</div>
     </div>
   );
 }
 
 const BESIDE = 620, NOTE_GAP = 8;
-/** Where there is room, stands each note level with its line, one under another where two lines are close; else they follow the words. */
+/** Where there is room, stands each note level with its line, one under another where two lines are close; else each follows its paragraph. */
 function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[]) {
   const place = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const beside = on && el.clientWidth >= BESIDE;
     el.toggleAttribute("data-beside", beside);
-    const notes = [...el.querySelectorAll<HTMLElement>(":scope > .tb-br-note")];
+    const notes = [...el.querySelectorAll<HTMLElement>(".tb-br-note")];
     if (!beside) { el.style.minHeight = ""; for (const n of notes) n.style.top = ""; return; }
     const top = el.getBoundingClientRect().top;
     let next = 0;
@@ -472,7 +481,7 @@ function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[])
     if (!el || !on || typeof ResizeObserver === "undefined") return;
     const seen = new ResizeObserver(place);
     seen.observe(el);
-    for (const n of el.querySelectorAll(":scope > .tb-br-note")) seen.observe(n);
+    for (const n of el.querySelectorAll(".tb-br-note")) seen.observe(n);
     return () => seen.disconnect();
   }, [place, on, ...deps]);
 }
