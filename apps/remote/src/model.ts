@@ -750,7 +750,7 @@ export function friendlyError(e: unknown): string {
   const status = (e as { status?: number } | null)?.status;
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
   if (typeof status === "number" && status >= 500) return "Mini hit a problem on your computer. Try again in a moment.";
-  const network = e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+  const network = e instanceof TypeError || (e as { code?: string } | null)?.code === "network_error" || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;

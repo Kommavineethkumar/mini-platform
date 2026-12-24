@@ -1139,13 +1139,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
     let greeted = !muxEvents && !!events?.connected;
     const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
-    const offLagged = on("events.lagged", fire);
+    const offLagged = on("events.lagged", (e: MiniEvent) => { if (!(e as { reconnected?: boolean }).reconnected) fire(); }); // the `hello` below says that one
     const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
     return () => { offLagged(); offHello(); };
   }
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
-  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  // The SDK's own listeners hear `hello` too, so a reconnect's `events.lagged` would make them read everything twice.
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, t === "events.lagged" ? (e) => { if (!(e as { reconnected?: boolean }).reconnected) cb(e); } : cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
   const ui = () => {
     const b = bridge ?? (() => { throw notReady(); })();
