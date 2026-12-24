@@ -281,7 +281,7 @@ async function resumedHandoffs(p: AgentPlatform, store: AgentStore, source: Conv
 async function settleResumedBot(p: AgentPlatform, store: AgentStore, original: Run, result: TurnResult): Promise<TurnResult> {
   if (!result.botClaimKept) return result;
   if (result.botOutcomeUnknown) {
-    p.emit({ type: "island", state: "needs", text: "The bot's action outcome is unknown. Check its claim in Bot Studio." });
+    p.emit({ type: "island", state: "needs", text: "The bot's action outcome is unknown. Check its claim in the bot's settings." });
     return result;
   }
   const run = result.run;

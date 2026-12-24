@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -58,7 +58,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.25.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -79,7 +79,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.6.0",
+    "version": "1.6.1",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -112,7 +112,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.4.0",
+    "version": "0.4.1",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -121,7 +121,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -143,7 +143,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.9.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -158,7 +158,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -189,7 +189,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -216,7 +216,7 @@
     }
   },
   "dev.mini.focus": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -242,7 +242,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -258,7 +258,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.18.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -393,7 +393,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.14.1",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -437,7 +437,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "host.pty": {},
       "model": {},
@@ -460,13 +460,13 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.5.0",
+    "version": "1.7.0",
     "permissions": {
       "vault": {}
     }
   },
   "dev.mini.voice": {
-    "version": "2.4.0",
+    "version": "2.5.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},

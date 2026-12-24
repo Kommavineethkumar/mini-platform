@@ -16,7 +16,7 @@ import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn 
 import type { LinkTarget } from "./links";
 import type { Passage } from "../labs/passage";
 import type { FindOptions } from "./find";
-import { boxStyle, PageView, type PageFind } from "./PageView";
+import { boxStyle, PageView, type DrawnPage, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
@@ -30,7 +30,7 @@ export interface PageScrollerHandle {
   /** Bring the current find mark on `page` to the centre of the view, or as near as the scroll range allows. With the
    *  mark drawn this is one jump; otherwise the page comes into view first and the mark is centred once it is drawn.
    *  The scroller always gives it; it is optional only so a stand-in handle need not. */
-  showMark?(page: number): void;
+  showMark?(page: number, kind?: MarkKind): void;
   /** Where the view is: the page at its leading edge and the point on that page at the pane's top-left, as fractions of
    *  its box (`x` only when the pages are wider than the pane, or along a horizontal scroll). Null with no layout yet.
    *  Read only on the person's press, to keep a place (place.ts). Optional, as `showMark` is. */
@@ -64,6 +64,10 @@ export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: n
     /** The words of it that run on to the next page. */
     tail?: { page: number; text: string } } }
 
+/** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
+export type MarkKind = "find" | "note";
+const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line" };
+
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
 
@@ -87,6 +91,8 @@ export interface PageScrollerProps {
   study?: ScrollerStudy | null;
   /** Something more to lay over a page near the view (the Labs tools), placed by its box. */
   over?: (box: PageBox) => ComponentChildren;
+  /** Something to lay over a drawn page that finds its place in the page's own text (review notes). */
+  overDrawn?: (drawn: DrawnPage) => ComponentChildren;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -143,7 +149,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, overDrawn, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -467,15 +473,15 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   }, [settleGesture, applyPending]);
 
   /** Where the current find mark on `page` is, as fractions of the page's box, or null while none is drawn. */
-  const markAt = (page: number): PagePos | null => {
-    const el = hostRef.current?.querySelector(`.page[data-page="${page}"]`), mark = el?.querySelector(".mark.current");
+  const markAt = (page: number, kind: MarkKind): PagePos | null => {
+    const el = hostRef.current?.querySelector(`.page[data-page="${page}"]`), mark = el?.querySelector(MARK_OF[kind]);
     if (!el || !mark) return null;
     const pr = el.getBoundingClientRect(), mr = mark.getBoundingClientRect();
     if (!(pr.width > 0 && pr.height > 0)) return null;
     return { x: (mr.left + mr.width / 2 - pr.left) / pr.width, y: (mr.top + mr.height / 2 - pr.top) / pr.height };
   };
-  const showMark = useCallback((page: number) => {
-    const at = markAt(page);
+  const showMark = useCallback((page: number, kind: MarkKind = "find") => {
+    const at = markAt(page, kind);
     if (at) { jump(page, at, true); return; }
     jump(page);
     const host = hostRef.current;
@@ -484,11 +490,11 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       // Checked here too, not only on `scroll`: the mark can be drawn after the reader's move but before its scroll event.
       const el = scrollPane();
       if (el && !pending.current && !atSpot(el, pin.current)) { stopMarkWatch(); return; }
-      const now = markAt(page);
+      const now = markAt(page, kind);
       if (now) jump(page, now, true); // which stops the watch
     });
     const timer = setTimeout(stopMarkWatch, MARK_WAIT_MS);
-    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-current"] });
     markWatch.current = { stop: () => { watch.disconnect(); clearTimeout(timer); } };
   }, [jump]);
   useEffect(() => stopMarkWatch, []);
@@ -751,7 +757,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} />
+            find={litFind && b.page === passage?.page ? litFind : tailFind && b.page === tail?.page ? tailFind : b.page === hitPage ? hitFind : pageFind} over={overDrawn} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
       {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}
