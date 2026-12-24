@@ -24,6 +24,8 @@ export interface FillLayer {
   typed(): boolean;
 }
 export interface FillDeps {
+  /** The switch (labs/settings.ts). */
+  lab: boolean;
   session: ReaderSession;
   s: { generation: number; status: string; path: string; name: string; rotation: Rotation };
   view: "page" | "reflow";
@@ -55,17 +57,6 @@ export interface FillApi {
   typed(): boolean;
 }
 
-const switchOn = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsFillPdf === true;
-const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
-function useSwitch(): boolean {
-  const [on, setOn] = useState(() => switchOn(settingsNow()));
-  useEffect(() => {
-    let off: unknown;
-    try { off = mini.on("settings", (v) => setOn(switchOn(v))); } catch { return undefined; }
-    return typeof off === "function" ? () => { (off as () => void)(); } : undefined;
-  }, []);
-  return on;
-}
 /** Stored for this PDF: something was typed or put on it. */
 const started = (raw: unknown): boolean => {
   const d = raw as { v?: unknown; values?: unknown; items?: unknown } | null | undefined;
@@ -74,7 +65,7 @@ const started = (raw: unknown): boolean => {
 };
 
 export function useFill(d: FillDeps): FillApi {
-  const lab = useSwitch(), last = useRef(d);
+  const { lab } = d, last = useRef(d);
   last.current = d;
   const { generation, status, path } = d.s, ready = lab && status === "ready";
   const [mode, setMode] = useState<{ generation: number; chosen: Prefs["view"]; seen: boolean } | null>(null);

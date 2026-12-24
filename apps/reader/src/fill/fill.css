@@ -30,14 +30,15 @@
 .fill-sign span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 /* Words, ticks and crosses put on the page. */
-.fill-put { position: absolute; transform-origin: 0 0; pointer-events: auto; cursor: move; touch-action: none; color: #111; /* style-ok: ink on the page's own paper, as the copy has it */ -webkit-user-select: none; user-select: none; outline: none; }
+.fill-put { position: absolute; transform-origin: 0 0; pointer-events: auto; cursor: move; touch-action: none; color: var(--ink-read); -webkit-user-select: none; user-select: none; outline: none; }
 .fill-put::before { content: ""; position: absolute; inset: calc(var(--sp-1) * -1); border-radius: var(--r-xs); box-shadow: 0 0 0 1px transparent; }
 .fill-put:hover::before { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .fill-put[data-picked]::before { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: 0 0 0 1px var(--accent); }
 .fill-put:focus-visible::before { box-shadow: 0 0 0 2px var(--focus-ring); /* style-ok: the kit's focus ring, on the frame round it */ }
 .fill-put[data-editing] { cursor: text; }
 .fill-page[data-armed] .fill-put { pointer-events: none; }
-.fill-words { position: relative; display: block; min-width: 1ch; white-space: pre; font-kerning: none; font-variant-ligatures: none; filter: var(--canvas-filter); }
+.fill-words { position: relative; display: block; min-width: 1ch; white-space: pre; font-kerning: none; font-variant-ligatures: none; }
+.fill-put .fill-mark { filter: none; }
 .fill-words .fill-ghost { visibility: hidden; }
 .fill-words textarea { position: absolute; inset: 0; box-sizing: content-box; width: calc(100% + 1ch); height: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; font-kerning: none; white-space: pre; resize: none; outline: none; overflow: hidden; }
 .fill-words textarea::placeholder { color: var(--muted); opacity: 1; }

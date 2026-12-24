@@ -831,7 +831,7 @@ export function App() {
   }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
   // Fill in a PDF (Labs: the Reader's `labsFillPdf`; fill/): a form's boxes open for typing on the pages, and words put on them.
   const fill = useFill({
-    session, s, view, chosen: prefs.view, setView: (v) => change({ view: v }), presenting, narrow: width > 0 && width <= 760, pages: pagesHandle,
+    lab: labs.on.fill, session, s, view, chosen: prefs.view, setView: (v) => change({ view: v }), presenting, narrow: width > 0 && width <= 760, pages: pagesHandle,
     others: { open: study.open || !!visibleReviewTools || !!labs.panel, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); if (labs.panel) labs.close(); } },
     label: (n) => pageLabels?.[n - 1] || String(n), observe: (n) => observePage(n), focusPage: () => scroller.current?.focus({ preventScroll: true }), say: (t) => say(t), tell: (t) => mini.ui.toast(t), problem: setNotice,
   });
