@@ -70,7 +70,7 @@ it("keeps the filters row hidden at rest and opens it from Filters", async () =>
 it("puts every action that left the toolbar in More", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Share snapshot", "Milestones", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  expect(menuRows()).toEqual(["Share snapshot", "Milestones", "Import tasks", "Export tasks", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
 });
 
 it("shows Mentions as an open panel when picked from More", async () => {

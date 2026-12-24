@@ -23,12 +23,14 @@ import { boardReport, type BoardReport } from "./report";
 import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, validState } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
 import { type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
+import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
+import { dayStamp, fileTitle } from "@mini/bring/text";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
@@ -60,6 +62,10 @@ export type Actions = {
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
   "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
+  "teamboard.import.preview.v1": { input: FileIn; output: PreviewOut };
+  "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
+  "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
+  "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
   "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
 };
 
@@ -218,6 +224,12 @@ async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]>
 function workRoomPath(ctx: Ctx): string {
   const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
   return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
+}
+
+/** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
+function importBoard(ctx: WorkerCtx) {
+  if (!isPersonal(ctx)) throw Object.assign(new Error("On a team’s board, import tasks in Board itself: open More, then Import tasks."), { code: "forbidden" });
+  return { store: workerStore(ctx), ws: ctx.context.workspace ?? "" };
 }
 
 /** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
@@ -489,5 +501,30 @@ export default defineWorker<Actions>({
     await need(ctx).deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };
+  },
+
+  /** What importing a file would do. Only reads: it never makes the first personal board. */
+  async "teamboard.import.preview.v1"(input, ctx) {
+    const { store, ws } = importBoard(ctx), saved = await store.get<unknown>(personalKey(ws));
+    return previewImport(validState(saved) ? saved : { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
+  },
+
+  async "teamboard.import.v1"(input, ctx) {
+    const { store, ws } = importBoard(ctx), done = await runImport(personalBoard(store, ctx.context as Ctx).change, ws, input);
+    ctx.log("imported tasks", done.added);
+    return done;
+  },
+
+  async "teamboard.import.undo.v1"(input, ctx) {
+    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id);
+    ctx.log("took back imported tasks", done.removed);
+    return done;
+  },
+
+  async "teamboard.export.v1"(input, ctx) {
+    const api = await readOnly(ctx, input?.project || undefined);
+    const empty: BoardData = { board: personalBoardMeta(ctx.context.workspace ?? ""), tasks: [], people: [], can: { write: true, delete: true, columns: false } };
+    const [data, milestones] = api ? await Promise.all([api.board(), api.milestones().catch(() => [])]) : [empty, []];
+    return exportOut(data, milestones, (name) => `${fileTitle(name, "Board")} ${dayStamp()}.csv`);
   },
 });
