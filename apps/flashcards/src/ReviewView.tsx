@@ -3,6 +3,8 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
 import { call, words } from "./api";
+import { AskCheck, CheckLine, sharedCard } from "./CheckView";
+import { isAsked } from "./checks";
 import { counted } from "./days";
 import { at, CARD_ANSWERED, CARD_GONE, MORE_NEW } from "./decks";
 import { EditCard } from "./dialogs";
@@ -28,7 +30,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
 }) {
   const [sitting, setSitting] = useState<Sitting | null>(null);
   const [shown, setShown] = useState(false);
-  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false);
+  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
   const reveal = useRef<HTMLDivElement>(null);
@@ -49,7 +51,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const item: Item | undefined = sitting?.queue[0];
   const ways = useWays(team, library?.decks.find((d) => d.id === item?.deck)?.team), there = item?.card.shared?.id;
   const left = there && ways ? ways.of(there) : [], own = left.find((w) => w.by === ways?.me)?.text;
-  const mayLeave = !!there && !!ways?.mayWrite;
+  const mayLeave = !!there && !!ways?.mayWrite, theirs = sharedCard(item?.card);
   const done = sitting !== null && !item && sitting.steps.length > 0;
   const steps = sitting?.steps.length ?? 0;
   // The heart of it: the answer drops in under the question, which makes room for it, and the next card settles where the last one
@@ -61,7 +63,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   useSettled(finish, done);
   // The focus follows the card: to Show answer, then to the answer itself (so it is read out), then to the end.
   useEffect(() => {
-    if (editing || leaving) return;
+    if (editing || leaving || asking) return;
     if (done) end.current?.focus();
     else if (shown) answerText.current?.focus({ preventScroll: true });
     else reveal.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -112,7 +114,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const target = e.target as HTMLElement | null;
-    if (editing || leaving || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
+    if (editing || leaving || asking || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
     const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
     const a = ANSWERS[nth - 1], way = KNEW[nth - 1];
     if (e.key === "u" || e.key === "U") void undo();
@@ -178,6 +180,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         <More label="More" items={[
           { label: "Edit card", icon: "edit", shortcut: "E", onSelect: () => setEditing(true) },
           ...(shown && mayLeave ? [{ label: own ? "Change your way to remember it" : "Add a way to remember it", icon: "chat" as const, shortcut: "W", onSelect: () => setLeaving(true) }] : []),
+          ...(shown && mayLeave && theirs && !isAsked(ways?.check(theirs)) ? [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setAsking(true) }] : []),
           { label: "Pause card", icon: "pause", onSelect: pause },
         ]} />
       </header>
@@ -186,6 +189,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
         <div class="side" data-size={sizeOf(card.front)}><Words lines>{card.front}</Words></div>
         {shown && <div class="side answer" data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && (left.length > 0 || mayLeave) && (
           <div class="ways-in">
             <WayList ways={left} me={ways?.me ?? ""} />
@@ -213,6 +217,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         )}
       </footer>
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}
+      {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
         const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
         setSitting(change(sitting, r.card));

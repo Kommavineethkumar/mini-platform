@@ -30,6 +30,7 @@ import {
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
+import { forgetSaves } from "./collect/door";
 import { HISTORY_CLEARED_COMMAND, HISTORY_TIE_GRACE_MS, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor, type HistoryCleared } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { forgottenBetween, lookStorageChange } from "./core/lookAgainElsewhere";
@@ -1105,7 +1106,7 @@ export function startLookAgain(): () => void {
   const offCleared = mini.on?.("command", (cmd: { name?: string; args?: unknown } | null) => {
     if (cmd?.name !== HISTORY_CLEARED_COMMAND) return;
     const word = readHistoryCleared(cmd.args);
-    if (word) tieOnClear(word);
+    if (word) { tieOnClear(word); void forgetSaves({ since: word.since }).catch(() => {}); }
   });
   // Another Browser view (a pane, a popped-out window, another Mini window) changed what is kept or which sites are never kept:
   // what this view shows for pages that went goes too (core/lookAgainElsewhere.ts). The event names the key, never a value.

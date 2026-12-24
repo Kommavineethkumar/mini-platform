@@ -172,3 +172,13 @@ describe("platform.team.recap", () => {
     expect((await failed(run(fakePortal({}), {}, { context: { workspace: "local:ws_1" } }))).message).toMatch(/personal workspace/);
   });
 });
+
+describe("what was decided", () => {
+  const decided = (by: { id: string; name: string }, at: number, text: string) => ({ id: `m_${text.length}`, seq: 1, text, by, at });
+  const BEN = { id: "u_ben", name: "Ben" }, ME = { id: "u_asha", name: "Asha" };
+  it("is news on its own, also in a discussion that was never opened, and by whom it was marked", async () => {
+    const p = fakePortal({ items: [talk("a", { lastAt: OLD, decided: [decided(BEN, NEW, "Friday"), decided(ME, NEW, "Mine"), decided(BEN, OLD, "Old")] }), talk("b", { lastAt: OLD, decided: [decided(ME, NEW, "Mine too")] })] });
+    expect((await run(p)).discussions).toEqual([{ app: APP, key: "a", title: "Board a", link: link("a"), lastBy: "Ben", lastAt: new Date(OLD).toISOString(), notOpened: true, decided: [{ text: "Friday", decidedBy: "Ben", at: new Date(NEW).toISOString(), seq: 1 }] }]);
+    expect((await run(p, { person: "me" })).discussions.map((d: Out) => d.decided.map((x: Out) => x.text))).toEqual([["Mine"], ["Mine too"]]);
+  });
+});
