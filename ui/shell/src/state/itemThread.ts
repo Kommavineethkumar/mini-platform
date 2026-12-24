@@ -306,14 +306,28 @@ export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Prom
   return null;
 }
 
+/** The index does not have the item when whoever wrote last lost their connection right after. */
+async function listed(t: Thread, conversation: string): Promise<void> {
+  const last = t.messages.at(-1);
+  if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, conversation, healFrom(t.item, last, t.names));
+}
+
+/** Say at a message which task was made from it, for everyone and for good. Whether that worked. */
+export async function noteTask(t: Thread, message: string, task: string): Promise<boolean> {
+  if (!t.conversation) return false;
+  try {
+    await listed(t, t.conversation);
+    await changeEntry(t.item, t.conversation, { kind: "task", task: { id: message, task, by: meIn(t.item.scope), at: Date.now() } });
+    return true;
+  } catch { return false; }
+}
+
 /** Put a message among what was decided about the item, or put one back as it was. `text`: its line, when that is not all of the message. `instead`: the id of the decision it takes the place of. Null when done, else why not. */
 export async function decide(t: Thread, what: Message | Decision, nameOf: (address: string) => string, { text, instead }: { text?: string; instead?: string } = {}): Promise<string | null> {
   if (!t.conversation) return null;
   const decision = "body" in what ? { id: what.id, seq: what.seq, text: text ?? (lineOf(what, nameOf) || NO_WORDS), by: meIn(t.item.scope), at: Date.now() } : what;
   try {
-    // The index does not have the item when whoever wrote last lost their connection right after.
-    const last = t.messages.at(-1);
-    if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, t.conversation, healFrom(t.item, last, t.names));
+    await listed(t, t.conversation);
     await changeEntry(t.item, t.conversation, { kind: "decide", decision, ...(instead ? { instead } : {}) });
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }

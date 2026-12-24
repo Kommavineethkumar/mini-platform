@@ -14,6 +14,7 @@ import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { isFrameVisible } from "../../state/frameVisibility";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { startJobsAtStart } from "../../state/jobsAtStart";
 import { occluded } from "../../state/occlusion";
 import { innerIdOf, paneIdOf } from "../../state/otherWorkspaceModel";
 import { lockedPanes } from "../../state/paneLocks";
@@ -190,6 +191,7 @@ function markFocus(id: string, div: HTMLElement): void {
 // ---------------------------------------------------------------- the layer
 function startLayer(layerEl: HTMLDivElement): () => void {
   startFrameLifecycle();
+  startJobsAtStart();
   const hosts = new Map<string, Host>();
   let raf = 0;
   let followUntil = 0;

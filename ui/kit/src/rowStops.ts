@@ -12,7 +12,7 @@ export function useRowStops(ref: RefObject<HTMLElement>): void {
     if (!box) return;
     const last = new WeakMap<Element, Element>();
     const set = () => {
-      for (const list of box.querySelectorAll("ul")) {
+      for (const list of box.querySelectorAll("ul, ol")) {
         const rows = [...list.children].filter((li) => li.querySelector("[data-col]"));
         const was = last.get(list), stop = was && rows.includes(was) ? was : rows[0];
         for (const li of rows) for (const b of li.querySelectorAll<HTMLElement>("button, input")) { const to = li === stop && !("off" in b.dataset) ? 0 : -1; if (b.tabIndex !== to) b.tabIndex = to; }

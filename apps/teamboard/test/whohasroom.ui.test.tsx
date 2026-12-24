@@ -137,6 +137,30 @@ it("does not take back a task that has changed hands since", async () => {
   expect(view()?.querySelector(".whr-said")?.textContent).toBe("This task has changed hands since, so it was not taken back.");
 });
 
+it("hands on a task that has somebody, says how much each has and who is away when it is due, and gives it back to them", async () => {
+  h.schedule = { events: [], away: [{ person: "Ana", from: day(1), to: day(3) }], truncated: false };
+  const z = tasks.find((x) => x.id === "z2"); if (z) z.due = day(2);
+  await mount(); await openView(); await vi.waitFor(() => expect(view()?.querySelector(".whr-away")).toBeTruthy());
+  await press(view()?.querySelector('[aria-label="Zoe: 2 open"]'));
+  await press([...(view()?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("aria-label")?.startsWith("Hand “Task z2” to")));
+  const offered = [...document.querySelectorAll('[role="option"]')].map((o) => [o.querySelector(".t")?.textContent, o.querySelector(".mini-opt-sub")?.textContent]);
+  expect(offered).toEqual([["Ana (you)", "Away when it is due · Nothing open here"]]); // whoever has it is not offered it
+  await press(document.querySelector('[role="option"]'));
+  expect(patches[0]).toMatchObject({ id: "z2", assignee: "user:ana", base: { assignee: "user:zoe" } });
+  expect(rows()).toEqual([["Ana (you)", "1 open", "1 due in 7 days"], ["Zoe", "1 open", "1 in progress", "1 overdue", "1 blocked"]]);
+  await press(byText("Undo", view() ?? document));
+  expect(patches[1]).toMatchObject({ id: "z2", assignee: "user:zoe", base: { assignee: "user:ana" } });
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task z2” is with Zoe again.");
+});
+
+it("does not offer to give a task back to a bot, which would set it to work", async () => {
+  tasks.push(task("b", null, { order: 5, assignee: "bot:me/helper" as Task["assignee"], assigneeLabel: "Helper" }));
+  await mount(); await openView();
+  await press(view()?.querySelector('[aria-label="Bots and agents"] .whr-num'));
+  await handTo("Task b", "Zoe");
+  expect(view()?.querySelector(".whr-said")?.textContent).toBe("“Task b” is with Zoe now.");
+});
+
 it("sends one save for a double press, and says why when a teammate was first", async () => {
   await mount(); await openView();
   let refuse: (e: Error) => void = () => {};

@@ -200,9 +200,7 @@ export function Approvals() {
           : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} side={side} />
           : <div class="adm-queue-find">
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
-                : <Note icon="warn">Couldn’t check project access requests.{" "}
-                    <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
-                  </Note>}
+                : <Note icon="warn" action={<Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>}>Couldn’t check project access requests.</Note>}
             </div>}
         </Panel>
       </div>
