@@ -136,6 +136,11 @@ describe("the page of a booking", () => {
     await open("bookings");
     for (const what of ["Museum", "Way home"]) { await press(`More for ${what}`); await press("Watch its page…"); expect(text()).not.toContain("at any hour"); await press("Cancel"); }
   });
+  it("says that something changed when it is not known what", async () => {
+    await run("page.set", { trip, item, url: URL }); host.clock.advance(60_000); web.looked(item, { changes: [{ lines: [], at: host.clock.now() }] });
+    await open("plan"); expect(text()).toContain("Its page changed");
+    await press("Bookings"); expect(text()).toContain("Something on the page changed");
+  });
   it("says when the page asks for a sign-in", async () => {
     await run("page.set", { trip, item, url: URL });
     web.looked(item, { state: "signin", checked: host.clock.now() });

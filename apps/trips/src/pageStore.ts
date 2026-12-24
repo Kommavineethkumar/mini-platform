@@ -1,7 +1,7 @@
 // Where the pages of bookings are kept: `page:<booking>`, one value each, beside the trips and never in one. Only this computer has
 // them, also for a trip that is shared, and only the person reaches them: agents and other apps are refused.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import type { Look, Watcher } from "./browserWatch";
+import type { Found, Look, Watcher } from "./browserWatch";
 import { problem, type Booking } from "./core";
 import { daysBetween, localDay } from "./days";
 import { type BookingPage, cardId, holdsCode, inLastHours, leavesAt, newTimes, type News, pageName, paceOf, type PageState, pageUrl, readPage, siteOf, withChanges, withoutNews } from "./pages";
@@ -30,6 +30,8 @@ export interface PageOut {
 export function onlyPerson(ctx: WorkerCtx): void {
   if (ctx.actor.kind !== "user" || ctx.task) throw problem("Only you can link a booking to its page, in Trips itself.", "forbidden");
 }
+/** The Browser runs it, with what it found. */
+export const fromBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER;
 /** The schedule runs it as Trips, and the Browser runs it when it found something on a page that Trips asked about. */
 export function onlyItself(ctx: WorkerCtx): void {
   if (ctx.task || ctx.actor.kind !== "app" || (ctx.actor.appId !== APP && ctx.actor.appId !== BROWSER)) throw problem("Only Trips itself does this.", "forbidden");
@@ -71,11 +73,12 @@ function seen(p: BookingPage, look: Look | undefined): BookingPage {
 
 /**
  * Puts right what the Browser watches, and takes in what it found. A page whose booking is over is let go; one whose booking or trip
- * was deleted too, and it is watched again when that comes back. `fresh`: the booking whose page the person links just now.
+ * was deleted too, and it is watched again when that comes back. `fresh`: the booking whose page the person links just now. `event`: what
+ * the Browser hands over just now.
  */
-export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = Date.now(), fresh?: string): Promise<{ pages: BookingPage[]; bookings: Map<string, Booking>; /** What the Browser did not take, by booking. It is asked again the next time. */ refused: Map<string, unknown> }> {
+export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = Date.now(), fresh?: string, event?: Found): Promise<{ pages: BookingPage[]; bookings: Map<string, Booking>; /** What the Browser did not take, by booking. It is asked again the next time. */ refused: Map<string, unknown> }> {
   const all = await readPages(ctx), bookings = all.length ? await bookingsOf(ctx) : new Map<string, Booking>(), today = localDay(now);
-  const looks = watcher && all.some((p) => p.told) ? await watcher.read(new Map(all.filter((p) => p.told).map((p) => [p.booking, p.heard ?? p.since]))) : null;
+  const looks = watcher && all.some((p) => p.told) ? await watcher.read(new Map(all.filter((p) => p.told).map((p) => [p.booking, p.heard ?? p.since])), all.some((p) => p.booking === event?.key && p.url === event.url) ? event : undefined) : null;
   const pages: BookingPage[] = [], refused = new Map<string, unknown>();
   let on = false;
   for (const was of all) {
@@ -123,8 +126,8 @@ const hushed = async (ctx: WorkerCtx, watcher: Watcher): Promise<boolean> =>
  * them. Only for a flight, train or bus about to leave, where the person ticked it, does it come at any hour: `urgent` is the one kind
  * that Do Not Disturb lets through (crates/mini-host/src/delivery.rs).
  */
-export async function tellOfPages(ctx: WorkerCtx, watcher: Watcher | null): Promise<number> {
-  const { pages, bookings } = await keepPages(ctx, watcher), now = Date.now();
+export async function tellOfPages(ctx: WorkerCtx, watcher: Watcher | null, event?: Found): Promise<number> {
+  const { pages, bookings } = await keepPages(ctx, watcher, Date.now(), undefined, event), now = Date.now();
   const due = pages.flatMap((p) => { const b = bookings.get(p.booking); return b && p.news && p.rung !== p.news.at && paceOf(b, now) ? [{ p, b, soon: !!p.anyHour && inLastHours(b, now) }] : []; });
   if (!watcher || !due.length) return pages.length;
   const trips = await allTrips(ctx), inside = await readIn(ctx, trips.map((t) => t.id)), tripOf = (b: Booking): string => trips.find((t) => inside.get(t.id)?.bookings.some((x) => x.id === b.id))?.id ?? "";

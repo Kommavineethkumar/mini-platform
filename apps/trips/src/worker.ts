@@ -10,13 +10,13 @@ import {
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { comingOf, type Coming } from "./coming";
-import { watcherOf } from "./browserWatch";
+import { foundIn, watcherOf } from "./browserWatch";
 import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
-import { linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
+import { fromBrowser, linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
@@ -492,9 +492,9 @@ export default defineWorker<Actions>({
     await newsSeen(ctx, pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title).id);
     return { seen: true };
   },
-  async "trips.pages.keep.v1"(_input, ctx) {
+  async "trips.pages.keep.v1"(input, ctx) {
     onlyItself(ctx);
-    return { pages: await tellOfPages(ctx, await watcherOf(ctx)) };
+    return { pages: await tellOfPages(ctx, await watcherOf(ctx), fromBrowser(ctx) ? foundIn(input?.event) : undefined) };
   },
 
   async "trips.widget.next.v1"(input, ctx) {

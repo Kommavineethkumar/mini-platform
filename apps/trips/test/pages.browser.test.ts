@@ -6,6 +6,7 @@ import browserManifest from "../../browser/manifest.json";
 import { watchActions } from "../../browser/src/watch/worker";
 import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
+import { misfit, type Schema } from "./schema";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const URL = "https://airport.example.com/departures/az1234";
@@ -14,7 +15,7 @@ const around = "<nav>Flights Parking Shops</nav><p>Find your departure below and
 const page = (body: string): string => `<html><head><title>AZ 1234</title></head><body>${around}${body}<footer>Rome airport</footer></body></html>`;
 const flight = (o: { status?: string; time?: string; gate?: string; clock?: string }): string => page(`<h1>AZ 1234 Rome to Pisa</h1><p>Local time ${o.clock ?? "08:00"}</p><dl><dt>Status</dt><dd>${o.status ?? "On time"}</dd><dt>Departure</dt><dd>${o.time ?? "10:15"}</dd><dt>Gate</dt><dd>${o.gate ?? "B12"}</dd></dl><p>Last updated 2 minutes ago</p>`);
 
-let trips: TestHost, browser: TestHost, web: { body: string; status?: number }, fetched: number, told: { text: string }[], restore: (() => void)[], trip: string, item: string;
+let trips: TestHost, browser: TestHost, handsOver: boolean, web: { body: string; status?: number }, fetched: number, told: { text: string }[], restore: (() => void)[], trip: string, item: string;
 /** Mini's schedule, as one app has it. */
 function schedule() {
   const all = new Map<string, { id: string; action: string; every: number; at: number }>();
@@ -30,14 +31,21 @@ let ours: ReturnType<typeof schedule>, theirs: ReturnType<typeof schedule>;
 const T = { kind: "app" as const, appId: "dev.mini.trips" }, B = { kind: "app" as const, appId: "dev.mini.browser" };
 
 beforeEach(async () => {
-  web = { body: flight({}) }; fetched = 0; told = []; ours = schedule(); theirs = schedule();
+  web = { body: flight({}) }; fetched = 0; told = []; handsOver = true; ours = schedule(); theirs = schedule();
   const now = new Date(2027, 4, 5, 10), notify = (op: string, a: { text: string }) => { if (op === "dnd") return { on: false, until: null }; told.push(a); return { ok: true }; };
   browser = createTestHost({ manifest: browserManifest, now, capabilities: undefined, grants: ["net.fetch", "schedule", "actions.invoke", "notify", "storage.kv"], caps: {
     notify, schedule: theirs.cap as never, "net.fetch": (_op, a) => { fetched++; return { status: web.status ?? 200, url: a.url, headers: { "content-type": "text/html; charset=utf-8" }, body: web.body, size: web.body.length }; },
     "actions.invoke": () => ({ actions: manifest.actions.map((a) => ({ id: a.id, appId: T.appId })) }),
-  }, actions: { "trips.pages.keep.v1": (input) => trips.run(worker, "trips.pages.keep.v1", input, { actor: B }) } });
+  }, actions: { "trips.pages.keep.v1": (input) => { if (!handsOver) throw new Error("Trips is busy"); return trips.run(worker, "trips.pages.keep.v1", input, { actor: B }); } } });
   trips = createTestHost({ manifest, now, caps: { notify, schedule: ours.cap as never, "actions.invoke": () => ({ actions: browserManifest.actions.map((a) => ({ id: a.id, appId: B.appId })) }) },
-    actions: Object.fromEntries(browserManifest.actions.filter((a) => a.id.startsWith("browser.watch.")).map((a) => [a.id, (input: unknown) => browser.run(watchActions, a.id, input, { actor: T })])) });
+    actions: Object.fromEntries(browserManifest.actions.filter((a) => a.id.startsWith("browser.watch.")).map((a) => [a.id, (input: unknown) => {
+      // Mini asks the person each time another app reads what is theirs (crates/mini-host/src/release.rs): a run in the background would wait for that.
+      if ((a as { reads?: string }).reads === "sealed") throw new Error(`${a.id} asks the person`);
+      if (!manifest.capabilities.some((c) => c.id === "actions.invoke" && (c as { actions?: string[] }).actions?.includes(a.id))) throw new Error(`Trips does not declare ${a.id}`);
+      const wrong = misfit(JSON.parse(JSON.stringify(input)), a.input as Schema);
+      if (wrong) throw new Error(`${a.id}: ${JSON.stringify(wrong)}`);
+      return browser.run(watchActions, a.id, input, { actor: T });
+    }])) });
   restore = [trips.clock.install()];
   trip = (await run("trips.add.v1", { name: "Tuscany", from: "2027-05-14", to: "2027-05-21" })).trip.id;
   item = (await run("trips.booking.add.v1", { trip, type: "flight", title: "Flight to Pisa", from: "2027-05-14", fromTime: "10:15", toTime: "11:20", code: "HX7K2P" })).booking.id;
@@ -95,6 +103,13 @@ describe("a flight's page, from the link to the landing", () => {
     expect(told).toHaveLength(2);
     await until(at(14, 12)); expect(told).toHaveLength(2);
     expect(JSON.stringify(told)).not.toMatch(/Pisa|Gate|airport|HX7K2P/);
+  });
+  it("still says that something changed when the Browser could not hand it over", async () => {
+    await link(); await until(at(12, 10)); handsOver = false; web.body = flight({ gate: "C2" }); await until(at(12, 14)); handsOver = true; await until(at(12, 15, 30));
+    expect((await linked())?.news).toMatchObject({ lines: [], more: true });
+    expect(told.map((t) => t.text)).toEqual(["The page of a booking changed"]);
+    web.body = flight({ gate: "C9" }); await until(at(12, 20));
+    expect((await linked())?.news).toMatchObject({ lines: [{ was: "Gate C2", now: "Gate C9" }], more: true, times: 2 });
   });
   it("is looked at most on its last hours, never sooner than 15 minutes, and not at all after it", async () => {
     await link();

@@ -9,7 +9,7 @@ import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteSt
 import { keepLog, LOG_KV, logOf, type LogCtx, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
 const START = Date.UTC(2026, 11, 24, 11, 28), ZONE = "Asia/Kolkata", PAGE = "https://fx.example/usd-inr";
-const rule = (kind: "change" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
+const rule = (kind: "change" | "details" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
 const check = (o: Partial<Check> = {}): Check => ({ at: START, result: "no", ms: 1, ...o });
 
 describe("what a check comes to", () => {

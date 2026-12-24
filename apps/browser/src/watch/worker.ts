@@ -387,6 +387,18 @@ export const watchActions = {
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
   },
 
+  /**
+   * How watches stand, with no word of a page, no name and no address. `browser.watch.list.v1` holds what the person looks at, so Mini asks
+   * them before another app gets it (`reads: "sealed"`): an app that follows its own watches in the background uses this and its `call`.
+   */
+  async "browser.watch.state.v1"(input: { ref?: unknown } | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx);
+    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
+      id: w.id, ...(w.ref ? { ref: w.ref } : {}), status: w.status, every: w.every, ...(w.lastAt ? { lastAt: w.lastAt } : {}), ...(w.lastOkAt ? { lastOkAt: w.lastOkAt } : {}),
+      ...(w.lastMatch ? { matchedAt: w.lastMatch.at } : {}), ...(w.problem ? { problem: w.problem.code } : {}),
+    })) };
+  },
+
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */
   async "browser.watch.check.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
     const w = ownOne(await readWatches(ctx), input?.id, ownerOf(ctx)), r = await checkOne(ctx, w);

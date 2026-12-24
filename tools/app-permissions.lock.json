@@ -731,8 +731,7 @@
           "browser.watch.edit.v1",
           "browser.watch.pause.v1",
           "browser.watch.remove.v1",
-          "browser.watch.list.v1",
-          "browser.watch.results.v1"
+          "browser.watch.state.v1"
         ]
       },
       "notify": {},

@@ -48,6 +48,7 @@ export const openPage = (url: string): void => { void mini.intents.send({ intent
 /** "Its page now says “Gate C2” and 1 more", for the booking's line on the plan and over its form. */
 export function newsText(news: PageOut["news"]): string {
   const [first, ...more] = news?.lines ?? [];
+  if (news && !first) return "Its page changed";
   return first ? `Its page ${first.now ? `now says “${first.now}”` : `no longer says “${first.was}”`}${more.length ? ` and ${more.length} more` : ""}` : "";
 }
 
@@ -66,6 +67,7 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
       <Icon name="bell" size={16} />
       <div>
         {news.lines.map((l) => <p key={`${l.was} ${l.now}`}>{l.now ? <strong>{`“${l.now}”`}</strong> : <strong>No longer there</strong>}{l.was && <span class="muted">{`, was “${l.was}”`}</span>}</p>)}
+        {news.more && <p>{news.lines.length ? "Something else on the page changed too" : "Something on the page changed"}</p>}
         <p class="muted tr-small">{dots(`From ${p.site}`, news.times > 1 && `changed ${news.times} times`, sinceText(news.at, now), shared && "only you see this")}</p>
         <div class="tr-page-do">
           {onEdit && <Button size="sm" haspopup="dialog" onClick={onEdit}>{time ? `Change the time to ${time}…` : "Change the booking…"}</Button>}

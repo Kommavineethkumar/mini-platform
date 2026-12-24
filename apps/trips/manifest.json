@@ -4375,6 +4375,10 @@
                       "type": "integer",
                       "description": "How often it changed since the person last saw it"
                     },
+                    "more": {
+                      "type": "boolean",
+                      "description": "Something changed that is not in the lines"
+                    },
                     "fromTime": {
                       "type": "string",
                       "description": "HH:MM"
@@ -4510,6 +4514,10 @@
                     "type": "integer",
                     "description": "How often it changed since the person last saw it"
                   },
+                  "more": {
+                    "type": "boolean",
+                    "description": "Something changed that is not in the lines"
+                  },
                   "fromTime": {
                     "type": "string",
                     "description": "HH:MM"
@@ -4614,7 +4622,7 @@
         "properties": {
           "event": {
             "type": "object",
-            "description": "What the Browser found. Trips asks it again itself"
+            "description": "What the Browser found. Read only when the Browser runs this"
           }
         }
       },
@@ -4718,8 +4726,7 @@
         "browser.watch.edit.v1",
         "browser.watch.pause.v1",
         "browser.watch.remove.v1",
-        "browser.watch.list.v1",
-        "browser.watch.results.v1"
+        "browser.watch.state.v1"
       ]
     },
     {

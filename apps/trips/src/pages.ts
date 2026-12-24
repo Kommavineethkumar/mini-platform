@@ -16,7 +16,7 @@ export type PageState = "waiting" | "ok" | "signin" | "failed" | "ended";
 /** One detail of a page, before and now. Empty: it was not there, or is not any more. */
 export interface Line { was: string; now: string }
 /** What the page said when the person last looked, and what it says now, however often it changed in between. */
-export interface News { lines: Line[]; at: number; times: number }
+export interface News { lines: Line[]; at: number; times: number; /** Something changed that the Browser could not hand over: it is known that it did, not what. */ more?: true }
 export interface BookingPage {
   v: 1; booking: string; url: string; since: number;
   state: PageState; checked?: number; news?: News;
@@ -33,6 +33,7 @@ export interface BookingPage {
   /** The day its booking was found gone. It can still come back, and then the page is watched again. */
   gone?: string;
 }
+/** Without lines: only that something changed is known. */
 export interface PageChange { lines: readonly Line[]; at: number }
 
 // ------------------------------------------------------------------ the address
@@ -134,8 +135,8 @@ export function withChanges(p: BookingPage, changes: readonly PageChange[]): Boo
   let next = p;
   for (const c of [...changes].sort((a, b) => a.at - b.at)) {
     if (!Number.isFinite(c.at) || c.at <= (next.heard ?? p.since - 1)) continue;
-    const { news, ...rest } = next, lines = joined(news?.lines ?? [], c.lines);
-    next = { ...rest, heard: c.at, ...(lines.length ? { news: { lines, at: c.at, times: (news?.times ?? 0) + 1 } } : {}) };
+    const { news, ...rest } = next, lines = joined(news?.lines ?? [], c.lines), more = !!news?.more || !c.lines.length;
+    next = { ...rest, heard: c.at, ...(lines.length || more ? { news: { lines, at: c.at, times: (news?.times ?? 0) + 1, ...(more ? { more: true as const } : {}) } } : {}) };
   }
   return next;
 }
@@ -189,6 +190,6 @@ export function readPage(v: unknown): BookingPage | null {
   return {
     v: 1, booking: v.booking, url, since: moment(v.since) ?? 0, state: states.includes(v.state) ? (v.state as PageState) : "waiting",
     ...(checked ? { checked } : {}), ...(heard ? { heard } : {}), ...(rung ? { rung } : {}), ...(v.anyHour === true ? { anyHour: true as const } : {}), ...(cards.length ? { cards } : {}), ...(typeof v.told === "string" && v.told ? { told: v.told } : {}), ...(isDay(v.gone) ? { gone: v.gone } : {}),
-    ...(at && lines.length ? { news: { lines, at, times: typeof n?.times === "number" && n.times > 0 ? Math.floor(n.times) : 1 } } : {}),
+    ...(at && (lines.length || n?.more === true) ? { news: { lines, at, times: typeof n?.times === "number" && n.times > 0 ? Math.floor(n.times) : 1, ...(n?.more === true ? { more: true as const } : {}) } } : {}),
   };
 }

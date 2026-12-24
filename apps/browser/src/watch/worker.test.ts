@@ -286,6 +286,10 @@ describe("other apps", () => {
     await expect(create(h, { call: "notes.create.v1" }, h.ctx(trips))).rejects.toMatchObject({ code: "invalid_input" });
     const theirs = await create(h, { ask: "when it says “Book now”", ref: "trip_1", tell: "quiet", call: "trips.page.changed.v1" }, h.ctx(trips));
     expect(theirs.watch.owner).toEqual({ kind: "app", appId: "dev.mini.trips" });
+    // How they stand says nothing of the page, so an app may ask in the background.
+    const stand = await watchActions["browser.watch.state.v1"]({}, h.ctx(trips));
+    expect(stand.watches).toHaveLength(1); expect(stand.watches[0]).toMatchObject({ status: "on", every: expect.any(Number) });
+    expect(JSON.stringify(stand)).not.toMatch(/https?:|Tickets/);
     const list = await watchActions["browser.watch.list.v1"]({}, h.ctx(trips));
     expect(list.watches.map((w) => w.id)).toEqual([theirs.watch.id]);
     await expect(watchActions["browser.watch.results.v1"]({ id: mine.watch.id }, h.ctx(trips))).rejects.toMatchObject({ code: "not_found" });
