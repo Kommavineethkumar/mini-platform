@@ -8,6 +8,7 @@
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
 import type { SharedBusy } from "./busy";
+import type { Turns } from "./turns";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
 export { PRIVATE_TITLE };
@@ -67,6 +68,8 @@ export interface AgentEvent {
   private?: true;
   /** What people answered for this time of the event, by name. Left out when it is not known here, or nobody else is on it. */
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[] };
+  /** Whose turn it is to lead this time of a repeating event, by name. Left out when nobody takes turns there, or it is not known here. */
+  leads?: string;
 }
 
 /** Someone shares that they are busy: a name and a time, and nothing else is known. */
@@ -99,6 +102,8 @@ export interface ListOptions {
   me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
   replies?: ReadonlyMap<string, readonly Said[]> | undefined;
+  /** Who takes turns leading (turns.ts). Left out when it could not all be read. */
+  turns?: Pick<Turns, "of"> | undefined;
   /** When other people share that they are busy. */
   busy?: readonly SharedBusy[] | undefined;
 }
@@ -150,6 +155,12 @@ function answersOf(o: Occurrence, stored: Stored[], replies: ListOptions["replie
   return hasOthers(t) ? { answers: { coming: said("yes"), maybe: said("maybe"), cannot: said("no"), noAnswer: said(null) } } : {};
 }
 
+/** Only somebody who is on that date's own event leads it. */
+function leadsOf(o: Occurrence, turns: ListOptions["turns"]): Pick<AgentEvent, "leads"> {
+  const turn = o.private ? null : turns?.of(o.eventId, o.day), name = turn?.leader && !turn.absent ? clean(turn.leader.name, NAME_MAX) : "";
+  return name ? { leads: name } : {};
+}
+
 function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
@@ -191,7 +202,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).filter((o) => !person || isOwn(o, person)).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies) }));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies), ...leadsOf(o, opts.turns) }));
   const withDetail = events.some((e) => !e.busy);
   const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1));
   const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
