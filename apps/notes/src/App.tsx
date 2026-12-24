@@ -37,6 +37,7 @@ import { useNoteFiles } from "./ui/NoteFiles";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
+import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
@@ -1215,12 +1216,22 @@ export function App() {
     }
   });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
+  const lastRow = useRef({ id: "", at: 0, trash: false });
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, lastRow,
   };
+
+  // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
+  // open, its own panels (History, View changes since opening) say where the keyboard goes.
+  useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved) => {
+    if (!moved && !region.startsWith("note-list")) return;
+    const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
+    const text = region.startsWith("editor") ? taRef.current ?? previewRef.current : null;
+    (text ?? (showList ? near('.list .item[tabindex="0"]') ?? near(".list-head button:not(:disabled)") : near('.editor .bar [aria-label="Back to notes"]')))?.focus();
+  });
 
   return (
     <div ref={rootRef} class={`notes mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`} data-collab-readonly={readOnly ? "" : undefined}>

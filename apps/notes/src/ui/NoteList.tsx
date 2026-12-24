@@ -13,6 +13,7 @@ import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
 import { NoteRow } from "../NoteRow";
+import { walkRows } from "../shelf/ShelfRail";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
 type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
@@ -37,6 +38,8 @@ export interface NoteListProps {
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
+  lastRow: Ref<{ id: string; at: number; trash: boolean }>;
   /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
   railOn?: boolean;
 }
@@ -137,7 +140,18 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, quick, 
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, room, readOnly, compact, startNew, tag, setTag, kind, setKind, quick, setQuick, sections, sel, peerByNote, pickRow, lastRow }: NoteListProps) {
+  // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
+  const [, redraw] = useState(0);
+  const on = (id: string) => { if (lastRow.current.id !== id) { lastRow.current = { ...lastRow.current, id }; redraw((n) => n + 1); } };
+  const openId = sel.kind === "note" || sel.kind === "trash" ? sel.id : undefined;
+  const opened = useRef(openId);
+  if (opened.current !== openId) { opened.current = openId; if (openId) lastRow.current = { ...lastRow.current, id: openId }; }
+  const ids = sections.flatMap((s) => s.items.map((n) => n.id));
+  const last = lastRow.current;
+  const found = ids.indexOf(last.id);
+  const stopAt = found >= 0 ? found : openId && ids.includes(openId) ? ids.indexOf(openId) : last.trash === inTrash ? Math.min(last.at, ids.length - 1) : 0;
+  if (ids.length) lastRow.current = { id: last.id, at: stopAt, trash: inTrash };
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
@@ -158,10 +172,12 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
         <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
       ) : (
         sections.map((s) => (
-          <div key={s.label || "all"}>
+          // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
+          <div key={s.label || "all"} onKeyDown={(e) => walkRows(e, e.currentTarget.closest(".scroll"), "button.item")}
+            onFocusIn={(e) => { const id = (e.target as HTMLElement).dataset.row; if (id) on(id); }}>
             {s.label && <div class="sec">{s.label}</div>}
             {s.items.map((n) => (
-              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
+              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
             ))}
           </div>
         ))
