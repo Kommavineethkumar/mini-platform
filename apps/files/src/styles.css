@@ -301,6 +301,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
+/* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
+.checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
 .checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }
