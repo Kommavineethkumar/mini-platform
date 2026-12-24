@@ -5,7 +5,7 @@
 // guard fills it in, so a tab the person moved into Client Atlas is not reached from Client Birch.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LATEST_TAB_ACTIONS, PANES_BROWSER, PANES_KEY, UNKNOWN_PANES_ROOM, notePanes, readPaneRooms, scopedTabCheck, walledTabsFor } from "../src/core/customs-panes";
+import { LATEST_TAB_ACTIONS, NO_LATEST_TAB_ACTIONS, PANES_BROWSER, PANES_KEY, UNKNOWN_PANES_ROOM, notePanes, readPaneRooms, scopedTabCheck, walledTabsFor } from "../src/core/customs-panes";
 import { runTurn } from "../src/core/loop";
 import { HALLWAY, HALLWAY_ROOM } from "../src/core/memory";
 import type { ActionInfo } from "../src/core/types";
@@ -65,8 +65,16 @@ const optionalTabActions = BROWSER_MANIFEST.actions.filter((a) => a.input?.prope
 describe("the list of actions that reach the agent's latest tab", () => {
   it("holds every Browser action whose tabId is optional, and nothing the Browser does not have", () => {
     expect(optionalTabActions.length).toBeGreaterThan(16);
-    expect(optionalTabActions.filter((id) => !LATEST_TAB_ACTIONS.has(id))).toEqual([]);
-    expect([...LATEST_TAB_ACTIONS].filter((id) => !optionalTabActions.includes(id))).toEqual([]);
+    expect(optionalTabActions.filter((id) => !LATEST_TAB_ACTIONS.has(id) && !NO_LATEST_TAB_ACTIONS.has(id))).toEqual([]);
+    expect([...LATEST_TAB_ACTIONS, ...NO_LATEST_TAB_ACTIONS].filter((id) => !optionalTabActions.includes(id))).toEqual([]);
+    expect([...NO_LATEST_TAB_ACTIONS].filter((id) => LATEST_TAB_ACTIONS.has(id))).toEqual([]);
+  });
+
+  it("leaves out only actions whose page is an address in their own input", () => {
+    for (const id of NO_LATEST_TAB_ACTIONS) {
+      expect(id).toMatch(/^browser\.watch\./);
+      expect(BROWSER_MANIFEST.actions.find((a) => a.id === id)?.input?.properties).toHaveProperty("url");
+    }
   });
 
   it("includes the four agent storage actions, which act on the site of that tab", () => {
