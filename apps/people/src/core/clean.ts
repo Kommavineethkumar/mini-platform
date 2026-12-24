@@ -103,10 +103,13 @@ function fromOf(v: unknown): NonNullable<Contact["from"]> {
   return { kind, name: oneLine(name).slice(0, LIMITS.name) };
 }
 
+/** One tag as it is kept: one line, without the "#". Empty when there is nothing in it. */
+export const cleanTag = (v: unknown): string => words(v, "tag", LIMITS.tag, (s) => oneLine(oneLine(s).replace(/^#+/, "")));
+
 function tagsOf(v: unknown): string[] {
   const kept = new Map<string, string>();
   for (const row of list(v, "tags", LIMITS.tags)) {
-    const tag = words(row, "tag", LIMITS.tag, (s) => oneLine(oneLine(s).replace(/^#+/, "")));
+    const tag = cleanTag(row);
     if (tag && !kept.has(fold(tag))) kept.set(fold(tag), tag);
   }
   return atMost([...kept.values()], "tags", LIMITS.tags);

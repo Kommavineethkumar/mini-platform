@@ -13,7 +13,7 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
    person, and Mini drawing People's own widget and launcher screen). Letting the Agent read contacts is the person's decision
    and is not built. The widget with the coming days is read by Mini, People and the person's Dashboard only: an app marked
    `audience: "person"` does not show its widgets to other apps (widgetrt.rs `person_gate`).
-4. **Every change can be taken back.** An import, a merge, a removal or an edit is one change with one Undo. The last ten are
+4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
 6. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
@@ -25,6 +25,11 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
   or a whole email signature, and each piece is marked as what it was read as before it is saved.
 - **Same person?** Two cards lean against each other on a tray; pressing Merge settles them into one, with Undo.
   The idea of the tray and the leaning sheets is from "Document Merge Interaction" by Divyansh, seen on vibrant.design.
+- **Several people.** Cmd or Ctrl and a press, Shift and a press or an arrow, Cmd or Ctrl+A in the list, or "Select people" under
+  More. Every row then is a checkbox, and the page's place (in one column, a bar under the list) says how many and who, with Add a
+  tag, Copy email addresses, Save as a contacts file and Remove; the rest is under its More. The selection stays while the person
+  searches or shows one tag, and says how many it holds that the list leaves out; "all" means what the list shows. A page that was
+  open waits behind it with what was being written there. Nothing is sent: addresses are copied, one per person.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 
@@ -49,5 +54,6 @@ time come in as arguments).
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string`; `whenWords(c: Coming): string` |
 | `core/find.ts` | `findPeople(people, query): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
+| `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
 | `client.ts` | the view's typed calls to the worker, and `loadTogether(contact)` |
 | `worker.ts` | the actions in `types.ts` |

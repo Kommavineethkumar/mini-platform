@@ -175,6 +175,69 @@ describe("removing", () => {
   });
 });
 
+describe("tagging several", () => {
+  it("adds a tag as one change, passes over who has it in any case, and one Undo takes it back", async () => {
+    const all = [contact(id(1), "Asha Rao", { tags: ["Choir"] }), contact(id(2), "Ben Okafor", { tags: ["work"], birthday: { month: 5, day: 4 } }), contact(id(3), "Mei Chen"), contact(id(4), "Zoe Park")];
+    const h = keeping(all);
+    const r = await h.run("people.tag.v1", { ids: [id(1), id(2), id(2), id(3), id(9), "../x"], add: " #choir " });
+    expect(r).toMatchObject({ changed: 2, same: 1, full: 0, change: { label: "Added the tag “choir” to 2 people", count: 2 } });
+    expect([...h.contacts().values()].map((c) => c.tags)).toEqual([["Choir"], ["work", "choir"], ["choir"], []]);
+    expect(h.contacts().get(id(1))).toEqual(all[0]);
+    expect(h.contacts().get(id(3))?.updatedAt).toBe(T0);
+    expect(h.records()).toHaveLength(1);
+    expect(await h.run("people.undo.v1", { change: r.change?.id ?? "" })).toEqual({ undone: 2, kept: 0 });
+    expect([...h.contacts().values()]).toEqual(all);
+  });
+
+  it("takes a tag off in whatever case it is written, and can swap one for another", async () => {
+    const h = keeping([contact(id(1), "Asha", { tags: ["Work", "choir"] }), contact(id(2), "Ben", { tags: ["work"] }), contact(id(3), "Mei")]);
+    const ids = [id(1), id(2), id(3)];
+    expect(await h.run("people.tag.v1", { ids, remove: "WORK" })).toMatchObject({ changed: 2, same: 1, full: 0, change: { label: "Took the tag “WORK” off 2 people" } });
+    expect([...h.contacts().values()].map((c) => c.tags)).toEqual([["choir"], [], []]);
+    expect(await h.run("people.tag.v1", { ids: [id(1)], remove: "choir", add: "singers" })).toMatchObject({ changed: 1, change: { label: "Added the tag “singers” to Asha" } });
+    expect(h.contacts().get(id(1))?.tags).toEqual(["singers"]);
+  });
+
+  it("writes nothing, and keeps no change, when everyone has it", async () => {
+    const h = keeping([contact(id(1), "Asha", { tags: ["Work"] })]);
+    const before = [...h.store];
+    expect(await h.run("people.tag.v1", { ids: [id(1)], add: "work" })).toEqual({ changed: 0, same: 1, full: 0, change: null });
+    expect([...h.store]).toEqual(before);
+  });
+
+  it("leaves a card with no room alone and counts it, and refuses a tag that is too long or missing", async () => {
+    const most = Array.from({ length: LIMITS.tags }, (_, i) => `t${i}`);
+    const h = keeping([contact(id(1), "Asha", { tags: most }), contact(id(2), "Ben", { tags: most.slice(1) })]);
+    const tag = (input: object) => h.run("people.tag.v1", input as never);
+    expect(await tag({ ids: [id(1), id(2)], add: "one more" })).toMatchObject({ changed: 1, same: 0, full: 1 });
+    expect(h.contacts().get(id(1))?.tags).toEqual(most);
+    expect(h.contacts().get(id(2))?.tags).toHaveLength(LIMITS.tags);
+    expect((await thrown(tag({ ids: [id(1)], add: "x".repeat(LIMITS.tag + 1) }))).message).toBe("The tag is too long. Keep it to 40 characters.");
+    for (const input of [{ ids: [id(1)] }, { ids: [id(1)], add: " # " }, { ids: [id(1)], add: 4 }, { add: "x" }]) expect((await thrown(tag(input))).code).toBe("invalid_input");
+    expect((await thrown(tag({ ids: [id(9)], add: "x" }))).code).toBe("not_found");
+  });
+
+  it("takes back what it wrote when a write fails half way", async () => {
+    let writes = 0;
+    const all = Array.from({ length: 100 }, (_, i) => contact(id(i), `P${i}`));
+    const h = keeping(all, { onWrite: (_op: string, key: string) => { if (key.startsWith("p/") && ++writes === 60) throw new Error("disk full"); } });
+    expect(await thrown(h.run("people.tag.v1", { ids: all.map((c) => c.id), add: "x" }))).toMatchObject({ code: "internal", detail: { reason: "nothing_kept" } });
+    expect([...h.contacts().values()]).toEqual(all);
+    expect(h.records()).toEqual([]);
+  });
+
+  it("tags 5000 long cards in one change, in parts the store takes, and puts each back as it was", async () => {
+    const all = Array.from({ length: LIMITS.people }, (_, i) => contact(id(i), `Person ${i}`, { about: "字".repeat(300), tags: i % 5 ? ["work"] : ["Club"] }));
+    const h = keeping(all);
+    const { change, ...n } = await h.run("people.tag.v1", { ids: all.map((c) => c.id), add: "club" });
+    expect(n).toEqual({ changed: 4000, same: 1000, full: 0 });
+    expect(h.records().length).toBeGreaterThan(5);
+    expect(await h.run("people.undo.v1", { change: change?.id ?? "" })).toEqual({ undone: 4000, kept: 0 });
+    expect([...h.contacts().values()]).toEqual(all);
+    expect(h.records()).toEqual([]);
+  }, 30_000);
+});
+
 describe("merging, and keeping apart", () => {
   it("makes one card of two and splits them again", async () => {
     const [a, b] = [contact(id(1), "Asha Rao", { createdAt: 5 }), contact(id(2), "A. Rao", { birthday: { month: 5, day: 4 } })];
