@@ -55,6 +55,23 @@ describe("the marks in the frame", () => {
     expect(f.marks()).toEqual([]);
     f.stop();
   });
+  it("rings what others have selected, under their names, and brings a part into view", () => {
+    const f = boot(), names = () => [...document.querySelectorAll<HTMLElement>("[data-person]")], below = document.getElementById("below") as HTMLElement, into = vi.fn();
+    f.cmd("people", { people: [{ path: "#t", name: "● Ben <b>", colour: "#1d63d8", on: "#ffffff" }, { path: "#below", name: "■ Chen", colour: "#15803d", on: "#ffffff" }] });
+    // Chen's is scrolled out of its box, so only Ben's is to be seen.
+    expect(names().map((n) => [n.textContent, n.style.left, n.style.top])).toEqual([["● Ben <b>", "17px", "7px"]]);
+    const ring = names()[0].previousElementSibling as HTMLElement;
+    expect([ring.style.left, ring.style.width, ring.style.height, ring.style.pointerEvents]).toEqual(["17px", "206px", "46px", "none"]);
+    expect(f.marks()).toEqual([]);
+    for (const id of ["below", "t"]) (document.getElementById(id) as HTMLElement).scrollIntoView = into;
+    f.cmd("reach", { path: "#t" }); f.cmd("reach", { path: "#gone" });
+    expect(into).not.toHaveBeenCalled();
+    f.cmd("reach", { path: "#below" });
+    expect(into).toHaveBeenCalledTimes(1); expect(below.isConnected).toBe(true);
+    f.cmd("people", { people: [] });
+    expect(names()).toEqual([]);
+    f.stop();
+  });
   it("says which mark was pressed, and the app hears nothing of it", () => {
     const f = boot(), app = vi.fn();
     document.addEventListener("click", app); document.addEventListener("pointerdown", app);
