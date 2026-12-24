@@ -56,6 +56,15 @@
       "handler": "worker"
     },
     {
+      "id": "dashboard.tile.remove.v1",
+      "title": "Take back added Dashboard tiles",
+      "description": "Removes tiles that \"Add a tile to the Dashboard\" put there, by the ids it answered. Tiles the person added on the Dashboard itself are never removed. The person can put them back with Undo on the Dashboard.",
+      "input": { "type": "object", "properties": { "ids": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string" }, "description": "The ids that adding the tiles answered" } }, "required": ["ids"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "dashboard.widget.activity.v1",
       "title": "Recent activity widget",
       "description": "The latest things that happened in Mini, as a widget.",

@@ -46,6 +46,7 @@ import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectShareMount } from "./sidebar/ProjectShare";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
+import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
@@ -53,6 +54,7 @@ import { widgetGlanceOpen } from "../state/widgetGlance";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
+const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
 const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
@@ -127,6 +129,7 @@ export function Overlays() {
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <RenameTabMount />
+      {setAsk.value && <WidgetSetDialogs />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />
