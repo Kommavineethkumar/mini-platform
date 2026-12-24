@@ -8,6 +8,8 @@ import { Button, EmptyPanel, formatShortcut, Icon, IconButton, Kbd, Spinner, use
 import { fileIcon } from "../fileIcon";
 import { useGiveBack } from "../keyboard";
 import { basename, dirname } from "../paths";
+import { RepoChoice } from "../repos/RepoChoice";
+import { useRepoDir } from "../repos/useRepoHere";
 import { CommitDiff } from "./CommitDiff";
 import { sameWords } from "./gitFeed";
 import { type ChangedFile, filesLabel, kindWords, reviewable, totals } from "./model";
@@ -28,6 +30,7 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
   /** On to the commit; undefined where the Editor has no place for that. */
   onCommit?: () => void;
 }) {
+  const dir = useRepoDir();
   const { why, look } = git, all = git.files, asked = git.asked?.paths.size ? git.asked.paths : null;
   const first = asked ? all.filter((f) => asked.has(f.path)) : [], split = first.length > 0 && first.length < all.length;
   const files = split ? [...first, ...all.filter((f) => !asked?.has(f.path))] : all;
@@ -71,9 +74,9 @@ export function ChangedFiles({ git, front, unsaved, onOpen, onLibrary, onCommit 
       <div class="qo-scrim" aria-hidden="true" onClick={git.close} />
       <div ref={root} class="qo fif gitc" role="dialog" aria-label={gone ? `What was in ${gone.path}` : "Changed since your last commit"} tabIndex={-1} onKeyDown={key}>
         <div class="qo-in">
-          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="history" size={14} />}
+          {gone ? <IconButton icon="left" size={14} label="Back to the list" onClick={() => setGone(null)} /> : <Icon name="branch" size={14} />}
           <h2 title={gone?.path}>{gone ? basename(gone.path) : "Changed since your last commit"}</h2>
-          {gone ? <span class="gitc-branch">Deleted</span> : git.listed && <span class="gitc-branch" title={git.branch ? `The branch you are on: ${git.branch}` : undefined}><Icon name="branch" size={12} style={{ flex: "none" }} /><span class="gitc-name">{git.branch ?? "No branch"}</span></span>}
+          {gone ? <span class="gitc-branch">Deleted</span> : git.listed && (dir ? <RepoChoice class="gitc-branch" branch={git.branch ?? "No branch"} /> : <span class="gitc-branch" title={git.branch ? `The branch you are on: ${git.branch}` : undefined}><Icon name="branch" size={12} style={{ flex: "none" }} /><span class="gitc-name">{git.branch ?? "No branch"}</span></span>)}
         </div>
         {gone ? <div class="gitc-gone"><CommitDiff git={git} path={gone.path} name={basename(gone.path)} stamp="" /></div> : <>
           {filter && <div class="qo-in"><Icon name="search" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={id} aria-activedescendant={active} aria-label="Find a changed file" placeholder="Type part of a file's name" value={q} spellcheck={false} autocomplete="off" onInput={(e) => { setQ(e.currentTarget.value); setAt(null); }} /></div>}

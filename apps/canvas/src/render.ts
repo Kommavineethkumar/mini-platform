@@ -1,5 +1,6 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
+import { CAPTION_H, CAPTION_SIZE, drawPicture, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
@@ -617,7 +618,19 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     const cap = capOf(box);
     g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
-  if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
+  const picture = pictureOf(s);
+  if (picture) {
+    g.save();
+    g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+    g.translate(box.x, box.y);
+    drawPicture(g, picture, box, !!s.text);
+    if (s.text && showText && box.h > CAPTION_H * 2) {
+      g.font = `${CAPTION_SIZE}px ${pal.font}`;
+      g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cachedTextWidth(g, t)), box.w / 2, box.h - CAPTION_H / 2);
+    }
+    g.restore();
+  } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${TEXT_SIZE}px ${pal.font}`;
     label(g, s.text, box, pal);
   }

@@ -377,7 +377,7 @@ it.each(["list", "wrong file", "diff"] as const)("does not claim checkpoint stat
   const control = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
   const press = (name: string) => act(async () => control(name).click());
   try {
-    await press("Diff"); await press("Last checkpoint");
+    await press("Changes"); await press("Last checkpoint");
     await vi.waitFor(() => expect(root.textContent).toContain("Can't compare with a checkpoint"));
     expect(root.textContent).not.toContain("No checkpoint yet");
     expect(root.textContent).not.toContain("No changes since the checkpoint");

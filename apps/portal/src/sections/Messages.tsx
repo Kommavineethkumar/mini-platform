@@ -34,7 +34,7 @@ import { messageDesk } from "./messageBots";
 import { asRead, GOT_IT } from "../sendTo";
 import { tellRead } from "../waiting";
 import { SentCard } from "./SendTo";
-import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
+import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
 import { MarkChips, ReactButton } from "./MessageMarks";
@@ -44,6 +44,9 @@ import { useChanges } from "../useChanges";
 import { ChangeButton, MessageEditor, askTakeBack } from "./ChangeMessage";
 import type { Mark } from "../marks";
 import { useMarks } from "../useMarks";
+import { usePins } from "../usePins";
+import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
+import { PinnedMessages } from "./PinnedMessages";
 import { newestOf } from "../fromMessage";
 import type { FoundMessage } from "../foundMessages";
 import { useFoundMessages } from "../useFoundMessages";
@@ -64,6 +67,8 @@ function useBriefLab(): boolean {
   return on;
 }
 const NARROW = 720;
+/** Before words that were written and not sent, in the list. */
+const DRAFT = <span class="msg-row-draft">Draft: </span>;
 /** Conversations whose last line is fetched for the list (channels and DMs; mail comes with it). */
 const PREVIEWS = 30;
 /** How far back a link to one message pages before giving up on it. */
@@ -596,6 +601,8 @@ export function Messages() {
   // The list is one Tab stop, so Tab goes from the search to the open conversation past any number of rows: the row last
   // focused, else the open conversation, else the first. The arrows above move between rows.
   const [rowStop, setRowStop] = useState<string | null>(null);
+  const whose = JSON.stringify([s.account, org, me]);
+  const unsentHere = useUnsent(unsentBook(whose));
   /** The found message last opened, so its row stays marked. */
   const [lookedAt, setLookedAt] = useState<string | null>(null);
   const tabStop = [rowStop, openId].find((id) => id && (listed.some((c) => c.id === id) || written.some((m) => m.id === id))) ?? listed[0]?.id ?? written[0]?.id;
@@ -617,7 +624,9 @@ export function Messages() {
     const message = cached && !cached.pending && cached.seq === c.head && cached.conversation === c.id ? cached : undefined;
     const chip = brief ? (!triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c) : null;
     const sent = message && !message.pending ? message : undefined;
-    const line = c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
+    // Unsent words come before what was last said, unless somebody has written something new.
+    const mine = c.id !== openId && !unread ? unsentHere.get(c.id) : undefined;
+    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
     // The app goes before the last words, so the item's own name has the line above to itself.
@@ -625,17 +634,17 @@ export function Messages() {
     return (
       <li key={c.id}>
         <button type="button" class="msg-row" data-conversation={c.id} tabIndex={c.id === tabStop ? 0 : -1} onFocus={() => setRowStop(c.id)} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={e => pick(c.id, c, e)}
-          aria-label={`${kindWord(c, about)}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${chip ? `. ${chip.words}` : ""}${line ? `. ${line}` : ""}`}>
+          aria-label={`${kindWord(c, about)}: ${title}${place ? `, ${place}` : ""}${unread ? `, ${unread} unread` : ""}${chip ? `. ${chip.words}` : ""}${line ? `. ${mine ? "Draft: " : ""}${line}` : ""}`}>
           {brief && c.kind === "mail" && sent && !sent.notice ? <MailMark from={sent.from} names={names} me={me} /> : <ConversationFace c={c} kind={c.kind} title={title} me={me} item={!!about} />}
           <span class="msg-row-main">
             <span class="msg-row-top">
               <span class="msg-row-title ell">{about ? about.name ?? "Discussion" : c.kind === "channel" ? `# ${title}` : title}</span>
-              {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+              {remote && <Icon name="globe" size={12} color="var(--muted)" />}
               <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
             </span>
             {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
-            {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{app}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
-              : <span class="msg-row-line ell">{app}{line || (head > 0 ? " " : "No messages yet")}</span>}
+            {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{mine ? DRAFT : app}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
+              : <span class="msg-row-line ell">{mine ? DRAFT : app}{line || (head > 0 ? " " : "No messages yet")}</span>}
           </span>
           {unread > 0 && <Badge kind="progress">{unread}</Badge>}
         </button>
@@ -660,7 +669,7 @@ export function Messages() {
             onClick={() => setUnreadScope(scope => scope === confirmedReads ? undefined : confirmedReads)}>Unread</Button>}
         </div>
         {brief ? convs.length > 0 && <TriageTabs t={triage} value={attention} unread={triage.inside.filter(c => unreadOf(c, me) > 0).length} onChange={setAttention} />
-          : <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+          : <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </div>
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
@@ -704,7 +713,7 @@ export function Messages() {
 
   const thread = openId ? (
     <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
-      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
+      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={whose} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFind={setFocus} onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
       onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
@@ -737,11 +746,6 @@ function noticeOriginal(notice: ChatMessage, items: readonly ChatMessage[], conv
 }
 
 interface ThreadAside { is?: Aside; put: (how: Aside["how"], until?: number) => void; back: () => void }
-interface Written { draft: string; subject: string; picked: Person[]; items: PickedItem[] }
-/** Labs: words that could not be sent after their conversation was left, until it is opened again. */
-const unsent = new Map<string, Written>();
-const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b.draft].filter(x => x.trim()).join("\n\n"), subject: b.subject || a.subject, picked: [...a.picked, ...b.picked],
-  items: [...a.items, ...b.items.filter(x => !a.items.some(y => sameItem(x, y)))].slice(0, MAX_ITEMS) });
 
 function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, describe, msgs, me, receiptTarget, contextOwner, names, learn, directory, focus, onFind, onFocused, onRead, onBack, onDm, onLeft, onChanged }: {
   brief: boolean; keep: Keeper; botLines?: BotLines; turn: Turn | null; land?: { message: string; line?: { start: number } }; aside?: ThreadAside;
@@ -933,6 +937,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
   // Brief lines (Labs) carry no marks of their own.
   const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
+  const pins = usePins({ account: s.account, org: bare(s.org.id), conversation: id, ready: status === "ready" && !brief });
   const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
 
   // A brief (Labs) has its own days and its own line where new messages start.
@@ -1064,18 +1069,14 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       return true;
     } catch (e) { toast(explain(e), "error"); return false; }
   };
-  const [returned, setReturned] = useState<Written | null>(null);
-  const giveBack = (h: ConversationHandle, w: Written) => {
-    if (handle.current === h) setReturned(w);
-    else { const had = unsent.get(`${receiptTarget}/${id}`); unsent.set(`${receiptTarget}/${id}`, had ? joined(had, w) : w); }
-  };
+  const book = unsentBook(receiptTarget);
   const answer = async (m: Message, line: Line, words: string) => {
     const h = handle.current;
     if (!h) return false;
     stick.current = false;
     const said = { body: answerBody(line.text, words, names), replyTo: m.id };
     later.hold({ conversation: id, from: me, ...said }, () => deliver(h, said), () => {
-      if (handle.current !== h) { giveBack(h, { draft: words, subject: "", picked: [], items: [] }); return; }
+      if (handle.current !== h) { book.giveBack(id, { ...NOTHING, draft: words }); return; }
       b.typed.set(lineKey(m.id, line), words);
       b.answer(lineKey(m.id, line));
     });
@@ -1145,18 +1146,30 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
   // The message the next one answers. The portal tells whoever wrote it, also where they are not named.
   const [replying, setReplying] = useState<Message | null>(null);
+  /** Taken up again with the unsent words: the keyboard stays where the person is. */
+  const takenUp = useRef<Message | null>(null);
+  const takeUp = (to: { id: string }) => {
+    const m = brief ? undefined : items.find((x) => !x.pending && x.id === to.id);
+    if (!m || !canAnswer(m)) return;
+    takenUp.current = { ...(m as Message) };
+    setReplying(takenUp.current);
+  };
   const send = async (body: string, subject?: string, written?: Written, to?: Message | null): Promise<ComposeSendOutcome> => {
     const h = handle.current;
     if (!h) return "failed";
     stick.current = true;
     if (brief && written) {
       const m = { body, ...(subject ? { subject } : {}), ...(to ? { replyTo: to.id } : {}) };
-      later.hold({ conversation: id, from: me, ...m }, () => deliver(h, m), () => giveBack(h, written));
+      later.hold({ conversation: id, from: me, ...m }, () => deliver(h, m), () => book.giveBack(id, written));
       return "accepted";
     }
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}), ...(to ? { replyTo: to.id } : {}) });
-      if (handle.current !== h) return "failed";
+      if (handle.current !== h) {
+        // Its conversation was left meanwhile: the words are no longer unsent there.
+        if (written) book.sent(id, written);
+        return "failed";
+      }
       setItems((l) => upsert(l, m));
       // Accepted includes the existing outbox path. Only a stored reply from this sender for this exact draft can announce completion.
       return !m.pending && m.conversation === id && m.from === me && m.body === body && m.subject === subject && m.replyTo === to?.id &&
@@ -1195,7 +1208,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     placeReceipt.current.key === conversationFocusKey(conv) ? conversationPlace(conv, s) : undefined;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory, me), [conv?.members, names, directory, me]);
   const addTools = useMemo((): AddTools | undefined => (conv ? { s, conv, me, names, boards: scopeOptions(s),
-    ...(member && conv.kind !== "mail" && !outsideHosts(conv.members).length ? { say: (body: string) => send(body) } : {}) } : undefined), [s, conv, me, names, member]);
+    ...(member && conv.kind !== "mail" && !outsideHosts(conv.members).length ? { say: (body: string) => send(body) } : {}),
+    ...(member && pins.set ? { pinned: { has: (m: string) => pins.list.some((p) => p.id === m), set: pins.set } } : {}) } : undefined), [s, conv, me, names, member, pins.list, !!pins.set]);
   const newest = useMemo(() => newestOf(items), [items]);
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
@@ -1219,6 +1233,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       </header>
       {about?.closed && <p class="msg-note" role="note">{about.closed}</p>}
       {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
+      {!brief && status === "ready" && <PinnedMessages pins={pins} names={names} me={me} onFind={onFind} onNone={() => log.current?.focus({ preventScroll: true })} />}
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       {furtherBack && <ToFirstNew busy={older} onPress={() => void toFirstNew()} />}
       <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`}
@@ -1261,9 +1276,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
-        ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
+        ? <Composer key={`${receiptTarget}/${id}`} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} canAdd={!outsideHosts(conv.members).length} brief={brief}
           replying={replying} answering={replying && <Answering m={replying} names={names} me={me} onStop={() => setReplying(null)} />} onStopReply={() => setReplying(null)}
-          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} returned={returned} unsentKey={`${receiptTarget}/${id}`} onCorrectLast={correctLast}
+          onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} book={book} conversation={id} takenUp={takenUp.current} onTakeUp={takeUp} onCorrectLast={correctLast}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
@@ -1352,7 +1367,7 @@ function LinkedItem({ link, names }: { link: ItemLink; names: ItemNames }) {
   const s = useSession();
   const { words, label } = names.words(link);
   useEffect(() => { names.want(link); }, [names.want, link.app, link.key, link.workspace, link.project]);
-  return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={13} /><span class="ell">{words}</span></button>;
+  return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={14} /><span class="ell">{words}</span></button>;
 }
 
 /** A message carrying a partner share reference (Prompt 40) gets an "Open" action; the origin checks every open. */
@@ -1367,8 +1382,10 @@ function ShareRef({ text }: { text: string }) {
 
 type ComposeSendOutcome = "accepted" | "confirmed" | "failed";
 
-function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, returned, unsentKey, replying, answering, onStopReply, onCorrectLast }: {
-  brief: boolean; returned: Written | null; unsentKey: string;
+function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope, brief, book, conversation, takenUp, onTakeUp, replying, answering, onStopReply, onCorrectLast }: {
+  brief: boolean;
+  /** Where unsent words are kept, and the message they answered, which the thread finds again. */
+  book: UnsentBook; conversation: string; takenUp: Message | null; onTakeUp: (to: { id: string }) => void;
   /** The message the next one answers, its line over the box, and Escape taking it off. */
   replying: Message | null; answering: ComponentChildren; onStopReply: () => void;
   /** The Up arrow in an empty box: the person's last message, to correct. Answers whether there was one. */ onCorrectLast: (from: HTMLElement) => boolean;
@@ -1379,7 +1396,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
   if (currentOwner.current.receiptScope !== receiptScope) currentOwner.current = { receiptScope };
   const owner = currentOwner.current;
   const [confirmedFor, setConfirmedFor] = useState<typeof owner | null>(null);
-  const [draftState, setDraftState] = useState<Written>(() => (brief && unsent.get(unsentKey)) || { draft: "", subject: "", picked: [], items: [] });
+  const [draftState, setDraftState] = useState<Written>(() => book.of(conversation) ?? NOTHING);
   const currentDraft = useRef(draftState);
   const { draft, subject, items } = draftState;
   const [adding, setAdding] = useState(false);
@@ -1388,11 +1405,31 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
     currentDraft.current = next;
     setDraftState(next);
     setConfirmedFor(null);
+    book.keep(conversation, next, replying ?? undefined);
   };
-  // Labs: what Undo took back, or could not be sent, stands before what has been written since.
-  useEffect(() => { unsent.delete(unsentKey); }, []);
-  useEffect(() => { if (returned) { edit(joined(returned, currentDraft.current)); input.current?.focus(); } }, [returned]);
-  useEffect(() => { if (replying) input.current?.focus(); }, [replying]);
+  // What was written here before stands in the box again, with the message it answers.
+  const show = (w: Written) => { currentDraft.current = w; setDraftState(w); if (w.subject) setWithSubject(true); };
+  useEffect(() => {
+    let here = true;
+    const kept = book.of(conversation);
+    if (kept?.to) onTakeUp(kept.to);
+    else if (!kept) void book.ready.then(() => {
+      const late = book.of(conversation);
+      if (!here || !late || currentDraft.current !== draftState) return;
+      show(late);
+      if (late.to) onTakeUp(late.to);
+    });
+    // What Undo took back, or could not be sent, stands before what has been written since.
+    const off = book.onBack(conversation, (w) => { show(w); input.current?.focus(); });
+    return () => { here = false; off(); book.tell(); };
+  }, []);
+  const answered = useRef(replying);
+  useEffect(() => {
+    if (answered.current === replying) return;
+    answered.current = replying;
+    if (replying && replying !== takenUp) input.current?.focus();
+    book.keep(conversation, currentDraft.current, replying ?? undefined);
+  }, [replying]);
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.
   const [withSubject, setWithSubject] = useState(!brief || !!subject);
   useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
@@ -1537,7 +1574,7 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
         <div class="msg-compose-actions">
           <span class="msg-compose-feedback" role="status">
             {busyFor === owner ? "Sending…" : confirmedFor === owner
-              ? <><span class="msg-sent-icon" aria-hidden="true"><Icon name="check" size={13} /></span>Sent to Portal</>
+              ? <><span class="msg-sent-icon" aria-hidden="true"><Icon name="check" size={14} /></span>Sent to Portal</>
               : null}
           </span>
           {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
@@ -1640,8 +1677,8 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
           const host = address?.host;
           return <span key={c.address} class="msg-chip" title={c.address}>
             {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
-            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-              onClick={e => remove(e, c.address)}><Icon name="x" size={11} /></button>
+            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+              onClick={e => remove(e, c.address)}><Icon name="x" size={12} /></button>
           </span>;
         })}
         <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
@@ -1846,7 +1883,7 @@ function NewConversation({ initial, initialTo = "", msgs, me, directory, outside
         <Button disabled={busy} onClick={() => { if (pendingTarget.current === target) switchTo(target, true); }}>Discard draft and open direct message</Button>
       </div>}
       <fieldset ref={recipientFields} disabled={busy || !!target} style={{ display: "contents" }}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+      <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { editedDmRecipient.current = true; destinationRevision.current++; }} label="To" hint={outsideHint} />}
       {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (

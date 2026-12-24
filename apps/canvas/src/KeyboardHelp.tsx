@@ -9,6 +9,7 @@ import { Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
+import { FLAG_KEYS } from "./layerFlags";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
 import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
@@ -26,8 +27,8 @@ export const ALT = "Alt";
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
 
-/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `dates` those of a timeline. */
-export function shortcutGroups({ tools, readOnly, comment, dates }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; dates?: boolean }): KeyGroup[] {
+/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `vote` a running dot vote's, `dates` those of a timeline. */
+export function shortcutGroups({ tools, readOnly, comment, vote, dates }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; vote?: boolean; dates?: boolean }): KeyGroup[] {
   const groups: KeyGroup[] = [];
   if (!readOnly) {
     groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
@@ -39,7 +40,7 @@ export function shortcutGroups({ tools, readOnly, comment, dates }: { tools: rea
       { label: "Paste", keys: ["Mod+V"] },
       { label: "Duplicate; again to repeat the step", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
-      { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
+      { label: "Type in the selected shape, or name a frame", keys: ["Enter"] },
       { label: "While typing in a sticky note, start the next one", keys: ["Tab"] },
       { label: "Rename a row in Layers", keys: ["F2"] },
       { label: "Move a row up or down in Layers", keys: ["Alt+Up", "Alt+Down"] },
@@ -48,6 +49,8 @@ export function shortcutGroups({ tools, readOnly, comment, dates }: { tools: rea
     ] });
   }
   const selection: KeyRow[] = [
+    { label: "Select the next shape", keys: ["PageDown"] },
+    { label: "Select the previous shape", keys: ["PageUp"] },
     { label: "Select all", keys: ["Mod+A"] },
     { label: "Clear the selection", keys: ["Escape"] },
   ];
@@ -63,12 +66,15 @@ export function shortcutGroups({ tools, readOnly, comment, dates }: { tools: rea
       { label: "Send to back", keys: ["["] },
       { label: "Bring forward", keys: ["Shift+]"] },
       { label: "Send backward", keys: ["Shift+["] },
+      { label: "Lock in place, or unlock", keys: [FLAG_KEYS.locked] },
+      { label: "Hide, or show again", keys: [FLAG_KEYS.hidden] },
       { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
     if (dates) selection.push({ label: "Move earlier or later on a timeline", keys: ["Mod+Left", "Mod+Right"] });
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
   }
+  if (vote) selection.push({ label: "In a dot vote, give the selected shape a dot or take it back", keys: ["."] });
   groups.push({ title: "Selection", rows: selection });
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },

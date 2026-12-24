@@ -59,7 +59,7 @@ export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDi
   }
   const count = ticked.size, table = read?.table, all = [...STARTER_CIRCLES, ...circles.filter((c) => !STARTER_CIRCLES.some((s) => s === c))];
   return (
-    <Dialog title="Import people" width={480} onClose={onClose}
+    <Dialog title="Import people" width={480} typed={read ? [file?.name, [...ticked].sort((a, b) => a - b), circle, read.table?.dayFirst] : []} onClose={onClose}
       sub="A contact file (.vcf) from your phone or address book, or a table (.csv) with names and birthdays. It is read here, and you choose who to add."
       footer={<><Button onClick={onClose}>Cancel</Button>{read && <BusyButton kind="primary" busy={!!busy} busyLabel={busy} disabled={!count} onClick={() => void add()}>{count ? `Add ${count} ${count === 1 ? "person" : "people"}` : "Add people"}</BusyButton>}</>}>
       <div class="kt-form">
@@ -73,7 +73,7 @@ export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDi
           </div>
         )}
         {read && <>
-          <Select label="Put them in a circle" value={circle} onChange={setCircle} width={200} options={[{ value: "", label: "No circle" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
+          <Select label="Put them in a group" value={circle} onChange={setCircle} width={200} options={[{ value: "", label: "No group" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
           {people.length >= SEARCH_FROM && <Field ariaLabel="Search this file" type="search" icon="search" placeholder="Search this file" value={query} onInput={setQuery} />}
           <div class="kt-tickhead">
             <p role="status">{`${count} of ${people.length} ticked`}{read.unnamed > 0 && <span class="muted"><span aria-hidden="true"> · </span><span class="sr-only">, </span>{`${read.unnamed} without a name left out`}</span>}</p>

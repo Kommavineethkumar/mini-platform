@@ -95,7 +95,7 @@ export function ListPanel() {
       {menu && (
         <Popup label={m ? `More for ${m.name}` : "More"} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           {m ? <CheckItems check={m} put={put} onName={() => setNaming(m)} onEdit={() => { editing = m.id; panel.value = { view: "check", id: m.id }; }} />
-            : <MenuItem icon="folder" onClick={put(() => file.current?.click())}>Open from a file…</MenuItem>}
+            : <MenuItem icon="upload" onClick={put(() => file.current?.click())}>Open from a file…</MenuItem>}
         </Popup>
       )}
       {naming && <NameDialog check={naming} onClose={() => setNaming(null)} />}

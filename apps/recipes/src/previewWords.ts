@@ -22,8 +22,9 @@ const DOES: Readonly<Record<string, Does>> = {
   "teamboard.task.create.v1": ["add", "task", "tasks", "to the board"], "teamboard.task.update.v1": ["change", "task", "tasks", "on the board"],
   "teamboard.task.comment.v1": ["comment on", "task", "tasks"], "teamboard.task.delete.v1": ["delete", "task", "tasks"],
   "focus.session.start.v1": ["start", "focus block", "focus blocks"],
+  "flashcards.cards.add.v1": ["add", "flashcard", "flashcards"],
   "platform.notify.v1": ["show", "message", "messages"], "platform.reminder.set.v1": ["set", "reminder", "reminders"], "platform.git.commit.v1": ["make", "commit", "commits"],
-  "platform.command.run.v1": ["run", "program", "programs"], "platform.web.fetch.v1": ["fetch", "web address", "web addresses"], "platform.model.ask.v1": ["ask an AI model", "question", "questions"],
+  "platform.command.run.v1": ["run", "program", "programs"], "platform.command.online.v1": ["run", "program", "programs", "with the internet"], "platform.command.outside.v1": ["run", "program", "programs", "with full access to this computer"], "platform.web.fetch.v1": ["fetch", "web address", "web addresses"], "platform.model.ask.v1": ["ask an AI model", "question", "questions"],
   [BOT_TRIGGER]: ["start", "bot", "bots"],
 };
 const OTHER: Readonly<Record<SideEffect | "unknown", Does>> = {
@@ -42,7 +43,7 @@ function countOf(s: PreviewStep): number | null {
   const said = /\bdo this for (\d{1,6}) things?\b/.exec(s.why)?.[1];
   if (said) return Number(said);
   if (/\bdo this once for each\b/.test(s.why)) return null;
-  const lists = isRecord(s.input) ? Object.entries(s.input).filter(([k, v]) => Array.isArray(v) && /^(files|paths|notes|items|ids|tasks)$/.test(k)) : [];
+  const lists = isRecord(s.input) ? Object.entries(s.input).filter(([k, v]) => Array.isArray(v) && /^(files|paths|notes|items|ids|tasks|cards)$/.test(k)) : [];
   const only = lists.length === 1 ? lists[0]?.[1] : undefined;
   return Array.isArray(only) ? Math.max(only.length, 1) : 1;
 }
@@ -90,6 +91,8 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   if (!out.length && !agentToo && by("skipped").some((s) => s.quiet)) out.push("There is nothing to do now.");
   const stops = steps.findIndex((s) => (s.fate === "missing" || s.fate === "failed") && !s.carried);
   if (!out.length && !later && !skipped && stops < 0 && !stopped) out.push("Would only read.");
+  const questions = by("question").length;
+  if (questions) out.push(`It would stop to ask you ${questions === 1 ? "a question" : `${questions} questions`} on the way.`);
   if (later) out.push(`${later === 1 ? "1 step" : `${later} steps`} can only be seen in a real run.`);
   if (skipped) out.push(`${skipped === 1 ? "1 step" : `${skipped} steps`} would be skipped.`);
   if (stops >= 0) out.push(`It would stop at step ${stops + 1}.`);

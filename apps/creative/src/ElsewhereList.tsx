@@ -12,7 +12,7 @@ import { KIND_ICON, KIND_LABEL, sessionCount, SESSIONS_ROOM, type Listed, type S
 import "./elsewhere.css";
 
 /** An older SDK or a frame that is not hosted has no places to ask about. */
-const placesApi = (): MiniPlaces | undefined => { try { return (mini as { places?: MiniPlaces }).places; } catch { return undefined; } };
+export const placesApi = (): MiniPlaces | undefined => { try { return (mini as { places?: MiniPlaces }).places; } catch { return undefined; } };
 
 /** Creative's `labsElsewhere` switch, followed live. */
 function useElsewhereLab(): boolean {
@@ -96,15 +96,18 @@ function openThere(group: Group, row: Listed): void {
 /** When a row's session is, and the exact time for its tooltip (the list's own words, Home.tsx). */
 export type WhenWords = (row: Listed, live: boolean) => { text: string; title?: string };
 
-function OtherRow({ group, row, live, when }: { group: Group; row: Listed; live: boolean; when: WhenWords }) {
+/** What a press on a row does, where that is not to open the session there. */
+export type PickRow = (group: Group, row: Listed) => void;
+
+function OtherRow({ group, row, live, when, pick }: { group: Group; row: Listed; live: boolean; when: WhenWords; pick?: PickRow }) {
   const time = when(row, live);
   return (
     <li class={`session-row ${row.kind}`} data-other={row.session}>
-      <button type="button" class="session-open" title={`Opens in ${group.name}`} onClick={() => openThere(group, row)}>
+      <button type="button" class="session-open" title={pick ? undefined : `Opens in ${group.name}`} onClick={() => (pick ?? openThere)(group, row)}>
         <span class="session-title">
           <span class="t">{row.title}</span>
           <span class="sr-only">{`, in ${group.name}`}</span>
-          {live && <span class="join">Join</span>}
+          {live && !pick && <span class="join">Join</span>}
         </span>
         <span class="session-meta">
           {live && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
@@ -116,7 +119,7 @@ function OtherRow({ group, row, live, when }: { group: Group; row: Listed; live:
   );
 }
 
-function PlaceGroup({ group, list, i, now, all, arrive, when }: { group: Group; list: SessionList; i: number; now: number; all: boolean; arrive: boolean; when: WhenWords }) {
+export function PlaceGroup({ group, list, i, now, all, arrive, when, order = rowsOf, pick }: { group: Group; list: SessionList; i: number; now: number; all: boolean; arrive: boolean; when: WhenWords; order?: (list: SessionList) => Listed[]; pick?: PickRow }) {
   const id = useFieldId("other-place");
   const box = useRef<HTMLElement>(null);
   const [opened, setOpened] = useState(false);
@@ -127,18 +130,18 @@ function PlaceGroup({ group, list, i, now, all, arrive, when }: { group: Group; 
     next.current = undefined;
     if (to) box.current?.querySelector<HTMLElement>(`[data-other="${CSS.escape(to)}"] .session-open`)?.focus();
   }, [opened]);
-  const rows = rowsOf(list);
+  const rows = order(list);
   const shown = opened || all ? rows : rows.slice(0, PLACE_CAP);
   const hidden = rows.length - shown.length;
   return (
-    <section ref={box} class={`other-place${arrive ? " arrive" : ""}`} aria-labelledby={id} style={{ "--i": Math.min(i, 8) }}>
+    <section ref={box} data-place={group.key} class={`other-place${arrive ? " arrive" : ""}`} aria-labelledby={id} style={{ "--i": Math.min(i, 8) }}>
       <div class="other-place-head">
         <h3 id={id}>{group.name}</h3>
         {group.where && <span class="other-place-where">{group.where}</span>}
         {/* The whole place's moment, whatever a search leaves of its rows. */}
         <span class={`other-place-moment${group.list.now.length > 0 ? " live" : ""}`}>{momentWords(group.list, now)}</span>
       </div>
-      <ul>{shown.map((row) => <OtherRow key={row.session} group={group} row={row} live={list.now.includes(row)} when={when} />)}</ul>
+      <ul>{shown.map((row) => <OtherRow key={row.session} group={group} row={row} live={list.now.includes(row)} when={when} pick={pick} />)}</ul>
       {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" label={`Show ${hidden} more in ${group.name}`} onClick={() => { next.current = rows[shown.length]?.session; setOpened(true); }}>Show {hidden} more</Button>}
     </section>
   );

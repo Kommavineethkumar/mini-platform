@@ -10,12 +10,13 @@
 //
 // ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
+import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
-import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
+import { capOf, LINE_DASH, lineWeight, nameWithin, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
@@ -166,6 +167,19 @@ function labelled(body: ShapeWriter): ShapeWriter {
   };
 }
 
+/** A picture (pictures.ts): its box, the small copy itself, which no address has to be fetched for, and the caption under it. */
+const withPicture = (write: ShapeWriter): ShapeWriter => (s, box, cx, id) => {
+  const picture = pictureOf(s);
+  if (!picture) return write(s, box, cx, id);
+  const r = pictureRect(picture, box, !!s.text);
+  const out = [...rect(s, box, cx, id), `<image ${boxAttrs({ x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h })} href="${xmlAttr(picture.src)}"/>`];
+  if (s.text && box.h > CAPTION_H * 2) {
+    const words = nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cx.text.width(t, CAPTION_SIZE));
+    out.push(`<text text-anchor="middle" x="${num(box.x + box.w / 2)}" y="${num(box.y + box.h - CAPTION_H / 2 + (cx.text.ascent - 0.5) * CAPTION_SIZE)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${CAPTION_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${xmlText(words)}</text>`);
+  }
+  return out;
+};
+
 /** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
@@ -214,7 +228,7 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
-  rect: labelled(rect), ellipse: labelled(ellipse), text, frame,
+  rect: withPicture(labelled(rect)), ellipse: labelled(ellipse), text, frame,
   diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
 };
 

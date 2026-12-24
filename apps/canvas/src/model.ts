@@ -108,6 +108,12 @@ export interface BoxShape {
    */
   timeline?: unknown;
   /**
+   * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
+   * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
+   * A build that does not know the field keeps it and draws a rectangle with the caption.
+   */
+  picture?: unknown;
+  /**
    * Set on a rectangle that is a card of something in another app (things.ts, docs/design/canvas-things.md): which task, note, event
    * or file it is, and its title as it was then, which `text` holds too. How the thing is now is never written here. On a board other
    * people can open only a task of its own Board is. A copy of the shape carries it. Read strictly (`thingOf`): one that does not read

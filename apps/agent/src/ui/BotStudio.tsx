@@ -2,12 +2,12 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, TimeField, Toggle, useFieldId, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
-import { BotFace } from "./BotFace";
+import { BotFace, BotLookFace } from "./BotFace";
 import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
@@ -30,7 +30,7 @@ import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
 import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
-import { BLANK_TEMPLATE } from "./bots/draft";
+import { BLANK_TEMPLATE, templateSeed } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
 import { RunLedger } from "./bots/Ledger";
 import { MemoryInspector } from "./bots/Memory";
@@ -322,7 +322,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
-            <div class="ag-seg-fit"><Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
+            <div class="ag-seg-fit"><Segmented kind="choice" label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
             <div class="hint">{cfg.persona === "custom" || !cfg.persona ? "Custom: the tone lives in the instructions above." : personaPrompt(cfg.persona)}</div>
             {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert tone snippet"}</Button></div>}
           </div>
@@ -335,7 +335,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <section class="bs-card" aria-label="Skills">
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
-            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><span>/{k.name}</span></span>} sub={k.sub} />)}</div>
+            {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={14} /><span>/{k.name}</span></span>} sub={k.sub} />)}</div>
               : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
@@ -412,7 +412,7 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
   return (
     <section class="bs-card bs-schedule" aria-label="Schedule builder">
       <div class="bs-card-title">Schedule</div>
-      <Segmented label="How often" items={SCHEDULE_KINDS} value={kind} onChange={(v) => { setKind(v); setNote(undefined); }} />
+      <Segmented kind="choice" label="How often" items={SCHEDULE_KINDS} value={kind} onChange={(v) => { setKind(v); setNote(undefined); }} />
       <div class="bs-row">
         {kind === "every" ? (
           <>
@@ -428,7 +428,7 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
       </div>
       <input class="inp" aria-label="Schedule prompt" value={prompt} maxLength={2000} placeholder="What to tell the bot each time (optional)" onInput={(e) => setPrompt(e.currentTarget.value)} />
       <div class={`bs-preview-card${made ? "" : " off"}`} role="status">
-        <Icon name="clock" size={13} />
+        <Icon name="clock" size={14} />
         <span>{made ? <><b>{made.when}</b>{prompt.trim() ? ` — “${prompt.trim()}”` : ""}</> : kind === "days" && !days.length ? "Pick at least one day." : "Enter a valid time or interval."}</span>
       </div>
       <TimeZoneSelect value={tz} onChange={(v) => { setTz(v); setTzError(undefined); }} error={tzError} />
@@ -591,7 +591,7 @@ function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
       <div class="bs-card-title">Wake-ups it set</div>
       {shown.list.length ? shown.list.map((w) => (
         <div class="bs-handoff-row" key={w.id} data-flip-key={w.id}>
-          <Icon name="clock" size={13} />
+          <Icon name="clock" size={14} />
           <span class="bd-text">
             <span class="bd-t">{new Date(w.at).toLocaleString()}</span>
             <span class="bd-s">{w.note}</span>
@@ -639,7 +639,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
       <div class="bs-card-title">Bot-to-bot handoff chains</div>
       {list.length ? list.map((r) => (
         <div class="bs-handoff-row" key={r.id} data-flip-key={r.id}>
-          <Icon name="right" size={13} />
+          <Icon name="right" size={14} />
           <span class="bd-text">
             <span class="bd-t">{HANDOFF_ON[r.on]}{r.on === "keyword" && r.keyword ? ` “${r.keyword}”` : ""} → hand off to {nameOf(r)}</span>
             <span class="bd-s">{[r.instruction ?? "", ...handoffConditionWords(r), `at most ${r.maxHops ?? BOT_BOUNDS.maxHops.max} in a row`].filter(Boolean).join(" · ")}</span>
@@ -1110,7 +1110,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
       {s.conv?.id === conv.id && <RecoveryBanner c={c} s={s} conv={conv} />}
       <section class="bs-card bs-wide" aria-label="Runs">
         <div class="bs-card-title">Runs<span class="muted">{!s.tasks.readError && all.length ? `${runs.length} of ${all.length}` : ""}</span></div>
-        <Segmented label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
+        <Segmented kind="choice" label="Filter runs" items={RUN_FILTERS} value={filter} onChange={setFilter} />
         {s.tasks.readError ? <LoadFailed what="runs" reason="" onRetry={() => void c.refreshTasks()} />
           : !s.tasks.loaded ? <div class="muted" role="status"><Spinner size={10} /> Loading runs…</div> : runs.length ? (
           <div class="bs-table-wrap" tabIndex={0} role="region" aria-label="Past runs">
@@ -1226,7 +1226,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (
             <button type="button" class="bs-tpl" data-tpl={b.id} aria-pressed={!botId && !home && bp === b.id} title={b.blurb} onClick={() => startNew(b.id)}>
-              <Tile icon={b.icon} size={22} radius={6} color={b.id === "custom" ? "var(--muted)" : "var(--agent)"} />
+              <BotLookFace look={{ seed: templateSeed(b.id) }} size="sm" />
               <span>{b.title}</span>
             </button>
           ))}
@@ -1474,7 +1474,7 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
   return (
     <section class="bot-duties" aria-label="Responsibilities">
       <div class="bd-head">
-        <Icon name="clock" size={13} />
+        <Icon name="clock" size={14} />
         <b>Responsibilities</b>
         {list.length > 0 && <span class="muted">{active} of {list.length} on</span>}
         {r?.loading && <Spinner size={10} />}

@@ -33,6 +33,11 @@ export type Mode =
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /**
+   * Sliding a line's label along the line. `mid` is where it stood when pressed, so it does not jump to the pointer; `spot` is
+   * where it is now (`Connector.labelAt`; undefined for the middle). Nothing is written until it is let go.
+   */
+  | { kind: "labelling"; id: ShapeId; from: Pt; mid: Pt; spot: number | undefined; moved: boolean }
+  /**
    * `written` is the part of the offset already sent as a durable write; the rest travels as live presence. `copy` (Alt
    * held): the shapes stay where they were and a copy is in hand; nothing is written until it is let go (leaveCopy.ts).
    * `straight` (Shift held) keeps the way they go flat or upright. `off` is a selected shape pressed with Shift: let go
@@ -66,7 +71,7 @@ export type Input =
    * pointer aims at (ports.ts), if any; `end` is the end of the one selected connector that was pressed.
    */
   /** `finger`: the press is a touch, where one finger on the empty board pulls it along instead of drawing a marquee. */
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean; turn?: boolean }
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; side?: Side | null; end?: "from" | "to" | null; finger?: boolean; turn?: boolean; /** The line whose label was pressed, and where that label stands. */ label?: { id: ShapeId; mid: Pt } }
   /** `shift` is whether Shift is held, when the move says; a press or let go of Shift alone comes as a move where the pointer is. */
   /** `alt` is the same for Alt. */
   | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; side?: Side | null; shift?: boolean; alt?: boolean }
@@ -86,6 +91,8 @@ export type Effect =
   /** Put a copy of the shapes this far from them, and leave them where they are; no distance puts none, and only ends the gesture. */
   | { type: "copy"; ids: ShapeId[]; dx: number; dy: number }
   | { type: "resize"; id: ShapeId; rect: Rect; final: boolean; group?: GroupStart }
+  /** Put the label of a line where it was slid to; undefined for the middle. */
+  | { type: "label"; id: ShapeId; at: number | undefined }
   /** Turn the shape to `rot`, its angle on the canvas. `final` closes the gesture (one undo step). */
   | { type: "turn"; id: ShapeId; rot: number; final: boolean }
   | { type: "live"; live: Live | null }
@@ -100,6 +107,8 @@ export interface Ctx {
   /** The shape's box as drawn on the canvas (spatial.ts `Layout.turned`): what a resize starts from. */
   rectOf(id: ShapeId): Turned | undefined;
   within(r: Rect): ShapeId[];
+  /** Where a label put at a canvas point stands on line `id` (connector.ts `labelSpot`). */
+  labelSpot?(id: ShapeId, p: Pt): number | undefined;
   /** What resizing the selected shapes together starts from (groupResize.ts); null when they cannot be. */
   group?(ids: readonly ShapeId[]): GroupStart | null;
   /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
@@ -273,6 +282,10 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   if (!e.hit && e.finger) return none({ kind: "panning", from: e.screen, start: c.viewport, tap: { at: e.at, since: c.now, moved: false } });
   if (!e.hit) return { mode: { kind: "selecting", from: e.at, to: e.at, base: e.shift ? [...c.selection] : [] }, effects: e.shift ? [] : [{ type: "select", ids: [] }] };
   const had = c.selection.includes(e.hit);
+  // A press on a line's label takes hold of the label; with more selected, or with Shift, it is a press on the line like any other.
+  if (e.label && e.label.id === e.hit && !e.shift && !c.readOnly && (!had || c.selection.length === 1)) {
+    return { mode: { kind: "labelling", id: e.hit, from: e.at, mid: e.label.mid, spot: undefined, moved: false }, effects: had ? [] : [{ type: "select", ids: [e.hit] }] };
+  }
   const ids = e.shift ? (had ? c.selection.filter((x) => x !== e.hit) : [...c.selection, e.hit]) : had ? [...c.selection] : [e.hit];
   const effects: Effect[] = e.shift || !had ? [{ type: "select", ids }] : [];
   if (c.readOnly) return { mode: idle, effects };
@@ -347,6 +360,16 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       }
       if (e.type === "cancel") return { mode: idle, effects: [{ type: "select", ids: mode.base }] };
       return e.type === "up" ? none(idle) : none(mode);
+    }
+
+    case "labelling": {
+      if (e.type === "move") {
+        const dx = e.at.x - mode.from.x, dy = e.at.y - mode.from.y;
+        if (!mode.moved && Math.hypot(dx, dy) <= CLICK_SLOP / c.viewport.zoom) return none(mode);
+        return none({ ...mode, moved: true, spot: c.labelSpot?.(mode.id, { x: mode.mid.x + dx, y: mode.mid.y + dy }) });
+      }
+      if (e.type === "up") return { mode: idle, effects: mode.moved ? [{ type: "label", id: mode.id, at: mode.spot }] : [] };
+      return e.type === "cancel" ? none(idle) : none(mode);
     }
 
     case "dragging": {
