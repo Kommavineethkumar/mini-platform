@@ -114,7 +114,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* How many shapes the board has, beside the Layers title. */
 .canvas-app .layers-total { margin-left: var(--sp-15); font-weight: 400; vertical-align: 1px; }
 /* Find a layer: the search above the list, and how many rows it keeps. */
-.canvas-app .layers-find { flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.canvas-app .layers-find { display: flex; align-items: center; gap: var(--sp-1); flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.canvas-app .layers-find > :first-child { flex: 1; min-width: 0; }
 .canvas-app .layers-find .inp { border-radius: var(--r-pill); }
 .canvas-app .layers-find-count { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 /* A panel with nothing in it yet (the kit's empty state): one plain sentence and where to go next, in the middle of the space. */

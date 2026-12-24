@@ -133,7 +133,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Go through the rows of Layers", "Drag to move around the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
   });
 });
 

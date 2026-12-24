@@ -250,4 +250,64 @@ describe("a frame's fold", () => {
     await press();
     expect(listed()).not.toContain("me1:8");
   });
+
+  it("folds or opens every frame from the small menu, which is there only when a frame holds something", async () => {
+    await layers();
+    const more = need(el.querySelector<HTMLElement>('.layers-find button[aria-label="Fold or open frames"]'), "menu button");
+    const choose = async (label: string) => { await act(async () => { more.click(); }); await tick(); const r = need(menuRows("Fold or open frames").find((b) => rowLabel(b) === label), label); expect(r.getAttribute("aria-disabled") === "true" || (r as HTMLButtonElement).disabled).toBe(false); await act(async () => { r.click(); }); await tick(); };
+    await choose("Fold all");
+    expect(listed()).not.toContain("me1:7");
+    await choose("Open all");
+    expect(listed()).toContain("me1:7");
+    for (const [id, shiftKey] of [["me1:7", false], ["me1:8", true]] as const) await act(async () => { need(row(id), id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey })); });
+    await key("Delete");
+    await vi.waitFor(() => expect(el.querySelector('.layers-find button[aria-label="Fold or open frames"]')).toBeNull());
+  });
+
+  it("is gone through with the arrow keys, and nothing on the board moves", async () => {
+    await layers();
+    const at = () => (document.activeElement as HTMLElement).dataset.layerId;
+    const go = (k: string, o: KeyboardEventInit = {}) => key(k, o, document.activeElement as HTMLElement);
+    const before = JSON.stringify([...(await shapes())]);
+    await act(async () => { need(row("me1:4"), "row").focus(); });
+    expect(await go("ArrowDown")).toBe(true);
+    expect(at()).toBe("me1:3");
+    // Right goes into an open frame, Left back to it, then folds it; Right opens it again.
+    await go("ArrowRight");
+    expect(at()).toBe("me1:8");
+    await go("ArrowLeft");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", true]);
+    await go("ArrowLeft");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", false]);
+    await go("ArrowRight");
+    expect([at(), listed().includes("me1:8")]).toEqual(["me1:3", true]);
+    await go("End");
+    expect(at()).toBe(listed().at(-1));
+    await go("Home");
+    expect(at()).toBe(listed()[0]);
+    expect(await go("ArrowUp")).toBe(true);
+    expect(at()).toBe(listed()[0]);
+    expect(JSON.stringify([...(await shapes())])).toBe(before);
+  });
+
+  it("is one Tab stop, and Shift with the arrows selects the rows it passes", async () => {
+    await layers();
+    const stops = () => [...el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.layerId);
+    expect(stops()).toEqual([listed()[0]]);
+    await act(async () => { need(row("me1:3"), "row").focus(); });
+    await tick();
+    expect(stops()).toEqual(["me1:3"]);
+    await key("ArrowDown", { shiftKey: true }, need(row("me1:3"), "row"));
+    await key("ArrowDown", { shiftKey: true }, document.activeElement as HTMLElement);
+    expect(listed().filter((id) => row(need(id, "id"))?.getAttribute("aria-pressed") === "true")).toEqual(["me1:3", "me1:8", "me1:7"]);
+    expect(stops()).toEqual(["me1:7"]);
+  });
+
+  it("is reached from the search with Down", async () => {
+    await layers();
+    const find = need(el.querySelector<HTMLInputElement>(".layers-find input"), "search");
+    await act(async () => { find.focus(); });
+    await key("ArrowDown", {}, find);
+    expect((document.activeElement as HTMLElement).dataset.layerId).toBe(listed()[0]);
+  });
 });

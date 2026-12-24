@@ -71,6 +71,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
     { label: "Menu for the selection or the board", keys: ["Shift+F10"] },
     { label: "Move around the board, with nothing selected", keys: [ARROWS] },
+    { label: "Go through the rows of Layers", keys: [ARROWS] },
     { label: "Drag to move around the board", keys: ["Space"], hold: true },
     { label: "Zoom in", keys: ["Mod+="] },
     { label: "Zoom out", keys: ["Mod+-"] },

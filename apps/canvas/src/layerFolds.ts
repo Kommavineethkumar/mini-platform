@@ -54,3 +54,10 @@ export async function keepFolds(kv: Pick<Kv, "get" | "set">, board: string, fold
   const others = readFolds(await kv.get(FOLDS_KEY)).filter(([b]) => b !== board);
   await kv.set(FOLDS_KEY, [...(folds.size ? [[board, [...folds].slice(-FRAMES_KEPT)]] : []), ...others].slice(0, BOARDS_KEPT));
 }
+
+/** The frames that hold a row of their own: the ones that can be folded. */
+export function foldableFrames(tree: Tree, shown: readonly ShapeId[]): ShapeId[] {
+  const out = new Set<ShapeId>();
+  for (const id of shown) for (const frame of around(tree, id)) out.add(frame);
+  return [...out];
+}

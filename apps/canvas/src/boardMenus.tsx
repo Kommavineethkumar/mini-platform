@@ -12,7 +12,7 @@ import { TIDY_ITEMS, needsFor, type TidyAction } from "./Tidy";
 type At = { x: number; y: number } | null;
 
 /** A menu that opens under the button that was pressed, and closes when a row is chosen or the kit says so. */
-function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: () => void] {
+export function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: () => void] {
   const [at, setAt] = useState<At>(null);
   const toggle = (e: MouseEvent) => {
     if (at) { setAt(null); return; }
