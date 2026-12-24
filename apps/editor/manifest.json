@@ -309,6 +309,35 @@
       "handler": "worker"
     },
     {
+      "id": "editor.classes.change.v1",
+      "title": "Change the classes of part of a page in its code",
+      "description": "Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "all": { "type": "string", "maxLength": 4000, "description": "The element's class list as the page has it" },
+          "swap": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } }, "required": ["from", "to"] } },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["all", "swap"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" }
+        },
+        "required": ["state"]
+      },
+      "preview": { "kind": "text", "template": "Changes the classes of one part of a page in its code" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "editor.files.recent.v1",
       "title": "List the files open in the editor",
       "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",

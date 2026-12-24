@@ -9,7 +9,7 @@
 //
 // Loaded as text (`?raw`) and evaluated: one expression, a function of the ask and of ../../onpage/stage.js.
 ((ask, stage) => {
-  const KEY = "__miniLook";
+  const KEY = "__miniLook", SETTLE_MS = 2500;
   if (ask.do !== "start") return window[KEY] ? window[KEY](ask) : null;
   const there = window[KEY]?.({ ...ask, do: "at" });
   if (there?.live) return there;
@@ -58,11 +58,49 @@
     return out.sort((a, b) => a.w - b.w || a.i - b.i);
   };
 
+  // ---------------------------------------------------------------- classes that a tool makes (Tailwind and the like)
+  const ROOM = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 28, 32], SIZES = { xs: 0.75, sm: 0.875, base: 1, lg: 1.125, xl: 1.25, "2xl": 1.5, "3xl": 1.875, "4xl": 2.25, "5xl": 3, "6xl": 3.75, "7xl": 4.5, "8xl": 6, "9xl": 8 }, CORNERS = { none: 0, sm: 0.25, md: 0.375, lg: 0.5, xl: 0.75, "2xl": 1, "3xl": 1.5, full: 624 };
+  const CLASS = { "font-size": /^text-(xs|sm|base|lg|[2-9]?xl)$/, padding: /^(p[xy]?)-(\d+(?:\.5)?)$/, gap: /^(gap)-(\d+(?:\.5)?)$/, "border-radius": /^rounded(?:-(none|xs|sm|md|lg|[23]?xl|full))?$/ };
+  let tool = null;
+  /** Whether the page's look comes from such classes: rules by the handful that are one class with a step in its name. */
+  const byTool = () => {
+    if (tool !== null) return tool;
+    let count = 0;
+    const walk = (list) => { for (const r of list) { if (r.selectorText) { if (/^\.-?(?:[mp][trblxyse]?|gap|text|bg|rounded|w|h|max-w)-[\w.\\/[\]#%()-]+$/.test(r.selectorText)) count++; } else if (r.cssRules) walk(r.cssRules); if (count > 3) return; } };
+    for (const sheet of document.styleSheets) try { walk(sheet.cssRules); } catch { /* from elsewhere */ }
+    tool = count > 3;
+    return tool;
+  };
+  const next = (list, now, dir) => { const i = list.indexOf(now); return i < 0 ? now : list[Math.max(0, Math.min(list.length - 1, i + dir))]; };
+  /** The class one step on, and what it looks like until the tool has made it. */
+  const stepClass = (prop, name, dir) => {
+    const m = CLASS[prop].exec(name);
+    if (prop === "font-size") { const k = next(Object.keys(SIZES), m[1], dir); return [`text-${k}`, { "font-size": `${SIZES[k]}rem` }]; }
+    if (prop === "border-radius") { const k = next(Object.keys(CORNERS), m[1] === "xs" ? "none" : m[1] || "sm", dir); return [`rounded-${k}`, { "border-radius": `${CORNERS[k]}rem` }]; }
+    const v = next(ROOM, ROOM.reduce((a, b) => (Math.abs(b - m[2]) < Math.abs(a - m[2]) ? b : a)), dir), rem = `${v / 4}rem`;
+    return [`${m[1]}-${v}`, m[1] === "gap" ? { gap: rem } : { ...(m[1] !== "py" ? { "padding-left": rem, "padding-right": rem } : {}), ...(m[1] !== "px" ? { "padding-top": rem, "padding-bottom": rem } : {}) }];
+  };
+  const classRows = (el) => {
+    const names = [...el.classList], css = getComputedStyle(el), rows = [];
+    const add = (kind, prop, label, own) => { if (own.length) rows.push({ kind, prop, label, own }); };
+    // A color is one by what it does: "text-lg" and "text-center" begin like "text-white".
+    const color = (prop, lead) => names.filter((c) => c.startsWith(lead) && !/^(?:text-(?:xs|sm|base|lg|[2-9]?xl|left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|opacity)|bg-(?:gradient|linear|radial|none|cover|contain|center|fixed|no-repeat|repeat|opacity|clip|origin|blend))\b/.test(c) && ruleSays(el, c, prop));
+    add("color", "color", "Text", color("color", "text-"));
+    add("size", "font-size", "Text size", names.filter((c) => CLASS["font-size"].test(c)));
+    add("color", "background-color", "Background", color("background-color", "bg-"));
+    add("size", "padding", "Room inside", names.filter((c) => CLASS.padding.test(c)));
+    if (/flex|grid/.test(css.display)) add("size", "gap", "Room between", names.filter((c) => CLASS.gap.test(c)));
+    add("size", "border-radius", "Corners", names.filter((c) => CLASS["border-radius"].test(c)));
+    return rows;
+  };
+  const ruleSays = (el, name, prop) => rulesOf(el).some((r) => r.rule.selectorText === `.${CSS.escape(name)}` && r.rule.style.getPropertyValue(prop));
+
   // ---------------------------------------------------------------- what can be changed of a part
-  const seen = (c) => { const m = /^rgba?\(([^)]*)\)/.exec(c); return !m || m[1].split(/[\s,/]+/).filter(Boolean)[3] !== "0"; };
-  const hex = (c) => { const m = /^rgba?\((\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(c); return m ? `#${[m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, "0")).join("")}` : "#000000"; };
+  const seen = (c) => { const m = /^rgba?\(([^)]*)\)/.exec(c); return m?.[1].split(/[\s,/]+/).filter(Boolean)[3] !== "0"; };
+  const hex = (c) => { if (c[0] === "#") return c; const m = /^rgba?\((\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(c); return m ? `#${[m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, "0")).join("")}` : "#000000"; };
   const ROUND = 500;
   const look = (el) => {
+    if (byTool()) { const rows = classRows(el); if (rows.length) return rows; }
     const css = getComputedStyle(el), rules = rulesOf(el), words = [...el.childNodes].some((c) => c.nodeType === 3 && c.data.trim());
     const box = seen(css.backgroundColor) || css.backgroundImage !== "none" || parseFloat(css.borderTopWidth) > 0, img = el.localName === "img", inline = css.display === "inline";
     /** A rule of the person's own to put a value in that no rule says yet: the narrowest, and never one for the whole page. */
@@ -88,7 +126,7 @@
   const STEP = { "font-size": (v) => (v < 20 ? 1 : v < 40 ? 2 : 4), padding: (v) => (v < 24 ? 2 : 4), gap: (v) => (v < 24 ? 2 : 4), "border-radius": (v) => (v < 24 ? 2 : 4) };
   /** The value in px, with the unit it is written in. Null for one that is reckoned (`calc`, `clamp`, a name): the page's own px then. */
   const tokens = (el, row) => {
-    const css = getComputedStyle(el), raw = row.to.rule.style.getPropertyValue(row.prop).trim(), em = parseFloat(row.prop === "font-size" ? getComputedStyle(el.parentElement || el).fontSize : css.fontSize), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const css = getComputedStyle(el), raw = row.to ? row.to.rule.style.getPropertyValue(row.prop).trim() : "", em = parseFloat(row.prop === "font-size" ? getComputedStyle(el.parentElement || el).fontSize : css.fontSize), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const read = (s) => { const all = s.split(/\s+/).map((t) => { const m = /^([\d.]+)(px|rem|em)?$/.exec(t); return m && (m[2] || +m[1] === 0) ? { px: +m[1] * (m[2] === "rem" ? rem : m[2] === "em" ? em : 1), unit: m[2] || "px", by: m[2] === "rem" ? rem : m[2] === "em" ? em : 1 } : null; }); return all.every(Boolean) && all.length ? all : null; };
     const told = row.prop === "gap" ? css.gap.replace(/normal/g, "0px") : row.prop === "border-radius" ? css.borderTopLeftRadius.split(" ")[0] : css.getPropertyValue(row.prop);
     return (raw && read(raw)) || read(told) || [{ px: 0, unit: "px", by: 1 }];
@@ -120,9 +158,9 @@
         if (c && seen(c) && ![...out.values()].some((o) => o.color === c)) out.set(p, { value: `var(${p})`, color: c, name: p.slice(2).replace(/-/g, " ") });
       }
     }
-    const used = new Map();
-    for (const e of [document.documentElement, document.body, ...document.body.querySelectorAll("*")].slice(0, 1500)) { const s = getComputedStyle(e); for (const c of [s.color, s.backgroundColor]) if (seen(c)) used.set(c, (used.get(c) || 0) + 1); }
-    for (const [c] of [...used].sort((a, b) => b[1] - a[1])) if (out.size < 12 && ![...out.values()].some((o) => o.color === c)) out.set(c, { value: hex(c), color: c, name: hex(c) });
+    const used = new Map(), made = new Map();
+    for (const e of [document.documentElement, document.body, ...document.body.querySelectorAll("*")].slice(0, 1500)) { const s = getComputedStyle(e); for (const c of [s.color, s.backgroundColor]) if (seen(c)) used.set(c, (used.get(c) || 0) + 1); if (byTool()) for (const k of e.classList) { const m = /^(text|bg)-((?:[a-z]+-)*[a-z]+(?:-\d{2,3})?)$/.exec(k); if (m) { const c = m[1] === "bg" ? s.backgroundColor : s.color; if (!made.has(c) && seen(c) && ruleSays(e, k, m[1] === "bg" ? "background-color" : "color")) made.set(c, m[2]); } } }
+    for (const [c] of [...used].sort((a, b) => b[1] - a[1])) if (out.size < 12 && ![...out.values()].some((o) => o.color === c)) out.set(c, { value: hex(c), color: c, name: (made.get(c) || hex(c)).replace(/-/g, " "), made: made.get(c) });
     probe.remove();
     return [...out.values()];
   };
@@ -138,13 +176,28 @@
     card.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, side && !under && !over ? r.right + gap : r.left))}px`;
     card.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, under ? r.bottom + gap : over ? r.top - gap - h : r.top))}px`;
   };
+  /** The part and those beside it that are drawn by the same code, as far as the page shows. */
+  const alike = (el) => [...(el.parentElement?.children || [el])].filter((e) => e === el || (e.localName === el.localName && e.getAttribute("class") === open.all));
+  const dress = (css) => { for (const e of alike(open.el)) { if (!open.inline.has(e)) open.inline.set(e, e.getAttribute("style")); for (const [k, v] of Object.entries(css)) e.style.setProperty(k, v, "important"); } };
+  const swap = (from, to) => { const first = [...open.swaps].find(([, now]) => now === from)?.[0] ?? from; if (first === to) open.swaps.delete(first); else open.swaps.set(first, to); };
+  const press = (row, dir) => {
+    if (row.to) { set(row, step(open.el, row, dir)); return; }
+    row.own = row.own.map((name) => { const [to, css] = stepClass(row.prop, name, dir); swap(name, to); dress(css); return to; });
+  };
+  const paint = (row, c) => {
+    if (row.to) { set(row, c.value); return; }
+    const lead = row.prop === "color" ? "text" : "bg", to = `${lead}-${c.made || `[${hex(c.color)}]`}`;
+    row.own = row.own.map((name) => { swap(name, to); return to; });
+    dress({ [row.prop]: c.color });
+  };
   const set = (row, value) => {
     const { rule } = row.to;
     if (!open.was.has(rule)) open.was.set(rule, rule.style.cssText);
     rule.style.setProperty(row.prop, value, rule.style.getPropertyPriority(row.prop));
     open.set.set(row, value);
   };
-  const back = (was) => { for (const [rule, text] of was) rule.style.cssText = text; };
+  const bare = (inline) => { for (const [e, style] of inline) if (style === null) e.removeAttribute("style"); else e.setAttribute("style", style); };
+  const back = ({ was, inline }) => { for (const [rule, text] of was) rule.style.cssText = text; bare(inline); };
   const draw = () => {
     const { el, card, rows, wide } = open, name = [...el.classList].find((c) => !/^svelte-|^css-/.test(c)) || el.localName;
     card.replaceChildren();
@@ -164,24 +217,24 @@
         if (wide === row) {
           const grid = make("div", "display:flex;flex-wrap:wrap;gap:7px;padding:2px 0 8px");
           open.colors ||= palette();
-          for (const c of open.colors) { const s = button(c.name, `width:26px;height:26px;border-radius:999px;background:${c.color};box-shadow:${c.color === now ? "0 0 0 2px #1f1f22,0 0 0 4px #fff" : "inset 0 0 0 1.5px rgba(255,255,255,.35)"}`, () => { set(row, c.value); draw(); }); s.title = c.name; grid.append(s); }
+          for (const c of open.colors) { const s = button(c.name, `width:26px;height:26px;border-radius:999px;background:${c.color};box-shadow:${c.color === now ? "0 0 0 2px #1f1f22,0 0 0 4px #fff" : "inset 0 0 0 1.5px rgba(255,255,255,.35)"}`, () => { paint(row, c); draw(); }); s.title = c.name; grid.append(s); }
           const other = make("label", "cursor:pointer;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.14)", "Other"), pick = document.createElement("input");
           pick.type = "color"; pick.value = hex(now);
           pick.style.cssText = "position:absolute;width:1px;height:1px;opacity:0";
-          pick.addEventListener("input", () => { set(row, pick.value); b.style.background = pick.value; });
+          pick.addEventListener("input", () => { paint(row, { value: pick.value, color: pick.value }); b.style.background = pick.value; });
           other.append(pick);
           grid.append(other);
           card.append(grid);
         }
       } else {
-        const value = make("span", "min-width:40px;text-align:center;font-variant-numeric:tabular-nums", shown(el, row)), by = (dir) => () => { set(row, step(el, row, dir)); value.textContent = shown(el, row); layer.mark(el.getBoundingClientRect(), true); };
+        const value = make("span", "min-width:40px;text-align:center;font-variant-numeric:tabular-nums", shown(el, row)), by = (dir) => () => { press(row, dir); value.textContent = shown(el, row); layer.mark(el.getBoundingClientRect(), true); };
         const less = button(`${row.label}: less`, "width:28px;height:28px;text-align:center;font-size:16px", by(-1)), more = button(`${row.label}: more`, "width:28px;height:28px;text-align:center;font-size:16px", by(1));
         less.textContent = "\u2212"; more.textContent = "+";
         line.append(less, value, more);
         card.append(line);
       }
     }
-    const same = Math.max(0, ...rows.map((r) => { try { return document.querySelectorAll(r.to.rule.selectorText).length; } catch { return 0; } })), foot = make("div", `${LINE};margin-top:4px`);
+    const same = Math.max(0, ...rows.map((r) => { if (!r.to) return 0; try { return document.querySelectorAll(r.to.rule.selectorText).length; } catch { return 0; } })), foot = make("div", `${LINE};margin-top:4px`);
     foot.append(make("span", "flex:1;color:rgba(255,255,255,.72);font-size:12px", !rows.length ? "Its look isn't in a style sheet of yours" : same > 1 ? `Changes all ${same} like it` : ""));
     if (rows.length) { const k = button("Keep", "padding:7px 14px;background:#fff;color:#1f1f22;border-radius:999px;font-weight:600", () => keep()); k.textContent = "Keep"; foot.append(k); }
     card.append(foot);
@@ -193,20 +246,20 @@
     const card = make("div", "position:fixed;width:264px;user-select:none;-webkit-user-select:none;padding:8px 8px 8px 14px;border-radius:14px;background:#1f1f22;box-shadow:0 10px 40px rgba(0,0,0,.35);pointer-events:auto");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Change how it looks");
-    open = { el, card, rows: look(el), was: new Map(), set: new Map(), wide: null, colors: null };
+    open = { el, card, rows: look(el), was: new Map(), set: new Map(), all: el.getAttribute("class") || "", swaps: new Map(), inline: new Map(), wide: null, colors: null };
     layer.root.append(card);
     layer.busy("Enter keeps it · Esc puts it back");
     draw();
   };
-  const close = (undo) => { if (!open) return; if (undo) back(open.was); open.card.remove(); open = null; layer.busy(""); layer.mark(null); };
+  const close = (undo) => { if (!open) return; if (undo) back(open); open.card.remove(); open = null; layer.busy(""); layer.mark(null); };
   const keep = () => {
     if (!open) return;
-    const { el, was, set: values } = open, r = el.getBoundingClientRect(), parts = new Map();
+    const { el, was, inline, all, swaps, set: values } = open, r = el.getBoundingClientRect(), parts = new Map();
     for (const [row, value] of values) { const p = parts.get(row.to) || []; p.push({ prop: row.prop, value }); parts.set(row.to, p); }
     close(false);
-    if (!parts.size) return;
-    made.set(++n, was);
-    queue.push({ n, x: r.left + Math.min(6, r.width / 2), y: r.top + Math.min(6, r.height / 2), parts: [...parts].map(([to, list]) => ({ selector: to.rule.selectorText, media: to.media, file: to.file || "", set: list })) });
+    if (!parts.size && !swaps.size) { bare(inline); return; }
+    made.set(++n, { was, inline });
+    queue.push({ n, x: r.left + Math.min(6, r.width / 2), y: r.top + Math.min(6, r.height / 2), parts: [...parts].map(([to, list]) => ({ selector: to.rule.selectorText, media: to.media, file: to.file || "", set: list })), ...(swaps.size ? { classes: { all, swap: [...swaps].map(([from, to]) => ({ from, to })) } } : {}) });
   };
 
   // ---------------------------------------------------------------- picking
@@ -241,7 +294,12 @@
     if (a.do === "stop") stop();
     if (a.do === "at") { if (off) { layer.forget(); return null; } if (typeof a.x === "number") go(a.x, a.y); }
     if (a.do === "undo") { const was = made.get(a.n); made.delete(a.n); if (was) back(was); }
-    if (a.do === "say") layer.note(a.n, a.text, a.act);
+    if (a.do === "say") {
+      layer.note(a.n, a.text, a.act);
+      // Written: the page draws it by itself once the tool has made the classes.
+      const m = made.get(a.n);
+      if (m?.inline.size) setTimeout(() => { bare(m.inline); m.inline.clear(); }, SETTLE_MS);
+    }
     const takes = a.do === "take" || a.do === "stop";
     return { on: !off || layer.noted(), live: !off, editing: !!open, changes: takes ? queue.splice(0) : [], acts: takes ? acts.splice(0) : [] };
   };

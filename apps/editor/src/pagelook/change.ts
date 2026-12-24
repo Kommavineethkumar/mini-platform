@@ -19,7 +19,7 @@ const STYLES = /\.(?:css|scss|sass|less|pcss|postcss|vue|svelte|astro|html?)$/i,
 const NOT_SOURCE = /(?:^|\/)(?:node_modules|dist|build|out|coverage|vendor|\.[^/]+)\/|\.min\.css$/i;
 const MAX_FILES = 60, MAX_CHARS = 1_500_000;
 
-const sameFile = (a: string, b: string): boolean => {
+export const sameFile = (a: string, b: string): boolean => {
   const x = a.split("/").filter(Boolean).reverse(), y = b.split("/").filter(Boolean).reverse(), n = Math.min(x.length, y.length);
   return n > 0 && x.slice(0, n).every((p, i) => p === y[i]);
 };

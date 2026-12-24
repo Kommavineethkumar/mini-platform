@@ -9,6 +9,7 @@ import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
 import { changeLook, type LookAnswer, type LookAsk } from "./pagelook/change";
+import { changeClasses, type ClassesAnswer, type ClassesAsk } from "./pagelook/classes";
 import { changeInFiles, type WordsAnswer, type WordsAsk } from "./pagewords/change";
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
@@ -23,6 +24,7 @@ export type EditorActions = {
   "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.words.change.v1": { input: WordsAsk; output: WordsAnswer };
   "editor.look.change.v1": { input: LookAsk; output: LookAnswer };
+  "editor.classes.change.v1": { input: ClassesAsk; output: ClassesAnswer };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
   "editor.widget.recent.v1": { input: Record<string, never>; output: ReturnType<typeof recentWidget> };
@@ -243,6 +245,9 @@ export default defineWorker<EditorActions>({
 
   /** How a part looks, changed on that page, in the style sheet that says so (./pagelook/change). */
   "editor.look.change.v1": (input, ctx) => changeLook(input, folderFiles(ctx)),
+
+  /** The same where the look comes from classes that a tool makes: other classes in the code that draws the part (./pagelook/classes). */
+  "editor.classes.change.v1": (input, ctx) => changeClasses(input, folderFiles(ctx)),
 
   /**
    * The files the Editor has open in this workspace, read from the same per-workspace session the UI keeps (session.ts) in

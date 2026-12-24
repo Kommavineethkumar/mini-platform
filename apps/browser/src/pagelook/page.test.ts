@@ -56,6 +56,19 @@ describe("changing how a part looks", () => {
     press(el("#t")); key("Enter"); expect(ask({ do: "take" })?.changes).toEqual([]);
   });
 
+  it("takes the next class of a page made with a tool's classes, and shows it until that is made", () => {
+    document.head.innerHTML = "";
+    sheet(".px-4 { padding-left: 16px; padding-right: 16px; }\n.py-2 { padding-top: 8px; padding-bottom: 8px; }\n.text-lg { font-size: 18px; }\n.bg-blue-600 { background-color: rgb(0, 0, 255); }\n.text-white { color: rgb(255, 255, 255); }\n.rounded { border-radius: 4px; }", "/w/src/app.css");
+    document.body.innerHTML = `<div><a id="a" class="px-4 py-2 text-lg bg-blue-600 text-white rounded" style="top: 1px">A</a><a id="b" class="px-4 py-2 text-lg bg-blue-600 text-white rounded">B</a></div>`;
+    ask({ do: "start" }); press(el("#a"));
+    for (const l of ["Text", "Text size", "Background", "Room inside", "Corners"]) expect(labels()).toContain(l);
+    button("Text size: more").click(); button("Text size: more").click(); button("Room inside: less").click(); button("Corners: more").click(); button("Corners: less").click();
+    expect(el("#b").style.fontSize).toBe("1.5rem");
+    button("Background color").click(); button("white").click(); button("Keep").click();
+    expect(ask({ do: "take" })?.changes).toMatchObject([{ parts: [], classes: { all: "px-4 py-2 text-lg bg-blue-600 text-white rounded", swap: [{ from: "text-lg", to: "text-2xl" }, { from: "px-4", to: "px-3.5" }, { from: "py-2", to: "py-1.5" }, { from: "rounded", to: "rounded-sm" }, { from: "bg-blue-600", to: "bg-white" }] } }]);
+    ask({ do: "undo", n: 1 }); expect(el("#a").getAttribute("style")).toBe("top: 1px"); expect(el("#b").hasAttribute("style")).toBe(false);
+  });
+
   it("leaves what a package or the element itself says alone", () => {
     press(el("#k")); expect(labels()).not.toContain("Corners"); expect(labels()).not.toContain("Text"); expect(labels()).toContain("Its look isn't in a style sheet of yours");
   });
