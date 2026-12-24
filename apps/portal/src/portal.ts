@@ -1132,6 +1132,8 @@ export async function projectSummaries(ws: string): Promise<ProjectSummary[] | n
   const r = await orMissing(req("GET", `/workspaces/${enc(ws)}/projects/summary`));
   return r === null ? null : asList(r, "projects", "summaries").map(normSummary);
 }
+/** One project's rollup, for a reader who has only its id (`GET /projects/{p}/summary`); refused without access. */
+export const projectSummary = async (p: string): Promise<ProjectSummary> => normSummary((await req<{ summary?: unknown }>("GET", `/projects/${enc(p)}/summary`))?.summary);
 
 export function normMilestone(r: any): Milestone {
   return {

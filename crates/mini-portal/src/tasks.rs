@@ -1319,6 +1319,18 @@ pub fn get_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     if let Some(reference) = reference {
         response["completionReference"] = reference;
     }
+    // Where it stands, as `GET /orgs/{org}/tasks` says it, for a screen that shows this one card and not its board (a
+    // task put in a message). Added after the review revisions above, which are digests of the task they were given.
+    let (board, _) = board_with_config(tx, &sc)?;
+    let workspace = tx.workspace_by_id(&t.workspace_id)?.map(|w| w.name).unwrap_or_default();
+    let project = match &t.project_id {
+        Some(p) => Some(json!({"id": p, "name": tx.project_by_id(p)?.map(|x| x.name).unwrap_or_default()})),
+        None => None,
+    };
+    let shown = &mut response["task"];
+    shown["scope"] = json!({"workspace": {"id": t.workspace_id, "name": workspace}, "project": project});
+    shown["columnName"] = json!(column_name(&board, &t.column_id));
+    shown["done"] = json!(cfg.done_column() == Some(t.column_id.as_str()));
     Ok(response)
 }
 

@@ -117,6 +117,16 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **On the home page** "With your team" lists the discussions with messages the person has not read, and who is at a shared item now ([home.md](home.md)). It reads the index and "Who is here" as they are, and fetches nothing.
 - **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
+### A task or project in a message
+
+Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more of them in a message, and each shows as a card with where it stands now (`apps/portal/src/sections/MessageItems.tsx`; the text rules are in `sdk/js/src/conversations.ts`: `withItems`, `splitItems`, `itemsWords`).
+
+- **What is sent.** Plain text. Each item is a line of its own at the end of the body, `mini://open?app=dev.mini.teamboard&view=main&task=<id>` or `mini://open?app=dev.mini.portal&view=main&project=<id>`, at most 5. Nothing about the item goes with it: no title, no column. A Mini or a bot without this reads the words and the link.
+- **What is shown.** Each reader's own Mini asks the Portal for the item, as that reader. Someone who can't open it reads "You can’t open this task", never its name. The sender is not told who can.
+- **Now, not then.** A card reads the item again when the Portal says its board or project changed, so it says "Done" once it is. A card that could not be read again keeps what it last knew; one that was refused shows nothing of it until a read succeeds.
+- **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
+- **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
+
 ### Team shelf
 
 Added 2026-12-24. The few items a workspace or project is working from, on one short list that everyone there sees (`ui/shell/src/state/teamShelf.ts`, `teamShelfLogic.ts`, `frame/TeamShelf.tsx`). It holds the items apps name with `mini.shared.show`; no app takes part. A person's own pins stay their own, and the Dashboard's Team links stay the place for web addresses and app pages.

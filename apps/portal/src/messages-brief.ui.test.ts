@@ -464,3 +464,20 @@ it("keeps a draft quiet once the person has written there since, and opens it ag
   await click(root.querySelector(".brief-given"));
   expect(note()?.textContent).toContain("Yes.");
 });
+
+it("says a task put in a message in words, with its card under it", async () => {
+  const link = (id: string) => `mini://open?app=dev.mini.teamboard&view=main&task=${id}`;
+  w.tasks.set("t9", { id: "t9", title: "Hang the lights", workspaceId: "ws1", projectId: null, column: "doing", columnName: "Doing", done: false });
+  w.hist.c2 = [{ id: "c2-m1", conversation: "c2", seq: 1, from: BEA, body: link("t9"), mentions: [], hops: 0, at: Date.now() }, { id: "c2-m2", conversation: "c2", seq: 2, from: BEA, body: `And this one.\n${link("gone")}`, mentions: [], hops: 0, at: Date.now() }];
+  Object.assign(w.convs[1], { head: 2 });
+  (await import("./portal")).setAccount("acct");
+  await mount();
+  expect(root.querySelector('[data-conversation="c2"]')?.textContent).toContain("And this one.");
+  await open("c2");
+  const log = root.querySelector(".msg-log");
+  expect(log?.textContent).toContain("Shared a task");
+  expect(root.textContent).not.toContain("mini://");
+  // the link's own "?" asks nothing
+  expect(log?.querySelector(".brief-ask")).toBeNull();
+  expect([...root.querySelectorAll(".msg-card")].map((c) => c.textContent)).toEqual([expect.stringContaining("Hang the lights"), expect.stringContaining("You can’t open this task")]);
+});
