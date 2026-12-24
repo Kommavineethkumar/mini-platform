@@ -59,6 +59,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await ben.press("Cheer Asha on");
     await asha.says("Ben cheered you on");
     expect(ben.root.textContent).toContain("Done once between you in the last 7 days");
+    // Ben did it on the two days before, on another computer of his: three days in a row between them, written down once and read by all.
+    const days = (await act("Ben", "habits.list.v1", {})).habits[0]?.recent.map((d) => d.date) ?? [], shared = room.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "";
+    const theirs = await ben.mini.collab.room("together", { presenceMs: 0 }), other = `m:${shared}:t2:${t.of("Ben").id}`;
+    await theirs.update(other, { name: "Ben", since: days[0], done: days.slice(-3, -1) });
+    await ben.says("3 days in a row"); await until("the run in the room", () => JSON.stringify(room.get(`r:${shared}`)?.value) === JSON.stringify({ from: days.at(-3), to: days.at(-1) }));
+    await theirs.remove(other); await until("no word of a run", () => !ben.root.textContent?.includes("in a row"));
 
     // Asha says how it went, and Ben reads it beside her name.
     await asha.press("Read, "); await asha.press("Say how it went");

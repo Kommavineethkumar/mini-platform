@@ -102,3 +102,11 @@ it("say so when the team has shared none yet", async () => {
   expect(await ask()).toMatchObject({ summary: "No chores are shared in Studio yet. This is the list as it was read here on 20 December 2026.", count: 0 });
   expect(await screen()).toEqual([]);
 });
+
+it("leave out what a teammate is on already, and say who", async () => {
+  expect(JSON.stringify(await widget())).toContain("Water the plants");
+  kept("o:plants:u1", { name: "Asha", day: "2026-12-24", round: "2026-12-15" });
+  expect(JSON.stringify(await widget())).not.toContain("Water the plants");
+  expect((await screen())[0]?.items[0]).toMatchObject({ title: "Water the plants", subtitle: "Due 2 days ago · Asha is on it", icon: "users" });
+  expect(await ask()).toMatchObject({ chores: expect.arrayContaining([expect.objectContaining({ name: "Water the plants", turn: "You", onItNow: "Asha" })]) });
+});

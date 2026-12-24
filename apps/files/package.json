@@ -14,6 +14,7 @@
     "@mini/filetext": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
+    "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*",
     "preact": "10.29.8"
   },
