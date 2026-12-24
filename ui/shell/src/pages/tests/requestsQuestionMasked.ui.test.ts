@@ -10,6 +10,7 @@ import type { ApprovalRequest } from "@mini/types";
 import { api } from "../../api/client";
 import { RequestReview } from "../../frame/Overlays";
 import { pendingRequests, reviewRequestId } from "../../state/store";
+import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 import { answerText, buildAnswer, questionOf, questionShown } from "../requests/logic";
 
@@ -98,6 +99,8 @@ describe("the Requests page's answer form", () => {
     expect(radios(form).map((b) => b.textContent)).toEqual(["Company card •••• 4242", "My card •••• 1111", "Bank, routing •••••• 021", "Ask me on 2026-12-14"]);
     noDigits(everything(root), "Requests page");
     act(() => { radios(form)[1]?.click(); });
+    // The answer waits out the click-through guard, as a button that allows does.
+    await act(async () => { await new Promise((res) => setTimeout(res, CLICK_GUARD_MS + 30)); });
     await act(async () => { button(form, "Send answer")?.click(); await flush(); });
     expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { choiceId: "mine" });
     expect(r).toEqual(before);

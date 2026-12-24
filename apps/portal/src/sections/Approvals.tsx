@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx } from "@mini/kit";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx, useGrantReady } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -65,9 +65,24 @@ export function Approvals() {
   const waiting = all.filter((r) => r.status === "pending").sort((a, b) => a.expiresAt - b.expiresAt);
   const decided = all.filter((r) => r.status !== "pending").sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt));
   const list = tab === "waiting" ? waiting : decided;
-  const cur = all.find((r) => r.id === sel) ?? list[0];
+  // What is on screen, picked or not, stays there when others arrive ahead of it. Decided by someone else, a request says so and
+  // has no buttons; no longer listed, the panel asks for a pick. Only this approver's own decision brings the next one, so
+  // another never takes its place under a press aimed at it.
+  const openAgent = useRef("");
+  const openListing = useRef("");
+  const openKind = useRef<QueueKind>();
+  const lastOne = useRef<QueueKind>();
+  const decidedHere = useRef(new Set<string>());
+  // Another account, organisation or role is another queue: nothing stays from the one before.
+  const queueOf = useRef(projectScope);
+  if (queueOf.current !== projectScope) {
+    queueOf.current = projectScope;
+    openAgent.current = ""; openListing.current = ""; openKind.current = lastOne.current = undefined; decidedHere.current.clear();
+  }
+  const over = (id: string) => tab === "waiting" && decidedHere.current.has(id) && all.find((r) => r.id === id)?.status !== "pending";
+  const wanted = [sel, openAgent.current].find((id) => id && !over(id) && (id === openAgent.current || all.some((r) => r.id === id)));
+  const cur = wanted ? all.find((r) => r.id === wanted) : list[0];
   const checkKey = JSON.stringify([s.account, org, s.me?.user.id, cur?.id, cur?.createdAt]);
-  useEffect(() => { if (sel && all.find((r) => r.id === sel)?.status !== "pending" && tab === "waiting" && all.length) setSel(""); }, [all.length]);
 
   const listingList = listings.data ?? [];
   const deviceList = pendingDevices(devices.data, manage);
@@ -75,10 +90,18 @@ export function Approvals() {
   const projectRows = !project.loading && !project.error && project.data?.scope === projectScope ? project.data.rows : undefined;
   const projectList = projectRows ?? [];
   const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
-  const kind = picked ?? defaultKind(counts, false);
+  // The kind the page opened by itself stays too, once every source has answered: until its last one is decided here.
+  const allRead = [res, listings, devices, joint, project].every((r) => r.data !== undefined || r.error);
+  if (lastOne.current && counts[lastOne.current] === 0) openKind.current = lastOne.current = undefined;
+  const kind = picked ?? openKind.current ?? defaultKind(counts, false);
+  if (allRead && !picked && counts[kind] > 0) openKind.current = kind;
   const kindsWaiting = Object.values(counts).filter((n) => n > 0).length;
   const filtered = picked !== null || tab !== "waiting";
-  const curListing = listingList.find((l) => l.id === listingSel) ?? listingList[0];
+  const listed = (id: string) => listingList.some((l) => l.id === id);
+  const wantedListing = [listingSel, openListing.current].find((id) => id && (listed(id) || (id === openListing.current && !decidedHere.current.has(id))));
+  const curListing = wantedListing ? listingList.find((l) => l.id === wantedListing) : listingList[0];
+  if (kind === "agent" && cur) openAgent.current = cur.id;
+  if (kind === "listings" && curListing) openListing.current = curListing.id;
   const activeListing = useRef<typeof curListing>();
   activeListing.current = kind === "listings" ? curListing : undefined;
   const pickQueue = (next: QueueKind) => {
@@ -94,8 +117,12 @@ export function Approvals() {
   const detail = useRef<HTMLDivElement>(null);
   useShown(detail, kind === "agent" ? cur?.id ?? "" : kind === "listings" ? curListing?.id ?? "" : "");
 
-  const after = (r: { reload: () => Promise<unknown> }) => async () => { await r.reload(); await s.refreshBadges(); };
-  const refresh = after(res);
+  const after = (r: { reload: () => Promise<unknown> }, id?: string) => async () => {
+    if (id) decidedHere.current.add(id);
+    // With this kind's last one decided, the page opens another kind that waits, once the list says it is empty.
+    if (counts[kind] <= 1) lastOne.current = kind;
+    await r.reload(); await s.refreshBadges();
+  };
 
   return (
     <div class="adm-queue">
@@ -109,10 +136,10 @@ export function Approvals() {
           </div>
           {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
               queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
-          <Fold id="approvals-filters" title="Filters" autoOpen={filtered || kindsWaiting > 1}>
+          <Fold id="approvals-filters" title="Filters" autoOpen={filtered || kindsWaiting > (counts[kind] > 0 ? 1 : 0)}>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
-              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
+              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); openAgent.current = ""; }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
             </div>
           </Fold>
         </div>
@@ -150,11 +177,14 @@ export function Approvals() {
       <div class="adm-queue-main">
         {/* Shown while there is one: "Nothing is waiting on a decision" above a request that is waiting for one reads as a contradiction. */}
         <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
-        {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={refresh}
+        {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={after(res, cur.id)}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
         )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} box={detail} listing={curListing}
-          isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings)} /> : null}
+          isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings, curListing.id)} />
+          : kind === "listings" && listingList.length > 0 ? (
+          <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a listing" sub="Pick one from the list to see what it asks for." /></div>
+        ) : null}
       </div>
     </div>
   );
@@ -183,6 +213,8 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
 
   const [err, setErr] = useState<string | null>(null);
   const reviewed = requestContents(r);
+  // The buttons that allow wait half a second on a request that just came into view, or that now asks for something else.
+  const ready = useGrantReady(reviewed);
   const review = useMemo(() => new AbortController(), [s.account, s.org.id, s.me?.user.id, reviewed, pending, needsAdmin]);
   useLayoutEffect(() => () => review.abort(), [review]);
   const inFlight = useRef(false);
@@ -312,7 +344,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the activity log"}</span>
             {card.offers.map((o) => (
-              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin || !!check} onClick={() => void decide(o)}>
+              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin || !!check || (o !== "deny" && !ready)} onClick={() => void decide(o)}>
                 {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
               </Button>
             ))}

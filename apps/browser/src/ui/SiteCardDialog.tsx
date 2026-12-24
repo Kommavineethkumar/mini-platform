@@ -1,15 +1,15 @@
 // Live cards for websites (Labs): the dialog where a person makes a card for the site in front, or changes the one it has. They
 // click parts of the page (siteCardEdit.ts), name them, and see the card filled from the open page, drawn as the sidebar draws it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, IconButton, Select, Toggle, WidgetBody, type WgData } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, type WgData } from "@mini/kit";
 import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer } from "../core/siteCards";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import {
-  addPart, cardDraft, cardPicking, closeCardDraft, draftCard, dropPart, labelPart, nameCard, placeCard, removeDraftCard, saveCardDraft, startCardDraft, whereChoices,
+  addPart, cardDraft, cardPicking, closeCardDraft, describeAsk, draftCard, dropPart, labelPart, lookCard, nameCard, placeCard, removeDraftCard, saveCardDraft, startCardDraft, whereChoices,
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
-import { readPage, removeSiteCard, setReadyCard, siteCards } from "../siteCards";
+import { copyPage, readPage, removeSiteCard, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import "./SiteCardDialog.css";
 
@@ -24,11 +24,11 @@ function tellAdd(o: AddOutcome): void {
   else if (o === "full") quietToast(`A card shows up to ${MAX_PARTS} parts.`);
 }
 
-/** It steps aside while the person chooses on the page, and comes back with the draft as it was. */
-export function SiteCardDialog() {
+/** It steps aside while the person chooses on the page or looks at another tab, and comes back with the draft as it was. */
+export function SiteCardDialog({ front }: { front: string | undefined }) {
   useEffect(() => startCardDraft(), []);
   const draft = cardDraft.value;
-  if (!draft || cardPicking.value) return null;
+  if (!draft || cardPicking.value || draft.tabId !== front) return null;
   return <Editor draft={draft} />;
 }
 
@@ -41,24 +41,29 @@ function usePreview(draft: CardDraft): CardAnswer | null | "reading" {
   const places = draft.parts.map((p) => p.id).join();
   const names = JSON.stringify([draft.name, draft.parts.map((p) => p.label)]);
   const last = useRef<Awaited<ReturnType<typeof readPage>>>(null);
+  const copies = useRef<Awaited<ReturnType<typeof copyPage>>>([]);
   const show = () => {
     const d = now.current, read = last.current;
     if (!read) { setSeen(null); return; }
-    setSeen(answerFor(d.url, siteCards.peek(), read, d.parts.length ? { schema: "mini.siteCard/v1", id: "draft", at: 0, name: d.name || d.host, match: { host: d.host }, parts: d.parts } : null, Date.now()));
+    const said = answerFor(d.url, siteCards.peek(), read, d.parts.length ? { schema: "mini.siteCard/v1", id: "draft", at: 0, name: d.name || d.host, match: { host: d.host }, parts: d.parts } : null, Date.now());
+    if (!copies.current.length) setSeen(said);
+    else setSeen({ ...(said?.state === "live" ? said : { state: "live" as const, name: d.name || d.host, at: Date.now(), data: { kind: "list" as const, items: [] } }), copies: copies.current });
   };
   useEffect(() => {
     let live = true, timer: ReturnType<typeof setTimeout> | undefined;
     const look = async () => {
-      const read = await readPage(now.current.tabId, now.current.parts).catch(() => null);
+      const d = now.current;
+      const [read, looks] = await Promise.all([readPage(d.tabId, d.parts).catch(() => null), d.look === "page" && d.parts.length ? copyPage(d.tabId, d.parts).catch(() => []) : []]);
       if (!live) return;
+      copies.current = looks;
       if (read || !last.current) last.current = read;
       show();
       timer = setTimeout(() => void look(), PREVIEW_MS);
     };
-    last.current = null;
+    last.current = null; copies.current = [];
     void look();
     return () => { live = false; clearTimeout(timer); };
-  }, [draft.tabId, places]);
+  }, [draft.tabId, places, draft.look]);
   useEffect(() => { if (last.current) show(); }, [names]);
   return seen;
 }
@@ -67,12 +72,14 @@ function Preview({ draft }: { draft: CardDraft }) {
   const a = usePreview(draft);
   const own = draft.parts.length > 0;
   return (
-    <section class="sc-preview" aria-label="Preview of the card">
+    <section class="sc-preview" data-wide={own && draft.look === "page" ? "" : undefined} aria-label="Preview of the card">
       {a === "reading" ? <p class="sc-say">Reading the page…</p>
         : !a ? <p class="sc-say">{own ? "Mini couldn't read the page just now." : "Pick a part of the page and it shows here."}</p>
         : <>
           <strong class="sc-name">{a.name}</strong>
-          {a.state === "say" ? <p class="sc-say">{a.note === SAY.changed ? "None of these parts are on this page." : a.note}</p> : <WidgetBody data={a.data as WgData} size="m" rows={5} />}
+          {a.state === "say" ? <p class="sc-say">{a.note === SAY.changed ? "None of these parts are on this page." : a.note}</p>
+            : a.copies?.length ? a.copies.map((c, i) => <PageCopyView key={i} copy={c} width={304} height={220} label={copyText(c.root)} />)
+            : <WidgetBody data={a.data as WgData} size="m" rows={5} />}
           {!own && <p class="sc-say">Ready-made. Add a part to make your own card in its place.</p>}
         </>}
     </section>
@@ -84,6 +91,7 @@ function Editor({ draft }: { draft: CardDraft }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
+  const [want, setWant] = useState("");
   const saved = siteCards.value, others = saved.cards.filter((c) => c.id !== draft.id);
   const choices = whereChoices(draft.url);
   const words: Record<Where, string> = { similar: "Pages like this one", page: "Only this page", site: `All of ${draft.host}` };
@@ -104,6 +112,15 @@ function Editor({ draft }: { draft: CardDraft }) {
     setBusy(false);
     if (r === "saved") quietToast("Card saved. Rest the pointer on this tab in the sidebar to see it.");
     else setError(r === "incomplete" ? "Give the card a name and at least one part." : "The card couldn't be saved. Try again.");
+  };
+  const ask = async () => {
+    if (busy || !want.trim()) return;
+    setBusy(true); setError("");
+    const sent = await mini.intents.send({ intent: "ask.agent", data: { prompt: describeAsk(draft, want) } }).then(() => true, () => false);
+    setBusy(false);
+    if (!sent) { setError("The Agent couldn't be opened. Try again."); return; }
+    closeCardDraft();
+    quietToast("Your words are in the Agent. Send them there, and the card opens here for you to check.");
   };
   const remove = async () => {
     if (busy) return;
@@ -128,7 +145,9 @@ function Editor({ draft }: { draft: CardDraft }) {
       </>}>
       <div class="sc">
         <Preview draft={draft} />
+        {draft.suggested && <p class="sc-note"><Icon name="agent" size={13} /> The agent suggested this card. Check it, then save it or close it.</p>}
         {draft.parts.length > 0 && <>
+          <Segmented kind="choice" label="How it looks" value={draft.look} onChange={lookCard} items={[{ value: "page", label: "As on the page" }, { value: "facts", label: "Only the facts" }]} />
           <Field label="Card name" value={draft.name} onInput={nameCard} disabled={busy} />
           <fieldset class="sc-parts">
             <legend class="lbl">Parts of the page</legend>
@@ -143,6 +162,10 @@ function Editor({ draft }: { draft: CardDraft }) {
           {choices.length > 1 && <Select label="Show it on" value={draft.where} onChange={placeCard} disabled={busy}
             options={choices.map((c) => ({ value: c.value, label: c.value === "similar" && c.path ? `${words.similar} (${c.path})` : words[c.value] }))} />}
         </>}
+        {draft.parts.length === 0 && !draft.id && <div class="sc-want">
+          <Field label="Or say what you want on it" placeholder="Order status and delivery day" value={want} onInput={setWant} disabled={busy} />
+          <Button icon="agent" onClick={ask} disabled={busy || !want.trim()}>Ask the agent</Button>
+        </div>}
         <p class="sc-note"><Icon name="shield" size={13} /> What the card reads stays on this device. It can't press anything or read what you type.</p>
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>

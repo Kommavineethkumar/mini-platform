@@ -136,3 +136,24 @@ describe("what is kept", () => {
     stop();
   });
 });
+
+describe("a card with the page's own look", () => {
+  const COPY = { w: 10, h: 10, bg: "", styles: [], root: { s: -1, c: ["Paid"] } };
+  const answers = (facts: unknown, copies: unknown) => evalIn.mockImplementation(async (_, src) => (src.includes("var PLAIN") ? copies : facts));
+  beforeEach(() => { store = { "browser.siteCards": { v: 1, cards: [{ ...card, look: "page" }], off: [] } }; });
+  it("carries a checked copy of each part beside the facts", async () => {
+    answers(says("Paid"), [COPY]);
+    expect(await m.siteCardAnswer("t")).toMatchObject({ state: "live", data: { items: [{ title: "Paid" }] }, copies: [COPY] });
+    answers(says("Paid"), [{ html: "<b>x</b>" }]);
+    expect(await m.siteCardAnswer("t")).not.toHaveProperty("copies");
+  });
+  it("shows a part that has no words, like a picture", async () => {
+    answers(says(""), [{ ...COPY, root: { s: -1, img: "data:image/png;base64,AAAA" } }]);
+    expect(await m.siteCardAnswer("t")).toMatchObject({ state: "live", copies: [{ root: { img: expect.any(String) } }] });
+  });
+  it("copies nothing for a card that shows only facts", async () => {
+    store = { "browser.siteCards": { v: 1, cards: [card], off: [] } };
+    await m.siteCardAnswer("t");
+    expect(evalIn).toHaveBeenCalledTimes(1);
+  });
+});

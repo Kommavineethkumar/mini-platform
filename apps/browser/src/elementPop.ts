@@ -12,6 +12,7 @@
 // and the two share one `picking` flag, so only one pick runs at a time.
 //
 // Loaded on demand (Main.tsx, viewHandoff.ts); the window flag and the path check every view needs live in elementView.ts.
+import { PATH_FN } from "./elementView";
 import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
@@ -60,22 +61,7 @@ export const pickScript = (tip: string): string => `(function(){
     if (raf) return;
     raf = requestAnimationFrame(function(){ raf = 0; draw(); });
   }
-  function path(el){
-    var parts = [];
-    while (el && el.nodeType === 1 && el !== root) {
-      if (el.id) {
-        var byId = "#" + CSS.escape(el.id);
-        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
-          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
-        }
-      }
-      var tag = el.localName, n = 1, s = el;
-      while ((s = s.previousElementSibling)) if (s.localName === tag) n++;
-      parts.unshift(CSS.escape(tag) + ":nth-of-type(" + n + ")");
-      el = el.parentElement;
-    }
-    return parts.join(" > ");
-  }
+  ${PATH_FN}
   function end(selector){
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     ["mousemove","click","mousedown","mouseup","pointerdown","pointerup","keydown"].forEach(function(t){ window.removeEventListener(t, on, true); });

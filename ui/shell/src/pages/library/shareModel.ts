@@ -16,7 +16,7 @@ export interface SharePlace {
   workspace: string;
   workspaceName: string;
   name: string;
-  /** The person can let an app in themselves; otherwise an admin says yes first. */
+  /** The person can let any app in there. Someone who cannot may still share their own, when the Portal says so (`peopleIn`). */
   decides: boolean;
 }
 
@@ -44,12 +44,13 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
 
 export interface Member { id: string; name: string; email: string }
 
-/** The others in this place, by name. */
-export async function peopleIn(place: SharePlace): Promise<Member[]> {
-  const r = await api.portal<{ members?: unknown }>(place.account, "GET", `${place.kind}s/${encodeURIComponent(place.id)}/members`);
+/** The others in this place, by name, and whether the person may share here without an admin's yes. An older Portal does not say. */
+export async function peopleIn(place: SharePlace): Promise<{ people: Member[]; alone: boolean }> {
+  const r = await api.portal<{ members?: unknown; mayShareAlone?: unknown }>(place.account, "GET", `${place.kind}s/${encodeURIComponent(place.id)}/members`);
   const rows = Array.isArray(r?.members) ? (r.members as Record<string, unknown>[]) : [];
-  return rows.flatMap((m) => (typeof m.userId === "string" && m.userId !== place.me ? [{ id: m.userId, name: String(m.name || m.email || "Someone"), email: String(m.email ?? "") }] : []))
+  const people = rows.flatMap((m) => (typeof m.userId === "string" && m.userId !== place.me ? [{ id: m.userId, name: String(m.name || m.email || "Someone"), email: String(m.email ?? "") }] : []))
     .sort((a, b) => a.name.localeCompare(b.name));
+  return { people, alone: place.decides || r?.mayShareAlone === true };
 }
 
 interface Listing { id: string; version: string; status: string; at: number; people: Member[] | null; note?: string }

@@ -84,6 +84,7 @@ const m = vi.hoisted(() => {
 });
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
+import { GUARD_MS } from "@mini/kit";
 import { mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
 import type { LinkSource } from "../src/client";
@@ -105,6 +106,8 @@ const byLabel = <T extends Element = HTMLElement>(label: string) => {
   return el as unknown as T;
 };
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+/** Past the click-through guard: Allow once waits this long once its request comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 40)); });
 const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
 const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
@@ -290,6 +293,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const card = host.querySelector(".deck .req")!;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
     expect(card.querySelector(".req-cells")?.textContent).toContain("Can't be undone");
+    await guard();
     await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
@@ -479,6 +483,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
     expect(host.querySelector(".deck")).toBeNull();
+    await guard();
     await click(byLabel("Allow once: Send 2 emails"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
     // Opening the deck is a row in the strip's More.
@@ -489,6 +494,64 @@ describe("desktop Touch Bar and Control Deck", () => {
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
+  });
+
+  describe("the request the strip's buttons answer", () => {
+    const ask = (id: string, createdAt: number, over: object = {}) => ({ id, kind: "action", summary: `Ask ${id}`, risk: "medium" as const, actor: { kind: "agent" }, createdAt, expiresAt: Date.now() + 600_000, ...over });
+    // The host sends the newest first.
+    const now = async (...requests: ReturnType<typeof ask>[]) => {
+      m.state.snap = snapshot({ requests: [...requests].sort((a, b) => b.createdAt - a.createdAt) });
+      await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: m.state.snap }); });
+      await flush();
+    };
+    const allow = () => host.querySelector<HTMLButtonElement>('[aria-label^="Allow once"]');
+    const open = async (...requests: ReturnType<typeof ask>[]) => {
+      m.mini.view.slot = "dock";
+      m.state.snap = snapshot({ requests: [...requests].sort((a, b) => b.createdAt - a.createdAt) });
+      await mountDesktop();
+    };
+    const decided = () => acts("decide_request").map((a) => (a as { requestId: string }).requestId);
+
+    it("stays the same when a newer one arrives", async () => {
+      await open(ask("a", 1_000));
+      await guard();
+      await now(ask("a", 1_000), ask("new", 2_000));
+      expect(allow()?.getAttribute("aria-label")).toBe("Allow once: Ask a");
+      expect(allow()?.title).toBe("Allow once: Ask a");
+      expect(allow()?.disabled).toBe(false);
+      await click(allow()!);
+      expect(decided()).toEqual(["a"]);
+    });
+
+    it("is another only once that one is over, and its Allow once then waits half a second", async () => {
+      await open(ask("a", 1_000), ask("b", 2_000));
+      await guard();
+      await click(allow()!);
+      expect(allow()?.getAttribute("aria-label")).toBe("Allow once: Ask b");
+      expect(allow()?.disabled).toBe(true);
+      expect(host.querySelector<HTMLButtonElement>('[aria-label^="Don\'t allow"]')?.disabled).toBe(false);
+      await click(allow()!);
+      expect(decided()).toEqual(["a"]);
+      await now(ask("c", 3_000));
+      expect(allow()?.disabled).toBe(true);
+      await guard();
+      await click(allow()!);
+      expect(decided()).toEqual(["a", "c"]);
+    });
+
+    it("keeps its place in the open Needs you row, and a row that moved waits half a second", async () => {
+      await open(ask("a", 1_000), ask("b", 2_000));
+      await click(btn("Needs you"));
+      const rows = () => [...host.querySelectorAll(".req-row")].map((r) => r.getAttribute("aria-label"));
+      const allows = () => [...host.querySelectorAll<HTMLButtonElement>('.req-row [aria-label^="Allow once"]')].map((b) => b.disabled);
+      await guard();
+      await now(ask("a", 1_000), ask("b", 2_000), ask("new", 3_000));
+      expect(rows()).toEqual(["Ask a", "Ask b", "Ask new"]);
+      expect(allows()).toEqual([false, false, true]);
+      await guard();
+      await now(ask("b", 2_000), ask("new", 3_000));
+      expect(allows()).toEqual([true, true]);
+    });
   });
 
   it("marks a stained request in the strip's Needs you row, named by the Stain hint (Labs Stain)", async () => {
@@ -734,6 +797,7 @@ describe("phone remote over a relay pairing link", () => {
       expect(decided(env)).toEqual(["deny"]);
 
       authenticate.mockResolvedValueOnce(false);
+      await guard();
       await click(btn("Allow once"));
       expect(authenticate).toHaveBeenCalledTimes(1);
       expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");

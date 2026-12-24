@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.16.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2302,6 +2302,103 @@
         }
       },
       "sideEffect": "destructive",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.card.suggest.v1",
+      "title": "Suggest a live card",
+      "description": "Suggests a live card for a website open in one of the person's own tabs: the few parts of the page to show when they rest on that tab in the sidebar. Read the page first, then give each part a short label and the exact words the page shows for it now. The card opens filled in for the person, who saves or closes it. Nothing is saved by this action. Works only while Live cards for websites is on in Settings › Labs.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "description": "One of the person's own tabs, from browser.tabs.list.v1. Using it needs their approval, asked once per task."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "A short name for the card, such as My order."
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "What the card shows, in order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "A short name for this part, such as Status."
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 400,
+                  "description": "The exact words the page shows for it now. For a larger part, its first words."
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 400,
+                  "description": "For a larger part, such as a whole panel: its last words. The card then shows everything from text to here."
+                }
+              },
+              "required": [
+                "label",
+                "text"
+              ]
+            }
+          },
+          "look": {
+            "type": "string",
+            "enum": [
+              "page",
+              "facts"
+            ],
+            "description": "page (the default) shows the parts as the site draws them; facts shows only their words and numbers."
+          },
+          "runId": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The id of the task you are running. Approvals to use the person's own tabs last for this task; leave it out and they last until the agent has been idle for 15 minutes."
+          }
+        },
+        "required": [
+          "tabId",
+          "parts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Always false: only the person saves a card."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "found": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
       "handler": "ui"
     },
     {

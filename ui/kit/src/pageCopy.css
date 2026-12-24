@@ -1,0 +1,2 @@
+/* A still copy of a part of a web page (pageCopy.tsx). It keeps to its box, takes no pointer and no selection. */
+.mini-pagecopy { flex: none; overflow: hidden; contain: strict; pointer-events: none; user-select: none; border-radius: var(--r-xs); }
