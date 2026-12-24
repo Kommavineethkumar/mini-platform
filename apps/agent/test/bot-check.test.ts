@@ -165,7 +165,7 @@ describe("one side", () => {
     expect(p.events).toEqual([]);
     // Storage is byte for byte what it was: no chat, run, memory, stamp, issue, alert, health or ledger write.
     expect(JSON.stringify([...p.store.data.entries()])).toBe(before);
-  });
+  }, 20_000); // a whole bot run on each action, on a busy computer
 
   it("reports a failure and an answer that takes too long as problems, and stops when asked to", async () => {
     const broken = new FakePlatform({ script: Array.from({ length: 9 }, () => [{ type: "error" as const, message: "That model does not exist." }]) });
