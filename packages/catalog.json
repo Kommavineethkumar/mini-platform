@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.41.0",
+    "version": "1.44.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.41.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5488,7 +5488,7 @@
           "key": "memoryLearnQuietly",
           "type": "boolean",
           "title": "Learn while it works",
-          "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+          "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
           "default": true
         },
         {
@@ -7626,8 +7626,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.9.0",
-    "sha256": "d9741b2cf09e089f7729e8d0480cdd22645a0323ef01c965c7ab871ea1f960aa",
-    "size": 272928,
+    "sha256": "84aed90df15c77ad0a7397bf4e7e75877bc2b9608de9118f95d8f1bc10418da4",
+    "size": 273904,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -25161,14 +25161,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.11.0",
-    "sha256": "e89dbf09967581d5d5d762aadc351cfd1bd81264f0987d92f153d0fc88876a77",
-    "size": 298991,
+    "version": "0.12.0",
+    "sha256": "2d6bd4bd21888aa6bea3dfb2d38e657fd5fb21870e5a9a93591bd7424017a90f",
+    "size": 302306,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25211,6 +25211,30 @@
         {
           "id": "shell.views",
           "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+        },
+        {
+          "id": "schedule",
+          "reason": "Tell you in the morning what is for dinner tonight"
+        },
+        {
+          "id": "notify",
+          "reason": "Show the morning reminder"
+        }
+      ],
+      "settings": [
+        {
+          "key": "remind",
+          "type": "boolean",
+          "title": "Remind me in the morning",
+          "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+          "default": false
+        },
+        {
+          "key": "remindAt",
+          "type": "string",
+          "title": "Time of the reminder",
+          "description": "On a 24-hour clock, like 09:00.",
+          "default": "09:00"
         }
       ],
       "provides": [
@@ -28159,6 +28183,32 @@
           "handler": "worker"
         },
         {
+          "id": "cookbook.remind.v1",
+          "title": "Send the morning reminder",
+          "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Tells you what is for dinner tonight"
+          }
+        },
+        {
           "id": "cookbook.widget.tonight.v1",
           "title": "Tonight widget",
           "description": "What the “Tonight” widget shows.",
@@ -29248,14 +29298,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32891,14 +32941,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.11.0",
-    "sha256": "9dc08a7a3076610d06f937240f69553eccc0f91b70bbf44e9508d6309f3a5a80",
-    "size": 256978,
+    "version": "0.12.0",
+    "sha256": "609a0dab7f8ee580976698fe2afc6082696a4993fe8fe637d0764f343b9ca0bd",
+    "size": 259948,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43859,14 +43909,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.37.0",
+    "version": "1.38.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.37.0",
+      "version": "1.38.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51283,14 +51333,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54702,14 +54752,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.27.0",
-    "sha256": "f4e9541442f35e27c11fa8f2fb1b3f63692f23a45d5a1869d1111c24f2ea9fcd",
-    "size": 399993,
+    "version": "0.31.0",
+    "sha256": "0ed975127c27969093975ee76bd47d01008d45349f63a3641cf78e9b3c58c826",
+    "size": 404676,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.27.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56124,7 +56174,14 @@
           "key": "labsBring",
           "type": "boolean",
           "title": "Labs: Have things ready for a meeting",
-          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDateTime",
+          "type": "boolean",
+          "title": "Labs: Time for your dates",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Only you see these events. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -56146,6 +56203,13 @@
           "type": "boolean",
           "title": "Labs: Earlier times of a meeting",
           "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAfterwards",
+          "type": "boolean",
+          "title": "Labs: After a meeting",
+          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

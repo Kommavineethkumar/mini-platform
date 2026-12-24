@@ -280,7 +280,7 @@ describe("a teammate", () => {
     await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
     await says("For Asha");
     expect(shell.did.at(-1)).toBe("added a booking");
-    const cards = (): string[] => [...document.querySelectorAll(".tr-booking h3")].map((h) => h.textContent ?? "");
+    const cards = (): string[] => [...document.querySelectorAll(".tr-booking h2")].map((h) => h.textContent ?? "");
     expect(cards()).toEqual(["Hotel Alma", "Ferry"]);
     const mine = await until("the filter", () => [...document.querySelectorAll<HTMLElement>(".tr-bookings-bar button")].find((b) => b.textContent?.startsWith("For me")));
     await act(async () => { mine.click(); });
@@ -339,6 +339,7 @@ describe("a teammate", () => {
     await press("I’ll bring it: First-aid kit");
     await says("You bring it");
     await says("All taken care of");
+    expect(document.querySelector("ul")?.getAttribute("role")).toBe("list");
     await says("0 of 1 packed");
     const box = await until("its box", () => document.querySelector<HTMLInputElement>('.tr-pack input[type="checkbox"]'));
     await act(async () => { box.click(); });
