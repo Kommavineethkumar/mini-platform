@@ -12,7 +12,10 @@ import { toolbarPlaceStep } from "../core/pagePlace";
 import { gravityOn } from "../gravity";
 import { pagePlace } from "../pagePlaceRun";
 
-import { snoozeLabel } from "../core/snooze";
+import { repeatSaid } from "@mini/types/snoozeRepeat";
+import { backWords, snoozeLabel } from "../core/snooze";
+import { snoozeAsked } from "../snoozeRuns";
+import { SnoozeAsk } from "./SnoozeAsk";
 import { findTab, isUntouchedBlank, sameSnooze, tabSummary } from "../core/tabs";
 import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
@@ -61,7 +64,7 @@ import { FindInTabs, type TabHit } from "./FindInTabs";
 import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
-import { groupNameLine } from "../core/sidebar";
+import { groupNameLine, SNOOZE_STOP } from "../core/sidebar";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { useBrought } from "@mini/bring/brought";
 import { BookmarksPage, broughtBookmarks, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
@@ -596,7 +599,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canFiles = !stopped && !canTake && canTakeFiles(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
-  // Labs, The extension-shaped hole: the dashed piece on a store listing (browse.html#extensions). Its panel closes
+  // Labs, What Mini does instead of this extension: the dashed piece on a store listing (browse.html#extensions). Its panel closes
   // when the switch goes off or the tab leaves the listing.
   const holeAt = holeLink(tab);
   const hole = holeAt ? holeFor(tab) : undefined;
@@ -839,9 +842,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     }));
     const live = liveTabs(async () => {
       await refreshTabs();
+      // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const back = await wakeSnoozed();
       noteReturned(back); // the new tab page names them until they are looked at
-      for (const t of back) mini.ui.toast(`${titleOf(t)} is back`);
+      if (back.length) mini.ui.toast(backWords(back.map(titleOf)));
       void dropWakeScheduleIfIdle();
     }, () => tabSummary(tabs.value.tabs).snoozed.map((t) => t.snoozedUntil));
     const offStorage = mini.on("storage.changed", (event) => {
@@ -1546,6 +1550,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     siteSearch: siteSearchLabel,
     layout: tab && tabGetsLayout(tab) && siteKey(tab.url) ? layoutLabel(siteEditCount(tab.url)) : undefined,
     canSnooze: !!tab && !tab.agent && !tab.private,
+    ...(tab?.snoozeRepeat && !tab.agent && !tab.private ? { repeats: repeatSaid(tab.snoozeRepeat) } : {}),
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: summary.hasPrivate,
     canCloseUnpinned: canCloseUnpinned(),
@@ -2124,6 +2129,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} pageUrl={tab?.url} />}
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
+      <SnoozeAsk onError={(e) => setNote((e as Error).message)} />
       {menu?.kind === "more" && (
         <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
@@ -2228,7 +2234,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
                   window.open(source.url, "_blank", "noopener");
                 }}>Open in system browser</MenuItem>
                 {!standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
-                {!standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>{piecesLabOn.value ? "Use part of this page…" : "Pop out part of page…"}</MenuItem>}
+                {!standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>{piecesLabOn.value ? "Use part of this page…" : "Open part of the page in a window…"}</MenuItem>}
                 {canHideParts && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); void hideParts(tab.id); }}>Hide parts of this page…</MenuItem>}
                 {typedOn.value && <MenuItem icon="edit" onClick={() => { setMenu(null); openTypedList(); }}>{TYPED_ROW}</MenuItem>}
                 {!standalone && canWatchPart && <MenuItem icon="eye" onClick={() => { setMenu(null); void pickWatched(tab.id); }}>Watch a part of this page…</MenuItem>}
@@ -2244,6 +2250,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
                 <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
               ))}
+              <MenuItem icon="cal" onClick={() => { snoozeAsked.value = { tabId: tab.id, x: menu.x, y: menu.y }; setMenu(null); }}>Pick a time or repeat…</MenuItem>
+              {tab.snoozeRepeat && <MenuItem icon="refresh" sub={repeatSaid(tab.snoozeRepeat)} onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: SNOOZE_STOP }).catch((e) => setNote((e as Error).message)); }}>Stop repeating</MenuItem>}
             </MenuGroup>}
             <MenuGroup {...MENU_GROUPS.tabs} groups={menuGroups} flat={!canComparePages && !canCloseUnpinned() && !canCloseDuplicateTabs()}>
               <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
@@ -2279,7 +2287,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         </Popup>
       )}
       {menu?.kind === "exthole" && tab && holeAt && (
-        <Popup label="The extension-shaped hole" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
+        <Popup label="What Mini does instead of this extension" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
           <HolePanel tab={tab} run={(script) => evalIn(tab.id, script)} onDone={() => setMenu(null)}
             onMenu={(kind) => setMenu({ kind, x: menu.x, y: menu.y })} onReadLater={() => void openInternal("readlater").catch(toastErr)} />
         </Popup>
