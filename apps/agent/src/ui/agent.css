@@ -164,14 +164,14 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
 .md-h strong { font-weight: inherit; }
-/* What sits under a list item (more lists, text, code): close to its item, and no wider gap after it than between items. */
-.md-list .md-list { margin: 0; }
-.md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
-.md-list li > .md-pre-wrap, .md-task-body > .md-pre-wrap { margin-bottom: var(--sp-2); }
 .md-code { font-family: var(--mono); font-size: var(--fs-sm); background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); }
+/* What sits under a list item (more lists, text, code): close to its item, and no wider gap after it than between items. */
+.md-list .md-list { margin: 0; }
+.md-list li > .md-p, .md-list li > .md-pre-wrap, .md-list li > .md-table-box, .md-task-body > .md-p, .md-task-body > .md-pre-wrap { margin: var(--sp-1) 0; }
+.md-list li > .md-pre-wrap, .md-task-body > .md-pre-wrap { margin-bottom: var(--sp-2); }
 .md-pre-tools { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
 .md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
