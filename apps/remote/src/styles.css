@@ -249,7 +249,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ask input { flex: 1; background: var(--field); }
 .actions { display: flex; flex-direction: column; gap: var(--sp-2); }
 .act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
-.star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 @media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }
 .star:active { background: var(--press); }
 .star.on { color: var(--agent); }
@@ -268,6 +268,7 @@ textarea { resize: vertical; min-height: 64px; }
 .w-metric { display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap; }
 .w-value { font: 600 calc(28px * var(--text-scale))/1.1 var(--font-display); letter-spacing: var(--track-head); }
 .w-value small { font-size: var(--fs-body); color: var(--muted); margin-left: 3px; }
+.w-delta { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .w-delta.good { color: var(--ok-ink); } .w-delta.bad { color: var(--danger-ink); }
 .w-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .w-list li { display: flex; align-items: center; gap: var(--sp-2); }

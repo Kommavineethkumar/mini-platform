@@ -312,8 +312,8 @@ export function SessionHelper(p: SessionHelperProps) {
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Ask the helper" onClose={() => setMenu(null)}>
           {canRead && <MenuItem icon="layers" agent onClick={() => ask("groups")}>Find cards that say the same</MenuItem>}
-          {canRead && <MenuItem icon="note" agent onClick={() => ask("sum")}>Sum up so far</MenuItem>}
-          {canRead && target && <MenuItem icon="rotate-left" agent sub={`“${oneLine(target.card.text, 28)}”`} onClick={() => ask("other")}>Argue the other side</MenuItem>}
+          {canRead && <MenuItem icon="list" agent onClick={() => ask("sum")}>Sum up so far</MenuItem>}
+          {canRead && target && <MenuItem icon="split" agent sub={`“${oneLine(target.card.text, 28)}”`} onClick={() => ask("other")}>Argue the other side</MenuItem>}
           <MenuItem icon="zap" agent onClick={() => ask("prompt")}>Give us a prompt</MenuItem>
           {roundOn && <MenuItem disabled sub="So nobody's words show early">Reads the cards after the round</MenuItem>}
           <MenuSep />

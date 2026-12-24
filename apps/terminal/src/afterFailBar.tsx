@@ -83,7 +83,7 @@ function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, te
       <span class="after-acts">
         {canAsk && <Button size="sm" kind="ghost" icon="agent" label={askWords} title={tell?.kind === "fails" ? "In the chat that worked on it. Nothing is sent until you send it" : "Ask the Agent about this command"} onClick={onAsk}><span class="after-fold">{askWords}</span></Button>}
         {entry.command !== null && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
-        <IconButton icon="x" label="Close" size={12} onClick={onClose} />
+        <IconButton icon="x" label="Close" size={14} onClick={onClose} />
       </span>
     </section>
   );
