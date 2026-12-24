@@ -101,7 +101,7 @@ section {
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
-section > h2, .card-head > h2, .cw-top h2 {
+section > h2, .card-head > h2, .week-nav > h2, .cw-top h2 {
   font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;

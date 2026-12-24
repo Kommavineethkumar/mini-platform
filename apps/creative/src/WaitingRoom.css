@@ -1,0 +1,155 @@
+/* Waiting room (Labs; WaitingRoom.tsx). A round table: the people here sit on the inner ring, the people on the way wait on the
+   outer one, and the time sits in the middle as a figure with a ring that closes over the last quarter of an hour. A seat
+   that moves in from the outer ring travels along one transform; a new seat pops in; when the host starts, every seat
+   gathers to the middle, a wash of the session's colour opens out from the table, and the room folds away into the board.
+   Kit tokens only. Under reduced motion seats sit still, nothing loops, and the room simply goes. */
+.creative-app .lobby {
+  --seat: 34px; --r-in: 58px; --r-out: 92px; --table: 220px;
+  flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4);
+  margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--card-shadow);
+  overflow: hidden; isolation: isolate;
+  animation: lobby-in var(--dur-enter) var(--ease) both;
+}
+@keyframes lobby-in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: none; } }
+
+@property --share { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+/* The table. */
+.creative-app .lobby-table { flex: none; position: relative; width: var(--table); height: var(--table); }
+.creative-app .lobby-ring { position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; border-radius: var(--r-round, var(--r-pill)); pointer-events: none; }
+.creative-app .lobby-ring.in { width: calc(var(--r-in) * 2); height: calc(var(--r-in) * 2); background: var(--k-wash, var(--fill)); }
+.creative-app .lobby-ring.out { width: calc(var(--r-out) * 2); height: calc(var(--r-out) * 2); border: 1px dashed var(--hair2); }
+
+/* The time: a figure, and a ring of the session's colour that closes as the start comes near. */
+.creative-app .lobby-clock {
+  position: absolute; inset: 50% auto auto 50%; translate: -50% -50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: calc(var(--r-in) * 1.3); height: calc(var(--r-in) * 1.3); border-radius: var(--r-round, var(--r-pill));
+  background:
+    radial-gradient(closest-side, var(--raised) calc(100% - 4px), transparent calc(100% - 3px)),
+    conic-gradient(var(--k, var(--accent)) calc(var(--share, 0) * 1turn), var(--fill2) 0);
+  transition: --share var(--dur-slow) var(--ease);
+}
+.creative-app .lobby-figure { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; color: var(--ink); animation: lobby-tick var(--dur-enter) var(--ease-pop) both; }
+.creative-app .lobby-figure.wide { font-size: var(--fs-body); }
+.creative-app .lobby-figure.small { display: inline-flex; color: var(--muted); animation: none; }
+.creative-app .lobby-unit { font-size: var(--fs-micro); line-height: var(--lh-flat); color: var(--muted); }
+@keyframes lobby-tick { from { opacity: 0; translate: 0 40%; } to { opacity: 1; translate: none; } }
+/* Time to start: the dial breathes, once a second or so, until someone starts. */
+.creative-app .lobby[data-clock="now"] .lobby-clock, .creative-app .lobby[data-clock="late"] .lobby-clock { animation: lobby-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
+@keyframes lobby-breathe { from { scale: 1; } to { scale: 1.06; } }
+
+/* Seats. Each sits at its angle on its ring: rotate out, step to the ring, rotate back so the face stays upright. */
+.creative-app .lobby-seats { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.creative-app .lobby-seat {
+  --r: var(--r-in);
+  position: absolute; top: 50%; left: 50%; width: var(--seat); height: var(--seat); margin: calc(var(--seat) / -2) 0 0 calc(var(--seat) / -2);
+  transform: rotate(var(--a)) translateY(calc(var(--r) * -1)) rotate(calc(var(--a) * -1));
+  transition: transform var(--dur-slow) var(--ease-pop), opacity var(--dur-base) var(--ease);
+  animation: lobby-sit var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--dur-fast) * .5);
+}
+.creative-app .lobby-seat[data-ring="out"] { --r: var(--r-out); }
+.creative-app .lobby-seat[data-state="coming"] { opacity: .55; }
+@keyframes lobby-sit { from { opacity: 0; scale: .5; } to { opacity: 1; scale: 1; } }
+@keyframes lobby-wait { from { opacity: .7; } to { opacity: 1; } }
+
+.creative-app .lobby-seat-btn {
+  position: relative; display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: var(--r-round, var(--r-pill));
+  background: none; color: inherit; font: inherit; cursor: default;
+}
+.creative-app button.lobby-seat-btn { cursor: pointer; transition: scale var(--dur-fast) var(--ease); }
+.creative-app button.lobby-seat-btn:hover { scale: 1.08; }
+.creative-app button.lobby-seat-btn:active { scale: var(--press-scale, .96); }
+.creative-app button.lobby-seat-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .lobby-chip {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; border-radius: var(--r-round, var(--r-pill));
+  background: var(--peer, var(--muted)); color: var(--on-peer, var(--on-accent)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1;
+  outline: 2px solid var(--raised); user-select: none;
+}
+.creative-app .lobby-seat[data-state="coming"] .lobby-chip { background: transparent; color: var(--muted); outline: 1px dashed var(--hair3); outline-offset: -1px; animation: lobby-wait var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+.creative-app .lobby-seat[data-me] .lobby-chip { outline-color: var(--ink); outline-offset: 1px; }
+.creative-app .lobby-seat[data-host] .lobby-chip { outline-color: var(--k, var(--accent)); outline-offset: 1px; }
+.creative-app .lobby-host {
+  position: absolute; left: 50%; bottom: 0; translate: -50% 70%; padding: 0 var(--sp-1); border-radius: var(--r-pill);
+  background: var(--k, var(--accent)); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap;
+}
+.creative-app .lobby-ready {
+  position: absolute; right: 0; bottom: 0; translate: 30% 20%; display: flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; border-radius: var(--r-round, var(--r-pill)); background: var(--ok-fill); color: var(--on-accent); outline: 2px solid var(--raised);
+  animation: lobby-sit var(--dur-enter) var(--ease-pop) both;
+}
+/* A wave: a hand over the seat that rocks a few times and floats off. */
+.creative-app .lobby-wave {
+  position: absolute; top: 0; right: 0; translate: 35% -45%; display: flex; color: var(--warn-ink, var(--ink)); pointer-events: none;
+  transform-origin: 70% 90%; animation: lobby-wave var(--dur-loop-slow) var(--ease) both;
+}
+@keyframes lobby-wave {
+  0% { opacity: 0; scale: .4; rotate: 0deg; }
+  10% { opacity: 1; scale: 1.15; rotate: -18deg; }
+  20% { rotate: 16deg; scale: 1; }
+  30% { rotate: -14deg; }
+  40% { rotate: 12deg; }
+  50% { rotate: -6deg; }
+  60% { rotate: 0deg; opacity: 1; translate: 35% -45%; }
+  100% { opacity: 0; translate: 35% -140%; }
+}
+.creative-app .lobby-more {
+  position: absolute; right: 0; bottom: 0; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted);
+  font-size: var(--fs-micro); line-height: var(--lh);
+}
+
+/* The words beside the table. */
+.creative-app .lobby-side { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-app .lobby-kicker { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--k-ink, var(--muted)); }
+.creative-app .lobby-when { font-size: var(--fs-title, var(--fs-lg)); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--ink); text-wrap: balance; }
+.creative-app .lobby-line { margin: 0; color: var(--ink2); text-wrap: pretty; }
+.creative-app .lobby-count { margin: 0; font-size: var(--fs-sm); }
+.creative-app .lobby-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); }
+.creative-app .lobby-actions .btn, .creative-app .lobby-actions button { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.creative-app .lobby-hint { margin: var(--sp-1) 0 0; font-size: var(--fs-meta, var(--fs-sm)); }
+
+/* The start. The seats gather into the middle one after another, the dial fills, a wash of the session's colour opens out
+   of the table and across the room, and the room folds away. */
+.creative-app .lobby::after {
+  content: ""; position: absolute; left: calc(var(--sp-4) + var(--table) / 2); top: 50%; width: var(--seat); height: var(--seat);
+  margin: calc(var(--seat) / -2) 0 0 calc(var(--seat) / -2); border-radius: var(--r-round, var(--r-pill)); background: var(--k, var(--accent));
+  opacity: 0; scale: 0; pointer-events: none;
+}
+.creative-app .lobby[data-opening] { animation: lobby-fold calc(var(--dur-slow) * 4) var(--ease-in-out) both; pointer-events: none; }
+.creative-app .lobby[data-opening]::after { animation: lobby-open calc(var(--dur-slow) * 3) var(--ease) calc(var(--dur-slow) * .8) both; }
+.creative-app .lobby[data-opening] .lobby-seat { --r: 0px; opacity: 0; transition-delay: calc(var(--i, 0) * var(--dur-fast) * .4); }
+.creative-app .lobby[data-opening] .lobby-clock { --share: 1; animation: lobby-pop calc(var(--dur-slow) * 1.5) var(--ease-pop) both; }
+.creative-app .lobby[data-opening] .lobby-side { animation: lobby-lift calc(var(--dur-slow) * 2) var(--ease) both; }
+@keyframes lobby-open { 0% { opacity: .9; scale: 0; } 60% { opacity: .5; } 100% { opacity: 0; scale: 40; } }
+@keyframes lobby-pop { 0% { scale: 1; } 45% { scale: 1.18; } 100% { scale: .2; opacity: 0; } }
+@keyframes lobby-lift { from { opacity: 1; translate: none; } to { opacity: 0; translate: 0 -8px; } }
+@keyframes lobby-fold {
+  0%, 62% { max-height: 480px; opacity: 1; }
+  100% { max-height: 0; opacity: 0; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+}
+
+/* Narrow: the table shrinks and sits above the words. */
+@media (max-width: 520px) {
+  .creative-app .lobby { --seat: 30px; --r-in: 48px; --r-out: 76px; --table: 184px; justify-content: center; padding: var(--sp-25) var(--sp-3); }
+}
+
+/* Walking in late: one quiet line under the live bar. */
+.creative-app .late-in {
+  flex: none; display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25);
+  border-radius: var(--r-md); background: var(--k-wash, var(--fill)); color: var(--ink2); font-size: var(--fs-sm);
+  animation: lobby-in var(--dur-enter) var(--ease) both;
+}
+.creative-app .late-in p { flex: 1 1 auto; min-width: 0; margin: 0; text-wrap: pretty; }
+.creative-app .late-in strong { color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .late-in-icon { flex: none; display: flex; color: var(--k-ink, var(--muted)); }
+
+/* Reduced motion: seats sit where they are, nothing loops or flies, the room goes at once. The selectors outweigh every
+   motion rule above (the most specific is four classes), so no !important is needed. */
+@media (prefers-reduced-motion: reduce) {
+  :root:root .creative-app .lobby, :root:root .creative-app .lobby *, :root:root .creative-app .lobby::after, :root:root .creative-app .late-in { animation: none; transition: none; }
+  .creative-app .lobby[data-opening] { opacity: 0; }
+}
+:root[data-motion="reduced"] .creative-app .lobby, :root[data-motion="reduced"] .creative-app .lobby *, :root[data-motion="reduced"] .creative-app .lobby::after,
+:root[data-motion="reduced"] .creative-app .late-in { animation: none; transition: none; }
+:root[data-motion="reduced"] .creative-app .lobby[data-opening] { opacity: 0; }

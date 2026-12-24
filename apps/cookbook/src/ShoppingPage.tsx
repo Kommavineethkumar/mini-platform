@@ -27,7 +27,7 @@ export function withTick(list: ListOut, id: string, ticked: boolean): ListOut {
 }
 
 /** `empty`: what stands in place of a list with nothing on it. `more`: rows for the ⋯ menu that only this list has. */
-export function ShoppingPage({ shop, desk, more, empty, basics }: { shop: ShopList; desk: Desk; more?: MoreItem[]; empty: ComponentChildren; /** Whether this is the list the basics are left out of. */ basics?: boolean }) {
+export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: ShopList; desk: Desk; more?: MoreItem[]; /** Between the heading and the line to type on. */ top?: ComponentChildren; empty: ComponentChildren; /** Whether this is the list the basics are left out of. */ basics?: boolean }) {
   const { list, mayWrite } = shop;
   const [text, setText] = useState(""), [open, setOpen] = useState<string | null>(null), [dialog, setDialog] = useState<ItemOut | "basics" | null>(null), [said, setSaid] = useState("");
   const box = useRef<HTMLDivElement>(null), entry = useRef<HTMLInputElement>(null), next = useRef<string | null>(null);
@@ -86,6 +86,7 @@ export function ShoppingPage({ shop, desk, more, empty, basics }: { shop: ShopLi
         {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
         {menu.length > 0 && <More label="More" items={menu} />}
       </header>
+      {top}
       {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} />
         <Button kind="primary" type="submit">Add</Button>

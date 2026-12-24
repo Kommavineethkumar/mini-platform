@@ -1,4 +1,5 @@
-// The rows of Continue reading on the start screen, each with a way off the list, and the Undo for it.
+// The rows of Continue reading on the start screen, each with a way off the list, and the Undo for it. The reading shelf
+// (shelf/) lists a project's PDFs with the same rows; one the Reader has no page of has no pages (0).
 import { useRef } from "preact/hooks";
 import type { Context } from "@mini/types";
 import { Icon, IconButton } from "@mini/kit";
@@ -19,7 +20,7 @@ export function RecentList({ docs, onOpen, onRemove }: { docs: readonly DocRecor
     <ul class="recent" ref={list}>{docs.map((d, i) => <li key={d.path}>
       <button type="button" class="ropen" title={d.path} onClick={() => onOpen(d.path)}>
         <span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span>
-        <span class="rbody"><span class="rt">{d.title}</span><span class="rm">Page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span>
+        <span class="rbody"><span class="rt">{d.title}</span>{d.pages > 0 ? <><span class="rm">Page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></> : <span class="rm">No page saved yet</span>}</span>
       </button>
       {onRemove && <span class="rgone"><IconButton icon="x" size={14} label={`Remove ${d.title} from this list`} title="Remove from this list" onClick={() => remove(d, i)} /></span>}
     </li>)}</ul>
