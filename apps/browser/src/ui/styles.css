@@ -69,7 +69,7 @@ body .btn.primary:not(:disabled) { background: var(--ink-fill); color: var(--on-
 .omni-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: calc(12.5px * var(--text-scale)); color: var(--ink); padding: 0; height: 24px; }
 .omni-field input.idle { text-overflow: ellipsis; }
 .omni-field input::placeholder { color: var(--faint); }
-.omni-ind { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); flex: none; min-width: 24px; border: 0; background: transparent; padding: 0 var(--sp-1); color: var(--faint); height: 24px; border-radius: 5px; }
+.omni-ind { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); flex: none; min-width: 24px; border: 0; background: transparent; padding: 0 var(--sp-1); color: var(--faint); height: 24px; border-radius: 5px; }
 button.omni-ind { color: var(--muted); }
 button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .omni-ind.sec-insecure { color: var(--warn-ink); background: var(--warn-wash); }
@@ -81,6 +81,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .omni-site:hover { background: var(--press); }
 .sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); border: 1px solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
 .sug.muted { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+/* A tab's site tile is 16px and the other rows' icons 14: the same slot for both, so every title starts on one line. */
+.sug .mini-lr-lead { min-width: 16px; justify-content: center; }
 .sug-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-2) 3px; margin-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); flex-wrap: wrap; }
 .sug-foot span { display: inline-flex; gap: 5px; align-items: center; }
 /* Labs, Look again: "2 changes since Tue" on a row whose page holds changes not looked at yet. */
@@ -314,6 +316,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .bm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bm-layout { display: flex; gap: var(--sp-6); align-items: flex-start; }
 .bm-folder { display: flex; align-items: center; }
+.bm-nav { width: 100%; border: 0; background: transparent; text-align: start; font-weight: var(--fw-regular); }
+.bm-nav:hover, .bm-folder:is(:hover, :focus-within) .bm-nav { background: var(--c-row-hov-c, var(--hover)); }
+.bm-nav[aria-current="page"], .bm-folder .bm-nav[aria-current="page"] { background: var(--sel); font-weight: var(--fw-semibold); }
 .bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bm-new { margin-top: var(--sp-2); }
 .bm-tools { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
@@ -334,14 +339,19 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
   /* Side by side where two fit, so the bookmarks are not pushed half a screen down. */
   .bm-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: var(--sp-05) var(--sp-2); align-items: center; width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
   .bm-folders > .renaming { grid-column: 1 / -1; }
-  .bm-new { margin-top: 0; }
+  .bm-new { margin-top: var(--sp-1); }
   .bm-tools { flex-wrap: wrap; }
   .bm-search { flex-basis: min(10rem, 100%); }
 }
 /* History and Bookmarks: a centred column with the page's margins (Bookmarks widens it inline for its folder list). */
 .int-in { max-width: 820px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) var(--sp-8); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-3); }
 .int-in > p, .int-in > div > p[role] { margin: 0; }
-.int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+/* What a page is doing, or what went wrong with it: a quiet line, and a soft card with its way out beside the words. */
+.int-in > p[role="status"]:not(.said) { color: var(--muted); font-size: var(--fs-sm); }
+.int-in > p[role="alert"], .bm-layout p[role="alert"], .int-in > div:has(> p[role="alert"]) { padding: var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bm-layout div > p[role="alert"] { margin: 0 0 var(--sp-2); }
+.int-in > div:has(> p[role="alert"]) { display: flex; align-items: center; gap: var(--sp-2) var(--sp-25); flex-wrap: wrap; }
+.int-in > div > p[role="alert"] { flex: 1 1 12rem; min-width: 0; }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .hist-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-25); align-items: center; }
 .hist-search { flex: 1 1 15rem; max-width: 320px; min-width: 0; }
@@ -368,7 +378,14 @@ mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); col
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+h2.start-sec { margin: 0; letter-spacing: inherit; }
 section:first-child > .start-sec { padding-top: var(--sp-1); }
+/* A closed group's dot stands where a page's icon does, and its count is quiet beside its name. */
+.hist-dot { width: 16px; flex: none; display: inline-flex; justify-content: center; }
+.hist-dot > i { width: 10px; height: 10px; border-radius: var(--r-round); background: currentColor; opacity: .4; }
+.hist-dot > i[style] { opacity: 1; }
+.hist-row .lnk.hist-group { display: flex; white-space: pre; gap: 0; cursor: default; }
+.hist-row .lnk.hist-group .ho { font-variant-numeric: tabular-nums; }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
 /* Clear browsing data: one card, with its groups further apart than the choices in them. */
@@ -387,10 +404,19 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row:has(.row-acts [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 :is(.hist-row, .dl-row) .row-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .row-acts { opacity: 1; } }
+/* On a phone every control of a row is always there, and four of them left no room for the page's name: the ones its More menu (or the sheet
+   "Edit bookmark" opens) also has step aside, and folders go one under another. */
+@media (hover: none) {
+  @container page (max-width: 540px) {
+    .hist-rows .hist-row .row-acts > [aria-label^="Remove "],
+    .bm-layout .hist-row:not(.renaming) .row-acts > :not([aria-haspopup="menu"]) { display: none; }
+    .bm-folders { grid-template-columns: minmax(0, 1fr); }
+  }
+}
 /* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
 @media (hover: hover) {
-  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
+  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--c-pop-c, var(--menu-bg)); }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.hist-rows .hist-row, .bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
   :is(.hist-rows, .bm-layout) .hist-row:not(.renaming) .row-acts { inset-block: 0; border-radius: var(--c-row-r, 7px); padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
@@ -404,6 +430,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row.renaming > :first-child { margin-top: var(--sp-15); }
 /* A narrow page: History and Bookmarks put the site under the title, with room for two lines, and a visit's marker gives way to the title. */
 @container page (max-width: 540px) {
+  .hist-search { max-width: none; }
   .hist-row { height: auto; min-height: 44px; }
   .hist-row .lnk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-05); }
   .hist-row .lnk .ti { grid-column: 1; }
@@ -583,9 +610,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-search.private:focus-within { box-shadow: 0 0 0 1px var(--private); }
 .start-search-ic { color: var(--muted); display: inline-flex; flex: none; }
 .start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lead); }
+.start-search input:placeholder-shown { text-overflow: ellipsis; }
 .start-search input::placeholder { color: var(--faint); }
 .start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--ink); color: var(--on-ink); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
 .start-go:disabled { opacity: 0; pointer-events: none; }
+/* In a narrow pane the button takes room only once there is something to go to, so the field's own words fit. */
+@container page (max-width: 540px) { .start-go:disabled { display: none; } }
 .start-scope-chip { flex: none; height: var(--hit); border: 0; border-radius: var(--r-md); padding: 0 var(--sp-2) 0 var(--sp-25); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
 .start-scope-chip:hover { background: var(--fill2); color: var(--ink); }
 .start-scope-chip:focus-visible, .start-scope:focus-visible, .start-link:focus-visible, .start-tiles .qtile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -703,6 +733,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .br:has(> .br-tabs-row) .sug { top: calc(46px + var(--strip-height)); }
   .find-bar { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-1); flex-wrap: wrap; }
   .find-inp { min-width: 60px; flex: 1; }
+  /* Why find cannot work here is a sentence: a line of its own, not two letters beside the buttons. */
+  .find-msg:not(:empty) { flex: 1 0 100%; order: 1; white-space: normal; padding-block: var(--sp-05) var(--sp-1); }
   .find-count { max-width: 74px; }
 }
 @media (max-width: 380px) {

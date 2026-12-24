@@ -1,0 +1,26 @@
+/* Browser under a finger (html[data-pointer="coarse"], which the kit writes). Loaded after styles.css.
+   The bar, the tabs and what hangs from them grow to targets of 40px, as the kit's own controls do. Tokens only. */
+:root[data-pointer="coarse"] .br { --strip-height: 44px; }
+:root[data-pointer="coarse"] .br-bar { height: 48px; }
+:root[data-pointer="coarse"] :is(.br-bar, .find-bar) .ib { width: var(--icon-hit); height: var(--icon-hit); }
+:root[data-pointer="coarse"] .br-bar .id-chip, :root[data-pointer="coarse"] .br-chip { height: var(--hit-sm); }
+:root[data-pointer="coarse"] .br-chip .x { width: 32px; height: var(--hit-sm); }
+:root[data-pointer="coarse"] .omni-field { height: var(--hit-sm); }
+:root[data-pointer="coarse"] .omni-field input { height: 36px; font-size: var(--field-fs); }
+:root[data-pointer="coarse"] .omni-ind { height: 36px; min-width: 36px; }
+:root[data-pointer="coarse"] .omni-site { height: 32px; }
+:root[data-pointer="coarse"] .sug { top: 48px; }
+:root[data-pointer="coarse"] .find-bar { height: auto; min-height: 48px; }
+:root[data-pointer="coarse"] :is(.find-inp, .dl-search) { height: var(--hit-sm); font-size: var(--field-fs); }
+:root[data-pointer="coarse"] :is(.dl-chip, .quiet-toast button) { height: var(--hit-sm); padding-inline: var(--sp-25); }
+:root[data-pointer="coarse"] .start-scope { min-height: var(--hit-sm); }
+/* There is no "/" key to press on a phone, and the hint sat over the field's own words. */
+:root[data-pointer="coarse"] .lff-key { display: none; }
+:root[data-pointer="coarse"] :is(.start-later-row, .hist-row) { min-height: var(--hit); }
+:root[data-pointer="coarse"] .hist-row .lnk { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .starter-pin { width: var(--icon-hit); height: var(--icon-hit); right: 0; margin-top: calc(var(--icon-hit) / -2); }
+@media (min-width: 560px) { :root[data-pointer="coarse"] .starter-pin { top: 0; margin-top: 0; } }
+@media (max-width: 520px) {
+  :root[data-pointer="coarse"] .sug { top: 56px; }
+  :root[data-pointer="coarse"] .br:has(> .br-tabs-row) .sug { top: calc(56px + var(--strip-height)); }
+}
