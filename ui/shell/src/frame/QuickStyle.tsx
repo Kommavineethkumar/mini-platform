@@ -311,13 +311,13 @@ export function QuickStylePanel() {
           </Section>
 
           <Section title="Size and motion" id="size">
-            <Row label="Density"><Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} /></Row>
+            <Row label="Density"><Segmented<Density> kind="choice" label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} /></Row>
             {coarse && densityPref.value === "compact" && <div class="qs-note">Touch keeps finger-size targets.</div>}
             <Row label="Text">
-              <Segmented<TextSize> label="Text size" value={textSizePref.value} onChange={setTextSize}
+              <Segmented<TextSize> kind="choice" label="Text size" value={textSizePref.value} onChange={setTextSize}
                 items={TEXT_SIZES.map((s) => ({ value: s.id, label: <><span aria-hidden="true" style={{ fontSize: textPx(A_PX[s.id]), fontWeight: "var(--fw-semibold)" }}>A</span><span class="sr-only">{s.label}</span></> }))} />
             </Row>
-            <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
+            <Row label="Motion"><Segmented<MotionPref> kind="choice" label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
               <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
               <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the palette and the sidebar turn solid" />
@@ -329,8 +329,8 @@ export function QuickStylePanel() {
 
           <Section title="Sidebar" id="sidebar">
             {sidebarNote && <p class="qs-note">{sidebarNote}</p>}
-            {can("layout") && <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>}
-            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
+            {can("layout") && <Row label="Layout"><Segmented<SidebarLayout> kind="choice" label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>}
+            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> kind="choice" label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
             {can("colour") && <Row label="Tint">
               <RadioRow<SidebarTint> class="qs-swatches tint" label="Sidebar colour" value={sidebarTint.value} items={TINTS} onChange={setSidebarTint}
                 render={(it) => <span class={`qs-sw${it.value === "clear" ? " clear" : ""}`} aria-hidden="true" style={it.value === "clear" ? undefined : { background: TINTS.find((t) => t.value === it.value)!.color }} />} />

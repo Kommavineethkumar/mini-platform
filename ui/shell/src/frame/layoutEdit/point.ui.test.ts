@@ -44,7 +44,7 @@ const panelName = () => { const id = panel()?.getAttribute("aria-labelledby"); r
 /** Rows that open Settings. */
 const links = () => [...(panel()?.querySelectorAll<HTMLButtonElement>(".pt-link") ?? [])];
 const row = (id: string) => must(shown().querySelector<HTMLElement>(`[data-point-setting="${id}"]`), id);
-const tab = (id: string, label: string) => must([...row(id).querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label), label);
+const tab = (id: string, label: string) => must([...row(id).querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === label), label);
 const undoBtn = () => [...(panel()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Undo") ?? null;
 const select = (id: string) => must(row(id).querySelector<HTMLSelectElement>("select"), `${id} list`);
 const choose = (id: string, v: string) => act(() => { const s = select(id); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -164,7 +164,7 @@ describe("pointing mode", () => {
       expect(r.textContent).toContain(s.title);
       expect(r.textContent).toContain(s.sub);
       // A plain choice is a live control named by its row; anything else opens Settings.
-      if (controlFor(s)) expect(r.querySelector(`[role="tablist"][aria-label="${s.title}"], select[aria-label="${s.title}"]`)).not.toBeNull();
+      if (controlFor(s)) expect(r.querySelector(`[role="radiogroup"][aria-label="${s.title}"], select[aria-label="${s.title}"]`)).not.toBeNull();
       else expect(r.matches(".pt-link")).toBe(true);
     }
     expect([...shown().querySelectorAll("button")].some((b) => b.textContent === "Open in Settings")).toBe(true);
@@ -245,7 +245,7 @@ describe("pointing mode", () => {
     act(() => { tab("density", "Compact").click(); });
     expect(densityPref.value).toBe("compact");
     expect(document.documentElement.getAttribute("data-density")).toBe("compact");
-    expect(tab("density", "Compact").getAttribute("aria-selected")).toBe("true");
+    expect(tab("density", "Compact").getAttribute("aria-checked")).toBe("true");
     expect(pointPhase.value).toBe("open");
     await settle();
     expect(politeText.value).toBe("Density: Compact.");

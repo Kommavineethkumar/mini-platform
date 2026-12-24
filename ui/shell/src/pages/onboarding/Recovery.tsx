@@ -106,7 +106,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
     <div class="rk-lock" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
       {st.canUsePassphrase && st.canUseRecovery && (
-        <div><Segmented label="Unlock with" value={mode} onChange={show} items={[{ value: "pass", label: "Passphrase" }, { value: "key", label: "Recovery key" }]} /></div>
+        <div><Segmented kind="choice" label="Unlock with" value={mode} onChange={show} items={[{ value: "pass", label: "Passphrase" }, { value: "key", label: "Recovery key" }]} /></div>
       )}
       {mode === "pass" && st.canUsePassphrase
         ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus error={typed ? act.error : undefined} />

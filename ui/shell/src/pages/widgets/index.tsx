@@ -29,7 +29,7 @@ export function WidgetsPage(props: PageProps) {
       <Body max={1180}>
         <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={[
+          <Segmented<Where> kind="choice" label="Where a widget can go" value={where} onChange={setWhere} items={[
             { value: "all", label: "All" }, { value: "topbar", label: "Top bar" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" },
           ]} />
           <span style={{ flex: 1 }} />
@@ -68,7 +68,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
                 <span data-rest="hover">
-                  <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
+                  <Segmented<WidgetStyleMode> kind="choice" label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
                     items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
                 </span>
                 <span data-rest="hover">

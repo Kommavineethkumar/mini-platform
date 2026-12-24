@@ -73,7 +73,7 @@ export function ThisAppSection() {
         </div>
       </div></div>
       <div class="qs-row"><span class="qs-l">Contrast</span><div class="qs-c">
-        <Segmented<ContrastChoice> label={`Increase contrast for ${app.name}`} value={own.contrast ?? "global"} onChange={pickContrast}
+        <Segmented<ContrastChoice> kind="choice" label={`Increase contrast for ${app.name}`} value={own.contrast ?? "global"} onChange={pickContrast}
           items={[{ value: "global", label: contrastPref.value === "more" ? "Global (on)" : "Global" }, { value: "system", label: "System" }, { value: "more", label: "On" }]} />
       </div></div>
       {has && (

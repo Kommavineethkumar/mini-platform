@@ -67,17 +67,17 @@ describe("passing paper in the pane menu", () => {
     expect(dlg).not.toBeNull();
     expect(must(dlg.querySelector("h2")).textContent).toBe("Pass “Notes: Venue shortlist”");
     expect(dlg.textContent).toContain(PREVIEW_LINE);
-    const tabs = [...dlg.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+    const tabs = [...dlg.querySelectorAll('[role="radio"]')].map((t) => t.textContent);
     expect(tabs).toEqual(["Lend", "Give", "Copy"]);
     expect(must(dlg.querySelector("[data-pp-means]")).textContent).toContain("You keep it and can end the lend");
     expect(dlg.querySelector('[role="switch"][aria-label="Can edit"]')).not.toBeNull();
 
     // switching modes changes the line; Can edit is for a lend only
-    click(byText('[role="tab"]', "Give"));
+    click(byText('[role="radio"]', "Give"));
     expect(must(dlg.querySelector("[data-pp-means]")).textContent).toContain("You keep nothing unless you keep a copy");
     expect(dlg.querySelector('[role="switch"][aria-label="Can edit"]')).toBeNull();
     expect(dlg.textContent).toContain("Keep a copy for me");
-    click(byText('[role="tab"]', "Lend"));
+    click(byText('[role="radio"]', "Lend"));
 
     await flush();
     expect(findPeople).toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe("passing paper in the pane menu", () => {
     await flush();
     click(must([...dlg.querySelectorAll<HTMLLabelElement>(".mini-radio, .mini-check")].find((l) => l.textContent === "Priya Nair")).querySelector("input"));
     expect((byText("button", "Hand across") as HTMLButtonElement).disabled).toBe(true);
-    click(byText('[role="tab"]', "Copy"));
+    click(byText('[role="radio"]', "Copy"));
     expect((byText("button", "Hand across") as HTMLButtonElement).disabled).toBe(false);
     click(byText("button", "Hand across"));
     expect(paper.value.passes.map((p) => p.mode)).toEqual(["lend", "copy"]);
@@ -133,7 +133,7 @@ describe("passing paper in the pane menu", () => {
     await flush();
     const opt = must([...document.querySelectorAll<HTMLLabelElement>(".mini-radio, .mini-check")].find((l) => l.textContent?.startsWith("Ana")));
     expect(opt.textContent).toContain("just a name, for this preview");
-    click(byText('[role="tab"]', "Copy"));
+    click(byText('[role="radio"]', "Copy"));
     click(opt.querySelector("input"));
     click(byText("button", "Hand across"));
     expect(paper.value.passes[0]).toMatchObject({ mode: "copy", holder: { userId: "local:Ana", name: "Ana" } });
@@ -334,9 +334,9 @@ describe("the owner's strip, asks for it back, and windows", () => {
     expect(dlg.textContent).not.toContain("Editor window");
     const opt = must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Notes window"));
     const radio = must(opt.querySelector("input"));
-    click(byText('[role="tab"]', "Give"));
+    click(byText('[role="radio"]', "Give"));
     expect(radio.disabled).toBe(false);
-    click(byText('[role="tab"]', "Lend"));
+    click(byText('[role="radio"]', "Lend"));
     click(radio);
     click(byText("button", "Hand across"));
     expect(paper.value.passes[0]).toMatchObject({ mode: "lend", holder: { userId: "win:win_2", name: "Notes window" }, window: { windowId: "win_2" } });
@@ -349,7 +349,7 @@ describe("the owner's strip, asks for it back, and windows", () => {
     localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
     act(() => { peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }]; labPaper.value = true; });
     act(() => { passDialogFor.value = { pane: { key: "n1", appId: item.appId, viewId: "main", title: "Notes: Venue shortlist" }, params: item.params }; });
-    click(byText('[role="tab"]', "Give"));
+    click(byText('[role="radio"]', "Give"));
     click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Notes window")?.querySelector("input")));
     click(byText("button", "Hand across"));
     expect(paper.value.passes[0]).toMatchObject({ mode: "give", window: { windowId: "win_2", params: { note: "venues" } } });
