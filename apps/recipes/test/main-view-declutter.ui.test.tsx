@@ -164,7 +164,7 @@ describe("routines tab", () => {
     const v = await open("routines", BUILTIN, []);
     try {
       const page = must(v.root.querySelector(".rc-page"));
-      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New");
+      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New routine");
       expect(empty.map((b) => b.textContent?.trim())).toEqual(["Browse recipes"]);
     } finally { await v.close(); }
   });

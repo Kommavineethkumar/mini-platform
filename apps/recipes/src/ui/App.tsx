@@ -10,6 +10,7 @@ import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
 import { type ForThing, inputsWith, readForThing, starterFor } from "../forThing";
 import { PickRecipe } from "./PickRecipe";
+import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
@@ -38,6 +39,8 @@ type Panel =
   | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string> }
   /** "Run a recipe on this": what another app has on screen, waiting for a recipe. */
   | { kind: "pick"; thing: ForThing }
+  /** "New routine": which recipe should run by itself. */
+  | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing }
   | { kind: "routine"; recipeId: string; routineId?: string; inputs?: Record<string, string> }
@@ -280,7 +283,9 @@ export function App() {
   const dryRoutine = dryRun?.target?.routine ?? null;
 
   const embedded = inShell();
-  const newButton = <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
+  // Under Routines, New makes a routine: first what runs, then when.
+  const newButton = tab === "routines" ? <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "choose" })}>New routine</Button>
+    : <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
   // The one overflow menu of the header: anything that is not the primary action lives here.
   const moreButton = <IconButton icon="more" label="More" haspopup="menu" expanded={headMenu !== null}
     onClick={(e) => {
@@ -379,6 +384,10 @@ export function App() {
           onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
+      {panel.kind === "choose" && (
+        <ChooseRecipe recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
+          onPick={(r) => setPanel({ kind: "routine", recipeId: r.id })} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
+      )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
           onPick={(r) => setPanel(onThing(r, panel.thing))}
@@ -475,7 +484,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   useListMotion(list, (rows ?? []).map((r) => r.id), { selector: ":scope > .card", layout: open ?? "" });
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
-  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<Button kind="primary" icon="wand" onClick={onNew}>Browse recipes</Button>} />;
+  if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="A routine runs a recipe by itself, every morning or every Friday, while Mini is open." action={<Button icon="wand" onClick={onNew}>Browse recipes</Button>} />;
 
   const runNow = async (r: RoutineRow) => {
     if (running.current.has(r.id) || deleting.current === r.id) return;
@@ -627,6 +636,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
   const routineLabel = (id?: string) => (id ? routines.find((r) => r.id === id)?.label : undefined);
   switch (panel.kind) {
     case "detail": return recipeTitle(panel.id) ?? "Recipe";
+    case "choose": return "New routine";
     case "pick": return `Run a recipe on ${panel.thing.title}`;
     case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
