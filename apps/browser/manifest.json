@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.77.0",
+  "version": "1.78.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2973,12 +2973,22 @@
     {
       "id": "browser.page.snooze.v1",
       "title": "Snooze a link",
-      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
       "input": {
         "type": "object",
         "properties": {
           "url": { "type": "string", "maxLength": 2000, "description": "Web address, starting with http or https" },
-          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year." }
+          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time." },
+          "repeat": {
+            "type": "object",
+            "description": "Only when it should come back again and again",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["url", "until"]
       },
@@ -3005,7 +3015,17 @@
         "properties": {
           "tabId": { "type": "string" },
           "until": { "type": "string", "description": "The time the page waits for now" },
-          "was": { "type": "string", "description": "The time it had before, to put back" }
+          "was": { "type": "string", "description": "The time it had before, to put back" },
+          "wasRepeat": {
+            "type": "object",
+            "description": "The rule it had before, to put back",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["tabId", "until"]
       },
