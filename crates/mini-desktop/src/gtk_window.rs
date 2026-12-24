@@ -159,6 +159,28 @@ pub fn activate_with(window: &Window, token: &str) {
     }
 }
 
+/// Give `window` the keyboard on X11 for something the person just did (a shortcut, a click on the tray icon, a launch).
+/// tao presents it with no time, which window managers with focus protection (Metacity, KWin, Xfwm) take for a window that
+/// opened by itself: it then shows behind, or without the keyboard. The server's own time says it is wanted now.
+pub fn take_focus(window: &Window) {
+    if gtk::gdk::Display::default().is_none_or(|d| !d.backend().is_x11()) {
+        return;
+    }
+    let w = window.gtk_window().downgrade();
+    // tao shows the window from its own queue: this comes right after.
+    glib::idle_add_local_once(move || {
+        use gtk::glib::translate::ToGlibPtr as _;
+        let Some(w) = w.upgrade().filter(|w| w.is_visible()) else { return };
+        let Some(gdk) = w.window() else { return };
+        // SAFETY: `gdk` is a live GdkX11Window (the display is X11), as GDK's function needs.
+        let now = unsafe {
+            let gdk: *mut gtk::gdk::ffi::GdkWindow = gdk.to_glib_none().0;
+            gdk_x11_sys::gdk_x11_get_server_time(gdk.cast())
+        };
+        w.present_with_time(now);
+    });
+}
+
 /// The size of the window's content in logical pixels: what `with_inner_size` takes and what the shell fills. tao's own
 /// `inner_size` counts a client-side title bar (and, when not maximized, its shadow) as content.
 pub fn content_size(window: &Window) -> (f64, f64) {

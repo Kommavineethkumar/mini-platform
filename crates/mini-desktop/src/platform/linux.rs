@@ -28,6 +28,10 @@ impl Backend for Linux {
     fn places_windows() -> bool {
         Self::display() != Display::Wayland
     }
+    fn focus_os_window(window: &Window) {
+        window.set_focus();
+        crate::gtk_window::take_focus(window);
+    }
     fn dress(window: &Window) {
         crate::gtk_window::dress(window);
     }

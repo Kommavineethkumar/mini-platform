@@ -2574,6 +2574,7 @@ dependencies = [
  "block2",
  "futures-util",
  "gdkwayland-sys",
+ "gdkx11-sys",
  "global-hotkey",
  "gtk",
  "javascriptcore-rs",
