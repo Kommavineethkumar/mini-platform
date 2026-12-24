@@ -220,7 +220,7 @@ describe("the sentence", () => {
     ["Add up Amount, only where Amount is not from $10 to $20", { measure: amount, only: [{ column: 4, is: "outside", from: 10, to: 20 }] }],
     ["Add up Amount, only where Date is on a Saturday or Sunday", { measure: amount, only: [{ column: 0, is: "weekday", days: [5, 6] }] }],
     ["Add up Amount, only where Date is on a day from Monday to Friday", { measure: amount, only: [{ column: 0, is: "weekday", days: [0, 1, 2, 3, 4] }] }],
-    ["Count the rows for each day of the week of Date, Monday first", { measure: rows, by: { column: 0, every: "weekday" }, only: [], order: "own" }],
+    ["Count the rows for each day of the week, Monday first", { measure: rows, by: { column: 0, every: "weekday" }, only: [], order: "own" }],
     ["Add up Amount, comparing Mar 2026 with Apr 2026, only where Category is Food", { measure: amount, only: [food], compare: { column: 0, of } }],
     ["On average for each month of Date, the sum of Amount", { measure: amount, by: { column: 0, every: "month" }, only: [], mean: true }],
     ["On average for each week of Date, the number of rows, only where Category is Food", { measure: rows, by: { column: 0, every: "week" }, only: [food], mean: true }],

@@ -168,16 +168,26 @@ function readDays(draft: Draft): void {
   if (both && draft.by) line.take("compare", () => ";");
 }
 
-type Get = (mark: string, col: number, after?: number) => { from: number; to: number; doubt: boolean } | null;
+interface Place { from: number; to: number; doubt: boolean }
+type Get = (mark: string, col: number, after?: number) => Place | null;
 /** Two stretches of time side by side: "March against April", "more this month than last month", "the difference between Q1 and Q2". */
 function readPeriods(draft: Draft, get: Get): void {
   const { line } = draft, T = "(T\\d+)", small = "(?:(?:in|for|on|during|the|of) )*", asks = "compare|difference|change|increase|decrease|growth|rise|drop";
+  /** "November against December 2026": the year said of one goes for the other, and in "January 2026 against December" it is the one before. */
+  const beside = (mark: string, own: Place, other: Place): void => {
+    const span = line.ref(mark, "time")?.span, said = line.marks.map((m) => line.ref(m, "time")?.span).some((s) => s && "from" in s && s.from === other.from);
+    if (!span || "from" in span || !said) return;
+    const year = new Date(other.from).getUTCFullYear(), at = (y: number): Place => placed(draft.sheet, 0, span, draft.today, monthStart(y, 0) - 1);
+    const [best] = [year, year - 1, year + 1].map(at).sort((a, b) => Math.abs(a.from - other.from) - Math.abs(b.from - other.from));
+    if (best) Object.assign(own, { from: best.from, to: best.to, doubt: new Date(best.from).getUTCFullYear() !== year && Math.min(Math.abs(best.to + 1 - other.from), Math.abs(other.to + 1 - best.from)) > 0 });
+  };
   const both = (one: string, two: string | null, named?: string): string | null => {
     const col = draft.dateColumn(named);
     if (col === null || draft.compare) return null;
     // "Up from last month" is this month beside it.
     const first = get(one, col), unit = line.ref(one, "time")?.span.unit, now = two === null && unit && first ? whole(draft.today, unit) : null;
     const second = two !== null ? get(two, col) : now && "from" in now ? { ...now, doubt: false } : null;
+    if (first && second && two !== null) { beside(one, first, second); beside(two, second, first); }
     if (!first || !second || (first.from <= second.to && second.from <= first.to)) return null;
     if (first.doubt || second.doubt) draft.doubt = true;
     // Two months of each category are more than one question.

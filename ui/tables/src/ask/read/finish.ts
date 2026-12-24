@@ -2,12 +2,12 @@
 import type { Filter, Question } from "../../types";
 import { codeOf, keysOf, NUMBER, wordsOf } from "../cells";
 import { fits } from "../fits";
-import { canBeLatest } from "../groups";
-import { ALIKE, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
+import { canBeLatest, orderOf } from "../groups";
+import { ALIKE, COMMON, MEMBERS, PEOPLE, QUIET, SPENDING } from "../lexicon";
 import { plain } from "../line";
 import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
 import { keep } from "../rows";
-import { figureStep } from "../say";
+import { figureStep, stepOf } from "../say";
 import { DAY } from "../show";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
@@ -72,10 +72,35 @@ export function manyOf(draft: Draft, f: Filter): boolean {
   return f.values.some((v) => { const last = plain(v).pop() ?? ""; return !said.includes(last) && said.some((w) => single(w) === last); });
 }
 
+/** Words that speak of money going out, and of no other. */
+const GOING_OUT = /^(spen[dt]|spendings?|costs?|costed|paid|paying|expenses?|expensive|cheap|cheapest|payments?|purchases?|buy|bought)$/;
+/**
+ * A bank's list has money in above nought and money out below it, in one column. Spending is then what lies below: when only such rows
+ * are kept, that is all there is to know, and "the most" is the lowest figure. Otherwise the ones below are the closest reading, and
+ * the word is named. Where most rows lie above, those below are money given back, and nobody can say whether they count.
+ */
+function readOutgoing(draft: Draft, said: readonly string[], missed: string[]): void {
+  const { sheet, measure } = draft, col = draft.pick?.column ?? (measure && measure.of !== "rows" && measure.of !== "different" ? measure.column : null), word = said.find((w) => GOING_OUT.test(w));
+  if (col === null || word === undefined || !isMoneyColumn(sheet, col)) { if (draft.bothWays) draft.doubt = true; return; }
+  const { key, state } = keysOf(sheet, col), side = (rows: readonly number[]): { above: number; below: number } => { let above = 0, below = 0; for (const r of rows) if (state[r] === NUMBER) { if (key[r] > 0) above++; else if (key[r] < 0) below++; } return { above, below }; };
+  const all = side(Array.from({ length: sheet.rows }, (_, r) => r));
+  if (!all.above || !all.below) return;
+  const name = (): void => { draft.doubt = true; const raw = draft.line.raws.find((r) => plain(r).includes(word)); if (raw && !missed.length) missed.push(raw.split(" ").find((r) => plain(r).includes(word)) ?? raw); };
+  if (all.below <= all.above) { name(); return; }
+  const kept = side(keep(sheet, draft.only.map((o) => o.filter)));
+  if (kept.above) { draft.only.push({ at: Number.MAX_SAFE_INTEGER, filter: { column: col, is: "between", to: -stepOf(sheet, col) } }); name(); }
+  if (draft.order === "most" || draft.order === "least") draft.order = draft.order === "most" ? "least" : "most";
+  else if (draft.by && !draft.order && draft.kind(draft.by.column) === "text" && orderOf(sheet, { measure: { of: "rows" }, only: [], by: draft.by }) === "most") draft.order = "least";
+  if (measure?.of === "highest" || measure?.of === "lowest") draft.measure = { of: measure.of === "highest" ? "lowest" : "highest", column: col };
+  if (draft.pick) draft.pick = { ...draft.pick, down: !draft.pick.down };
+  // "Over 100" of what went out is under −100, and "more than in March" is less.
+  if (draft.groupsWhere || draft.compare) name();
+}
+
 export function finish(draft: Draft, typed: string): Reading {
   const { line, sheet } = draft, missed = line.marks.flatMap((w, i) => QUIET.has(w) || w === "?" && !line.raws[i] ? [] : [line.raws[i]]).filter((w, i, all) => w && all.indexOf(w) === i);
   const understood = draft.measure || draft.by || draft.only.length || draft.pick || draft.compare;
-  if (!understood) return { question: null, sure: false, missed: missed.length ? missed : plain(typed) };
+  if (!understood) return { question: null, sure: false, missed: missed.length ? strange(draft, missed) : plain(typed) };
   if (!draft.measure) {
     // Something has to be worked out: what the table is about, or how many rows there are. Either is a guess.
     // "Expenses in January against February": which rows were named by what goes out or comes in, so it is their money.
@@ -129,6 +154,7 @@ export function finish(draft: Draft, typed: string): Reading {
     k--;
   }
   // The same column cannot be over 10 in one place and under 5 in another without someone having meant "or".
+  readOutgoing(draft, said, missed);
   const spans = draft.only.filter((o) => o.filter.is === "between").map((o) => o.filter.column);
   if (new Set(spans).size < spans.length) draft.doubt = true;
 
@@ -146,7 +172,15 @@ export function finish(draft: Draft, typed: string): Reading {
     ...(draft.share ? { share: true } : {}), ...(draft.mark ? { mark: draft.mark } : {}), ...(draft.pick ? { pick: draft.pick } : {}), ...(draft.groupsWhere ? { groupsWhere: draft.groupsWhere } : {}),
     ...(draft.compare ? { compare: draft.compare } : {}), ...(draft.mean ? { mean: true } : {}),
   });
-  return { question, sure: !!question && !draft.doubt && !missed.length, missed };
+  missed.push(...draft.hollow.filter((w) => !missed.includes(w)));
+  return { question, sure: !!question && !draft.doubt && !missed.length, missed: strange(draft, missed) };
+}
+
+/** What to name as not understood: the words nobody knows here, when there are any. "Where" and a heading in "where the job is zebra" are not at fault. */
+function strange({ line, hollow }: Draft, missed: string[]): string[] {
+  const odd = new Set(line.marks.flatMap((w, i) => /^\p{L}/u.test(w) && !/^[CVNTQD]\d+$/.test(w) && !COMMON.has(w) && !QUIET.has(w) ? [line.raws[i]] : []));
+  const left = missed.filter((w) => odd.has(w) || hollow.includes(w));
+  return left.length ? left : missed;
 }
 
 /** Whether there are days between the first and the last that no kept row is on. */

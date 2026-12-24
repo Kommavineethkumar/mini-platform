@@ -31,6 +31,8 @@ export function together(hand: readonly Filter[], q: Question): Question {
 /** The conditions set by hand after a change: those there were, still there, and those that are new. */
 export const handAfter = (hand: readonly Filter[], before: readonly Filter[], after: readonly Filter[]): Filter[] => after.filter((f) => !has(before, f) || has(hand, f));
 
+/** The rows an answer leaves in the table: the few it picked in their own order, and without those of groups that a limit left out. */
+export const rowsOf = (a: Answer): readonly number[] => (a.dropped ? a.groups.flatMap((g) => g.rows).sort((x, y) => x - y) : a.rows);
 /** Which group of the answer is the chosen one now, or -1. */
 export const placeOfGroup = (a: Answer, chosen: Chosen | null): number => (chosen && chosen !== "all" ? a.groups.findIndex((g) => g.label === chosen.label && !!g.rest === !!chosen.rest) : -1);
 export const groupOf = (a: Answer, chosen: Chosen | null): Group | null => (chosen === "all" ? a.all : a.groups[placeOfGroup(a, chosen)] ?? null);
@@ -46,7 +48,7 @@ export interface KeptAsk extends AskPlace {
 }
 export function packAsk(sheet: Sheet, v: AskPlace): KeptAsk | undefined {
   if (!v.asked && !v.only.length) return undefined;
-  const names: Record<string, string> = {}, columns = [...[...v.only, ...v.was].map((f) => f.column), ...(v.asked?.by ? [v.asked.by.column] : []), ...(v.asked && v.asked.measure.of !== "rows" ? [v.asked.measure.column] : [])];
+  const names: Record<string, string> = {}, columns = [...[...v.only, ...v.was].map((f) => f.column), ...(v.asked?.by ? [v.asked.by.column] : []), ...(v.asked?.pick ? [v.asked.pick.column] : []), ...(v.asked?.compare ? [v.asked.compare.column] : []), ...(v.asked && v.asked.measure.of !== "rows" ? [v.asked.measure.column] : [])];
   for (const c of columns) names[c] = sheet.columns[c]?.name ?? "";
   const out: KeptAsk = { only: v.only, asked: v.asked, chosen: v.chosen, was: v.was, ...(v.byModel ? { byModel: true } : {}), names };
   return JSON.stringify(out).length <= MOST ? out : undefined;
@@ -62,7 +64,7 @@ export function unpackAsk(sheet: Sheet, raw: unknown): AskPlace {
   if (!only || !was || [...only, ...was].some((f) => !(f.column in names))) return NOTHING;
   if (k.asked === null || k.asked === undefined) return { ...NOTHING, only };
   const q = fits(sheet, { ...record(k.asked), only });
-  if (!q || (q.by && !(q.by.column in names)) || (q.measure.of !== "rows" && !(q.measure.column in names))) return NOTHING;
+  if (!q || (q.by && !(q.by.column in names)) || (q.measure.of !== "rows" && !(q.measure.column in names)) || [q.pick, q.compare].some((p) => p && !(p.column in names))) return NOTHING;
   const { only: checked, ...asked } = q, c = record(k.chosen);
   const chosen: Chosen | null = k.chosen === "all" ? "all" : typeof c?.label === "string" ? { label: c.label.slice(0, 1000), ...(c.rest === true ? { rest: true as const } : {}) } : null;
   return { only: checked, asked, chosen, was, ...(k.byModel === true ? { byModel: true } : {}) };

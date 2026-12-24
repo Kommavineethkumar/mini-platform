@@ -133,9 +133,11 @@ export function readFigure(draft: Draft): void {
     draft.measure = { of: "rows" };
     return ";";
   });
-  line.take(`(?:how much|total|add up)(?: ${THE}(?:in )?(total|sales|amount|money|value|${SPEND}))?`, (m) => {
+  line.take(`(?:how much|total|add up)(?: ${THE}(?:in )?(total|sales|amount|money|value|${SPEND}))?`, (m, at) => {
     if (has()) return null;
-    const spends = line.has(SPEND) || SPENDING.has(m[1] ?? ""), named = m[0].startsWith("how") ? [] : namedInFull(draft.sheet, ["total"]).filter((i) => canAdd(draft.sheet.columns[i]));
+    const spends = line.has(SPEND) || SPENDING.has(m[1] ?? ""), all = m[0].startsWith("how") ? [] : namedInFull(draft.sheet, ["total"]), named = all.filter((i) => canAdd(draft.sheet.columns[i]));
+    // A column of that name is there and has no figures: another one added up in its place would look like the answer.
+    if (/total/.test(m[0]) && all.length && !named.length) draft.hollow.push(line.raws[line.at.indexOf(at)] ?? "total");
     // What something costs, and what is left, are other questions than what was spent.
     if (/^how much/.test(m[0]) && /\bhow (much|many) of (the|our|my|this|it|that|all)\b|\b(does|do) .*\bcosts?\b|\bhave\W*$|\bdo (i|we|you|they) have\b/.test(draft.typed)) draft.doubt = true;
     const c = named.length === 1 && !m[1] ? named[0] : main(spends || /^(sales|money)$/.test(m[1] ?? ""), spends);

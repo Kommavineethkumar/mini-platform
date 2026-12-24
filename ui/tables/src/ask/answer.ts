@@ -102,7 +102,7 @@ export function answer(sheet: Sheet, asked: Question): Answer {
     return { label, value, shown: shown(sheet, measure, value), rows: of, ...(rest ? { rest } : {}) };
   };
   let rows = keep(sheet, question.only);
-  if (compare) return compared(sheet, asked, compare, rows, group);
+  if (compare) return compared(sheet, question, compare, rows, group);
   const more: Partial<Answer> = {};
   if (pick && sheet.columns[pick.column]) {
     const { rows: first, tied, edge } = pickRows(sheet, rows, pick), column = sheet.columns[pick.column];
@@ -110,13 +110,13 @@ export function answer(sheet: Sheet, asked: Question): Answer {
     if (tied.length) more.tied = { rows: tied, shown: column.kind === "date" ? showDate(edge, undefined, column.timed) : showNumber(column, edge) };
   }
   const all = group(question.only.length || pick ? "All of these rows" : "All rows", rows), left = leftOf(sheet, measure, rows);
-  if (!by || !sheet.columns[by.column]) return { question: asked, all, groups: [], rows, left, ...more };
+  if (!by || !sheet.columns[by.column]) return { question, all, groups: [], rows, left, ...more };
 
   const sorted = orderOf(sheet, question), { groupsWhere, mean } = question, week = by.every === "weekday" && sheet.columns[by.column].kind === "date";
   // A month in which nothing happened is a nought on the chart, not a month that is left out, and it counts for the average and for
-  // "months under 100". So is a day of the week, in any order: the quietest day may be the one that never comes up. An average of
-  // nothing is no figure.
-  const counts = measure.of === "rows" || measure.of === "sum" || measure.of === "different", quiet = counts && (sorted === "own" || sorted === "latest" || week || !!groupsWhere || !!mean);
+  // "months under 100". In any order: the month with the least may be the one that nothing happened in. An average of nothing is no
+  // figure.
+  const counts = measure.of === "rows" || measure.of === "sum" || measure.of === "different", dated = sheet.columns[by.column].kind === "date", quiet = counts && (sorted === "own" || dated || !!groupsWhere || !!mean);
   const parts = split(sheet, by, rows, quiet, week ? weekdaysIn(question) : undefined), held: number[][] = parts.labels.map(() => []);
   for (let i = 0; i < rows.length; i++) held[parts.at[i]].push(rows[i]);
   const own = byPlace(parts), list = held.map((of, i) => ({ i, group: group(parts.labels[i], of) }));
@@ -140,6 +140,7 @@ export function answer(sheet: Sheet, asked: Question): Answer {
   if (groupsWhere) {
     const { from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY } = groupsWhere;
     kept = list.filter(({ group: { value } }) => value !== null && value >= from && value <= to);
+    more.kept = { groups: kept.length, of: list.length };
     if (kept.length < list.length) more.dropped = { groups: list.length - kept.length, rows: list.reduce((n, g) => n + g.group.rows.length, 0) - kept.reduce((n, g) => n + g.group.rows.length, 0) };
   }
   let groups = kept.map((g) => g.group);
@@ -150,9 +151,11 @@ export function answer(sheet: Sheet, asked: Question): Answer {
   if (top && top >= 1 && groups.length > top) {
     // Worked out from the rows themselves: averages do not average, and two groups may share a customer.
     const rest = new Uint8Array(held.length), others: number[] = [];
-    for (const g of kept.slice(top)) rest[g.i] = 1;
+    // One the person asked for by name is never among the rest.
+    const named = kept.slice(top).filter((g) => g.group.marked);
+    for (const g of kept.slice(top)) if (!g.group.marked) rest[g.i] = 1;
     for (let i = 0; i < rows.length; i++) if (rest[parts.at[i]]) others.push(rows[i]);
-    groups = [...groups.slice(0, top), group("Everything else", others, true)];
+    groups = [...groups.slice(0, top), ...named.map((g) => g.group), ...(others.length || !named.length ? [group("Everything else", others, true)] : [])];
   }
   if (question.share) {
     // A refund is a part of nothing: once figures lie on both sides of nought, one of them can be more than the whole.
@@ -161,7 +164,7 @@ export function answer(sheet: Sheet, asked: Question): Answer {
     else if (whole === 0) more.unshared = "nothing";
     else for (const g of groups) if (g.value !== null) { g.part = g.value / whole; g.partShown = showPart(g.part); }
   }
-  return { question: asked, all, groups, rows, left, ...more };
+  return { question, all, groups, rows, left, ...more };
 }
 
 /** The days of the week that a question's conditions leave: Monday is no quiet day of a question about weekends. */
@@ -170,10 +173,10 @@ function weekdaysIn(q: Question): number[] {
 }
 
 /** Two stretches of time and how far the later one is from the earlier. */
-function compared(sheet: Sheet, asked: Question, { column, of }: NonNullable<Question["compare"]>, all: readonly number[], group: (label: string, of: readonly number[]) => Group): Answer {
+function compared(sheet: Sheet, question: Question, { column, of }: NonNullable<Question["compare"]>, all: readonly number[], group: (label: string, of: readonly number[]) => Group): Answer {
   const { key } = keysOf(sheet, column), inside = of.map(({ from, to }) => all.filter((r) => key[r] >= from && key[r] <= to));
   const [before, after] = inside.map((rows, i) => group(showPeriod(of[i]), rows)), rows = all.filter((r) => of.some(({ from, to }) => key[r] >= from && key[r] <= to));
-  return { question: asked, all: group("All of these rows", rows), groups: [before, after], rows, left: leftOf(sheet, asked.measure, rows), change: changeOf(sheet, asked.measure, before, after) };
+  return { question, all: group("All of these rows", rows), groups: [before, after], rows, left: leftOf(sheet, question.measure, rows), change: changeOf(sheet, question.measure, before, after) };
 }
 
 function changeOf(sheet: Sheet, measure: Measure, before: Group, after: Group): Change {

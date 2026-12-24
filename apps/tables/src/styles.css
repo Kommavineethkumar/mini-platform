@@ -39,7 +39,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .ask { flex: none; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; padding: var(--sp-2) 0; border-bottom: 1px solid var(--hair); }
 .ask > .tb-ask { flex: none; margin: 0 var(--sp-35); }
 /* The field stays; what is under it scrolls. */
-.answer { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-35) var(--sp-3); outline: none; }
+.answer { container-type: inline-size; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-35) var(--sp-3); outline: none; }
 .answer > .tb-answer { margin-top: var(--sp-4); }
 .answer-tools { float: right; display: flex; margin: 0 calc(-1 * var(--sp-15)) 0 var(--sp-2); }
 .rows-line { flex: none; display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: 36px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); box-sizing: border-box; border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }

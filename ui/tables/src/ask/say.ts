@@ -4,11 +4,11 @@ import { fold, keysOf } from "./cells";
 import { canBeLatest, everyFor, orderOf } from "./groups";
 import { mended } from "./fits";
 import { keep, pickRows } from "./rows";
-import { DAY, showCount, showDate, showNumber, showPeriod, WEEKDAYS } from "./show";
+import { DAY, periodUnit, showCount, showDate, showNumber, showPeriod, WEEKDAYS } from "./show";
 
 export type Slot = "measure" | "column" | "by" | "every" | "order" | "top" | { filter: number };
 /** The words that say more than a figure for each of something, for whoever wants to have them pressed as well. */
-export type Also = "share" | "mark" | "pick" | "pickTop" | "groupsWhere" | "compare" | "mean";
+export type Also = "share" | "mark" | "pick" | "pickTop" | "groupsWhere" | "compare" | "compareWith" | "mean";
 export interface Part { text: string; slot?: Slot; also?: Also }
 
 const LONGEST = 60, MOST_NAMED = 5;
@@ -42,6 +42,9 @@ function between(sheet: Sheet, f: Extract<Filter, { is: "between" }>): string {
     const start = from === undefined ? "" : from % DAY === 0 ? day(from) : showDate(from, undefined, true);
     const end = to === undefined ? "" : (to + 1) % DAY === 0 || !column.timed ? day(to) : showDate(to, undefined, true);
     if (from === undefined) return `up to ${end}`;
+    // "In Mar 2026" and not "from 1 Mar 2026 to 31 Mar 2026".
+    const unit = to === undefined ? null : periodUnit({ from, to });
+    if (unit && unit !== "day" && to !== undefined) return unit === "week" ? `in the week of ${day(from)}` : `in ${showPeriod({ from, to })}`;
     if (to === undefined) return `from ${start} on`;
     return start === end ? `on ${start}` : `from ${start} to ${end}`;
   }
@@ -49,12 +52,19 @@ function between(sheet: Sheet, f: Extract<Filter, { is: "between" }>): string {
   return said ? `is ${said}` : "is filled in";
 }
 
+export interface Ends { from?: number; /** "Over 500", though what is kept begins at 500.01. */ over: boolean; to?: number; under: boolean }
+/** The ends of a span as a person puts them, and back again: 500.01 and up, in a column of cents, is "over 500". */
+export function endsOf(step: number, from: number | undefined, to: number | undefined): Ends {
+  const near = (n: number, round: number): boolean => step < 1 && !Number.isInteger(n) && Math.abs(Math.abs(n - round) - step) < step / 1e3;
+  const over = from !== undefined && near(from, Math.floor(from)), under = to !== undefined && near(to, Math.ceil(to));
+  return { ...(from !== undefined ? { from: over ? Math.floor(from) : from } : {}), over, ...(to !== undefined ? { to: under ? Math.ceil(to) : to } : {}), under };
+}
+
 /** The ends of a span of numbers: "over $500", "from 10 to 20", "2 or less". "" when it has none. */
 function limitWords(column: Column, step: number, from: number | undefined, to: number | undefined): string {
   // Written out whole: a limit rounded to the look of the column would not be the limit that is used.
   const show = (n: number): string => showNumber({ ...column, look: { ...column.look, decimals: Number.isInteger(n) ? 0 : Math.max(column.look.decimals, String(n).split(".")[1]?.length ?? 6) } }, n);
-  const near = (n: number, round: number): boolean => step < 1 && !Number.isInteger(n) && Math.abs(Math.abs(n - round) - step) < step / 1e3;
-  const over = from !== undefined && near(from, Math.floor(from)), under = to !== undefined && near(to, Math.ceil(to));
+  const { over, under } = endsOf(step, from, to);
   if (from !== undefined && to !== undefined) {
     if (from === to) return show(from);
     if (!over && !under) return `from ${show(from)} to ${show(to)}`;
@@ -67,7 +77,7 @@ const PLAIN: Column = { name: "", kind: "number", adds: true, look: { prefix: ""
 /** The smallest step a group's figure can take: "over 100" is the next one up. Counts go by ones; an average can lie anywhere. */
 export const figureStep = (sheet: Sheet, m: Measure): number => m.of === "rows" || m.of === "different" ? 1 : m.of === "average" || m.of === "middle" ? 1e-6 : stepOf(sheet, m.column);
 /** "results over $100", "results of 3 or more". */
-function resultWords(sheet: Sheet, m: Measure, { from, to }: { from?: number; to?: number }): string {
+export function resultWords(sheet: Sheet, m: Measure, { from, to }: { from?: number; to?: number }): string {
   const said = limitWords(m.of === "rows" || m.of === "different" ? PLAIN : sheet.columns[m.column], figureStep(sheet, m), from, to);
   return `results ${/^(over|under|from) /.test(said) ? "" : "of "}${said}`;
 }
@@ -100,6 +110,8 @@ export function sayFilter(sheet: Sheet, f: Filter): string {
 export function say(sheet: Sheet, asked: Question): Part[] {
   const question = mended(sheet, asked), { measure, by, only, order, top, pick, compare, share, mean, groupsWhere, mark } = question;
   const group = by && sheet.columns[by.column], parts: Part[] = [];
+  // With a single date column nobody needs to be told which dates are meant.
+  const oneDate = sheet.columns.filter((c) => c.kind === "date").length === 1;
   /** "the 5 rows with the highest Amount" */
   const picked = (p: NonNullable<Question["pick"]>): Part[] => {
     const column = sheet.columns[p.column], date = column?.kind === "date";
@@ -108,7 +120,12 @@ export function say(sheet: Sheet, asked: Question): Part[] {
   };
   const forEach = (): void => {
     if (!by || !group) return;
-    if (group.kind === "date") parts.push({ text: by.every === "weekday" ? "day of the week" : by.every ?? everyFor(sheet, by.column, pick ? pickRows(sheet, keep(sheet, only), pick).rows : keep(sheet, only)), slot: "every" }, { text: " of " });
+    if (by.every === "weekday" && group.kind === "date") {
+      // "The day of the week of Date" is what nobody says. With one column of dates there is nothing to add; the steps lead to other columns.
+      parts.push({ text: "day of the week", slot: "every" }, ...(oneDate ? [] : [{ text: " by " }, { text: clip(group.name), slot: "by" } as const]));
+      return;
+    }
+    if (group.kind === "date") parts.push({ text: by.every ?? everyFor(sheet, by.column, pick ? pickRows(sheet, keep(sheet, only), pick).rows : keep(sheet, only)), slot: "every" }, { text: " of " });
     parts.push({ text: clip(group.name), slot: "by" });
   };
 
@@ -126,10 +143,8 @@ export function say(sheet: Sheet, asked: Question): Part[] {
     if (pick) parts.push({ text: ", from " }, ...picked(pick));
   }
 
-  // With a single date column nobody needs to be told which dates are meant.
-  const oneDate = sheet.columns.filter((c) => c.kind === "date").length === 1;
   if (compare) {
-    parts.push({ text: ", comparing " }, { text: `${showPeriod(compare.of[0])} with ${showPeriod(compare.of[1])}`, also: "compare" });
+    parts.push({ text: ", comparing " }, { text: showPeriod(compare.of[0]), also: "compare" }, { text: " with " }, { text: showPeriod(compare.of[1]), also: "compareWith" });
     if (!oneDate) parts.push({ text: ` by ${clip(sheet.columns[compare.column]?.name ?? "a column that is gone")}` });
   }
   const when = (f: Filter): f is Extract<Filter, { is: "between" }> => oneDate && f.is === "between" && sheet.columns[f.column]?.kind === "date" && (f.from !== undefined || f.to !== undefined);

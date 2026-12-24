@@ -25,7 +25,7 @@ describe("the sentence", () => {
     ["Add up Amount, only where Amount is under $500", { measure: amount, only: [{ column: 4, is: "between", to: 499.99 }] }],
     ["Add up Amount, only where Amount is from $10.50 to $20", { measure: amount, only: [{ column: 4, is: "between", from: 10.5, to: 20 }] }],
     ["Add up Amount, only where Amount is $48", { measure: amount, only: [{ column: 4, is: "between", from: 48, to: 48 }] }],
-    ["Add up Amount, only from 1 Mar 2026 to 31 Mar 2026", { measure: amount, only: [{ column: 0, is: "between", from: d("2026-03-01"), to: d("2026-04-01") - 1 }] }],
+    ["Add up Amount, only in Mar 2026", { measure: amount, only: [{ column: 0, is: "between", from: d("2026-03-01"), to: d("2026-04-01") - 1 }] }],
     ["Add up Amount, only on 2 Mar 2026", { measure: amount, only: [{ column: 0, is: "between", from: d("2026-03-02"), to: d("2026-03-03") - 1 }] }],
     ["Add up Amount, only from 1 Mar 2026 on", { measure: amount, only: [{ column: 0, is: "between", from: d("2026-03-01") }] }],
     ["Add up Amount, only up to 31 Mar 2026", { measure: amount, only: [{ column: 0, is: "between", to: d("2026-04-01") - 1 }] }],

@@ -7,6 +7,8 @@ import { hasDigit, readNumber, readWhen, readYesNo, saysNothing } from "./values
 /** A column is numbers (or dates, or yes and no) when nearly all of its filled cells are. */
 const MOSTLY = 0.9;
 const TOP = 6;
+/** More digits than this are what a sum happened to leave, not how anyone writes. */
+const MOST_USUAL = 4;
 
 /** How a workbook's number is shown, as far as a column cares (formats.ts). */
 export interface NumberLook { sign: string; form: string; before: boolean; decimals: number; code: boolean }
@@ -143,7 +145,8 @@ export function settle(name: string, t: Tally, habits: Habits, runs: boolean): {
     const steps = comma ? t.commaDecimals : t.pointDecimals;
     let decimals = 0;
     for (let i = TOP; i > 0; i--) if (steps[i] > 0) { decimals = i; break; }
-    return made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, percent: one?.[0] === "%" },
+    const usual = steps.findIndex((n, i) => i > 0 && i <= MOST_USUAL && n * 2 > numbers);
+    return made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, ...(usual > 0 ? { usual } : {}), percent: one?.[0] === "%" },
       left.length < 2 && t.codes * 2 < numbers && !(runs && !one) && !namesThings(name), one?.[1].unit ? one[0] : "");
   }
   if ((dayFirst ? t.days : t.months) >= enough) return made("date", PLAIN, false, "", t.timed > 0);

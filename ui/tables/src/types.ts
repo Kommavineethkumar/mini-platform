@@ -10,6 +10,8 @@ export interface Look {
   prefix: string;
   suffix: string;
   decimals: number;
+  /** Digits after the point that most of its cells are written with, so that 959.9 in such a column is "959.90". Left out for whole numbers. */
+  usual?: number;
   /** Percentages have an average, but adding them up says nothing. Their `key` is the number as read: 12 for "12%". */
   percent: boolean;
 }
@@ -174,6 +176,8 @@ export interface Answer {
   tied?: { rows: readonly number[]; /** That value, as written. */ shown: string };
   /** With `groupsWhere`: what it left out. Left out when that is nothing. `all` and `rows` still cover these. */
   dropped?: { groups: number; rows: number };
+  /** With `groupsWhere`: how many groups lie within the limit, of how many there are. */
+  kept?: { groups: number; of: number };
   /** With `compare`: the later stretch less the earlier one. */
   change?: Change;
   /** With `mean`: the average of the groups' figures, and over how many. Steps of time nothing happened in count as nought; rows without a value to group by are in no group. */

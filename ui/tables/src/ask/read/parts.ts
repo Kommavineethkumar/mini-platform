@@ -108,7 +108,7 @@ export function readGroupLimits(draft: Draft): void {
       const marks = [...m.slice(1)], [group, sums, before] = marks, whole = marks.pop(), after = marks.pop(), ns = marks.slice(3).filter(Boolean).map((x) => line.ref(x, "number"));
       const [a, b] = ns, steps = !group.startsWith("C");
       if (draft.by || !a || (ns.length > 1 && !b)) return null;
-      const measure = figureOf(draft, sums, before, after);
+      const measure = figureOf(draft, sums ?? (whole ? "total" : undefined), before, after);
       if (!measure) return null;
       const by = steps ? draft.dateColumn() : draft.grouper(group);
       if (by === null) return null;

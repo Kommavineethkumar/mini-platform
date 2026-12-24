@@ -24,10 +24,10 @@ export const showCount = (n: number): string => format(0, 0, true).format(n);
 
 /** A number of a column's own kind. An average may need more digits than any one cell. */
 export function showNumber(column: Column, value: number, average = false): string {
-  const { prefix, suffix, decimals, percent } = column.look;
+  const { prefix, suffix, decimals, usual = 0, percent } = column.look;
   const most = Math.min(Math.max(average ? Math.max(decimals, 2) : decimals, 0), 20);
   // "$12.5" is not how anyone writes an average price of whole dollars.
-  const least = !isMoney(column) ? 0 : average && !Number.isInteger(value) ? most : Math.min(decimals, most);
+  const least = !isMoney(column) ? Math.min(usual, most) : average && !Number.isInteger(value) ? most : Math.min(decimals, most);
   // Years, ids and codes are never written "2,026".
   const text = format(least, most, column.adds || percent).format(Math.abs(value));
   return `${value < 0 && /[1-9]/.test(text) ? "−" : ""}${prefix}${text}${suffix}`;
@@ -62,9 +62,15 @@ export function showDate(ms: number, every?: Every, timed?: boolean): string {
 /** Which day of the week a moment is on, 0 for Monday. 1 Jan 1970 was a Thursday. */
 export const weekdayOf = (ms: number): number => (((Math.floor(ms / DAY) + 3) % 7) + 7) % 7;
 
+/** The whole year, quarter, month, week or day that a stretch of time is, if it is one. */
+export function periodUnit({ from, to }: Period): Exclude<Every, "weekday"> | null {
+  for (const every of ["year", "quarter", "month", "week", "day"] as const) if (startOf(from, every) === from && nextOf(from, every) - 1 === to) return every;
+  return null;
+}
 /** A stretch of time by its shortest name: "Mar 2026", "Q1 2026", "2 Mar 2026", or else both its ends. */
 export function showPeriod({ from, to }: Period): string {
-  for (const every of ["year", "quarter", "month", "week", "day"] as const) if (startOf(from, every) === from && nextOf(from, every) - 1 === to) return showDate(from, every);
+  const every = periodUnit({ from, to });
+  if (every) return showDate(from, every);
   const whole = from % DAY === 0 && (to + 1) % DAY === 0;
   return `${showDate(from, undefined, !whole)} to ${showDate(to, undefined, !whole)}`;
 }

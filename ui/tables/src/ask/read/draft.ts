@@ -5,7 +5,7 @@ import { keysOf, NUMBER, once } from "../cells";
 import { canAdd, canAverage } from "../fits";
 import { MONEY_ROW, ROW } from "../lexicon";
 import { Line, plain } from "../line";
-import { isId, isLevel, isMoneyColumn, isWho, single, splitName, spread } from "../names";
+import { isId, isLevel, isLostMoney, isMoneyColumn, isWho, single, splitName, spread } from "../names";
 import { namedInFull } from "../vocabulary";
 
 export class Draft {
@@ -34,6 +34,10 @@ export class Draft {
   sorted: "most" | "least" | "own" | "latest" | "earliest" | null = null;
   /** A limit on a number that was put in no plain "where": it may be about the groups. */
   unsaidLimit = false;
+  /** What was spent was asked for, of a column with money in and money out. */
+  bothWays = false;
+  /** Words that were understood and yet stand for nothing that can be worked out here: "total", where that column has no figures. */
+  readonly hollow: string[] = [];
   /** The column of numbers after "by", until it is known whether it judges the groups or makes them. */
   size: string | null = null;
 
@@ -125,8 +129,11 @@ export class Draft {
     if (w === "contact") return this.sheet.columns.some((c) => splitName(c.name).some((x) => /^(e|email|mail|phone|mobile)$/.test(x)));
     return MONEY_ROW.has(w) && this.sheet.columns.some((_, i) => isMoneyColumn(this.sheet, i));
   }
+  /** Money that cannot be added up is in the table, so whatever else would be added up may not be what was meant. */
+  private get lost(): boolean { return this.sheet.columns.some((_, i) => isLostMoney(this.sheet, i)); }
   /** The one column of figures, when a table has no other. */
   onlyFigure(): { col: number; sure: boolean } | null {
+    if (this.lost) this.doubt = true;
     const all = this.sheet.columns.flatMap((c, i) => canAverage(c) && !isId(this.sheet, i) ? [i] : []);
     return all.length === 1 ? { col: all[0], sure: true } : null;
   }
@@ -148,8 +155,8 @@ export class Draft {
     const total = pool.filter((i) => name(i, /^total$/));
     if (total.length === 1 && pool.length > 1 && pool.every((i) => i === total[0] || name(i, /^(price|cost|amount)$/))) pool = total;
     const col = pool[0], { key } = keysOf(sheet, col);
-    // Money in and money out in one column: adding them up is a balance, not what was spent.
-    const both = spending && once(sheet, `both:${col}`, () => key.some((n) => n > 0) && key.some((n) => n < 0));
-    return { col, sure: pool.length === 1 && !both };
+    // Money in and money out in one column: adding them up is a balance, not what was spent (finish.ts settles it).
+    if (spending && once(sheet, `both:${col}`, () => key.some((n) => n > 0) && key.some((n) => n < 0))) this.bothWays = true;
+    return { col, sure: pool.length === 1 && (isMoneyColumn(sheet, col) || !this.lost) };
   }
 }

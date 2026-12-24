@@ -22,18 +22,20 @@ export interface ColumnMenuProps {
   onClose: () => void;
 }
 
-/** One or two questions this column is good for, best first. */
+/** Up to three questions this column is good for, best first. */
 export function questionsAbout(sheet: Sheet, column: number): Question[] {
   const c = sheet.columns[column], out: Question[] = [], group = bestGroup(sheet, column), groups = groupersOf(sheet).good.includes(column);
   const by = (col: number): Pick<Question, "by" | "order"> => ({ by: { column: col }, ...(sheet.columns[col]?.kind === "date" ? {} : { order: "most" as const }) });
   if (!c) return out;
-  if (c.kind === "number" && suits(c, "sum")) { out.push({ measure: { of: "sum", column }, only: [], ...(group >= 0 ? by(group) : {}) }, { measure: { of: "average", column }, only: [] }); return out; }
+  // In a short table they are seen at once.
+  const few = (down: boolean): Question[] => (sheet.rows > 10 ? [{ measure: { of: "rows" }, only: [], pick: { column, down, top: 5 } }] : []);
+  if (c.kind === "number" && suits(c, "sum")) { out.push({ measure: { of: "sum", column }, only: [], ...(group >= 0 ? by(group) : {}) }, { measure: { of: "average", column }, only: [] }, ...few(true)); return out; }
   if (c.kind === "number" && suits(c, "average")) return [{ measure: { of: "average", column }, only: [], ...(group >= 0 ? by(group) : {}) }, { measure: { of: "highest", column }, only: [] }];
   const sum = bestColumn(sheet, "sum");
   if (groups && sum >= 0) out.push({ measure: { of: "sum", column: sum }, only: [], ...by(column) });
   if (groups) out.push({ measure: { of: "rows" }, only: [], ...by(column) });
   else out.push({ measure: { of: "different", column }, only: [] });
-  return out.slice(0, 2);
+  return [...out.slice(0, 2), ...(c.kind === "date" ? few(true) : [])];
 }
 
 export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, onAsk, onClose }: ColumnMenuProps) {
