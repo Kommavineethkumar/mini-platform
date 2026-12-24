@@ -54,7 +54,7 @@ import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
-import { UndoStack, backSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, takeBack, takeBackAll, type Undoable } from "./undo";
+import { UndoStack, backSaid, addedSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, savedSaid, takeBack, takeBackAll, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
@@ -108,6 +108,8 @@ type Planned = { id: string; taskId: string | undefined; day: number; private: b
 const DAY_MS = 1440 * MINUTE;
 /** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
 const UNDO = "Undo";
+/** The button of the message about an event that was added on a day out of sight. */
+const SHOW = "Show";
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
 const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
@@ -267,6 +269,7 @@ export function App() {
   const undos = useRef(new UndoStack<Room>());
   const restTimer = useRef<number>();
   const undoLast = useRef<(() => void) | null>(null);
+  const showAdded = useRef<(() => void) | null>(null);
   const [onlyThis, setOnlyThis] = useState<OnlyThis | null>(null);
   const onlyTimer = useRef<number>();
   useEffect(() => () => window.clearTimeout(onlyTimer.current), []);
@@ -406,6 +409,7 @@ export function App() {
       setNotice(null);
       setQueuedGridRoom(undefined);
       undos.current.clear();
+      showAdded.current = null;
       offerOnly(null);
       window.clearTimeout(restTimer.current);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
@@ -692,7 +696,7 @@ export function App() {
   // A search is not only for the days on screen: what matches at other times is one press away (elsewhere.ts).
   const searchDay = startOfDay(now);
   const elsewhereFound = useMemo(() => (q && view !== "river" ? foundElsewhere(stored, occurrences, (e) => matches(e, q), searchDay) : []), [stored, occurrences, q, view, searchDay]);
-  const goingTo = useRef<Occurrence | null>(null);
+  const goingTo = useRef<Pick<Occurrence, "eventId" | "day"> | null>(null);
   useLayoutEffect(() => {
     const to = goingTo.current;
     if (!to) return;
@@ -798,7 +802,9 @@ export function App() {
     let off: (() => void) | undefined;
     try {
       off = mini.on("command", ({ name, args }) => {
-        if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoLast.current?.();
+        const action = name === "toast.action" ? (args as { action?: unknown } | undefined)?.action : undefined;
+        if (action === UNDO) undoLast.current?.();
+        else if (action === SHOW) showAdded.current?.();
       });
     } catch { /* not hosted yet */ }
     return () => { off?.(); window.clearTimeout(restTimer.current); };
@@ -1186,8 +1192,21 @@ export function App() {
     createAttempts.current.set(request, target);
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (saved?.pending) throw new Error(awaitingSync);
-    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
+    // On a day that is not on screen, or left out by the search, nothing would tell that it was saved: the message does, and its button goes there.
+    else if (typeof mini.ui.toast === "function" && ((q && !matches(value, q)) ||
+      expandEvents([{ id: request.id, value, private: false, readOnly: false }], { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) }).length === 0)) {
+      showAdded.current = () => {
+        if (roomFor(target === privateRef.current) !== target) return;
+        setQuery("");
+        portfolio.close();
+        goingTo.current = { eventId: request.id, day: dayKey(value.start) };
+        setAnchor(startOfDay(value.start));
+      };
+      mini.ui.toast(addedSaid(value, Date.now(), hour12), SHOW);
+      return;
+    }
+    setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -1213,7 +1232,11 @@ export function App() {
         source.capabilities.canRead && !source.readOnly;
       const comparable = visibility === "everyone" && !s.private && oneOff(s.value) && oneOff(value) && currentEdit();
       const saved = await source.update(s.id, value, { ifSeq: seq });
-      if (!saved?.pending) { setSpoken(`Saved “${value.title}”.`); return; }
+      if (!saved?.pending) {
+        if (saved && numbered(saved)) offerUndo({ room: source, private: s.private, id: s.id, value: s.value, before: seq, after: saved.seq, day: s.value.start }, savedSaid(s.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
+        else setSpoken(`Saved “${value.title}”.`);
+        return;
+      }
       if (!comparable || !currentEdit()) {
         throw new Error("The event change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       }

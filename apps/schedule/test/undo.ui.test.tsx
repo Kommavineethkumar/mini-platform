@@ -121,3 +121,54 @@ it("says so when the undo fails, and can try again", async () => {
   expect(card("plan")).toBeTruthy();
   expect(root.querySelector(".notice")).toBeNull();
 });
+
+const typeIn = (el: HTMLInputElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const input = (selector: string, at = 0) => need(document.querySelectorAll<HTMLInputElement>(`[role="dialog"] ${selector}`)[at], selector);
+const tell = (action: string) => act(async () => { need(lab.onCommand, "command listener")({ name: "toast.action", args: { action } }); await new Promise((r) => setTimeout(r, 0)); });
+
+it("takes back a change that was saved in the form", async () => {
+  await start();
+  const was = kept(lab.shared, "plan");
+  await click(card("plan"), "plan");
+  await typeIn(input('input[type="time"]'), "14:00");
+  await press("Save");
+  await vi.waitFor(() => expect(kept(lab.shared, "plan")?.start).toBe(on(6, 14)));
+  expect(kept(lab.shared, "plan")?.end).toBe(on(6, 15));
+  expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Moved to /), "Undo");
+  await tellUndo();
+  expect(kept(lab.shared, "plan")).toEqual(was);
+});
+
+it("says that words were saved, not that anything moved", async () => {
+  await start();
+  await click(card("plan"), "plan");
+  await typeIn(input('input[name="schedule-title"]'), "Planning, part two");
+  await press("Save");
+  await vi.waitFor(() => expect(said()).toEqual(["Changes saved"]));
+  await tellUndo();
+  expect(kept(lab.shared, "plan")?.title).toBe("Planning");
+});
+
+it("says where a new event went when its day is not on screen, and goes there", async () => {
+  await start();
+  await press("New event");
+  await typeIn(input('input[name="schedule-title"]'), "Vet");
+  await typeIn(input('input[type="date"]'), "2024-02-20");
+  await press("Create event");
+  await vi.waitFor(() => expect(said()).toHaveLength(1));
+  expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Added to .*20/), "Show");
+  const vet = () => [...root.querySelectorAll<HTMLElement>("button[data-event]")].find((b) => b.textContent?.includes("Vet"));
+  expect(vet()).toBeUndefined();
+  await tell("Show");
+  expect(vet()).toBeTruthy();
+  expect(document.activeElement).toBe(vet());
+});
+
+it("adds an event on a day that is on screen without a message", async () => {
+  await start();
+  await press("New event");
+  await typeIn(input('input[name="schedule-title"]'), "Vet");
+  await press("Create event");
+  await vi.waitFor(() => expect(root.textContent).toContain("Vet"));
+  expect(said()).toEqual([]);
+});
