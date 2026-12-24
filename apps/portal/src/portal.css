@@ -265,6 +265,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-chart ul { margin: var(--sp-05) 0 var(--sp-1) calc(var(--icon-hit) / 2); padding-left: calc(var(--icon-hit) / 2 + 2px); border-left: 1px solid var(--hair2); }
 .portal-chart-node { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-chart-spacer { width: var(--icon-hit); flex: none; }
+.portal-chart:not(:has([aria-expanded])) .portal-chart-spacer { display: none; } /* nobody has reports to open, so names start on the page's edge */
 /* A name that opens another person: a real button that reads as a link. */
 .portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
@@ -337,6 +338,9 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 }
 .portal-table .tbl td { height: 36px; }
 .portal-table .tbl tbody tr td:first-child, .portal-table .tbl tbody tr td:last-child { border-radius: 0; }
+
+/* A long word in a table cell is cut before it widens the table past the page. */
+.pt-cell { display: block; max-width: clamp(8ch, 20cqi, 36ch); }
 
 /* Narrow-pane shell: section picker on top instead of the 224 px side nav. */
 .portal-topbar {
@@ -1066,6 +1070,7 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-field-go { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .pt-field-go > :first-child { flex: 1; min-width: 0; }
 .pt-field-go > .btn:not(.sm):not(.lg) { min-height: var(--field-h); }
+@media (max-width: 520px), (pointer: coarse) { .pt-field-go > .btn:not(.sm):not(.lg) { min-height: 44px; } } /* as tall as its field there too */
 
 /* Five roles in two columns: the last one alone takes the row instead of leaving a hole beside it. */
 .portal-rolecards > .portal-cardbtn:last-child:nth-child(odd) { grid-column: 1 / -1; }
