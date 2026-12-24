@@ -152,7 +152,7 @@ export class Engine {
   }
   private take(copy: Copy, step: Step): void {
     const set = changeOf(step.d, copy.base), mine = step.c === this.me && !!copy.sent && step.i === this.count && JSON.stringify(step.d) === this.onWay;
-    if (mine) { this.screen.put(arrived(copy), null, this.me); this.wait = { until: 0, tries: 0, refused: 0 }; }
+    if (mine) { this.screen.put(arrived(copy), null, this.me); this.wait = { until: 0, tries: 0, refused: 0 }; if (this.problem === "refused") this.problem = null; }
     else if (set) { const r = received(copy, set); this.screen.put(r.copy, r.changes, step.c); }
     else this.screen.put({ ...copy, v: copy.v + 1 }, null, step.c);
     this.past.push({ v: copy.v, by: step.c, step: set?.desc ?? null });

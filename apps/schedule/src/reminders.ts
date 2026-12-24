@@ -6,6 +6,7 @@
 // island has no lock-screen redaction, so that team line is plain text wherever the island shows.
 import { MINUTE, expandEvents, type Occurrence, type Person, type Stored } from "./model";
 import { pickJoinable } from "./joinAction";
+import { isWholeDays } from "./wholeDays";
 
 /** The setting that turns reminders on. Off by default. The same key is declared in manifest.json (a test checks they match). */
 const REMINDER_KEY = "meetingReminders";
@@ -51,7 +52,8 @@ export function ownOccurrences(events: Stored[], now: number, me: readonly strin
 /** What is due now: starting within the lead time, not started, not told yet. Soonest first. */
 export function dueReminders(events: Stored[], now: number, me: readonly string[], sent: Record<string, number>): Due[] {
   return ownOccurrences(events, now, me)
-    .filter((o) => o.value.start > now && o.value.start - now <= LEAD_MIN * MINUTE)
+    // Nothing begins at midnight of a whole day, so nobody is told so five minutes before.
+    .filter((o) => o.value.start > now && o.value.start - now <= LEAD_MIN * MINUTE && !isWholeDays(o.value))
     .map((o) => ({ key: `${o.id}|${o.value.start}`, start: o.value.start, o }))
     .filter((d) => !(d.key in sent))
     .sort((a, b) => a.start - b.start || (a.o.id < b.o.id ? -1 : a.o.id > b.o.id ? 1 : 0));
