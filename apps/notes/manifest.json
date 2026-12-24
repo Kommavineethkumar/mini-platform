@@ -376,6 +376,78 @@
       "handler": "worker"
     },
     {
+      "id": "notes.todo.reword.v1",
+      "title": "Change the words of a to-do in a note",
+      "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The line the to-do was on, 0 for the first"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The words after the box, exactly as written"
+          },
+          "words": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The new words after the box, on one line"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "text",
+          "words"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the to-do “{text}” in note {id} to “{words}”"
+      }
+    },
+    {
       "id": "notes.todo.set.v1",
       "title": "Tick a to-do in a note",
       "description": "Ticks one checkbox line of a note, or opens it again with done false. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
@@ -2167,6 +2239,7 @@
         "title": "Pinned notes",
         "value": 2,
         "subtitle": "pinned",
+        "glance": { "text": "2 pinned", "icon": "pin" },
         "items": [
           {
             "title": "Plan for the week",
@@ -2214,6 +2287,7 @@
         "title": "Recent notes",
         "value": 24,
         "subtitle": "notes",
+        "glance": { "text": "24 notes", "icon": "note" },
         "items": [
           {
             "title": "Meeting notes",
@@ -2283,13 +2357,13 @@
           {
             "id": "n_a:4",
             "title": "Send the agenda",
-            "subtitle": "Today · Meeting notes",
+            "subtitle": "Due today · Meeting notes",
             "icon": "note",
             "private": true,
             "tint": "warn",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -2297,7 +2371,7 @@
                 "text": "Send the agenda",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2312,13 +2386,13 @@
           {
             "id": "n_b:2",
             "title": "Reply to the landlord",
-            "subtitle": "Overdue since 18 Dec · Moving house",
+            "subtitle": "Overdue 6 days · Moving house",
             "icon": "note",
             "private": true,
             "tint": "danger",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_b",
@@ -2326,7 +2400,7 @@
                 "text": "Reply to the landlord",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2336,17 +2410,43 @@
                   "done": false
                 }
               }
-            }
+            },
+            "more": [
+              {
+                "id": "notes.todo.reword.v1",
+                "label": "Move to tomorrow",
+                "icon": "cal",
+                "input": {
+                  "id": "n_b",
+                  "line": 2,
+                  "text": "Reply to the landlord 18 Dec",
+                  "words": "Reply to the landlord 25 Dec"
+                },
+                "done": "Moved to tomorrow"
+              },
+              {
+                "id": "notes.todo.reword.v1",
+                "label": "Move to next week",
+                "icon": "cal",
+                "input": {
+                  "id": "n_b",
+                  "line": 2,
+                  "text": "Reply to the landlord 18 Dec",
+                  "words": "Reply to the landlord 28 Dec"
+                },
+                "done": "Moved to next week"
+              }
+            ]
           },
           {
             "id": "n_c:3",
             "title": "Book the train",
-            "subtitle": "29 Dec · Trip ideas",
+            "subtitle": "Due 29 Dec · Trip ideas",
             "icon": "note",
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_c",
@@ -2354,7 +2454,7 @@
                 "text": "Book the train",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2374,7 +2474,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -2382,7 +2482,7 @@
                 "text": "Share the notes with the team",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2402,7 +2502,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2410,7 +2510,7 @@
                 "text": "Return the library books",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2430,7 +2530,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2438,7 +2538,7 @@
                 "text": "Fix the bike light",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {

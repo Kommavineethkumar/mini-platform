@@ -9,7 +9,7 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useQuietTitles } from "./quietTitles";
-import { popups, type PopupReason } from "./popup";
+import { popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -1257,12 +1257,14 @@ function shieldPress() {
  *  focus first, or a small `dialog` of fields (a picker): its first field takes focus and arrow keys stay with the fields. */
 export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" | "dialog";
   /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
-  modal?: boolean }
+  modal?: boolean;
+  /** The control that opened it, for one opened from inside another pop-up: that one then stays open under it (popup.ts, `from`). */
+  from?: HTMLElement | null }
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1322,7 +1324,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    return m.open({ el, label, backdrop: true, from: from as unknown as FocusableLike | null | undefined, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
