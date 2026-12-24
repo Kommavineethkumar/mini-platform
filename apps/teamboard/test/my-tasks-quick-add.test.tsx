@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 vi.mock("../src/api", async importOriginal => {
   if (process.env.MINI_MY_TASKS_PORTAL) return importOriginal();
   return {
-    apiFor: () => ({ board: test.board, orgTasks: test.orgTasks, createTask: test.create }),
+    apiFor: () => ({ board: test.board, orgTasks: async (f?: { assignee?: string }) => f?.assignee ? test.orgTasks() : [], createTask: test.create }),
     whoAmI: async () => ({ id: "usr_fixture" }),
   };
 });
