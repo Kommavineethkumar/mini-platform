@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KIND_ORDER, KIND_TITLE, type PaletteItem } from "../../state/rank";
 import { apps, contexts, layout, paletteOpen, paletteSeed, toasts } from "../../state/store";
 import { labBar, labCopyCall, labReel } from "../../state/labSignals";
+import { must } from "../../testSupport";
 import { kindWord } from "./kind";
 
 vi.mock("../../api/client", async (load) => {
@@ -20,7 +21,8 @@ const { Palette } = await import("../Palette");
 
 let root: HTMLElement;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Search, open or ask"]')!;
+const one = (selector: string) => must(root.querySelector<HTMLElement>(selector), selector);
+const input = () => one('input[aria-label="Search, open or ask"]') as HTMLInputElement;
 const type = async (text: string) => { input().value = text; await act(async () => { input().dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
 const rows = () => [...root.querySelectorAll<HTMLElement>('.pal-root [role="option"]')];
 
@@ -53,13 +55,13 @@ describe("the word for a row's kind", () => {
 describe("a row", () => {
   it("has its whole name first, its detail after it on the same line, and its kind last", async () => {
     await type("create a note");
-    const row = rows().find((r) => r.id.includes("notes.create"))!;
-    const [name, detail] = [...row.querySelector(".tl")!.children];
-    expect(name!.className).toBe("a");
-    expect(name!.textContent).toBe("Create a note with a name long enough to fill the row by itself");
-    expect(detail!.className).toMatch(/^b\b/);
-    expect(row.lastElementChild!.className).toBe("pal-kind");
-    expect(row.lastElementChild!.textContent).toBe("Action");
+    const row = must(rows().find((r) => r.id.includes("notes.create")), "the action's row");
+    const [name, detail] = [...must(row.querySelector(".tl")).children];
+    expect(name?.className).toBe("a");
+    expect(name?.textContent).toBe("Create a note with a name long enough to fill the row by itself");
+    expect(detail?.className).toMatch(/^b\b/);
+    expect(row.lastElementChild?.className).toBe("pal-kind");
+    expect(row.lastElementChild?.textContent).toBe("Action");
   });
   it("cuts the detail before the name", () => {
     const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
@@ -69,24 +71,24 @@ describe("a row", () => {
 });
 
 describe("the foot", () => {
-  const foot = () => root.querySelector<HTMLElement>(".pal-root .pal-foot")!;
+  const foot = () => one(".pal-root .pal-foot");
   const hints = () => foot().querySelectorAll(":scope > :is(.pal-tip, .pal-tip-esc, button)");
   it("leads with where the row is from, then at most five hints that end with Return and Actions", async () => {
     for (const lab of [labBar, labCopyCall, labReel]) lab.value = true;
     try {
       for (const text of ["", "create a note", "settings"]) {
         await type(text);
-        expect(foot().firstElementChild!.className).toBe("lp-foot-name");
-        expect(foot().firstElementChild!.textContent).not.toBe("");
+        expect(foot().firstElementChild?.className).toBe("lp-foot-name");
+        expect(foot().firstElementChild?.textContent).toBeTruthy();
         expect(hints().length, text).toBeLessThanOrEqual(5);
         const buttons = [...foot().querySelectorAll(":scope > button")].slice(-2);
-        expect(buttons[0]!.className).toBe("pal-foot-main");
-        expect(buttons[1]!.textContent).toMatch(/^Actions /);
+        expect(buttons[0]?.className).toBe("pal-foot-main");
+        expect(buttons[1]?.textContent).toMatch(/^Actions /);
       }
     } finally { for (const lab of [labBar, labCopyCall, labReel]) lab.value = false; }
   });
   it("offers nothing to run where there are no rows", async () => {
-    await act(async () => { root.querySelectorAll<HTMLElement>('.scopes [role="tab"]')[1]!.click(); }); await flush();
+    await act(async () => { one('.scopes [role="tab"]:nth-of-type(2)').click(); }); await flush();
     await type("zzzz nothing is called this");
     expect(rows()).toHaveLength(0);
     expect(foot().querySelectorAll("button")).toHaveLength(0);
@@ -95,13 +97,13 @@ describe("the foot", () => {
 });
 
 describe("the scopes", () => {
-  const strip = () => root.querySelector<HTMLElement>(".scopes")!;
-  const tab = (name: string) => [...strip().querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+  const strip = () => one(".scopes");
+  const tab = (name: string) => must([...strip().querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name), name);
   const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await flush(); };
   it("show five and More; More brings out the rest", async () => {
     expect(strip().hasAttribute("data-few")).toBe(true);
     expect(readFileSync(`${process.cwd()}/src/frame/palette.css`, "utf8")).toContain('.scopes[data-few] [role="tab"]:nth-of-type(n + 6) { display: none; }');
-    await press(strip().querySelector<HTMLElement>(".pal-scopes-more")!);
+    await press(one(".pal-scopes-more"));
     expect(strip().hasAttribute("data-few")).toBe(false);
     expect(strip().querySelector(".pal-scopes-more")).toBeNull();
     expect(strip().querySelectorAll('[role="tab"]')).toHaveLength(9);
