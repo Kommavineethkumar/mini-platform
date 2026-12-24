@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { Banner, Button, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
@@ -62,6 +62,7 @@ import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHe
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
+import { useTeamMeeting } from "./meeting/useTeamMeeting";
 import { useTeamToday } from "./today/useTeamToday";
 import { useToday } from "./today/useToday";
 import { useNotePast } from "./past/useNotePast";
@@ -257,6 +258,7 @@ export function App() {
   /** In a team scope, the person's own notes on this device are shown instead of the team's (ui/useOwnNotes.tsx). */
   const [own, setOwn] = useState(false);
   const reach = useRef<(id: string) => Promise<void>>(async () => {});
+  const hearMeeting = useRef<(params: unknown) => boolean>(() => false);
   const [noteHidden, setNoteHidden] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
@@ -799,9 +801,10 @@ export function App() {
     void putAnswerRef.current.put(id, params);
   };
 
-  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ teamMeeting }` opens the note a team shares for a meeting, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
+    if (hearMeeting.current(p)) return;
     // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
     const shown = shownId(p, SHOW_NOTE);
     if (shown) p = { noteId: shown };
@@ -1322,6 +1325,13 @@ export function App() {
   const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
   reach.current = ownNotes.reach;
+  // "Shared notes" on an event of the team's schedule: the one note the team has for that meeting (meeting/useTeamMeeting.ts).
+  const teamMeeting = useTeamMeeting({
+    team: () => (connecting.current || (notes === null && listError === null) ? null : teamRoom.current), personal: scope?.kind === "personal" && !connecting.current,
+    status: `${rs.status} ${scope?.key ?? ""} ${own} ${notes !== null || listError !== null}`, flush, announce, setError,
+    open: async (id) => { shelf.leave(); lists.forget(); setViewScope("notes"); await openAtTodo(id, null); },
+  });
+  hearMeeting.current = teamMeeting.hear;
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
   useSharedNote(collabRefs, {
     id: selId, room, own, blocked: team && briefOpen, ready: notes !== null || listError !== null, connecting, backToTeam, openNote, reach: ownNotes.reach,
@@ -1503,8 +1513,9 @@ export function App() {
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
   const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key, moreNotes.total), [notes, kind, shelf.rail, shelf.key, moreNotes.total]);
   const keptEntry = findKept(groups, shelf.key);
-  // A rail that offers only "All notes" is no choice: the note has its room instead.
-  const railOn = railFits && (groups.length > 1 || !!lists.rows);
+  // The rail is for a library with kinds of its own (clips, bookmarks) or lists the person keeps. A plain notebook keeps its two
+  // columns: what other apps keep is one press away, on the button above the list.
+  const railOn = railFits && (groups.some((g) => g.id === "written" || g.id === "captured") || !!lists.rows);
   const railCurrent = keptEntry ? keptEntry.id : lists.on ? "" : kind ? `kind:${kind}` : "all";
   const offersApps = groups.some((g) => g.id.startsWith("app:"));
   const railChoice = useRef(0);
@@ -1588,7 +1599,7 @@ export function App() {
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, showDeleted: notePast.showDeleted, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
+    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 
@@ -1614,7 +1625,8 @@ export function App() {
           briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
       )}
       {readOnly && !noteHidden && (
-        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
+        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}
+          action={<Button size="sm" onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</Button>}>View only. You can still arrange your own view.</Banner>
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <main class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
