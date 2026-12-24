@@ -23,7 +23,8 @@ What can't be put back, like a sent message, is marked before the yes and done l
 5. **Once something has gone out of Mini, the rest stays.** Somebody has been told about it.
 6. **Nothing changed since is touched, and nothing is left without what it stands on.** A booking that could not go back keeps its
    trip. What stays is named, with the reason, on the card and to the agent.
-7. **Not known is said.** When an app gave no answer, the change is marked "Check it", never "not made".
+7. **Not known is said.** When an app gave no answer, the change is marked "Check it", never "not made". An answer that
+   says it did nothing (`ok: false`, or Schedule's `created: false` with a `message`) counts as a change that could not be made.
 
 Mini has no transaction over several apps, so "not at all" is as good as each app's own way back. Two are used, the same two as
 everywhere (`core/going-back.ts`): the copy Mini keeps of a file or note, and the action the app named in its answer (`undo`).

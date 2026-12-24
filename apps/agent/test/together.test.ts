@@ -4,7 +4,7 @@ import { staysDone } from "../src/core/going-back";
 import { runTurn } from "../src/core/loop";
 import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
 import { AgentStore } from "../src/core/store";
-import { parseTogether, planTogether, withValues, type Together } from "../src/core/together";
+import { parseTogether, planTogether, saysNotDone, withValues, type Together } from "../src/core/together";
 import type { ActionInfo, CompleteRequest, InvokeResponse, Run } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type OkResponse } from "./fake";
 
@@ -79,6 +79,14 @@ describe("the list", () => {
     expect(withValues({ a: ["{{1.x.0}}"], b: "see {{1.x.0}}" }, new Map([[1, { x: ["v"] }]]))).toEqual({ input: { a: ["v"], b: "see {{1.x.0}}" } });
     expect(withValues({ a: "{{1.x}}" }, new Map([[1, { x: { y: 1 } }]]))).toEqual({ missing: "x" });
   });
+});
+
+it("hears an app say that it did nothing, without an error", () => {
+  expect(saysNotDone({ created: false, message: "That time has already passed." })).toBe("That time has already passed.");
+  expect(saysNotDone({ removed: false, message: "That event is no longer on your schedule." })).toContain("no longer");
+  expect(saysNotDone({ created: false, id: "e1", message: "That is already on your schedule." })).toBeUndefined();
+  expect(saysNotDone({ created: true, id: "e2", message: "Added." })).toBeUndefined();
+  expect(saysNotDone({ removed: false })).toBeUndefined();
 });
 
 describe("all of it", () => {

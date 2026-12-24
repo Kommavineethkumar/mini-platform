@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { COMING_UP, comingUp } from "../../../src/core/coming-up";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
-import { withValues } from "../../../src/core/together";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import cookbook from "../../../../cookbook/src/worker";
@@ -144,7 +143,7 @@ export class World extends FakePlatform {
     const own = def.sideEffect === "local" && this.invocations.at(-1)?.task === undefined;
     const may = own ? "allow" : verdict(def, this.mode, this.modes.at(-1));
     if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
-    const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => { const v = withValues(c.input, this.answers); return c.action === action && "input" in v && key(action, v.input) === key(action, input); }) : -1;
+    const at = this.approved.has("actions.invoke/together") ? this.listed.findIndex((c) => c.action === action && key(action, filled(c.input, this.answers)) === key(action, input)) : -1;
     if (may === "ask" && !this.listed[at]?.covered && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
@@ -394,3 +393,6 @@ function choose(q: AskQuestion, answer: string): AskResult {
   const pick = q.choices?.find((c) => (answer === "allow" ? yes : no).test(c.id) || (answer === "allow" ? yes : no).test(c.label));
   return pick ? { status: "answered", choiceId: pick.id } : { status: "answered", text: answer === "allow" ? "Yes" : "No, leave it." };
 }
+/** A listed input with the values it takes from earlier answers (`{{1.id}}`), as crates/mini-host/src/together.rs fills them. */
+const filled = (input: Obj, answers: ReadonlyMap<number, unknown>): Obj =>
+  JSON.parse(JSON.stringify(input).replace(/"\{\{(\d+)\.([\w.]+)\}\}"/g, (as, n, path) => JSON.stringify((path as string).split(".").reduce<unknown>((v, k) => (v as Obj | undefined)?.[k], answers.get(Number(n)))) ?? as)) as Obj;
