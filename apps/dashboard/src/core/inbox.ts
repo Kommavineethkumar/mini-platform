@@ -87,11 +87,24 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
   }
   const customs = { ...doc.customs };
   let items: Instance[] = doc.items.slice();
-  const added: string[] = [], addedIds: (string | undefined)[] = [];
+  const added: string[] = [];
   const consumed: number[] = [];
+  // Taken back before the Dashboard was open: never put there, so the same tile added once more after that is not taken for a double.
+  // Those on the Dashboard already go first, for the same reason.
+  const undone = new Set(inbox.flatMap((x) => { const ids = (x as { untile?: unknown } | null)?.untile; return Array.isArray(ids) ? ids : []; }));
+  let gone = 0;
+  for (const [index, raw] of inbox.entries()) {
+    const ids = (raw as { untile?: unknown } | null)?.untile;
+    if (!Array.isArray(ids)) continue;
+    consumed.push(index);
+    const left = items.filter((i) => !(QUEUED_TILE.test(i.id) && ids.includes(i.id)));
+    gone += items.length - left.length;
+    items = left;
+  }
   for (const [index, raw] of inbox.entries()) {
     const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string; tile?: Record<string, unknown> };
     if (e && typeof e === "object" && e.tile && typeof e.id === "string") {
+      if (QUEUED_TILE.test(e.id) && undone.has(e.id)) { consumed.push(index); continue; }
       const t = e.tile;
       const sz = (["s", "m", "l", "xl"] as const).find((z) => z === t.size) ?? "m";
       const ref: WidgetRef | null = t.kind === "widget" && typeof t.app === "string" && typeof t.widget === "string" ? { t: "app", app: t.app, widget: t.widget }
@@ -102,8 +115,7 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
       if (items.length >= MAX_ITEMS) continue;
       consumed.push(index);
       items.push({ id: QUEUED_TILE.test(e.id) && !items.some((i) => i.id === e.id) ? e.id : uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
-      addedIds.push(items[items.length - 1]?.id);
-      added.push(ref.t === "action" ? ref.label : ref.t === "app" ? available.find((w) => w.appId === ref.app && w.id === ref.widget)?.title ?? "" : "");
+      added.push(ref.t === "action" ? ref.label : available.find((d) => d.appId === t.app && d.id === t.widget)?.title ?? String(t.widget));
       continue;
     }
     if (!e || typeof e !== "object" || !e.custom || typeof e.id !== "string" || !/^[\w-]{1,100}$/.test(e.id)) continue;
@@ -116,19 +128,8 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
     customs[c.id] = c;
     const size = (["s", "m", "l", "xl"] as const).find((z) => z === e.size) ?? KIND_DEFAULT_SIZE[c.template] ?? "m";
     items.push({ id: uid(), ref: { t: "custom", id: c.id }, size });
-    addedIds.push(items[items.length - 1]?.id);
     added.push(c.title);
   }
-  // Last, so a tile that was added and taken back while the Dashboard was closed never shows.
-  let gone = 0;
-  for (const [index, raw] of inbox.entries()) {
-    const ids = (raw as { untile?: unknown } | null)?.untile;
-    if (!Array.isArray(ids)) continue;
-    consumed.push(index);
-    const left = items.filter((i) => !(QUEUED_TILE.test(i.id) && ids.includes(i.id)));
-    gone += items.length - left.length;
-    items = left;
-  }
-  const kept = gone ? added.filter((_, i) => items.some((x) => x.id === addedIds[i])) : added;
-  return kept.length || gone ? { doc: { ...doc, customs, items, edited: true }, added: kept, consumed: consumed.sort((a, b) => a - b) } : { doc, added, consumed };
+  consumed.sort((a, b) => a - b);
+  return { doc: added.length || gone ? { ...doc, customs, items, edited: true } : doc, added, consumed };
 }

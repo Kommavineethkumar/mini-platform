@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

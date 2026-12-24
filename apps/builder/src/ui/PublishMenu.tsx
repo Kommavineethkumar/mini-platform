@@ -92,6 +92,8 @@ export interface PublishMenuProps {
   installed?: () => Promise<InstalledApp[]>;
   /** Open an installed app's view. */
   open?: (appId: string, view: string) => void;
+  /** Mini's own window for what an added app can do in the person's day: its widget, reminders, search. Absent outside Mini. */
+  settle?: (appId: string) => void;
   /** Ask the model to fix a problem. */
   onFix: (ask: string) => void;
   /** Mini has this version: it went out. */
@@ -393,6 +395,9 @@ export function PublishMenu(p: PublishMenuProps) {
                   </Button>
                   {!mine?.same && canOpen && have && losses.length === 0 && openButton(have)}
                 </div>
+                {have && p.settle && (
+                  <Button kind="ghost" size="sm" class="bd-pub-settle" onClick={() => { close(); p.settle?.(have.id); }}>Make it part of your day</Button>
+                )}
                 {p.onPutBack && earlier.some((e) => !e.onScreen) && (
                   <Button kind="ghost" size="sm" class="bd-pub-older" disabled={p.busy || working} onClick={() => setOlder(true)}>Earlier versions</Button>
                 )}

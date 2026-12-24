@@ -11,7 +11,7 @@
 .tp-legend { display: grid; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); border: 1px dashed var(--sb-sep); color: var(--sb-label2); font-size: var(--fs-meta); line-height: var(--lh); }
 .tp-legend p { margin: 0; }
 .tp-legend b { color: var(--sb-label); font-weight: var(--fw-semibold); }
-.tp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-1); }
+.tp-body > .tp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-1); }
 .tp-chip, .tp-step { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
 .tp-chip:hover { background: var(--sb-fill3); }
 .tp-step { justify-self: start; margin-left: var(--sp-1); background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-fill2)); box-shadow: inset 0 0 0 1px var(--sb-accent); }
@@ -26,7 +26,7 @@
 .tp-frame:hover, .tp-frame:focus-visible { background: var(--sb-fill); }
 .tp-frame[aria-pressed="true"] { background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-fill)); box-shadow: inset 0 0 0 1px var(--sb-accent); }
 .tp-pic { display: block; padding: var(--sp-05); border-radius: var(--r-xs); background: var(--sb-fill2); }
-.tp-txt { display: grid; min-width: 0; }
+.tp-frame > .tp-txt { display: grid; min-width: 0; }
 .tp-time { color: var(--sb-label3); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-apps { color: var(--sb-label); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -35,11 +35,12 @@
 .tp-ribbon:hover .tp-hair, .tp-ribbon:focus-visible .tp-hair { background: var(--sb-label3); }
 .tp-hair { position: relative; display: block; height: 1px; background: var(--sb-sep); transition: background-color var(--dur-fast) var(--ease); }
 .tp-hour { position: absolute; top: -2px; width: 1px; height: 5px; background: var(--sb-sep); }
-.tp-mark { position: absolute; top: -4px; width: 2px; height: 9px; translate: -50% 0; border-radius: var(--r-pill); background: var(--sb-accent); }
+/* Under the ribbon only: the marks of Talk and point (frame/talkPoint.css) have the same class, and were drawn off their place in the ribbon's colour. */
+.tp-ribbon .tp-mark { position: absolute; top: -4px; width: 2px; height: 9px; translate: -50% 0; border-radius: var(--r-pill); background: var(--sb-accent); }
 .tp-now { position: absolute; top: -3px; width: 7px; height: 7px; translate: -50% 0; border-radius: var(--r-round); background: var(--sb-label2); }
 :root[data-motion="reduced"] .tp-hair { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tp-hair { transition: none; } }
-@media (forced-colors: active) { .tp-mark, .tp-now { background: CanvasText; } .tp-hair, .tp-hour { background: GrayText; } }
+@media (forced-colors: active) { .tp-ribbon .tp-mark, .tp-now { background: CanvasText; } .tp-hair, .tp-hour { background: GrayText; } }
 
 /* Flow TAB-21: the time of the frame you are passing, at the top of the film while it scrolls. */
 .tp-when { position: sticky; top: var(--sp-1); display: flex; justify-content: center; height: 0; overflow: visible; pointer-events: none; }
