@@ -21,6 +21,7 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
+import { PLACE_ROOM } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -189,6 +190,10 @@ export type AppMessage =
   // (`beside.note`, null when none); the shell keeps it in memory only.
   | { type: "beside.list"; id: string }
   | { type: "beside.note"; note: { id: string; title: string } | null }
+  // An app's own shared room in the person's other places (state/elsewhereStore.ts checks the app, the room, the frame and who may be
+  // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
+  | { type: "places.count"; id: string }
+  | { type: "places.read"; id: string; room: string }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -663,6 +668,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
+    case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
+      return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
       if (!isObj(d.note)) return null;

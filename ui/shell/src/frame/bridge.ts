@@ -147,6 +147,7 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
+  ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);
 

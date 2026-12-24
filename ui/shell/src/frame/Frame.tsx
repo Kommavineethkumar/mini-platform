@@ -145,6 +145,7 @@ import { fastUse, wireFirstHints } from "../state/firstHints";
 import { wireFirstWeek } from "../state/firstWeek";
 import { labMoving } from "../state/labSignals";
 import { currentReaders } from "../state/movingStore";
+import "../state/elsewhereStore"; // answers `places.count` and `places.read`
 import "../state/besideViews"; // answers `beside.list` and keeps each Notes view's open note (`beside.note`)
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
