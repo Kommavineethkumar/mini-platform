@@ -95,9 +95,9 @@
 /* ---------------------------------------------------------------- faces */
 .creative-app .team-faces { flex: none; display: inline-flex; align-items: center; padding-inline-start: var(--sp-1); }
 .creative-app .team-faces-row { display: inline-flex; align-items: center; }
+.creative-app .team-face { position: relative; }
 .creative-app .team-faces-row > .team-face { margin-inline-start: calc(var(--sp-1) * -1); }
 .creative-app .team-faces-more { margin-inline-start: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
-.creative-app .team-face { position: relative; }
 /* Here now: a small dot at the face's corner, and the words "Here now" beside it, never the dot alone. */
 .creative-app .team-face[data-here]::after {
   content: ""; position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border-radius: var(--r-round);

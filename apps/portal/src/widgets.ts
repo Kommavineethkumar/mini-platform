@@ -53,7 +53,6 @@ export function oneLine(v: unknown, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : t;
 }
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** No signed-in portal account (a local workspace), or no organisation in the context. */
 export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {

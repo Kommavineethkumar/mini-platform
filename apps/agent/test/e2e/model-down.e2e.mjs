@@ -21,7 +21,7 @@ const FAIL = {
 };
 const service = (name) => new Promise((ok) => {
   const s = createServer(async (req, res) => {
-    let b = ""; for await (const c of req) b += c;
+    for await (const _ of req); // read it all
     if (req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [] })); }
     seen.push(name);
     if (name === "main" && mode !== "ok") { const [st, body, h] = FAIL[mode]; res.writeHead(st, { "content-type": "application/json", ...h }); return res.end(JSON.stringify(body)); }

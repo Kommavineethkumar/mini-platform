@@ -106,7 +106,6 @@
 /* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
 .sf-snip.text { position: relative; padding-top: var(--sp-2); }
 .sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
-.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
 /* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */
@@ -114,6 +113,7 @@
 .sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none), (forced-colors: active) { .sf-snip-more { opacity: 1; } }
 .sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: var(--lh); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-prose:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-prose:hover { background: none; }
 .sf-prose p, .sf-prose ul, .sf-prose ol, .sf-prose blockquote { margin: var(--sp-1) 0; }

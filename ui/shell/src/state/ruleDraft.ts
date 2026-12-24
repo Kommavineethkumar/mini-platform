@@ -1,7 +1,9 @@
 // A rule while it is being written (frame/RulesDialog.tsx): what the fields hold, and the rule they make. Pure.
 import { ID, actor } from "@mini/types/discussionIndex";
 import * as MINI from "@mini/types/appIds";
-import { DAYS_MAX, LABEL_MAX, SAY_MAX, STEPS_MAX, TITLE_MAX, cleanRule, clock, hasLabel, ruleLine, startsWithTask, stepPerson, stepsFor, whenApp, whenLabel, whenMilestone, whenPerson, type Actor, type App, type Column, type Do, type For, type Milestone, type On, type RuleWords } from "@mini/types/teamRules";
+import { MONTH_END, dayAfter, dayLong, dayOfWeek, dayPlus, dayShort, nth, parseEach, weekday, type Each } from "@mini/types/ruleDays";
+import { QUESTION_MAX, readyQuestion } from "@mini/types/itemQuestion";
+import { ASK_DAYS_MAX, DAYS_MAX, LABEL_MAX, SAY_MAX, STEPS_MAX, TITLE_MAX, cleanRule, clock, hasLabel, ruleLine, startsWithTask, stepPerson, stepsFor, whenApp, whenLabel, whenMilestone, whenPerson, type Actor, type App, type Column, type Do, type For, type Milestone, type On, type RuleWords } from "@mini/types/teamRules";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** What a rule can name: the board's columns, the one finished tasks are in, the people a task can be given to, the apps whose items a team shares, and its milestones, the open ones first. */
@@ -23,20 +25,24 @@ export function placeOf(raw: unknown): Place {
 
 export type { Do, On } from "@mini/types/teamRules";
 /** `key` is for the list on the screen: two steps may say the same. The fields of another kind of step stay as they were, so changing the kind back loses nothing. */
-export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string; label: string }
-export interface Draft { on: On; /** The column a task is moved to. */ column: string; /** Whom it is given or handed to: "" is anybody. */ who: string; /** Only a task that has this label: "" is any task. */ label: string; /** Only an item of this app: "" is any. */ app: string; /** A set of tasks: the ones in this milestone, or "" for the ones with the label. */ milestone: string; steps: StepDraft[] }
+export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string; label: string; /** To a question for everybody. */ answers: string[] }
+export interface Draft { on: On; /** The column a task is moved to. */ column: string; /** Whom it is given or handed to: "" is anybody. */ who: string; /** Only a task that has this label: "" is any task. */ label: string; /** Only an item of this app: "" is any. */ app: string; /** A set of tasks: the ones in this milestone, or "" for the ones with the label. */ milestone: string; /** How often a day comes, and which. */ each: Each["each"]; day: Record<Each["each"], string>; steps: StepDraft[] }
 
 let next = 0;
-export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", at: String(10 * 60), column: "", label: "" });
-export const newDraft = (): Draft => ({ on: "done", column: "", who: "", label: "", app: "", milestone: "", steps: [newStep()] });
+export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", at: String(10 * 60), column: "", label: "", answers: ["", ""] });
+/** Monday, and the 1st. Of the days every other week it is the next Monday, which only the day itself can say (`dayOf`). */
+const DAYS: Draft["day"] = { workday: "", week: "1", two: "", month: "1" };
+export const newDraft = (): Draft => ({ on: "done", column: "", who: "", label: "", app: "", milestone: "", each: "week", day: DAYS, steps: [newStep()] });
 
 export function draftOf(r: RuleWords): Draft {
   return {
     on: r.when.on, column: r.when.on === "moved" ? r.when.column.id : "", who: whenPerson(r.when)?.id ?? "", label: whenLabel(r.when) ?? "", app: whenApp(r.when)?.id ?? "", milestone: whenMilestone(r.when)?.id ?? "",
+    each: r.when.on === "time" ? r.when.each : "week", day: r.when.on !== "time" || r.when.each === "workday" ? DAYS : { ...DAYS, [r.when.each]: r.when.each === "two" ? r.when.from : String(r.when.day) },
     steps: r.does.map((s): StepDraft => {
       const d = newStep(s.do);
       if (s.do === "task") return { ...d, title: s.title, for: typeof s.to === "string" ? s.to : s.to.id, days: s.days === undefined ? "" : String(s.days) };
       if (s.do === "say") return { ...d, text: s.text, to: s.to?.id ?? "" };
+      if (s.do === "ask") return { ...d, text: s.text, answers: [...s.answers], days: String(s.days) };
       if (s.do === "give" || s.do === "hand") return { ...d, to: s.to.id };
       if (s.do === "note") return { ...d, title: s.title };
       if (s.do === "event") return { ...d, title: s.title, days: String(s.days), at: String(s.at) };
@@ -49,7 +55,8 @@ export function draftOf(r: RuleWords): Draft {
 /** Something else starts the rule: what it did to a task it now does to any item, and what cannot be done there is a new task. */
 export function withOn(d: Draft, on: On): Draft {
   const may = stepsFor(on), other: Partial<Record<Do, Do>> = { give: "hand", hand: "give" };
-  return { ...d, on, steps: d.steps.map((s) => { const like = other[s.do]; return may.includes(s.do) ? s : { ...s, do: like && may.includes(like) ? like : "task" }; }) };
+  // Nobody does anything when a day comes, and a new task is what most want then.
+  return { ...d, on, steps: d.steps.map((was) => { const s = on === "time" && was.for === "who" ? { ...was, for: "none" } : was, like = other[s.do]; return may.includes(s.do) ? s : { ...s, do: like && may.includes(like) ? like : "task" }; }) };
 }
 /** Every column, person and app of the place, and those `was` names that are gone, so a rule can be opened and kept as it was. */
 export function choices(place: Place, was: RuleWords | null): Place {
@@ -67,10 +74,11 @@ export function choices(place: Place, was: RuleWords | null): Place {
 export function ruleOf(d: Draft, place: Place): RuleWords | null {
   const col = (id: string) => place.columns.find((c) => c.id === id), who = (id: string) => place.people.find((p) => p.id === id);
   const on = d.on === "moved" ? { on: d.on, column: col(d.column) } : d.on === "given" || d.on === "handed" ? { on: d.on, ...(d.who ? { to: who(d.who) ?? {} } : {}) } : { on: d.on };
-  const when = d.on === "all" ? (d.milestone ? { on: d.on, milestone: place.milestones?.find((m) => m.id === d.milestone) } : { on: d.on, label: d.label }) : startsWithTask(d.on) ? { ...on, ...(d.label ? { label: d.label } : {}) } : { ...on, ...(d.app ? { app: place.apps?.find((a) => a.id === d.app) ?? {} } : {}) };
+  const when = d.on === "time" ? { on: d.on, ...eachOf(d) } : d.on === "all" ? (d.milestone ? { on: d.on, milestone: place.milestones?.find((m) => m.id === d.milestone) } : { on: d.on, label: d.label }) : startsWithTask(d.on) ? { ...on, ...(d.label ? { label: d.label } : {}) } : { ...on, ...(d.app ? { app: place.apps?.find((a) => a.id === d.app) ?? {} } : {}) };
   const does = d.steps.map((s) => {
     if (s.do === "task") return { do: s.do, title: s.title, to: (s.for === "none" || s.for === "who" ? s.for : who(s.for)) as For | undefined, ...(s.days ? { days: Number(s.days) } : {}) };
     if (s.do === "say") return { do: s.do, text: s.text, ...(s.to ? { to: who(s.to) ?? {} } : {}) };
+    if (s.do === "ask") return { do: s.do, text: s.text, answers: s.answers, days: Number(askDays(s.days)) };
     if (s.do === "give" || s.do === "hand") return { do: s.do, to: who(s.to) };
     if (s.do === "note") return { do: s.do, title: s.title };
     if (s.do === "event") return { do: s.do, title: s.title, days: Number(eventDay(s.days)), at: Number(s.at) };
@@ -84,8 +92,28 @@ export function ruleOf(d: Draft, place: Place): RuleWords | null {
 export const sameDraft = (a: Draft, b: Draft): boolean => { const bare = (d: Draft) => JSON.stringify({ ...d, steps: d.steps.map((s) => ({ ...s, key: 0 })) }); return bare(a) === bare(b); };
 export const typedTitle = (v: string): string => [...v].slice(0, TITLE_MAX).join("");
 export const typedText = (v: string): string => [...v].slice(0, SAY_MAX).join("");
+export const typedQuestion = (v: string): string => [...v].slice(0, QUESTION_MAX).join("");
 export const typedLabel = (v: string): string => [...v].slice(0, LABEL_MAX).join("");
 export const maySay = (d: Draft): boolean => d.steps.length < STEPS_MAX;
+
+// ---------------------------------------------------------------- a day that comes
+
+/** The day that stands chosen, as its list has it. One of every other week is told by the next one there is. */
+const dayOf = (d: Draft, today: string): string => (d.each !== "two" ? d.day[d.each] : dayAfter({ each: "two", from: d.day.two || dayAfter({ each: "week", day: 1 }, today) }, today));
+export const eachOf = (d: Draft, today = todayKey()): Each | null => parseEach(d.each === "two" ? { each: "two", from: d.day.two || dayOf(d, today) } : { each: d.each, day: Number(d.day[d.each]) });
+export const todayKey = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const EACH: { value: Each["each"]; label: string }[] = [{ value: "workday", label: "Every working day" }, { value: "week", label: "Every week" }, { value: "two", label: "Every other week" }, { value: "month", label: "Every month" }];
+/** Which day of the week, of the two weeks to come, or of the month; none to choose for every working day. */
+export function eachDays(d: Draft, today = todayKey()): { now: string; options: { value: string; label: string }[] } {
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  // The week begins on Monday here, as at work.
+  const week = () => upTo(7).map((i) => ({ value: String(i % 7), label: `On ${weekday(i % 7)}` }));
+  const two = () => upTo(14).map((i) => dayPlus(today, i)).map((day) => ({ value: day, label: `On ${weekday(dayOfWeek(day))}, from ${dayShort(day)}` }));
+  const month = () => [...upTo(MONTH_END - 1).map((n) => ({ value: String(n), label: `On the ${nth(n)}` })), { value: String(MONTH_END), label: "On the last day" }];
+  return { now: dayOf(d, today), options: d.each === "week" ? week() : d.each === "two" ? two() : d.each === "month" ? month() : [] };
+}
+/** When a rule that starts by itself runs first, from today on. */
+export const firstDay = (e: Each, today = todayKey()): string => dayLong(dayAfter(e, today));
 
 /** The labels a board's tasks have, the most used first. */
 export function labelsOf(raw: unknown): string[] {
@@ -119,6 +147,15 @@ export function dayChoices(now: string): { value: string; label: string }[] {
   return now && !all.some((a) => a.value === now) && n <= DAYS_MAX ? [...all, { value: now, label: `${n} days later` }] : all;
 }
 
+/** How long a question for everybody takes answers. Until somebody says, as long as a poll that is asked on a Monday needs. */
+export const askDays = (days: string): string => (Number(days) > 0 && Number(days) <= ASK_DAYS_MAX ? days : "2");
+export function askChoices(now: string): { value: string; label: string }[] {
+  const all = ["1", "2", "3", "5", "7", "14"], n = askDays(now);
+  return (all.includes(n) ? all : [...all, n].sort((a, b) => Number(a) - Number(b))).map((v) => ({ value: v, label: v === "1" ? "For a day" : v === "7" ? "For a week" : v === "14" ? "For 2 weeks" : `For ${v} days` }));
+}
+/** What is wrong with a question as it is typed; "" while something is only missing. */
+export const askWrong = (s: StepDraft): string => { const r = readyQuestion(s.text, s.answers, false); return "why" in r ? r.why : ""; };
+
 /** An event is on a day to come: by then its hour has not passed. */
 export const eventDay = (days: string): string => (Number(days) > 0 ? days : "1");
 /** The hours of a day at work, by the half. One a teammate's rule has and this list does not is offered too. */
@@ -136,6 +173,8 @@ export function ideas(place: Place): { title: string; sub: string; draft: Draft 
     check
       ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
       : { title: "Have finished work checked", sub: "When a task is finished, add a task for whoever checks it", draft: first({ do: "task", title: "Check it", days: "1" }, { on: "done" }) },
+    { title: "Begin the week with a plan", sub: "Every Monday, add a task to prepare it", draft: first({ do: "task", title: "Plan the week", days: "0" }, { on: "time" }) },
+    { title: "Hear how the week went", sub: "Every Friday, ask everybody one question", draft: first({ do: "ask", text: "How did this week go?", answers: ["Well", "So so", "It was hard"] }, { on: "time", day: { ...DAYS, week: "5" } }) },
     { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
     { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
     { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },

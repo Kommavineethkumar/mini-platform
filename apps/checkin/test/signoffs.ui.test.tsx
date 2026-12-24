@@ -343,3 +343,14 @@ it("opens its room only on Milestones, and closes it on leaving them or the proj
   expect(room.closed).toBe(1);
   expect(cap.mock.calls.some(([, op, a]) => op === "compareExchange" && a.key.includes("signoffs"))).toBe(false);
 });
+
+it.each([["guest", false, false], ["viewer", false, true], ["member", true, true]] as const)("offers a %s only the sharing the Portal takes from them", async (role, capture, organisation) => {
+  mini.collab = { ...(mini.collab as object), teamScope: () => ({ role, capabilities: { canWrite: role === "member" } }) };
+  await gates();
+  expect(!!button("Capture release snapshot")).toBe(capture);
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Check-ins"), "Check-ins");
+  await act(async () => { tab.click(); });
+  await settle();
+  expect(root.querySelector(".post-checkin")?.textContent).toBeTruthy();
+  expect(root.textContent?.includes("Also share with my organisation")).toBe(organisation);
+});

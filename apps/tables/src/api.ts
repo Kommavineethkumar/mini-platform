@@ -14,6 +14,7 @@ const store: Store = {
   get: (key, ws) => mini.kv.get(key, ws),
   set: (key, value, ws) => mini.kv.set(key, value, ws),
   delete: (key, ws) => mini.kv.delete(key, ws),
+  compareExchange: async (key, expected, replacement, ws) => mini.kv.compareExchange?.(key, expected, replacement, ws),
   getPrefix: async (prefix, limit, ws) => {
     if (mini.kv.getPrefix) return mini.kv.getPrefix(prefix, limit, ws);
     const keys = (await mini.kv.list(prefix)).slice(0, limit);
