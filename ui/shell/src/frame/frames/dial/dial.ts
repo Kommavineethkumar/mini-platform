@@ -30,10 +30,10 @@ export function ringTicks<T extends { on: boolean }>(entries: readonly T[], cap 
 
 // ───────────── the arcs ─────────────
 
-export interface ArcSize { button: number; inner: number; outer: number; third: number }
-/** The mock's sizes: buttons and the arcs' radii from the hub's centre, wide and at 560px and below. The third arc holds apps past what the inner one fits. */
-export const ARCS_WIDE: ArcSize = { button: 36, inner: 148, outer: 212, third: 276 };
-export const ARCS_NARROW: ArcSize = { button: 32, inner: 128, outer: 184, third: 240 };
+export interface ArcSize { button: number; inner: number; outer: number; third: number; fourth: number; fifth: number }
+/** The mock's sizes: buttons and the arcs' radii from the hub's centre, wide and at 560px and below. The third arc holds apps past what the inner one fits, and the fourth and fifth, close behind it, what the third does not. */
+export const ARCS_WIDE: ArcSize = { button: 36, inner: 148, outer: 212, third: 276, fourth: 318, fifth: 360 };
+export const ARCS_NARROW: ArcSize = { button: 32, inner: 128, outer: 184, third: 240, fourth: 278, fifth: 316 };
 /** The angles of each arc, degrees: 0 is to the right of the hub, 90 straight up. */
 export const INNER_SPAN = [3, 87] as const;
 export const OUTER_SPAN = [8, 82] as const;
@@ -42,7 +42,7 @@ const GAP = 4;
 
 /** Where an item sits: its angle, its arc, and that arc's radius at the size asked for (the stylesheet sets the radius from
  *  `ring`, so the one placement holds at both sizes; the inner arc has the same room at both, see the tests). */
-export interface ArcSpot { angle: number; ring: "inner" | "outer" | "third"; radius: number }
+export interface ArcSpot { angle: number; ring: "inner" | "outer" | "third" | "fourth" | "fifth"; radius: number }
 
 /** `n` angles spread evenly from `lo` to `hi` (one alone sits at `lo`, as the mock does); mirrored about the vertical with `right`. */
 export function arcAngles(n: number, lo: number, hi: number, right = false): number[] {
@@ -61,14 +61,20 @@ export function arcRoom(radius: number, button: number, [lo, hi]: readonly [numb
 
 /**
  * Where the `n` apps sit: evenly on the inner arc while their spacing stays at least the button size plus GAP, and the rest
- * evenly on a third arc beyond the outer one rather than overlapping.
+ * evenly on a third arc beyond the outer one rather than overlapping. Past its room they go on to a fourth and a fifth; only the
+ * last one is ever crowded (more than forty apps).
  */
 export function appSpots(n: number, size: ArcSize, right = false): ArcSpot[] {
   const room = arcRoom(size.inner, size.button);
   const first = Math.min(n, room);
   const inner = arcAngles(first, INNER_SPAN[0], INNER_SPAN[1], right).map((angle) => ({ angle, ring: "inner" as const, radius: size.inner }));
-  const rest = arcAngles(n - first, INNER_SPAN[0], INNER_SPAN[1], right).map((angle) => ({ angle, ring: "third" as const, radius: size.third }));
-  return [...inner, ...rest];
+  const out: ArcSpot[] = [...inner];
+  for (const ring of ["third", "fourth", "fifth"] as const) {
+    const left = n - out.length;
+    const here = ring === "fifth" ? left : Math.min(left, arcRoom(size[ring], size.button));
+    for (const angle of arcAngles(here, INNER_SPAN[0], INNER_SPAN[1], right)) out.push({ angle, ring, radius: size[ring] });
+  }
+  return out;
 }
 
 /** Where the `n` actions sit on the outer arc. */
