@@ -3,7 +3,7 @@
 // what the bar already ranked with (the section the row is in, what was typed, the pane's app, this device's usage
 // count) and never changes the order, runs anything or keeps anything.
 import { enterWord } from "@mini/kit";
-import { KIND_TITLE, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
+import { KIND_TITLE, isOtherWord, pinCommandTitleMatch, tokenScore, type PaletteItem, type PaletteKind } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
@@ -172,6 +172,8 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
     add(used ? "You used it lately on this device, so it comes early." : `With nothing typed, the bar shows a few of each kind; this is under ${ctx.groupTitle ?? KIND_TITLE[item.kind]}.`);
     return out;
   }
+  // (what would be said of its second line or a keyword is beside the point then)
+  if (isOtherWord(item, query)) { add(`${quote(query)} is another word for it.`, used ? "Your use on this device lifts it a little among close matches." : null); return out; }
   if (ctx.first && leadsByName(item, query)) add(`What you typed spells its name, so it leads and ${enterWord()} opens it.`);
   add(...queryReasons(query, item));
   if (used) add("Your use on this device lifts it a little among close matches.");

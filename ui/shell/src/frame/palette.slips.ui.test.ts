@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";
 import { usageInfo } from "../state/usage";
+import { must } from "../testSupport";
 import { Palette } from "./Palette";
 
 const A = (id: string, appId: string, title: string, description = "") => ({ id, appId, appName: appId, title, description, sideEffect: "none", input: { type: "object", properties: {} } });
@@ -30,7 +31,7 @@ const options = () => [...root.querySelectorAll<HTMLElement>('[role="option"]')]
 const line = () => root.querySelector(".pal-instead")?.textContent ?? null;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 async function search(text: string) {
-  const el = root.querySelector<HTMLInputElement>('[role="combobox"]')!;
+  const el = must(root.querySelector<HTMLInputElement>('[role="combobox"]'));
   el.value = text;
   await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush(240);

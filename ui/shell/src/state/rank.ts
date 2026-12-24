@@ -118,12 +118,17 @@ const ID_PART = 10;
 const PARTS = /[^a-z0-9]+/;
 const partsOf = (t: string): string[] => t.split(PARTS).filter(Boolean);
 
-/** `token` runs over two words or more of a name as if nothing stood between them: "todo" for "To-do", "fullscreen" for "Full screen". */
+const ARTICLES: ReadonlySet<string> = new Set(["a", "an", "the", "my"]);
+/** `token` runs over two words or more of a name as if nothing stood between them: "todo" for "To-do", "fullscreen" for "Full
+ *  screen", "createnote" for "Create a note". */
 function joinedStart(token: string, words: readonly string[]): boolean {
+  return runsOver(token, words) || (words.some((w) => ARTICLES.has(w)) && runsOver(token, words.filter((w) => !ARTICLES.has(w))));
+}
+function runsOver(token: string, words: readonly string[]): boolean {
   for (let from = 0; from + 1 < words.length; from++) {
     let at = 0, w = from;
-    while (w < words.length && token.startsWith(words[w]!, at)) { at += words[w]!.length; w++; if (at === token.length) return true; }
-    if (w > from && w < words.length && words[w]!.startsWith(token.slice(at))) return true;
+    while (w < words.length && token.startsWith(words[w], at)) { at += words[w].length; w++; if (at === token.length) return true; }
+    if (w > from && w < words.length && words[w].startsWith(token.slice(at))) return true;
   }
   return false;
 }
@@ -136,15 +141,15 @@ function initials(q: string, words: readonly string[]): number {
   if (q.length < 2 || q.length > 8 || !words.some((w) => w[0] === q[0])) return 0;
   for (let from = 0; from + q.length <= words.length; from++) {
     let i = 0;
-    while (i < q.length && words[from + i]![0] === q[i]) i++;
+    while (i < q.length && words[from + i][0] === q[i]) i++;
     if (i === q.length) return from ? INITIALS_LATER : INITIALS;
   }
   if (q.length < 3 || !/^[a-z][^aeiou\W\d_]+$/.test(q)) return 0;
   // `i` letters are placed, the last of them at `c` in word `w`.
   const rest = (i: number, w: number, c: number): boolean => {
     if (i === q.length) return true;
-    for (let k = words[w]!.indexOf(q[i]!, c + 1); k > 0; k = words[w]!.indexOf(q[i]!, k + 1)) if (rest(i + 1, w, k)) return true;
-    for (let v = w + 1; v < words.length; v++) if (words[v]![0] === q[i] && rest(i + 1, v, 0)) return true;
+    for (let k = words[w].indexOf(q[i], c + 1); k > 0; k = words[w].indexOf(q[i], k + 1)) if (rest(i + 1, w, k)) return true;
+    for (let v = w + 1; v < words.length; v++) if (words[v][0] === q[i] && rest(i + 1, v, 0)) return true;
     return false;
   };
   return words.some((w, k) => w[0] === q[0] && rest(1, k, 0)) ? INITIALS_LOOSE : 0;
@@ -159,7 +164,7 @@ function nameScore(token: string, t: string, tokenHasSep: boolean, words?: reado
   if (pos < 0) return words && token.length >= 4 && !tokenHasSep && joinedStart(token, words) ? JOINED : 0;
   if (!tokenHasSep) {
     while (pos >= 0) {
-      if (pos === 0 || isSep(t[pos - 1]!)) return WORD;
+      if (pos === 0 || isSep(t[pos - 1])) return WORD;
       pos = t.indexOf(token, pos + 1);
     }
   }
@@ -169,7 +174,7 @@ const titleScore = (token: string, t: string, hasSep: boolean, words = partsOf(t
 
 /** A word of a sentence counts where a word starts, never inside one, and little. */
 function proseScore(token: string, t: string): number {
-  for (let at = t.indexOf(token); at >= 0; at = t.indexOf(token, at + 1)) if (at === 0 || isSep(t[at - 1]!) || /\W/.test(t[at - 1]!)) return at < PROSE_NEAR ? PROSE : PROSE_DEEP;
+  for (let at = t.indexOf(token); at >= 0; at = t.indexOf(token, at + 1)) if (at === 0 || isSep(t[at - 1]) || /\W/.test(t[at - 1])) return at < PROSE_NEAR ? PROSE : PROSE_DEEP;
   return 0;
 }
 
@@ -219,7 +224,12 @@ interface NormItem {
 }
 
 const normCache = new WeakMap<PaletteItem, NormItem>();
-const otherWordsOf = (item: PaletteItem): readonly string[] => (Object.hasOwn(OTHER_WORDS, item.id) ? OTHER_WORDS[item.id]! : []);
+/** Is `query` an ordinary word for the row (state/otherWords.ts), and not one of its own? */
+export const isOtherWord = (item: PaletteItem, query: string): boolean => {
+  const said = norm(query).trim().replace(/\s+/g, " ");
+  return !!said && !norm(item.title).includes(said) && [said, ...variantsOf(said)].some((w) => otherWordsOf(item).includes(w));
+};
+const otherWordsOf = (item: PaletteItem): readonly string[] => (Object.hasOwn(OTHER_WORDS, item.id) ? OTHER_WORDS[item.id] : []);
 
 function normalizedOf(item: PaletteItem): NormItem {
   let cached = normCache.get(item);
@@ -280,6 +290,12 @@ interface Scored {
   loose: boolean;
 }
 
+const partsOfKeyword = (n: NormItem, ki: number, k: string): string[] => {
+  const parts = n.kwParts[ki] ?? partsOf(k);
+  n.kwParts[ki] = parts;
+  return parts;
+};
+
 function fieldScore(n: NormItem, tk: PreparedToken): number {
   const mask = tk.mask;
   if ((n.allMask & mask) !== mask) return 0;
@@ -291,9 +307,9 @@ function fieldScore(n: NormItem, tk: PreparedToken): number {
   if (n.sub && (n.subMask & mask) === mask) best = Math.max(best, Math.round(outside(nameScore(tk.text, n.sub, tk.hasSep)) * 0.5));
   if (n.keywords && n.kwMasks && n.kwSorts) {
     for (let ki = 0; ki < n.keywords.length; ki++) {
-      if ((n.kwMasks[ki]! & mask) !== mask) continue;
-      const k = n.keywords[ki]!, sort = n.kwSorts[ki]!;
-      const s = sort === SENTENCE ? proseScore(tk.text, k) : Math.round(outside(nameScore(tk.text, k, tk.hasSep, sort === ID ? undefined : (n.kwParts[ki] ??= partsOf(k)))) * 0.6);
+      if ((n.kwMasks[ki] & mask) !== mask) continue;
+      const k = n.keywords[ki], sort = n.kwSorts[ki];
+      const s = sort === SENTENCE ? proseScore(tk.text, k) : Math.round(outside(nameScore(tk.text, k, tk.hasSep, sort === ID ? undefined : partsOfKeyword(n, ki, k))) * 0.6);
       best = Math.max(best, sort === ID && !tk.hasSep && !k.startsWith(tk.text) ? Math.min(s, ID_PART) : s);
       if (best >= 60) return best;
     }
@@ -316,7 +332,7 @@ function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: Usage
     total += s;
   }
   // What is made for an agent or a widget is found by its name, not by a word it shares with things a person does.
-  if (n.backstage && !named && !(tokens.length === 1 && (n.titleClean === tokens[0]!.text || tokens[0]!.hasSep))) {
+  if (n.backstage && !named && !(tokens.length === 1 && (n.titleClean === tokens[0].text || tokens[0].hasSep))) {
     total = Math.max(1, Math.round(total * (n.backstage === 2 ? 0.3 : 0.6)));
     if (n.backstage === 2) { solid = false; loose = true; }
   }
@@ -337,9 +353,9 @@ function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
   for (const item of items) {
     const n = normalizedOf(item);
     const weight = n.backstage === 2 ? 0 : MEANT[item.kind] ?? 1;
-    const add = (text: string, w: number) => { for (const word of wordsIn(text)) if (word.length > 3 && (known!.get(word) ?? -1) < w) known!.set(word, w); };
+    const add = (text: string, w: number) => { for (const word of wordsIn(text)) if (word.length > 3 && (known.get(word) ?? -1) < w) known.set(word, w); };
     add(n.title, weight);
-    n.keywords?.forEach((k, i) => { if (n.kwSorts![i] === NAMES) add(k, Math.min(weight, 0.5)); });
+    n.keywords?.forEach((k, i) => { if (n.kwSorts?.[i] === NAMES) add(k, Math.min(weight, 0.5)); });
     for (const w of otherWordsOf(item)) add(w, 2);
   }
   vocabularies.set(items, known);
@@ -421,7 +437,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
   let matches: { item: PaletteItem; s: Scored; k: number }[] = [];
   let best = 0, solid = false;
   for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
+    const item = items[i];
     if (!inScope(item)) continue;
     const s = scorePrepared(item, tokens, usage);
     if (!s) continue;

@@ -64,8 +64,8 @@ export function slips(typed: string, word: string, max: number, begins = false):
     let least = i;
     for (let j = 1; j <= m; j++) {
       const same = typed[i - 1] === word[j - 1];
-      let v = Math.min(one[j]! + 1, row[j - 1]! + 1, one[j - 1]! + (same ? 0 : 1));
-      if (i > 1 && j > 1 && typed[i - 1] === word[j - 2] && typed[i - 2] === word[j - 1]) v = Math.min(v, two[j - 2]! + 1);
+      let v = Math.min(one[j] + 1, row[j - 1] + 1, one[j - 1] + (same ? 0 : 1));
+      if (i > 1 && j > 1 && typed[i - 1] === word[j - 2] && typed[i - 2] === word[j - 1]) v = Math.min(v, two[j - 2] + 1);
       row.push(v);
       if (v < least) least = v;
     }
@@ -73,7 +73,7 @@ export function slips(typed: string, word: string, max: number, begins = false):
     two = one;
     one = row;
   }
-  return Math.min(begins ? Math.min(...one) : one[m]!, max + 1);
+  return Math.min(begins ? Math.min(...one) : one[m], max + 1);
 }
 
 /** A slip leaves the first letter right nearly always. The exceptions kept: the first two swapped ("rbowser") and the first one missed ("rowser"). */

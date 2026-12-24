@@ -14,7 +14,7 @@ const calm = (q: string, found: CrossHit[] = [], sure = false) => {
 
 describe("calmRows", () => {
   it("lists a row that only mentions the word when nothing has it by name", () => {
-    expect(calmRows([rankItems(mine, "budget")], "budget", []).lists[0]!.map((i) => i.id)).toEqual(["b"]);
+    expect(calmRows([rankItems(mine, "budget")], "budget", []).lists[0]?.map((i) => i.id)).toEqual(["b"]);
   });
   it("drops it once another list, or an app, has it by name", () => {
     expect(calm("budget")).toEqual({ lists: [[], ["c"]], found: [], instead: null });
