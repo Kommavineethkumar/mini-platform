@@ -10,7 +10,7 @@ export const TOOL_NAMES: Record<Tool, string> = {
 };
 
 /** Characters in a file. Said before anything in it is read. */
-export const TEXT_MAX = 30_000_000;
+export const TEXT_MAX = 30 * 1024 * 1024;
 /** Tasks and sub-tasks looked at in one file. */
 export const ITEMS_MAX = 10_000;
 

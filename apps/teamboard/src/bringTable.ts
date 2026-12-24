@@ -151,8 +151,7 @@ export function tableTasks(raw: string, fileName: string, c: ReadChoices): Broug
     b.add({
       ...(key ? { id: key } : link ? { id: link } : {}), title, body: cellOf(cells, roles.notes), steps: steps.get(i) ?? [],
       extra: [...(tool === "jira" && id ? [`Jira: ${id}`] : tool === "linear" && get(t.find("id")) ? [`Linear: ${get(t.find("id"))}`] : []), ...(over ? [`Part of: ${over}`] : []), ...(link ? [link] : [])],
-      // A state that only says "done" is no list.
-      list, done: stateDone && !(at.done >= 0 && columnKey(t.columns[at.done] ?? "") === "started"), archived: isYes(get(at.archived)),
+      list, done: stateDone, archived: isYes(get(at.archived)),
       due, ...(words && !due ? { dueWords: words } : {}), priority: get(roles.priority).replace(/^(no priority|none|normal)$/i, ""),
       labels: mini ? splitLabels(cellOf(cells, roles.labels)) : labelColumns.flatMap((n) => (tool === "jira" ? get(n).split(/\s+/) : get(n).split(/[,;|]/))),
       people: at.people < 0 ? [] : get(at.people).split(/[,;]/),

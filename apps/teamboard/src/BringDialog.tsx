@@ -52,6 +52,7 @@ const HOW: readonly (readonly [string, string])[] = [
   ["Jira", "Search for the issues, then export them as CSV."],
   ["Linear", "In Settings, choose Import and export, then Export CSV."],
   ["Google Tasks", "On Google Takeout, export only Tasks, then choose the ZIP file here."],
+  ["A spreadsheet", "Save or download the sheet as CSV."],
 ];
 
 /** "12 go to To do, 3 to Doing and 20 to Done." */

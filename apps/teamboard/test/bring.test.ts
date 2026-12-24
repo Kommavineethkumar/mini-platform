@@ -12,6 +12,8 @@ import { addWords, cardsOf, fromWords, groupsOf, leftWords, lostWords, otherWord
 import { readTasks } from "../src/bringRead";
 import { guessKind, NOWHERE } from "../src/bringStatus";
 import { ownersOwn, personalBoard, personalBoardMeta, personalKey, seedState, type KvStore, type PersonalState } from "../src/personal";
+import { fileText } from "../src/bringFile";
+import { zipFile } from "@mini/bring/zip";
 import { fakePortal } from "./fake-portal";
 import { asanaCsv, githubIssues, googleTakeout, jiraCsv, linearCsv, microsoftLists, todoistCsv, trelloBoard } from "./bring-files";
 
@@ -142,7 +144,7 @@ describe("damaged and hostile files", () => {
   const refused = (text: string) => { try { read(text); } catch (e) { return e instanceof FileRefusal ? e.message : `threw ${String(e)}`; } return "read"; };
   it("refuses what is not a list of tasks, in words", () => {
     for (const text of ["", "   ", "{", '{"a":1}', "[]", "[1,2,null]", '"x"', "{\"cards\":[],\"lists\":[]}", "just words", "<html><body>hi</body></html>", '{"items":[[[]]]}']) expect(refused(text), text).toMatch(/^(There are no tasks|This file is damaged)/);
-    expect(refused("x".repeat(30_000_001))).toBe("This file is larger than 30 MB.");
+    expect(refused("x".repeat(31_457_281))).toBe("This file is larger than 30 MB.");
     expect(refused(`${"[".repeat(200_000)}`)).toMatch(/damaged/);
   });
   it("reads what is before the damage and says where it starts", () => {
@@ -320,5 +322,24 @@ describe("the actions", () => {
     } };
     await personalBoard(store, { workspace: WS }).change((s, now) => importInto(s, WS, now, { ...cardsOf(read(trelloBoard()), mine, {}), from: "x" }));
     expect((map.get(personalKey(WS)) as PersonalState).tasks).toHaveLength(7);
+  });
+});
+
+describe("the file a person gives", () => {
+  const file = (name: string, data: BlobPart) => new File([data], name);
+  const zip = (...entries: [string, string][]) => file("takeout.zip", zipFile(entries));
+  it("opens a Takeout ZIP for the tasks in it, and says so when it cannot tell which file", async () => {
+    const got = await fileText(zip(["Takeout/archive_browser.html", "<p>"], ["Takeout/Tasks/Tasks.json", JSON.stringify(googleTakeout)], ["Takeout/x.csv", "a"]));
+    expect(got.name).toBe("Tasks.json");
+    expect(read(got.text).tool).toBe("google");
+    await expect(fileText(zip(["a.csv", "Task"], ["b.csv", "Task"]))).rejects.toThrow("holds several files");
+    await expect(fileText(zip(["xl/workbook.xml", "<x/>"], ["xl/worksheets/sheet1.xml", "<x/>"]))).rejects.toThrow("This is an Excel file.");
+    await expect(fileText(zip(["photo.jpg", "x"]))).rejects.toThrow("holds no task list");
+  });
+  it("turns a file down by its size before it is read", async () => {
+    let touched = false;
+    const huge = { name: "x.json", size: 31_457_281, arrayBuffer: async () => { touched = true; return new ArrayBuffer(0); } } as unknown as File;
+    await expect(fileText(huge)).rejects.toThrow("larger than 30 MB");
+    expect(touched).toBe(false);
   });
 });

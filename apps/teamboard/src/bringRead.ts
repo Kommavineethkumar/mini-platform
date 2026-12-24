@@ -3,7 +3,7 @@
 //
 // The shapes below are written from memory of what each tool exports (December 2026), so every one is read leniently: a field
 // that is missing or of another kind is left out, never an error.
-import { FileRefusal } from "@mini/bring/text";
+import { FileRefusal, megabytes } from "@mini/bring/text";
 import { Basket, type Brought, ITEMS_MAX, type ReadChoices, some, TEXT_MAX } from "./bringBasket";
 import { readDay } from "./bringDates";
 import { tableTasks } from "./bringTable";
@@ -143,7 +143,7 @@ function listsOfTasks(root: unknown, c: ReadChoices): Brought | null {
 
 /** The tasks in a file's text. Throws a FileRefusal with words for the person when there are none to read. */
 export function readTasks(raw: string, name: string, c: ReadChoices): Brought {
-  if (raw.length > TEXT_MAX) throw new FileRefusal(`This file is larger than ${TEXT_MAX / 1_000_000} MB.`, "too-big");
+  if (raw.length > TEXT_MAX) throw new FileRefusal(`This file is larger than ${megabytes(TEXT_MAX)}.`, "too-big");
   const start = raw.slice(0, 200).replace(/^\ufeff/, "").trimStart()[0];
   let out: Brought | null;
   if (start === "{" || start === "[") {
