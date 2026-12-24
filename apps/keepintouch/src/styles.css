@@ -75,7 +75,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-copy { display: flex; align-items: flex-start; gap: var(--sp-1); }
 .kt-copy > span { flex: 1; min-width: 0; }
 .kt-copy > span > span { display: block; }
-.kt-copy .ib { margin-block: calc(-1 * var(--sp-1)); }
+.kt-copy .ib { margin-block: calc((1lh - var(--icon-hit)) / 2); }
+/* On a phone a label stands over its value, as in People: a long one takes the line. */
+@media (max-width: 440px) {
+  .kt-facts { grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); }
+  .kt-facts > div { row-gap: 0; }
+  .kt-facts dt { font-size: var(--fs-sm); }
+}
 .kt-deleted { margin-inline: calc(-1 * var(--sp-3)); }
 .keepintouch .kt-lines { margin: 0 calc(-1 * var(--sp-2)) var(--sp-15); }
 .kt-lines .mini-lr .mini-lr-title { font-weight: var(--fw-regular); white-space: pre-line; }
