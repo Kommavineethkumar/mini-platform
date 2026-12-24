@@ -4,6 +4,7 @@
 // pixels; otherwise the leading edge lands on the grid. Nothing here touches the document.
 
 import { gapSnap, nearSpans, NEAR_PX, type GapSnap } from "./gaps";
+import type { GroupStart } from "./groupResize";
 import { measureGuides } from "./measure";
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
@@ -177,6 +178,12 @@ export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSna
   const parent = layout.tree.parents.get(id) ?? "root";
   if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true, rot: turnOf(layout.transform(id) ?? IDENTITY) };
   return { ...collectTargets(layout, parent, new Set([id]), grid), rect };
+}
+
+/** Start snapping a resize of several shapes by the box round them, on the canvas, to the neighbours of every frame they sit in. */
+export function beginGroupResize(layout: Layout, group: GroupStart, grid = GRID): ResizeSnap {
+  const ids = group.boxes.map((b) => b.id);
+  return { ...collectWorldTargets(layout, new Set(ids.map((id) => layout.tree.parents.get(id) ?? "root")), new Set(ids), grid), rect: group.box };
 }
 
 /** The line nearest `v`, by binary search. */
@@ -382,8 +389,8 @@ export function createSnapper(grid = GRID, gaps: () => boolean = () => false): S
         if (copy && move) { copied ??= withOriginal(move); return keep(snapMove(copied, dx, dy, zoom, mode, along)); }
         return move ? keep(snapMove(move, dx, dy, zoom, mode, along)) : { dx, dy };
       },
-      resize(id, handle, dx, dy) {
-        if (resize === undefined) resize = beginResize(layout, id, grid);
+      resize(id, handle, dx, dy, group) {
+        if (resize === undefined) resize = group ? beginGroupResize(layout, group, grid) : beginResize(layout, id, grid);
         return resize ? keep(snapResize(resize, handle, dx, dy, zoom, mode)) : { dx, dy };
       },
     }),

@@ -70,6 +70,7 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
+import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
@@ -879,8 +880,8 @@ export function App() {
     const last = lastCopyOf(store.current, ids, made.ids);
     if (made.ops.length && fits(made.ops.length) && commit(made.ops, extend)) { lastCopy.current = last; setSelection(made.ids); }
   };
-  const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
-    const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
+  const resizeTo = (id: ShapeId, rect: Rect, final: boolean, group?: GroupStart) => {
+    const wrote = commit(group ? groupOps(store.current, group, rect) : [{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
   /** Turn (Labs): `rot` is the angle on the canvas; the shape keeps its own, under whatever frame holds it. */
