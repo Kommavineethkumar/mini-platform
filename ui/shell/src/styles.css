@@ -30,13 +30,15 @@ button { -webkit-tap-highlight-color: transparent; }
 .topband .ib:is(:hover, [data-active]) { --agent-mark: var(--agent-ink); }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
-.tb-sb-slot { display: inline-flex; align-items: center; overflow: hidden; flex: none; }
+/* Clipped only while it folds: at rest that would cut off the button's focus ring. */
+.tb-sb-slot { display: inline-flex; align-items: center; flex: none; }
 /* Fold the gap with the button. Otherwise mounting a zero-width slot still shifts navigation by a gap.
    Keep controls still over the last few pixels where the page rests on its card inset. */
 .topband { --fold: 0; --live-pad: var(--band-pad, var(--sp-15)); }
 .shell:where(.rail, .nosb) .topband { --fold: 1; --live-pad: var(--sp-25); }
 .shell.traffic:where(.rail, .nosb) .topband { --live-pad: 80px; }
 .shell.sb-sliding .tb-sb-slot {
+  overflow: hidden;
   width: calc(var(--icon-hit, 26px) * var(--fold));
   margin-right: calc(var(--lead-gap, var(--sp-15)) * (var(--fold) - 1));
   opacity: var(--fold);
@@ -63,7 +65,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
-.band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
+.band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
 .phead.tb-crumb .app { color: var(--ink); font-weight: var(--fw-medium); }
 .phead.tb-crumb:has(.ttl) .app { color: var(--muted); font-weight: var(--fw-regular); }
@@ -94,6 +96,8 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
    the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+/* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
+:is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); }
 .tb-ctl { position: relative; display: inline-flex; }
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
@@ -275,6 +279,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 /* A quiet notice over a page that threw after it loaded (AppFrame `app.error`): the kit's toast card, pinned to the pane's top edge (the bottom is where toasts stack). */
+.frame-fault .ts { white-space: normal; }
 .frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
@@ -470,8 +475,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---- single-surface layout modes (X8) ---- */
 .tb-mode { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
-.tb-mode:hover { background: var(--press); }
-.tb-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.tb-mode:hover { background: var(--press); color: var(--ink); }
+.tb-mode:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .tb-mode .sep { width: 1px; height: 12px; background: var(--hair2); }
 @media (forced-colors: active) { .tb-mode { border: 1px solid ButtonText; } .tb-mode .sep { background: ButtonText; } }
 
@@ -732,6 +737,9 @@ body { overscroll-behavior: none; }
    stage's (--stage-r) and the corners where attached panes face stay square on the 1 px seam. The card gives the elevation, so a
    pane draws no shadow of its own (the focused pane keeps its ring). P is "the card is drawn" (the N list above, reversed). */
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane { border-radius: 0 0 var(--stage-r) var(--stage-r); }
+/* The narrow switcher is a rounded strip, so it stands clear of the card's edges and the band's line instead of ending flush with them. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane-switch:not(.phone-strip) { left: var(--sp-1); right: var(--sp-1); top: calc(var(--stage-strip, 0px) + var(--sp-1)); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-switch]:not([data-phone]) { top: calc(var(--stage-strip, 0px) + var(--ps-h) + 2 * var(--sp-1)); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="first"] { border-radius: 0 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="mid"] { border-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="last"] { border-radius: 0 0 var(--stage-r) 0; }
@@ -739,7 +747,8 @@ body { overscroll-behavior: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"] > .pane[data-pos="first"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--stage-r) var(--stage-r); }
+/* The card's edge and the seams already bound an empty slot: a ring of its own ran beside them as a second line. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--stage-r) var(--stage-r); box-shadow: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: 0 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="2"] > .slot-empty[data-slot="1"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 0 var(--stage-r) 0; }
@@ -795,18 +804,20 @@ body { overscroll-behavior: none; }
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px)); }
 /* A view docked under the top bar (frame/BandDock.tsx): the strip takes --bdock-h from the main area, above the panes. */
-.main.has-banddock { top: calc(var(--band-h) + var(--bdock-h)); }
+.main.has-banddock { top: calc(var(--band-h) + var(--safe-top) + var(--bdock-h)); }
 .main.has-banddock.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px) + var(--bdock-h)); }
 /* No z-index: the docked frame is a pane-level host (z 1, frame/layer/geometry.ts) and must draw over the strip's body. */
 .band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--side); border-bottom: 1px solid var(--hair); }
 .band-dock-bar { flex: none; height: 32px; display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-15) 0 var(--sp-35); color: var(--ink2); font-size: var(--fs-body, 13px); min-width: 0; }
 .band-dock-bar .sep { color: var(--muted); }
-.band-dock-bar .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-dock-bar .ib { flex: none; }
+.band-dock-bar .ttl { flex-shrink: 9999; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-dock-body { flex: 1; min-height: 0; position: relative; }
 .band-dock-body > .fl-slot { position: absolute; inset: 0; }
 /* The strip's lower edge: a 7px band straddling the border that drags the height (frame/BandDock.tsx). */
 .band-dock-grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; z-index: 60; cursor: row-resize; touch-action: none; }
-.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--sys-accent) 45%, transparent); outline: none; }
+.band-dock-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */

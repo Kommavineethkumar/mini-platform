@@ -185,7 +185,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   }, [ask]);
   return (
     <span class="tb-ctl nodrag">
-      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title={at ? undefined : "Controls: presenting, Do Not Disturb, windows"} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
