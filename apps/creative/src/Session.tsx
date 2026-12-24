@@ -951,6 +951,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   const onDragStart = (e: DragEvent) => {
     const self = el.current;
     if (!canDrag || !grab.current || !self || e.target !== self) { e.preventDefault(); return; }
+    // The press picked out words before it became a drag. Left picked, they open Mini's menu for selected text over the board.
+    self.ownerDocument.getSelection()?.removeAllRanges();
     // How many go: with several selected, the picture under the pointer says so.
     const going = act.going(view);
     setLift(going.length);

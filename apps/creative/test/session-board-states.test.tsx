@@ -26,8 +26,7 @@ vi.mock("@mini/sdk", async original => {
 });
 
 const by = { id: "me", name: "Rico" };
-function fakeRoom(start: CollabStatus) {
-  const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
+function fakeRoom(start: CollabStatus, entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }]) {
   const statuses = new Set<(e: { status: CollabStatus }) => void>();
   const changes = new Set<(e: { status: CollabStatus }) => void>();
   let status = start;
@@ -236,4 +235,13 @@ it("starts the keyboard at the session's title when it was opened from the list,
   await open(true);
   expect(document.activeElement?.tagName).toBe("H1");
   expect(document.activeElement?.textContent).toContain("Offsite ideas");
+});
+
+it("starts the keyboard in the first lane's field when the session it was opened on has no cards yet", async () => {
+  const room = fakeRoom("loading", []);
+  fx.room = Promise.resolve(room);
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} enter />, root); });
+  expect(document.activeElement?.tagName).toBe("H1");
+  await act(() => { room.setStatus("live"); });
+  expect(document.activeElement?.matches("section.lane .lane-add textarea")).toBe(true);
 });

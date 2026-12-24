@@ -241,3 +241,14 @@ describe("dragging a card to another lane", () => {
     expect(room.patch).not.toHaveBeenCalled();
   });
 });
+
+it("lets go of the words a press picked out as the card is lifted, and keeps words picked out otherwise", async () => {
+  await open(board());
+  const c = card("First idea"), words = document.getSelection();
+  words?.selectAllChildren(c.querySelector(".card-text") as Element);
+  await press(c);
+  expect(String(words)).toBe("First idea");
+  await fire(c, "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } });
+  expect(words?.rangeCount).toBe(0);
+  await fire(c, "dragend");
+});
