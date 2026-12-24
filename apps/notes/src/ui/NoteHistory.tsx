@@ -1,21 +1,25 @@
 // History: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber.
+// A team's notes keep theirs beside the notes (past/): the same panel steps through them, and each says whose it is.
 // `useNoteHistory` holds the panel's state and its reads; `HistoryPanel` is the panel under the editor's toolbar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, EmptyPanel, RewindScrubber, Spinner } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, RewindScrubber, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
 import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } from "../core";
+import type { NotePast } from "../past/useNotePast";
 import { useMakesRoom } from "./motion";
 import type { NotesRefs, SaveState, Sel } from "./types";
 
 export function useNoteHistory(
   { selRef, workspace, navigation, pending }: NotesRefs,
-  { sel, selId, current, draft, save, heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError }: {
+  { sel, selId, current, draft, save, heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError, shared }: {
     sel: Sel; selId: string | null; current: NoteView | undefined; draft: string; save: SaveState;
     /** Baton (labs): the texts of the Agent's writes still held, so a version that is one says so. */
     heldNamed: Parameters<typeof revisionTimeline>[2];
     flush: () => Promise<boolean>; upsert: (n: NoteView, keepNewer?: boolean) => void; batonSaved: (id: string, text: string) => void;
     setDraft: (text: string) => void; setSave: (s: SaveState) => void; setSaveErr: (e: string | null) => void; setError: (e: string | null) => void;
+    /** A team's note: what is kept of it, and how a version is written over the note as it is now. */
+    shared?: { past: NonNullable<NotePast["past"]>; versions: NonNullable<NotePast["versions"]>; place: string; fixed: boolean; write: (text: string) => void };
   },
 ) {
   const [historyOpen, paintHistoryOpen] = useState(false);
@@ -25,7 +29,9 @@ export function useNoteHistory(
     paintHistoryOpen(open);
   };
   const historyRequest = useRef(0);
-  const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [read, setRevisions] = useState<RevisionView[] | null>(null);
+  const sharedRef = useRef(shared);
+  sharedRef.current = shared;
   const [historyError, setHistoryError] = useState<{ message: string; request: number; id: string; workspace?: string }>();
   const [revSel, paintRevSel] = useState(CURRENT_REVISION);
   const currentRevision = useRef(revSel);
@@ -40,7 +46,9 @@ export function useNoteHistory(
     const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
       ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
-      const list = await api.revisions(id);
+      const from = sharedRef.current;
+      if (from && !await from.past.open()) throw new Error("What is kept of this note could not be read.");
+      const list = from ? [] : await api.revisions(id);
       if (!currentRequest()) return;
       if (!Array.isArray(list)) throw new Error("Notes received an incomplete history list.");
       setRevisions(list);
@@ -52,6 +60,9 @@ export function useNoteHistory(
   }, [selId, sel.kind]);
   // a save while the panel is open may have set a version aside: show it
   useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
+  // A team's versions are read from their room each time: a teammate may leave one while History is open.
+  const team = shared && selId && historyOpen && read ? shared.versions(selId, draft) : undefined;
+  const revisions = team ? team.revisions : read;
   const toggleHistory = async () => {
     const request = ++historyRequest.current;
     if (historyView.current.open) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
@@ -77,6 +88,17 @@ export function useNoteHistory(
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
+      const at = sharedRef.current;
+      if (at) {
+        if (at.fixed) return;
+        // Written like typing: it is merged with what a teammate types meanwhile, Undo takes it out, and the text it replaces is a version of its own.
+        await at.past.mark(id);
+        if (!sameNote() || !currentOffer()) return;
+        setRevSel(CURRENT_REVISION);
+        at.write(reviewed.text);
+        if (await flush() && sameNote()) mini.ui.toast("Earlier version restored");
+        return;
+      }
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
       if (note?.id !== id || note.text !== reviewed.text) {
@@ -96,15 +118,15 @@ export function useNoteHistory(
   };
   // Worked out only while History is open: the list is not drawn otherwise.
   const timeline = useMemo(
-    () => (historyOpen ? revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed) : []),
-    [historyOpen, revisions, draft, current?.updatedAt, heldNamed],
+    () => (historyOpen ? revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now(), who: team?.by }, heldNamed) : []),
+    [historyOpen, team ? team.revisions.map((r) => r.id).join() + (team.by ?? "") : revisions, draft, current?.updatedAt, heldNamed],
   );
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
-  return { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave: save === "error" && revisions === null, revSel, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
+  return { shared, noteId: selId, historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave: save === "error" && revisions === null, revSel: previewing ? revSel : CURRENT_REVISION, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
 }
 export type NoteHistory = ReturnType<typeof useNoteHistory>;
 
-export function HistoryPanel({ history: { historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
+export function HistoryPanel({ history: { shared, noteId, historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave, revSel, setRevSel, restoring, loadRevisions, restoreRevision, timeline }, workspace }: { history: NoteHistory; workspace: NotesRefs["workspace"] }) {
   // The panel makes its own room above the text, and another size of it when the versions are read.
   const room = useRef<HTMLDivElement>(null);
   const holds = !historyOpen ? "" : historyError ? "error" : waitingForSave ? "unsaved" : revisions === null ? "loading" : revisions.length === 0 ? "none" : "versions";
@@ -126,8 +148,28 @@ export function HistoryPanel({ history: { historyOpen, historyView, historyReque
         : waitingForSave ? <EmptyPanel size="compact" kind="error" title="Save your edits to see earlier versions"
           body="Your unsaved edits are still open. Resolve the save error to load history." />
         : revisions === null ? <div class="history-load" role="status"><Spinner color="currentColor" /> Loading earlier versions…</div>
-        : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
-        : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
+        : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body={shared ? `Notes keeps one each time someone in ${shared.place} comes back and changes this note.` : "Notes keeps one each time you come back and change this note, up to 10."} />
+        : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={shared?.fixed ? undefined : (id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
+      {shared && noteId && !historyError && !!revisions?.length && <SharedFoot shared={shared} noteId={noteId} count={revisions.length} />}
     </section>}</div>
+  );
+}
+
+/** Who else sees the versions, and how to be rid of them: something written by mistake stays in them after it is out of the note. */
+function SharedFoot({ shared, noteId, count }: { shared: NonNullable<NoteHistory["shared"]>; noteId: string; count: number }) {
+  const [ask, setAsk] = useState(false), [error, setError] = useState("");
+  const clear = async () => {
+    try { await shared.past.forget(noteId); setAsk(false); } catch (e) { setError(explain(e)); }
+  };
+  return (
+    <div class="history-note">
+      <span>Everyone in {shared.place} can see these.</span>
+      {shared.past.canWrite && <Button size="sm" kind="ghost" onClick={() => { setError(""); setAsk(true); }}>Clear versions</Button>}
+      {ask && <Dialog title="Clear the earlier versions?" sub={count === 1 ? "1 version" : `${count} versions`} width={380} onClose={() => setAsk(false)}
+        footer={<><Button onClick={() => setAsk(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void clear()}>Clear versions</Button></>}>
+        <span class="muted">They are removed for everyone in {shared.place} and cannot be recovered. The note stays as it is now.</span>
+        <ErrorNote error={error} />
+      </Dialog>}
+    </div>
   );
 }

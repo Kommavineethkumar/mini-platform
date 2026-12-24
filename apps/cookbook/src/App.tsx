@@ -1,5 +1,6 @@
 // The three places of the app and the screens inside them. App holds what is on screen and what was read; every change goes
 // through the worker's actions, and what the worker answers is what is shown.
+import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
