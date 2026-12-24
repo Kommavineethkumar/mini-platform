@@ -119,14 +119,22 @@ it("opens on a folder or a file, and takes both later from the shell", async () 
   expect(ids()).toEqual(["open:docs/"]);
   await tell("command", { name: "view.params", args: { path: "docs/deep/b.md" } });
   await said();
-  expect(ids()).toEqual(["open:docs/deep/b.md"]);
+  // What was open stays in the list, to go back to; no view shows it now.
+  expect(ids()).toEqual(["open:docs/", "open:docs/deep/b.md"]);
+  expect(sdk.rows.get("open:docs/")).toMatchObject({ title: "docs", state: {}, ownerInstance: "" });
+  expect(sdk.rows.get("open:docs/deep/b.md")).toMatchObject({ state: { active: true }, ownerInstance: "v1" });
+  // The same file again changes nothing.
+  await tell("command", { name: "view.params", args: { path: "docs/deep/b.md" } });
+  await said();
+  expect(sdk.rows.get("open:docs/deep/b.md")).toMatchObject({ state: { active: true }, ownerInstance: "v1" });
   await tell("command", { name: "view.params", args: { folder: "docs" } });
   await said();
-  expect(ids()).toEqual(["open:docs/"]);
+  expect(ids()).toEqual(["open:docs/", "open:docs/deep/b.md"]);
+  expect(sdk.rows.get("open:docs/")).toMatchObject({ state: { active: true }, ownerInstance: "v1" });
   await tell("command", { name: "view.params", args: { folder: "../out" } });
   await said();
   expect(root.textContent).toContain("leaves the active workspace");
-  expect(ids()).toEqual(["open:docs/"]);
+  expect(ids()).toEqual(["open:docs/", "open:docs/deep/b.md"]);
 });
 
 it("takes a pressed row at home, sends another to a view of its own, and drops one that is gone", async () => {

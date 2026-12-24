@@ -10,6 +10,7 @@ import { useSession } from "../session";
 import { mappingErrors, parseSnapshot, planSummary, type IdpChange, type IdpMapping, type IdpPlan } from "../governance";
 import { WS_ROLES } from "../perms";
 import { bare } from "../util";
+import { Rows } from "../moves";
 
 type MappingRow = { id: number; mapping: IdpMapping };
 const BLANK: IdpMapping = { group: "", workspaceId: "", role: "member" };
@@ -278,6 +279,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
             <div class="hint">People in a mapped group get that role in the workspace the next time the provider sends its groups. Someone not yet signed in is granted at first sign-in.</div>
             {rows.length === 0 && <EmptyState icon="users" title="No groups mapped" sub="Add a row to start." />}
+            {rows.length > 0 && <Rows as="div" class="portal-view" keys={rows.map((r) => String(r.id))}>
             {rows.map(({ id, mapping: r }) => (
               <div key={id} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
                 <input class="inp mono" aria-label="Provider group" placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(id, { group: (e.target as HTMLInputElement).value })} />
@@ -286,6 +288,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
                 {editable && <Button size="sm" kind="ghost" onClick={() => remove(id)}>Remove</Button>}
               </div>
             ))}
+            </Rows>}
             {editable && (
               <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                 <Button size="sm" onClick={() => { resetReview(); const row = newRow({ ...BLANK }); setRows(current => [...current, row]); }}>Add mapping</Button>

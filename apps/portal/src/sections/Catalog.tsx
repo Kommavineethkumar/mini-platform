@@ -15,6 +15,7 @@ import { templatePreview, templateSummary, templateVersionLabel, type SavedRequi
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, Template, TemplateItem } from "../types";
+import { TableRows } from "../moves";
 
 type Tab = "listings" | "review" | "templates" | "rollouts";
 const STATUSES = ["", "approved", "pending", "rejected", "blocked", "withdrawn"] as const;
@@ -710,7 +711,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
-        <Table rows={items} columns={[
+        <TableRows keys={items.map((i) => i.packageId)}><Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
             <span>
@@ -720,7 +721,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           </span> },
           { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
-        ]} />
+        ]} /></TableRows>
       )}
       {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&
         bare(existing.orgId) === org && !needsReview && !!account && savedRequired.length > 0 && canCheckListingEvidence &&

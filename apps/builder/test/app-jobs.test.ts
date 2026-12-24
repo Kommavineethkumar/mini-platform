@@ -11,7 +11,7 @@ import { deriveCaps } from "../src/core/app/permissions";
 import { appBootSource } from "../src/core/app/runtime";
 import { sanitize } from "../src/core/app/sanitize";
 import { smokeDoc } from "../src/core/app/smoke";
-import { appWorkerSource, surfaceManifest, surfacesOf } from "../src/core/app/surfaces";
+import { appWorkerSource, surfaceManifest, surfaceNotes, surfacesOf } from "../src/core/app/surfaces";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import { buildAppDoc } from "../src/core/preview";
@@ -131,6 +131,10 @@ describe("reading the jobs of a page", () => {
     expect(caps.sites).toEqual(["api.example.org"]);
     expect(usedActions(html).ids).toEqual(["notes.list.v1"]);
     expect(surfacesOf(html).widget).toBe(true);
+  });
+
+  it("is the first thing said about the app before it is added", () => {
+    expect(surfaceNotes({ html: page(TABLES + block(), 'mini.table("leads").all(); localStorage.setItem("app:widget", "1");') })[0]).toContain("It works by itself, also while it is closed");
   });
 
   it("gives a job the kit helpers it calls", () => {
@@ -468,6 +472,13 @@ describe("the kit both sides share", () => {
     expect([over.storage.getItem("a"), over.storage.getItem("c"), over.storage.length]).toEqual([null, "3", 2]);
     expect(over.changes()).toEqual([["c", "3"], ["a", null]]);
     expect(base.get("a")).toBe("1");
+  });
+  it("knows when Mini does not run the job by itself, also after it was turned off or paused", () => {
+    const run = (t: number, asked?: boolean) => ({ at: t, ok: true, text: "", ...(asked ? { asked } : {}) });
+    expect(kit.asleep({ runs: [] })).toBe(true);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30), runs: [run(at(10), true), run(at(8, 30))] })).toBe(false);
+    expect(kit.asleep({ woken: at(8, 30, 20), runs: [run(at(8, 32)), run(at(8, 30, 20))] })).toBe(true);
   });
   it("cuts what a run says, and reads a damaged note as nothing", () => {
     expect(kit.clean("one\ntwo three four")).toBe("one two th");

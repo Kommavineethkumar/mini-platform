@@ -461,16 +461,21 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
-  // Words handed in from outside the chat (a note that came back): they replace the box's words and wait for Send.
+  // Words handed in from outside the chat (a note that came back, a part to change from About this
+  // app): they wait for Send. Words the person typed stay above them; only words handed in the same way are replaced.
   const fillKey = fillAsk?.key;
   const fillRef = useRef(fillAsk);
   fillRef.current = fillAsk;
   const onFilledRef = useRef(onFilled);
   onFilledRef.current = onFilled;
+  const handedIn = useRef("");
   useEffect(() => {
     const fillAsk = fillRef.current;
     if (fillKey === undefined || !fillAsk) return;
-    setText(fillAsk.ask);
+    const typed = text.trim() && text !== handedIn.current && text.trim() !== fillAsk.ask.trim();
+    const next = typed ? `${text.trimEnd()}\n${fillAsk.ask}` : fillAsk.ask;
+    handedIn.current = next;
+    setText(next);
     onFilledRef.current?.(fillKey);
     setFilled(null);
     boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
