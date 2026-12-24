@@ -14,6 +14,7 @@ const CONTROLS: Record<string, string[]> = {
   "apps/notes/src/shelf/shelf.css": [".notes .rail-row"],
   "apps/notes/src/styles.css": [".notes .notes-head .collab-pill", ".notes .list-head .inp", ".notes .list-head .ib"],
   "apps/reader/src/styles.css": [".path-field", ".shortcuts-open"],
+  "apps/tables/src/styles.css": [".file", ".find .inp", ".find-x", ".sheets-more", ".files-x", ".start-more"],
   "apps/terminal/src/styles.css": [".term .acts .ib", ".term .tab"],
 };
 /** The first rule written for exactly this selector. */

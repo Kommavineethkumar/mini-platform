@@ -18,7 +18,9 @@ import { PlanDialog } from "./PlanDialog";
 import { SAMPLES } from "./samples";
 import { readSent, type Sent } from "./sent";
 import { counted } from "./sentences";
-import { ShoppingPage } from "./ShoppingPage";
+import { sharedTitle, ShoppingTab, type Side } from "./ShoppingTab";
+import { useSharedList } from "./useSharedList";
+import { useTeam } from "./useTeamRoom";
 import { WeekPage } from "./WeekPage";
 import type { ListOut, WeekOut } from "./worker";
 
@@ -64,12 +66,20 @@ export function App() {
   const [stamp, setStamp] = useState(0);
   const [planning, setPlanning] = useState<{ id: string; name: string; serves: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
+  const [place, setPlace] = useState(mini.context?.workspace), [picked, setSide] = useState<Side | null>(null), side: Side = picked ?? "yours";
+  const shared = useSharedList(useTeam(place), today);
   const root = useRef<HTMLDivElement>(null), asked = useRef(0), workspace = useRef(mini.context?.workspace);
   useKeepFocus(root);
   /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
   const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
   const notes = useNotes(), noting = useRef(false);
   const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); if (on) setTab(on); go(to); };
+  // A teammate's link to the shared list.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    if (key !== "shopping") return;
+    setSide("shared");
+    if (unsaved.current) setHeld({ screen: { at: "tab" }, tab: "shopping" }); else arrive({ screen: { at: "tab" }, tab: "shopping" });
+  }), []);
 
   const from = addDays(today, weeksAway * WEEK), wanted = useRef(from);
   wanted.current = from;
@@ -94,6 +104,7 @@ export function App() {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own cookbook: nothing of the last one stays on screen.
         workspace.current = c.workspace;
+        setPlace(c.workspace); setSide(null);
         setData(null); setToasts([]); setHeld(null); setScreen({ at: "tab" }); void refresh();
       }),
       // Opened from the launcher, the widget, Notes' shelf, or with something another app hands over.
@@ -111,7 +122,7 @@ export function App() {
   }, []);
 
   const tonight = data?.week.days.find((d) => d.date === today)?.meals[0]?.name, left = data?.list.left ?? 0;
-  const state = !data ? undefined : tab === "shopping" ? toBuyText(left) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
+  const state = !data ? undefined : tab === "shopping" ? (shared && side === "shared" ? sharedTitle(shared) : toBuyText(left)) : tab === "week" ? (tonight ? `Today: ${tonight}` : undefined) : data.dishes.length ? counted(data.dishes.length, "dish", "dishes") : undefined;
   useEffect(() => { mini.ui.setTitle("Cookbook", state); }, [state]);
 
   /** The last message, and its Undo, stay behind with the screen it was about. */
@@ -132,7 +143,7 @@ export function App() {
       } }] : []),
     ], "check");
   };
-  const showList: ToastExtra = { label: "Show list", run: () => { setTab("shopping"); go({ at: "tab" }); } };
+  const showList: ToastExtra = { label: "Show list", run: () => { setTab("shopping"); setSide("yours"); go({ at: "tab" }); } };
 
   const desk: Desk = {
     today, tell, fail, refresh,
@@ -188,7 +199,11 @@ export function App() {
   return (
     <main class="cookbook mini-root">
       <div class="column" ref={root}>
-        {screen.at === "tab" && <Tabs label="Cookbook" items={[...TABS]} value={tab} onChange={(t) => { setTab(t); setToasts([]); }} />}
+        {screen.at === "tab" && <Tabs label="Cookbook" items={[...TABS]} value={tab} onChange={(t) => {
+          setTab(t); setToasts([]);
+          // Until they pick a list: the shared one when only that has something to buy.
+          if (t === "shopping" && !picked && data && !data.list.left && !data.list.ticked && shared?.shop?.list.left) setSide("shared");
+        }} />}
         {data && <ErrorNote error={error} />}
         <div class="panel" ref={panel}>
         {!data ? (
@@ -199,7 +214,7 @@ export function App() {
           : screen.at === "form" ? <DishForm key={screen.id ?? `new${screen.turn ?? ""}`} id={screen.id} paste={screen.paste} sent={screen.sent} tags={data.tags} unsaved={unsaved} onSaved={saved} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
           : tab === "dishes" ? <DishesPage dishes={data.dishes} tags={data.tags} desk={desk} onAdd={(paste) => go({ at: "form", paste })} onSamples={() => void addSamples()} />
           : tab === "week" ? <WeekPage week={data.week} dishes={data.dishes} away={weeksAway} onWeek={setWeeksAway} desk={desk} showList={showList} />
-          : <ShoppingPage list={data.list} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
+          : <ShoppingTab list={data.list} shared={shared} side={side} onSide={(s) => { setSide(s); setToasts([]); }} desk={desk} onList={(list) => setData({ ...data, list })} hasPlan={data.week.days.some((d) => d.meals.some((m) => m.dish))} onPlan={() => setTab("week")} />}
         </div>
       </div>
       {planning && <PlanDialog dish={planning} dishes={data?.dishes ?? []} desk={desk} onClose={() => setPlanning(null)} />}

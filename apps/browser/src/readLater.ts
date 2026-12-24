@@ -10,6 +10,7 @@
 //
 // Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list; Notes' list of
 // what the person keeps may show the titles that wait (core/kept.ts). A private tab is refused in words: its address would outlive it.
+// While the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and the toast says so.
 import { signal } from "@preact/signals";
 import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
 import { knownTitle } from "./core/knownTitle";
@@ -22,6 +23,7 @@ import { deleteLaterCopy, followLaterCopies, sweepLaterCopies, writeLaterCopy } 
 import { mini } from "./mini";
 import { fetchArticle, pages } from "./pages";
 import { allHistory, bookmarks, tabs, uid } from "./state";
+import { keepCopy } from "./articles";
 import { closeTabWithUndo } from "./closeUndo";
 import { closeTabOutcome, undoCloseTab } from "./tabActions";
 
@@ -258,7 +260,10 @@ async function put(url: string, title: string, profile: string | undefined): Pro
 
 /** The page was waiting there already, so nothing new was saved: say what did change. */
 const wasWaiting = (done: LaterAdded) => done.kind === "moved" && isWaiting(done.before.item);
-const savedText = (done: LaterAdded) => (wasWaiting(done) ? "Already on Read later, so it moved to the top." : "Saved to Read later.");
+const savedText = (done: LaterAdded, copy?: { cut: boolean } | null) => (wasWaiting(done) ? "Already on Read later, so it moved to the top." : "Saved to Read later.")
+  + (!copy ? "" : copy.cut ? " Articles keeps its first part to read without a connection." : " Articles keeps a copy to read without a connection.");
+/** Longest a press waits for the copy before it says what is saved; the copy then goes on by itself. */
+const COPY_MS = 6000;
 
 /** One save per tab at a time: a held key or a double press is one press. */
 const saving = new Set<string>();
@@ -280,14 +285,17 @@ export async function saveTabForLater(id: string | null | undefined): Promise<bo
       const problem = article && await keepWords(done.item.id, done.item.url, article);
       if (problem) say(NO_COPY[problem]);
     }).catch(() => {});
+    // With the Articles app on, the page itself is kept as well, before its tab may close.
+    const copying = t.agent ? Promise.resolve(null) : keepCopy(t.id);
+    const copy = await Promise.race([copying, new Promise<null>((go) => setTimeout(() => go(null), COPY_MS))]);
     const still = () => tabs.peek().tabs.find((x) => x.id === t.id && x.url === url);
-    if (!mayClose(still())) { say(savedText(done)); return true; }
+    if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     if (!laterPrefs.peek().closeTab) {
-      say(savedText(done), { words: BUTTONS.close, page, run: () => { if (mayClose(still())) void closeSaid(t.id, page); else say("That tab shows another page now, so it stays open."); } });
+      say(savedText(done, copy), { words: BUTTONS.close, page, run: () => { if (mayClose(still())) void closeSaid(t.id, page); else say("That tab shows another page now, so it stays open."); } });
       return true;
     }
     await Promise.race([kept, new Promise((go) => setTimeout(go, TEXT_MS))]);
-    if (!mayClose(still())) { say(savedText(done)); return true; }
+    if (!mayClose(still())) { say(savedText(done, copy)); return true; }
     const closed = await closeTabOutcome(t.id);
     const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
     if (closed !== "remembered") { say(words); return true; }

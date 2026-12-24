@@ -105,6 +105,10 @@
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
     },
+    "./last-run": {
+      "types": "./src/lastRun.ts",
+      "default": "./src/lastRun.ts"
+    },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
       "default": "./src/relayRpc.ts"

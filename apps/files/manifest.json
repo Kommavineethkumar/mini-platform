@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -97,6 +97,7 @@
   "topbar": { "actions": [{ "id": "find", "title": "Find file", "icon": "search", "action": "files.find.open.v1" }, { "id": "new-checkpoint", "title": "New checkpoint", "icon": "plus", "action": "files.checkpoint.create.open.v1" }, { "id": "checkpoints", "title": "Checkpoints", "icon": "history", "action": "files.checkpoint.open.v1" }] },
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
+    { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
     { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device" },
     {
       "id": "actions.invoke",
@@ -169,6 +170,13 @@
       "type": "boolean",
       "title": "Labs: The whole folder tree",
       "description": "Adds “Show as a tree” to the More menu in Files. Folders then open in place with their own arrow, or with the right and left arrow keys, so you can see several at once, and the folders of the open file open for you. Kept for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGitMarks",
+      "type": "boolean",
+      "title": "Labs: What changed since your last commit",
+      "description": "For a folder kept in git, the list says which files are new or changed since your last commit and how many a folder holds. “Changed” shows them all together, a file opens at what changed, and its history is in its More menu. It only reads git. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

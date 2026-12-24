@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, UNGROUP_ACTION, groupMenuOf } from "./groupMenu";
+import { BOARD_GROUP_ACTION, CLOSE_GROUP_ACTION, COMPARE_ACTION, COPY_LINKS_GROUP_ACTION, GROUP_MENU_HEADER_ONLY, READ_GROUP_LATER_ACTION, UNGROUP_ACTION, comparable, groupMenuOf } from "./groupMenu";
 import type { SbEntry } from "./sidebarModel";
 
 const B = "dev.mini.browser";
@@ -65,7 +65,18 @@ describe("groupMenuOf", () => {
   });
 
   it("names the actions only a header shows", () => {
-    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, READ_GROUP_LATER_ACTION, BOARD_GROUP_ACTION]);
+    expect(GROUP_MENU_HEADER_ONLY).toEqual([UNGROUP_ACTION, READ_GROUP_LATER_ACTION, BOARD_GROUP_ACTION, COMPARE_ACTION]);
     expect(groupMenuOf([tab("a", { actions: [{ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, { id: UNGROUP_ACTION, label: "Ungroup" }] })])?.items.map((i) => i.label)).toEqual(["Read this group later", "Ungroup"]);
+  });
+
+  it("offers Compare these pages for the members the Browser can compare, once there are two", () => {
+    const can = { actions: [...ALL, { id: COMPARE_ACTION, label: "Compare pages" }] };
+    const a = tab("a", can), b = tab("b", can), odd = tab("n");
+    const m = groupMenuOf([a, odd, b]);
+    expect(m?.items.map((i) => i.label)).toEqual(["Rename group…", "Copy links", "Compare these pages", "Ungroup", "Close group"]);
+    expect(m?.items.find((i) => i.kind === "compare")).toMatchObject({ entry: a, rows: [a, b] });
+    expect(kinds([a, odd])).not.toContain("compare");
+    // Private and agent tabs never count, even if an entry said so.
+    expect(comparable([a, tab("p", { ...can, private: true }), tab("g", { ...can, state: { agent: true } })])).toEqual([]);
   });
 });

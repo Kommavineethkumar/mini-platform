@@ -127,6 +127,11 @@ describe("installSelection", () => {
     handlers.get("focusin")?.();
     handlers.get("keyup")?.();
     expect(said()).toEqual([]);
+    // A file's name is selected without its ending ("Trip" of "Trip plan" here), and that is no more the person's doing.
+    field.selectionEnd = 4;
+    handlers.get("selectionchange")?.();
+    handlers.get("keyup")?.();
+    expect(said()).toEqual([]);
     // A word of it is the person's own choice; so is all of it, once they ask for it.
     field.selectionEnd = 4;
     handlers.get("mouseup")?.();

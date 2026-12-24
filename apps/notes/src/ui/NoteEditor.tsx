@@ -42,6 +42,7 @@ import { hasBody, noteBoard, putNoteOnBoard } from "../sources/board";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { useGatherPanel } from "../gather/useGatherPanel";
 import { TableBar } from "../tables/TableBar";
+import { useTemplates } from "../templates/useTemplates";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
@@ -75,6 +76,8 @@ export interface NoteEditorProps {
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
+  /** The notes this one links with (labs): opens the Connections page around it. Absent while the switch is off. */
+  onConnections?: (id: string) => void;
   /** Untick a note's to-dos, or take the ticked ones out (todos/TickedMenu.tsx). */
   changeTicked: ReturnType<typeof useListAgain>["change"];
   actionItems: unknown[]; handOff: () => void; tickTodo: Todos["tick"]; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
@@ -92,7 +95,7 @@ export interface NoteEditorProps {
   backlinks: { id: string; title: string }[]; openNote: (id: string) => Promise<boolean>;
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** The note was opened from a search: its words, and a count of the presses on a result. */
-  found?: { query: string; times: number }; onFoundOver: () => void;
+  found?: { query: string; times: number; /** From an answer (labs): that one line is marked instead. */ line?: { raw: string; shown: string; from: number } }; onFoundOver: () => void;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -132,7 +135,7 @@ export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
-  surface, baton, history, actionItems, handOff, changeTicked, tickTodo, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
+  surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { historyOpen, previewing, toggleHistory } = history;
@@ -182,6 +185,7 @@ export function NoteEditor({
   const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited });
   // The two do not both fit beside the text: the outline is behind its button meanwhile.
   const outlineShown = gather.column && outline.shown ? { ...outline, shown: "button" as const } : outline;
+  const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
@@ -208,7 +212,7 @@ export function NoteEditor({
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the list, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
-                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} />
+                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} templates={templates.menu} />
               </>)} />
           )}
         </div>
@@ -228,7 +232,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -263,7 +267,7 @@ export function NoteEditor({
             )}
             {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
             {stainHere && !conflict && !(baton.batonShown && baton.batonReview) && <p class="stain-here" title="The Agent wrote these here from web pages. Switch to Preview to see each one.">{stainHere}</p>}
-            {found && writable && <FoundMarks key={found.times} query={found.query} draft={draft} mode={mode} off={!!find && find.open > 0} onOver={onFoundOver} taRef={taRef} previewRef={previewRef} />}
+            {found && writable && <FoundMarks key={found.times} query={found.query} line={found.line} draft={draft} mode={mode} off={!!find && find.open > 0} onOver={onFoundOver} taRef={taRef} previewRef={previewRef} />}
             {find && find.open > 0 && <FindBar find={find} taRef={taRef} previewRef={previewRef} mode={mode} draft={draft} text={previewDraft} fixed={locked || readOnly || !!conflict} composition={composition} />}
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
               {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
@@ -289,10 +293,12 @@ export function NoteEditor({
                   <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} pictures={pictures.draw} />
                 </div>
               )}
+              {templates.line}
               <OutlineColumn outline={outlineShown} />
               {gather.column}
               {pictures.drop}
             </div>
+            {templates.blanks}
             {pictures.strip}
             </>
           )}
@@ -303,6 +309,7 @@ export function NoteEditor({
             </nav>
           )}
           {related && !previewing && sel.kind === "note" && <RelatedNotes id={sel.id} text={previewDraft} draft={draft} notes={notes} taRef={taRef} composition={composition} fixed={locked || readOnly || !!conflict} onInput={onInput} openNote={openNote} />}
+          {!previewing && templates.offer}
           {failCard && (
             <div class="notes-save-fail" data-failure={failCard.kind}>
               <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo}
@@ -330,6 +337,7 @@ export function NoteEditor({
           </div>
         </>
       )}
+      {templates.sheets}
       {pictures.large}
     </section>
   );

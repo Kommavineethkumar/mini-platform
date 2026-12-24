@@ -18,7 +18,7 @@ import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
-import { actOnRows, closeRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
+import { actOnRows, closeRows, compareRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
 import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
@@ -32,7 +32,7 @@ import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackKeyShown, stackMenuLabel, togglePicked } from "../../state/makeStack";
 import { chordLabel } from "../../state/shortcuts";
-import { GROUP_MENU_HEADER_ONLY } from "../../state/groupMenu";
+import { GROUP_MENU_HEADER_ONLY, comparable } from "../../state/groupMenu";
 import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
 import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab, wantsRenameGesture } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
@@ -373,6 +373,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
   const list = sidebarLayoutEntries.value, picked = pickedRows.value;
   const links = copyLinksLabel(e, list, picked);
   const { pin, groups } = sharedActs(rows);
+  const same = comparable(rows);
   const [more, showMore] = useMoreFold();
   const keepPlace = useRevealFocus();
   const run = (act: () => unknown) => () => { onClose(); void act(); };
@@ -383,6 +384,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
       {toProject && <MenuItem icon="folder" onClick={run(toProject.run)}>{toProject.words}</MenuItem>}
       {pin && <MenuItem icon="pin" onClick={run(() => actOnRows(rows, "pin", (t) => `Pinned ${t}.`))}>Pin {n} tabs</MenuItem>}
       {links && <MenuItem icon="copy" onClick={run(() => copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()))}>{links}</MenuItem>}
+      {same.length > 0 && <MenuItem icon="columns" onClick={run(() => compareRows(same))}>Compare {same.length} pages</MenuItem>}
       <MenuSep />
       <MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true, many: rows }); }}>Snooze {n} tabs…</MenuItem>
       {groups.length > 0 && <MenuSep />}

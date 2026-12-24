@@ -256,6 +256,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | --- | --- |
 | `mini.condense.text(req: CondenseRequest): Promise<CondenseResult>` | Shorten `text` to `level`. Text already that short comes back as it is without a call (`unchanged: true`). |
 | `mini.condense.peek(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult \| undefined` | A kept answer for this text and level, if there is one: lets a view draw it at once without waiting. |
+| `mini.condense.translate(req: TranslateRequest): Promise<TranslateResult>` | Put passages into another language, for display. The answer has one entry per passage, `null` where the model lost it. Not kept in memory here: the caller knows how long a page's words may stay. |
 | `mini.condense.forget(): void` | Drop every kept answer (for example when the person changes their default model). |
 <!-- sdk:end -->
 

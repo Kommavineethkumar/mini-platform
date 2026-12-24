@@ -51,7 +51,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
     for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
     return next;
   };
-  let next = drop((a) => a.id === BOARD_GROUP_ACTION || a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
+  let next = drop((a) => a.id === BOARD_GROUP_ACTION || a.id === COMPARE_ACTION || a.id === BOOKMARK_TABS_GROUP || a.id === BOOKMARK_TABS_WINDOW || a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
   next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
   next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION || a.id.startsWith(REOPEN_GROUP_PREFIX), next);
   return next.slice(0, max);
@@ -127,6 +127,8 @@ export interface EntryEnv {
    * muted tab stays audible until its mute is confirmed.
    */
   mute?: Readonly<Record<string, TabMuteStatus>>;
+  /** Compare pages (Labs) is on: ordinary web tabs offer to be compared. */
+  compare?: boolean;
   /** How many tabs this Browser view closed that "Reopen closed tabs" would bring back (0 when the Lab is off). */
   closedCount?: number;
   /** Whether a tab's site is muted (siteMute.ts): undefined for a tab with no site to mute, so its menu has no such row. */
@@ -187,6 +189,11 @@ export const TIDY_ACTION = "tidyInactive";
 export const CLOSE_GROUP_ACTION = "closeGroup";
 /** "Ungroup" in a group's header menu: the group goes and its tabs stay open and loose (`sidebar.action {id, action: "ungroup"}` on one of its tabs). */
 export const UNGROUP_ACTION = "ungroup";
+/**
+ * Compare pages (Labs): on each ordinary web tab while the switch is on. Mini shows it only where several tabs are meant, in a group's
+ * header menu and the menu of picked tabs, and sends it with their `ids`; a tab's own menu leaves it out.
+ */
+export const COMPARE_ACTION = "comparePages";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
@@ -203,7 +210,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused"): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused", compare = false): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -270,6 +277,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (closedCount >= REOPEN_ALL_MIN && !t.private) out.push({ id: REOPEN_ALL_ACTION, label: "Reopen closed tabs" });
   if (reopenGroup && !t.private) out.push(reopenGroup);
   if (tidyReady && !t.private && !t.agent) out.push({ id: TIDY_ACTION, label: "Tidy inactive tabs" });
+  if (compare) out.push({ id: COMPARE_ACTION, label: "Compare pages" });
   if (closeGroup && !t.private && !t.agent) out.push({ id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true });
   out.push({ id: "close", label: "Close tab", destructive: true });
   return fitActions(out);
@@ -306,6 +314,9 @@ export const indexState = (s: TabsState): StateIndex => ({
   groups: groupMapOf(s.groups),
 });
 
+/** Whether a tab can be one of the pages set side by side: the same rule as compareOpen.ts `mayCompare`. */
+const offersCompare = (t: Tab, on: boolean | undefined) => !!on && !t.private && !t.agent && !t.peek && !t.snoozedUntil && isWebUrl(t.url);
+
 /** Whether a tab's menu offers "Close group": its group is one the shell said can be closed whole, and it is an ordinary tab. */
 const offersCloseGroup = (t: Tab, closeGroups: EntryEnv["closeGroups"]) => !!t.group && !t.private && !t.agent && !!closeGroups?.has(t.group);
 
@@ -320,7 +331,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id]),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id], offersCompare(t, env.compare)),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -412,6 +423,7 @@ interface CachedTabEntry {
   reopenAll: boolean;
   tidyReady: boolean;
   closeGroup: boolean;
+  compare: boolean;
   /** The "Reopen group" row's id and label as one string ("" for none), so an equal offer keeps the entry. */
   reopenGroup: string;
   copyAll: boolean;
@@ -447,6 +459,7 @@ interface HoistedEnv {
   readonly closedCount: number;
   readonly tidyReady: boolean;
   readonly closeGroups: EntryEnv["closeGroups"];
+  readonly compare: boolean;
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
@@ -478,6 +491,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     closedCount: env.closedCount ?? 0,
     tidyReady: env.tidyReady === true,
     closeGroups: env.closeGroups,
+    compare: env.compare === true,
     reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
@@ -557,6 +571,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.reopenAll === reopenAll &&
     prev.tidyReady === tidyReady &&
     prev.closeGroup === closeGroup &&
+    prev.compare === h.compare &&
     prev.reopenGroup === reopenGroup &&
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
@@ -573,7 +588,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
