@@ -380,7 +380,9 @@ describe("looking for what everyone has", () => {
     expect(team.values()["s:2"]).not.toHaveProperty("not");
     await press("End the check");
     expect(team.values()).not.toHaveProperty("c:now");
-    await press("Undo");
+    // The newest notice is first.
+    const undo = buttons().find((b) => nameOf(b) === "Undo");
+    await does(() => undo?.click());
     expect(team.values()).toHaveProperty("c:now");
   });
   it("is not offered to someone who does not manage, who still answers", async () => {
