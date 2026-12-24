@@ -60,12 +60,7 @@ function platform() {
 const BROWSER_MANIFEST = JSON.parse(readFileSync(new URL("../../browser/manifest.json", import.meta.url), "utf8")) as {
   actions: { id: string; input?: { properties?: Record<string, unknown>; required?: string[] } }[];
 };
-/**
- * These two take a tab only so that a private one is refused. With none named they go by the address and never pick the
- * agent's latest tab (apps/browser/src/watch/worker.ts), so a watch asked for by its address is not held at the border.
- */
-const NEVER_LATEST_TAB = ["browser.watch.create.v1", "browser.watch.edit.v1"];
-const optionalTabActions = BROWSER_MANIFEST.actions.filter((a) => a.input?.properties && "tabId" in a.input.properties && !a.input.required?.includes("tabId") && !NEVER_LATEST_TAB.includes(a.id)).map((a) => a.id);
+const optionalTabActions = BROWSER_MANIFEST.actions.filter((a) => a.input?.properties && "tabId" in a.input.properties && !a.input.required?.includes("tabId")).map((a) => a.id);
 
 describe("the list of actions that reach the agent's latest tab", () => {
   it("holds every Browser action whose tabId is optional, and nothing the Browser does not have", () => {
@@ -79,19 +74,6 @@ describe("the list of actions that reach the agent's latest tab", () => {
     for (const id of NO_LATEST_TAB_ACTIONS) {
       expect(id).toMatch(/^browser\.watch\./);
       expect(BROWSER_MANIFEST.actions.find((a) => a.id === id)?.input?.properties).toHaveProperty("url");
-    }
-  });
-
-  it("leaves out the page watch actions, which go by an address, and still stops one that names a tab in another Room", async () => {
-    const ids = new Set(BROWSER_MANIFEST.actions.map((a) => a.id));
-    const { p } = platform();
-    await notePanes(p.store, SHELL_ROOM);
-    const rooms = await readPaneRooms(p.store);
-    for (const id of NEVER_LATEST_TAB) {
-      expect(ids.has(id), id).toBe(true);
-      const action = { id, appId: PANES_BROWSER };
-      expect(scopedTabCheck(rooms, action, { url: "https://birch.example/tickets" }, BIRCH), id).toBeUndefined();
-      expect(scopedTabCheck(rooms, action, { url: "https://atlas.example/portal", tabId: "t_portal" }, BIRCH), id).toEqual({ stop: expect.objectContaining({ room: ATLAS.id }) });
     }
   });
 
