@@ -1089,7 +1089,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 [data-peer-hue="6"] { --peer: var(--peer-6); }
 [data-peer-hue="7"] { --peer: var(--peer-7); }
 .collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
-.collab-pill:hover { background: var(--raised2); }
+/* A step from its own fill, as a plain button's press is: --raised2 is the pill's own colour in the dark theme packs, so nothing changed. */
+button.collab-pill:hover, .presence-more:hover { background: color-mix(in srgb, var(--pill), var(--ink) 5%); }
+button.collab-pill:active, .presence-more:active { background: color-mix(in srgb, var(--pill), var(--ink) 9%); }
 .collab-pill[aria-expanded="true"] { border-color: var(--ink); }
 .collab-pill[data-readonly] { border-style: dashed; }
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
@@ -1103,6 +1105,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
+/* A long name or an address with no spaces wraps inside the box, instead of giving it a sideways scrollbar. */
+.collab-pop { overflow-wrap: anywhere; }
 .collab-pop:focus { outline: none; }
 .collab-pop p { margin: 4px 0 0; color: var(--muted); }
 .collab-pop-title { font-weight: 600; }

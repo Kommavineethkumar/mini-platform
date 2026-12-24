@@ -11,9 +11,10 @@ import { packIcon } from "../../state/iconPacks";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { useActs } from "./GlanceSections";
 
+/** While its press is under way a tile keeps the keyboard: a disabled button would lose it. */
 function Tile({ icon, label, sub, on, busy, onClick }: { icon: string; label: string; sub?: string; on?: boolean; busy?: boolean; onClick: () => void }) {
   return (
-    <button type="button" class="mb-tile" data-on={on ? "" : undefined} aria-pressed={on} disabled={busy} onClick={onClick}>
+    <button type="button" class="mb-tile" data-on={on ? "" : undefined} aria-pressed={on} aria-disabled={busy || undefined} onClick={busy ? undefined : onClick}>
       <Icon name={icon} size={18} /><span class="t">{label}</span>{sub && <span class="s">{sub}</span>}
     </button>
   );

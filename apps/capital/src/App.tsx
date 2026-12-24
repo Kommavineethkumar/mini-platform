@@ -1,6 +1,6 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { useSettle, SETTLE_SM } from "@mini/kit";
+import { ToastStack, useSettle, SETTLE_SM } from "@mini/kit";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
@@ -30,8 +30,16 @@ function setTitle(title: string): void {
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
   "hour.plan": "Hour planned.", "hour.close": "Close-out saved.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
-  "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
+
+/** The way back an action answered with (undo.ts), checked: it runs one of Capital's own actions or nothing. */
+function undoFrom(answer: unknown): { action: string; input: object } | undefined {
+  const undo = answer && typeof answer === "object" && "undo" in answer ? answer.undo : undefined;
+  if (!undo || typeof undo !== "object" || !("action" in undo) || !("input" in undo)) return undefined;
+  const { action, input } = undo;
+  return typeof action === "string" && action.startsWith("capital.") && input && typeof input === "object" ? { action, input } : undefined;
+}
 
 export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
@@ -61,13 +69,26 @@ export function App() {
       setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setLoaded(true); setError("");
     } catch (e) { if (started === generation.current) setError(explain(e)); }
   }
-  async function act(action: string, input: object) {
-    setSaid("");
+  // The last change with a way back: said with Undo for a few seconds, or until the next change.
+  const [undoable, setUndoable] = useState<{ at: number; text: string; undo?: { action: string; input: object } } | null>(null);
+  async function takeBack(undo: { action: string; input: object }) {
+    setUndoable(null); setSaid("");
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      await call(action, { ...input, expectedWorkspace: workspace.current });
+      await mini.call(undo.action, undo.input);
       await refresh();
-      setSaid(DONE_WORDS[action] ?? "");
+      setSaid("Put back as it was.");
+    } catch (e) { setError(explain(e)); }
+  }
+  async function act(action: string, input: object, note?: string) {
+    setSaid(""); setUndoable(null);
+    try {
+      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      const done = await call<{ undo?: unknown } | undefined>(action, { ...input, expectedWorkspace: workspace.current });
+      await refresh();
+      const undo = undoFrom(done);
+      if (note) setUndoable({ at: Date.now(), text: note, ...(undo ? { undo } : {}) });
+      else setSaid(DONE_WORDS[action] ?? "");
       return true;
     } catch (e) { setError(explain(e)); return false; }
   }
@@ -82,7 +103,7 @@ export function App() {
       if (workspace.current === mini.context?.workspace) return;
       workspace.current = mini.context?.workspace;
       generation.current += 1;
-      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null);
+      setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null);
       void refresh();
     });
     // A parked pane or a gap in events can leave the hours and agent tasks stale: read them again.
@@ -119,6 +140,8 @@ export function App() {
     {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
+    {undoable && <ToastStack label="Last change" center items={[{ id: `undo-${undoable.at}`, icon: "check", text: undoable.text, duration: 8000,
+      ...(undoable.undo ? { actions: [{ label: "Undo", run: () => { if (undoable.undo) void takeBack(undoable.undo); } }] } : {}) }]} onDismiss={() => setUndoable(null)} pauseOnHover/>}
     {shortcuts.open && <ShortcutsSheet onClose={shortcuts.close} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;

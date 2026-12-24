@@ -21,7 +21,7 @@ import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
-  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, SIDE_COLUMN_W, applyWidths, clampDock, columnDetents, columnSlots, columns, columnsFit, pixelTracks, shownColumn, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
+  CORE, DEFAULT_DOCK, MIN_DOCK, MIN_PANE, PANE_GAP, SIDE_COLUMN_W, applyWidths, clampDock, columnDetents, dockFor, columnSlots, columns, columnsFit, pixelTracks, shownColumn, detentPositions, dockOf, magnetizePoints, parseDrop, resetWidths, resizePair,
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
@@ -959,7 +959,7 @@ export function Panes() {
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
           onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, "dock")} onFocus={() => gripFocus("dock")}
-          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))}><span class="grip-hit" aria-hidden="true" /></div>
+          onDblClick={() => setLayout(setDockHeight(layout.value, dockFor(dock.appId)))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
       {tabDrag.value && Array.from({ length: vis }, (_, i) => {

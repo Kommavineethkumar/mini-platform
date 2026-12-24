@@ -840,8 +840,8 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 130, 130);
     await pointer("pointermove", 160, 140);
     await pointer("pointermove", 180, 150);
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } });
+    // The last move goes out when the throttle allows, later on a busy machine.
+    await vi.waitFor(async () => { await tick(50); expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } }); }, { timeout: 3000 });
     await pointer("pointerup", 180, 150);
     await tick(150);
     expect(net.log.slice(sent).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);

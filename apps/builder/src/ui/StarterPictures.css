@@ -1,0 +1,87 @@
+/* The starters on Start as pictures (StarterPictures.tsx): a small drawing of each app over a pill with its name.
+
+   Its own file because the cards move: styles.css keeps Builder's general look rule (opacity-only motion, test/styles.test.ts).
+   This file follows the kit's motion rules: transform only, every duration and easing a kit token, and nothing moves under
+   reduced motion. Colours are the kit's tokens, so a picture is right in light, in dark and in any theme pack. */
+
+/* Each app has one hue, on its icon and in its picture. The peer hues are made to be told apart, with an ink that reads on them. */
+.bd-start-card { --pic: var(--peer-6); }
+.bd-start-card[data-picture="desk"] { --pic: var(--peer-0); }
+.bd-start-card[data-picture="leave"] { --pic: var(--peer-5); }
+.bd-start-card[data-picture="follow"] { --pic: var(--peer-7); }
+.bd-start-card[data-picture="customers"] { --pic: var(--peer-2); }
+.bd-start-card[data-picture="decisions"] { --pic: var(--peer-1); }
+
+/* A tidy grid first: two across, three where there is room. */
+.bd .bd-start-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); isolation: isolate; }
+.bd-start-cards > li { min-width: 0; display: flex; }
+@container bd-start-ideas (min-width: 500px) { .bd .bd-start-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.bd-start-card { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: center; }
+/* The tilt is on a box that never moves, and the picture moves inside it: the pointer stays on the card while the card straightens. */
+.bd-start-tilt { position: relative; display: block; width: 100%; border-radius: var(--r-xl); }
+/* --pop is the surface that stays solid under Liquid Glass, so a picture never shows the one behind it. */
+.bd-start-pic { --hue: var(--pic); display: block; overflow: hidden; border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--card-lift); transition: transform var(--dur-slow) var(--ease-settle); }
+.bd-start-pic > svg { display: block; width: 100%; height: auto; }
+.bd-start-card-name { position: relative; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-15); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); text-align: left; }
+.bd-start-card-icon { flex: none; display: grid; place-items: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-sm); background: var(--pic); color: var(--on-peer); }
+.bd-start-card-gives { margin-top: calc(-1 * var(--sp-05)); text-wrap: balance; }
+.bd-start-card:hover .bd-start-card-name { box-shadow: var(--hover-shadow); }
+.bd-start-card:hover .bd-start-pic { transform: translateY(calc(-1 * var(--sp-05))); }
+
+/* With room for all six, a gentle fan: the middle highest, each card a little over the one before it, so every title shows. */
+@container bd-start-ideas (min-width: 940px) {
+  .bd .bd-start-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; gap: 0; padding: var(--sp-2) var(--sp-4) 0; }
+  .bd-start-cards > li { --tilt: 0deg; margin-top: var(--drop, 0); }
+  .bd-start-cards > li:nth-child(1) { --tilt: -4.5deg; --drop: var(--sp-6); }
+  .bd-start-cards > li:nth-child(2) { --tilt: -2.7deg; --drop: var(--sp-2); }
+  .bd-start-cards > li:nth-child(3) { --tilt: -.9deg; }
+  .bd-start-cards > li:nth-child(4) { --tilt: .9deg; }
+  .bd-start-cards > li:nth-child(5) { --tilt: 2.7deg; --drop: var(--sp-2); }
+  .bd-start-cards > li:nth-child(6) { --tilt: 4.5deg; --drop: var(--sp-6); }
+  .bd-start-card { gap: var(--sp-25); }
+  .bd-start-tilt { width: 108%; transform: rotate(var(--tilt)); }
+  .bd-start-pic { box-shadow: var(--pop-shadow); }
+  /* The names stay over every picture, and the card in hand comes over its neighbours. */
+  .bd-start-card-name { z-index: 2; /* style-ok: inside the fan's own stacking context, over its pictures */ }
+  .bd-start-card:is(:hover, :focus-visible) .bd-start-tilt { z-index: 1; /* style-ok: inside the fan's own stacking context, over its neighbours */ }
+  .bd-start-card:is(:hover, :focus-visible) .bd-start-pic { transform: translateY(calc(-1 * var(--sp-2))) rotate(calc(-1 * var(--tilt))); }
+}
+.bd-start-card:active .bd-start-pic { opacity: .92; }
+.bd-start-card:focus-visible { outline: none; }
+.bd-start-card:focus-visible .bd-start-pic { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+
+/* Reduced motion: the card in hand still comes to the front, and stays where it is. */
+:root[data-motion="reduced"] .bd-start-card .bd-start-pic { transform: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-start-card .bd-start-pic { transform: none; transition: none; } }
+
+/* What the pictures are drawn with: the page's inks and lines, the app's hue (--pic), and other hues by name (.h0 to .h7). */
+.bd-start-pic text { fill: var(--ink); text-rendering: geometricPrecision; }
+.bd-start-pic .mut { fill: var(--muted); }
+.bd-start-pic .line { stroke: var(--hair); fill: none; }
+.bd-start-pic .box { stroke: var(--hair2); fill: none; }
+.bd-start-pic .card { stroke: var(--hair2); fill: var(--pop); }
+.bd-start-pic .under { fill: var(--pop); }
+.bd-start-pic .bar { fill: var(--fill2); }
+.bd-start-pic .solid { fill: var(--hue); }
+.bd-start-pic .tint { fill: color-mix(in srgb, var(--hue) 17%, transparent); }
+.bd-start-pic .wash { fill: var(--fill); }
+.bd-start-pic text.on { fill: var(--on-peer); }
+.bd-start-pic text.hue { fill: color-mix(in srgb, var(--hue) 82%, var(--ink)); }
+.bd-start-pic .tick { stroke: var(--on-peer); fill: none; }
+.bd-start-pic .rule { stroke: var(--hue); fill: none; }
+.bd-start-pic .done { fill: var(--muted); text-decoration: line-through; }
+.bd-start-pic .h0 { --hue: var(--peer-0); }
+.bd-start-pic .h1 { --hue: var(--peer-1); }
+.bd-start-pic .h2 { --hue: var(--peer-2); }
+.bd-start-pic .h4 { --hue: var(--peer-4); }
+.bd-start-pic .h5 { --hue: var(--peer-5); }
+.bd-start-pic .h6 { --hue: var(--peer-6); }
+.bd-start-pic .h7 { --hue: var(--peer-7); }
+
+@media (forced-colors: active) {
+  /* A picture keeps its own colours and gets an edge; the ring is the theme's. */
+  .bd-start-pic { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .bd-start-card-name { border: 1px solid CanvasText; }
+  .bd-start-card:focus-visible .bd-start-pic { outline-color: Highlight; }
+}

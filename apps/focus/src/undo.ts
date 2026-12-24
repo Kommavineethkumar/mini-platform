@@ -11,6 +11,7 @@
 //   10 minutes of the cancel, and, for a block that was running, only while its time has not run out.
 // - Bring back: cancel it again.
 // - More time: take the same minutes back, while the timer is still as the change left it.
+// - Another end (before a meeting): the end it had, under the same check.
 // Finish offers none: it has already put the minutes in the person's recent focus and today's count. The hint carries the
 // timer's times and status and the block's intention in its line, nothing else. Pure.
 
@@ -59,6 +60,11 @@ export function undoResume(resumed: TimerOf, workspace?: string): FocusUndo {
 export function undoExtend(changed: TimerOf, minutes: number, workspace?: string): FocusUndo {
   const n = Math.abs(minutes), name = blockName(changed.title);
   return { action: "focus.session.extend.v1", input: withWorkspace({ minutes: -minutes, expectedTimer: timerOf(changed) }, workspace), title: minutes > 0 ? `Take back the ${n} min added to ${name}` : `Give ${name} its ${n} min back` };
+}
+
+/** A block that was just given another end: the end it had before. */
+export function undoEnd(changed: TimerOf, before: string, workspace?: string): FocusUndo {
+  return { action: "focus.session.extend.v1", input: withWorkspace({ endsAt: before, expectedTimer: timerOf(changed) }, workspace), title: `End ${blockName(changed.title)} when it would have ended before` };
 }
 
 /** A block just cancelled from `was` ("active" or "paused"): bring it back as it was. */

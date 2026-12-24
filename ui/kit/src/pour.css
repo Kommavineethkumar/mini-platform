@@ -11,9 +11,12 @@
 
 .pour-dock {
   position: absolute; top: var(--sp-2); left: 0; right: 0; margin-inline: auto; width: max-content; max-width: 100%;
-  z-index: var(--z-sheet); display: flex; flex-direction: column; align-items: center; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; pointer-events: none;
   --pour-near: 0;
 }
+/* Open, or taking a piece, it lies over everything the app draws and under its dialogs, as Trail's rings do: the bars and pins of a
+   board were drawn across the open sheet. At rest it stays in page order, so a panel or a talk that covers the work area covers it too. */
+.pour-dock:is([data-open], [data-thirsty]) { z-index: calc(var(--z-dialog-scrim) - 1); }
 .pour-dock > * { pointer-events: auto; }
 
 .pour-pill {
@@ -41,7 +44,8 @@
 
 .pour-sheet {
   margin-top: var(--sp-2); width: min(360px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-3);
-  background: var(--menu-bg); color: var(--ink); border-radius: var(--r-2xl); box-shadow: var(--menu-shadow);
+  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter);
+  color: var(--ink); border-radius: var(--r-2xl); box-shadow: var(--mat-rim), var(--menu-shadow);
   transform-origin: 50% 0;
   animation: pour-sheet-in var(--dur-settle) var(--ease-settle) backwards;
 }
@@ -60,8 +64,9 @@
   animation: pour-tile-in var(--dur-slow) var(--ease-pop) backwards; animation-delay: calc(var(--i, 0) * 2 * var(--t-stagger));
   transition: background-color var(--dur-fast) var(--ease), transform var(--t-press) var(--ease);
 }
-.pour-tile:hover { background: var(--hover); }
-.pour-tile:active { transform: scale(var(--press-scale)); }
+/* These rest on a fill already, as strong as --hover or stronger, so the hover is a step past it and the press one more. */
+.pour-tile:hover { background: var(--sel); }
+.pour-tile:active { transform: scale(var(--press-scale)); background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .pour-tile-icon {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-lg);
   background: var(--raised); color: var(--x-pour, var(--accent-text)); box-shadow: var(--pill-shadow);
@@ -75,7 +80,10 @@
   cursor: pointer; font: inherit; font-size: var(--fs-sm); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .pour-keep { justify-content: flex-start; color: var(--ink); background: var(--fill); }
-.pour-more:hover, .pour-keep:hover { background: var(--hover); color: var(--ink); }
+.pour-more:hover { background: var(--hover); color: var(--ink); }
+.pour-more:active { background: var(--press); }
+.pour-keep:hover { background: var(--sel); }
+.pour-keep:active { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 
 /* A group of the sheet's rows (Recent, Pocket): a fieldset, so it reads as a group, with none of a fieldset's frame. */
 .pour-set { border: 0; margin-inline: 0; padding: 0; min-inline-size: 0; }
@@ -86,13 +94,16 @@
   border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); cursor: pointer;
   font: inherit; font-size: var(--fs-sm); transition: background-color var(--dur-fast) var(--ease);
 }
-.pour-chip:hover { background: var(--hover); }
+.pour-chip:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.pour-chip:active { background: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+.pour-chip-quiet:hover { background: var(--hover); color: var(--ink); }
+.pour-chip-quiet:active { background: var(--press); }
 .pour-chip-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .pour-chip-quiet { background: transparent; color: var(--muted); }
 
 /* ---------------------------------------------------------------- the stream */
 
-.pour-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-sheet); }
+.pour-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: calc(var(--z-dialog-scrim) - 1); }
 /* The room dims a touch while something pours, so the eye follows the stream. */
 .pour-dim { position: absolute; inset: 0; background: var(--ink); opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
 .pour-layer[data-busy] .pour-dim { opacity: .05; }
