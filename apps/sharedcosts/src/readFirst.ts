@@ -19,7 +19,8 @@ export function readFirst(t: FirstTyped, today: string, say: Say): FirstRead {
   for (const name of names) {
     const help = nameProblem(name, people);
     if (help) return { ok: false, at: "names", help };
-    people.push({ id: name, name });
+    // Not the name: “Ana” would then be found by what the worker does not know her by.
+    people.push({ id: `other ${people.length}`, name });
   }
   const payer = people.find((p) => p.name === t.payer) ?? people[0], what = t.what.trim() || UNNAMED;
   const group = { people, currency: t.currency }, fields = { what, amount: t.amount, paidBy: payer?.id ?? "me" };
