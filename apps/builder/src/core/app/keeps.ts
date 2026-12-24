@@ -10,7 +10,7 @@ export interface Loss {
   keep: string;
 }
 
-const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
+const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().trim();
 
 /** Kinds a value may change to and still read as it was. */
 const FITS: Partial<Record<FieldType, readonly FieldType[]>> = {

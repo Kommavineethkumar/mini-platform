@@ -87,6 +87,6 @@ describe("builder.launcher.apps.v1", () => {
     const host = createTestHost({ manifest, kv: Object.fromEntries(kept) });
     const out = await host.run(worker, "builder.launcher.apps.v1", { query: "rota" });
     expect([launcherSearchOf(manifest)?.action, checkLauncherScreen(out)]).toEqual(["builder.launcher.apps.v1", null]);
-    expect((out as { items: LauncherItem[] }).items.map((i) => [i.title, i.actions?.[0]])).toMatchObject([["Sales leads", { do: "open", view: "main", params: { project: "leads" } }], ["Rota", { params: { project: "rota" } }]]);
+    expect((out as { items: LauncherItem[] }).items.map((i) => [i.title, i.actions?.[0]])).toMatchObject([["Sales leads", { do: "open", view: "main", params: { project: "leads" } }], ["Rota", { params: { project: "rota" } }], ["Shift rota", { params: { ready: "rota" } }]]);
   });
 });

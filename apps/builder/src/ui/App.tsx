@@ -101,7 +101,7 @@ import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -1623,6 +1623,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
   };
+  const [readyShelf, setReadyShelf] = useState<{ key: number; id?: string } | undefined>();
   const toStart = () => { setWorking(false); setAtStart(true); };
   // Show an app to the team while it is still being made (docs/design/builder-team-apps.md).
   const openTeamOwn = async (is: (projectId: string) => boolean): Promise<boolean> => {
@@ -1851,6 +1852,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setNotHere(false);
       if (project) setTeamKey(null);
       toStart();
+      return;
+    }
+    // "Make an app" in Mini's launcher: the ready-made apps, over Start.
+    const ready = readyParam(params);
+    if (ready) {
+      if (!host.model) return;
+      if (runCtl.current && host.another) { host.another({ ready }); return; }
+      toStart();
+      setReadyShelf((s) => ({ key: (s?.key ?? 0) + 1, ...(ready === true ? {} : { id: ready }) }));
       return;
     }
     // An app's row in the sidebar: Name and icon, over what is on screen here. Start comes first from elsewhere in the studio.
@@ -2404,7 +2414,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} appIdeas={appIdeas} onChooseModel={connectModel}
+          onUseReady={useReady} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}

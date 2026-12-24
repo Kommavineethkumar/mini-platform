@@ -7,10 +7,15 @@ export interface Js { readonly js: string }
 export const js = (text: string): Js => ({ js: text });
 /** A date in the examples, `n` days from the day the app is opened, so examples never look old. */
 export const on = (n: number): Js => js(`inDays(${n})`);
+/** The same with a time: `at(1, "09:00")` is nine tomorrow. */
+export const at = (n: number, time: string): Js => js(`inDays(${n}) + "T${time}"`);
+/** Dated notes written on the page of one record: the table for them, and how a note looks. */
+export const NOTES = (one: string) => ({ one: "note", many: "notes", title: "text", fields: { [one]: `link!: ${one}s`, date: "date", text: "long!" } });
+export const NOTE_LOOK = { words: true, sub: js("(r) => line(dateWords(r.date), r.addedBy)") };
 
 /** Each app's STYLE line (core/app/look.ts): a layout, its colour, a density and a heading face. The colour is that of its picture on Start, where it has one. */
 // style-ok: the colours of the apps that are made, not Builder's look
-export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detail #c2410c regular sans", leave: "board #0e7490 regular sans", follow: "focus #a21caf regular sans", customers: "list-detail #15803d regular sans", decisions: "focus #1d63d8 regular book", equipment: "list-detail teal regular sans", hiring: "board #4338ca regular sans", content: "board #c2410c regular rounded", shopping: "focus #15803d regular rounded", budget: "dashboard #0b7069 regular sans", reading: "board rust regular book" } as const;
+export const STYLES = { tracker: "board #6d4fd8 regular sans", desk: "list-detail #c2410c regular sans", leave: "board #0e7490 regular sans", follow: "focus #a21caf regular sans", customers: "list-detail #15803d regular sans", decisions: "focus #1d63d8 regular book", equipment: "list-detail teal regular sans", hiring: "board #4338ca regular sans", content: "board #c2410c regular rounded", shopping: "focus #15803d regular rounded", budget: "dashboard #0b7069 regular sans", reading: "board rust regular book", jobsearch: "board #0369a1 regular sans", rota: "list-detail #7c3aed regular sans", lessons: "focus #b45309 regular rounded", guests: "list-detail #be185d regular rounded", stock: "list-detail #0f766e regular sans", orders: "board #9a3412 regular sans", hours: "dashboard #1e40af regular sans", contracts: "list-detail #475569 regular sans", feedback: "list-detail #4d7c0f regular sans", visits: "list-detail #155e75 regular sans", plants: "focus #166534 regular rounded", goals: "focus #6d28d9 regular sans" } as const;
 
 export interface ReadyTable {
   /** One and many of them, in words. */
@@ -64,6 +69,10 @@ export interface ReadyShow {
   /** A date that can be late. */
   due?: Js;
   side?: Js;
+  /** How far along it is, from 0 to 1, drawn as a line under it. */
+  bar?: Js;
+  /** A number changed one at a time in the list and on its page: what + and − are called. Without `less` it only counts up. */
+  steps?: { field: string; less?: string; more: string };
   done?: Js;
   /** What ticking a record changes, with the word for it ("Done"). */
   tick?: Js;
@@ -76,6 +85,8 @@ export interface ReadyLinked {
   by: string;
   sort: Js;
   empty?: string;
+  /** One button that changes all of those `keep` picks ("Mark all as invoiced"). */
+  every?: { words: string; keep: Js; makes: Js };
   /** Dated notes, written on the page itself. */
   notes?: boolean;
 }

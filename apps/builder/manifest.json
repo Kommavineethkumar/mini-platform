@@ -21,12 +21,21 @@
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
   ],
-  "launcher": { "search": { "action": "builder.launcher.apps.v1", "title": "Apps you make" } },
+  "launcher": {
+    "search": { "action": "builder.launcher.apps.v1" },
+    "commands": [
+      {
+        "id": "make", "title": "Make an app", "subtitle": "Start from a ready-made one, or describe your own", "icon": "plus",
+        "keywords": ["build", "new app", "create", "ready-made", "template", "tracker", "tool"],
+        "mode": "screen", "action": "builder.launcher.make.v1"
+      }
+    ]
+  },
   "actions": [
     {
       "id": "builder.launcher.apps.v1",
       "title": "Find an app in the launcher",
-      "description": "How Mini's launcher finds an app the person makes in Builder by its name. To read them, use builder.apps.list.v1.",
+      "description": "How Mini's launcher finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -147,6 +156,20 @@
         "required": ["draftId", "name", "next", "understood", "notMade"]
       },
       "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.launcher.make.v1",
+      "title": "Ready-made apps in the launcher",
+      "description": "The ready-made apps as a screen of Mini's launcher. To start an app from a person's own words, use builder.draft.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 200, "description": "What the person typed." }
+        }
+      },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

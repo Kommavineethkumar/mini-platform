@@ -23,6 +23,22 @@ li.row:hover { background: none; } /* Mini's own .row has a fill too: one is eno
 .tick, #editor input[type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
 .tick:checked, #editor input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
 .tick:checked::after, #editor input[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+//#bar
+.bar-track { display: block; height: 6px; margin-block: 4px 2px; border-radius: 3px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow: hidden; }
+.bar-track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+//#end
+//#steps
+.steps { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 2px; }
+.steps .digits { min-width: 32px; text-align: center; }
+.button.step { width: 32px; min-width: 0; min-height: 32px; padding: 0; font-size: 16px; }
+//#end
+//#photo
+.photo { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; }
+//#end
+//#money
+#currency { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+#currency .field { width: auto; }
+//#end
 .rows { padding-block: 6px; }
 .part-name { display: flex; align-items: baseline; gap: 8px; padding: 14px 0 2px; font-size: 13px; }
 
@@ -44,9 +60,9 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .panel > h2:has(+ .chart) { margin-bottom: 12px; }
 /* A card on the board: its name with Move beside it, and its second line across. */
 .lane .mk-card { position: relative; }
-.lane .mk-card[data-move] .mk-open { padding-inline-end: 60px; }
+.lane .mk-card:has(.mk-move) .mk-open { padding-inline-end: 60px; }
 .lane .mk-foot { min-height: 0; }
-.lane .mk-move { position: absolute; top: 10px; inset-inline-end: 12px; }
+.lane .mk-move { position: absolute; inset-block-start: 11px; inset-inline-end: 11px; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 .record-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap, 20px); align-items: start; }
 .record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -56,6 +72,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .small { font-size: 13px; }
 .long { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-body > #record-lists:not(:empty) + #notes { grid-column: 1 / -1; }
 #note-form { display: grid; gap: 8px; }
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }
@@ -66,4 +83,5 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 @media (max-width: 640px) {
   #record > header > .grow, .bar > .grow { flex-basis: 100%; }
   .bar > select.field { flex: 1; }
+  .result strong { font-size: 22px; white-space: nowrap; }
 }
