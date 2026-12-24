@@ -476,6 +476,11 @@ function smokeInFrame(
   win.confirm = () => true;
   win.alert = () => undefined;
   win.prompt = () => null;
+  // A press on Print goes through as if the person had printed (print.ts), with no window.
+  win.print = () => {
+    win.dispatchEvent(new Event("beforeprint"));
+    win.dispatchEvent(new Event("afterprint"));
+  };
   const skip = new RegExp(cfg.skip, cfg.flags);
 
   // A parse error in the app's script: a SyntaxError while the page is still loading (not a JSON.parse failure). Its line is

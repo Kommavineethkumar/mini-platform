@@ -44,8 +44,9 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   before the switch is on, nothing left the device and nothing waits to be sent. After it, they wait like any change.
 - An app open twice on one computer follows one choice: joining or leaving in one counts for both.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
-  stands, and the second person is told. An app whose edit form saves every field, not only the changed ones, can put an
-  older value back; the model is told to save only what changed.
+  stands, and the second person is told. An edit form that saves every field says what the record was when
+  it opened, `update(id, values, opened)`, so a field the person left alone does not go over a teammate's change. An app that
+  leaves `opened` out can still put an older value back; the model is told to give it.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else

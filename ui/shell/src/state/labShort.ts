@@ -287,6 +287,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
+  // Notes
+  findnote: "Find a word in the open note, see every match, and change one or all.",
+  relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
+  followup: "Turns meeting notes into a message with what was decided and who does what.",
+  notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

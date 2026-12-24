@@ -29,6 +29,7 @@ import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { JumpToLatest } from "./JumpToLatest";
+import { RunPreview } from "./Porthole";
 import { FindInChat } from "./FindInChat";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
@@ -101,8 +102,17 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     if (el) {
       el.focus();
       el.setSelectionRange(el.value.length, el.value.length);
+      // The box is taller than the bubble it replaces: its buttons come into view with it.
+      el.form?.scrollIntoView?.({ block: "nearest" });
     }
   }, [editing]);
+  // The box opens as tall as the message (agent.css caps it), so a long one is not edited through three lines.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!editing || !el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
+  }, [editing, text]);
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
@@ -117,6 +127,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
+        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -238,6 +250,8 @@ function useCompactBar(el: { current: HTMLElement | null }): boolean {
 export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean; extra?: boolean }
 
 const MORE_WIDTH = 260;
+/** What the top band calls each page, in the words of the row of More that opens it. */
+const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work" } as const;
 /**
  * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
  * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
@@ -278,8 +292,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
-/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
-function useStickToBottom(dep: unknown) {
+/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
+ *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
+function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const detach = useRef<(() => void) | undefined>(undefined);
@@ -323,7 +338,10 @@ function useStickToBottom(dep: unknown) {
       mo?.disconnect();
     };
   }, []);
+  const said = useRef({ chatId, sent });
   useEffect(() => {
+    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
+    said.current = { chatId, sent };
     const node = el.current;
     if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
@@ -509,19 +527,26 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
 
 /** Is a chat stopped on the person: an approval or a question it cannot go on without? */
-const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
+type LiveView = Pick<UiState, "conv"> & Partial<Pick<UiState, "sessions" | "runs">>;
+/** The list's own record of a chat lags its live run, so a run going in this window is asked first, as the chat's row does. */
+const needsYou = (s: LiveView, x: ConversationSummary) => {
+  if (x.archived) return false;
+  const sess = s.sessions?.[x.id];
+  const live = sess?.running && !sess.waiting ? s.runs?.[sess.runId ?? ""] : undefined;
+  return (live ? shownRunStatus(s as Pick<UiState, "sessions" | "runs">, live) : x.lastStatus) === "waiting";
+};
 
 /**
  * How many chats want the person: those waiting on them, and those that finished unseen (the open chat is never unseen).
  * The chat list's "Needs you" chip counts every chat it lists, the open one too; with `openChat: false` the open chat is
  * left out of the waiting count as well, for a count shown beside the chat itself, whose own approval card already asks.
  */
-export function attention(s: Pick<UiState, "convs" | "conv">, { openChat = true }: { openChat?: boolean } = {}): { needs: number; unread: number } {
+export function attention(s: Pick<UiState, "convs"> & LiveView, { openChat = true }: { openChat?: boolean } = {}): { needs: number; unread: number } {
   let needs = 0;
   let unread = 0;
   for (const x of s.convs) {
     if (x.archived) continue;
-    if (needsYou(x)) {
+    if (needsYou(s, x)) {
       if (openChat || s.conv?.id !== x.id) needs++;
     } else if (x.unread && s.conv?.id !== x.id) unread++;
   }
@@ -529,10 +554,10 @@ export function attention(s: Pick<UiState, "convs" | "conv">, { openChat = true 
 }
 
 /** Does a chat pass the navigator's filter? */
-export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: ConversationSummary, f: ChatFilter): boolean {
+export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
   // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
-  if (f === "needs") return needsYou(x);
+  if (f === "needs") return needsYou(s, x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
   if (f === "unread") return !!x.unread && s.conv?.id !== x.id;
   return true;
@@ -550,6 +575,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
   const want = attention(s);
+  // A filter that would show nothing is left out, unless it is the one chosen (docs/dev/SIMPLE_FIRST.md, rule 3). Bots stays:
+  // with none, it is where the first one is made.
+  const filled = new Set(CHAT_FILTERS.map(([f]) => f).filter((f) => s.convs.some((x) => !x.archived && matchesFilter(s, x, f))));
+  // Which chats those are: the list below is made again when one starts or stops waiting, not on every token.
+  const needing = filter === "needs" ? s.convs.filter((x) => matchesFilter(s, x, "needs")).map((x) => x.id).join() : "";
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
@@ -559,7 +589,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     const eligible: string[] = [];
     const groups = new Map<string, ConversationSummary[]>();
     const byId = new Map<string, ConversationSummary>();
-    const scope = { sessions: s.sessions, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv">;
+    const scope = { sessions: s.sessions, runs: s.runs, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv" | "runs">;
     for (const x of s.convs) {
       byId.set(x.id, x);
       const key = projectKey(x);
@@ -583,7 +613,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
       groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
     };
-  }, [s.convs, s.sessions, openId, project, filter, s.showArchived]);
+  }, [s.convs, s.sessions, openId, project, filter, needing, s.showArchived]);
   const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
@@ -642,7 +672,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         )}
         {canFilter && (
           <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
-            {CHAT_FILTERS.map(([f, label]) => {
+            {CHAT_FILTERS.filter(([f]) => f === "all" || f === "bots" || f === filter || filled.has(f)).map(([f, label]) => {
               const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
               return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
             })}
@@ -870,7 +900,7 @@ export function Chat({ c }: { c: Controller }) {
   const tick = conv
     ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
     : "";
-  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
@@ -912,7 +942,7 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const heroPage = usePageStarters(c, hero);
-  const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
+  const title = page === "chat" ? conv?.title || "New chat" : PAGE_TITLE[page];
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -984,7 +1014,7 @@ export function Chat({ c }: { c: Controller }) {
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
-    ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Switch to chats started from another device", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
+    ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
   ];
 
@@ -1101,6 +1131,8 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
+              {!scrubbing && <RunPreview c={c} s={s} scroller={scroller} />}
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
                 <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
               )}

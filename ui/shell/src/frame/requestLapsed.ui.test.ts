@@ -89,7 +89,7 @@ describe("what counts as a lapse", () => {
     const name = (id: string) => (id === "dev.release.bot" ? "Release bot" : undefined);
     expect(lapsedText(req(), name)).toBe("A request from Release bot expired: git push to harbour/api. Nobody answered in time, so it was not allowed.");
     expect(lapsedText(req({ actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }), () => "Agent"))
-      .toBe("A request from the Agent (Agent) expired: git push to harbour/api. Nobody answered in time, so it was not allowed.");
+      .toBe("A request from the Agent expired: git push to harbour/api. Nobody answered in time, so it was not allowed.");
     expect(lapsedText(req({ kind: "question", summary: "Which day works?" }), name)).toBe("A request from Release bot expired: Which day works? Nobody answered in time.");
   });
 });

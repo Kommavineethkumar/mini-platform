@@ -71,6 +71,20 @@ README.md            optional
 }
 ```
 
+### Settings (`settings`, optional)
+
+Per-person options the shell draws a form for: `{key, type, title, description?, options?, default?, min?, max?}`. The host checks every value on save (`SettingDef::check_value` in `mini-contract`, used by `PUT /api/v1/apps/{id}/settings` and the remote deck) and refuses the whole save with `invalid_input` and one sentence for the person. `null` unsets a key, so its default counts again.
+
+| `type` | Value | Rule |
+| --- | --- | --- |
+| `string`, `boolean` | text, true or false | |
+| `number` | number | `min` and `max` (each optional, each itself allowed) are held to: "Autosave seconds must be from 2 to 60." `min` above `max`, or a `default` outside them, is refused at install. Other types ignore them |
+| `enum` | one of `options` | |
+| `secret` | text | Reads back as `{set: bool}` |
+| `json` | any JSON value but `null` | At most 64 KB as JSON text (`SETTING_JSON_MAX_BYTES`), its `default` too. Left out of the remote deck's settings, which has no JSON editor |
+
+`json`, `min` and `max` were added on 2026-12-24. Every manifest that was valid before still is: a `default` is checked only for a `json` setting and for a number with a bound. In the shell's form the JSON box and the range hint are behind the lab "JSON and number ranges in app settings"; with it off, a `json` setting is shown but not edited there.
+
 ### Action previews (`preview`, optional; LABS-BUILT.md "The bar knows the pane")
 
 An action may declare what it would do as one plain sentence, for the command bar to show before anything runs:
@@ -979,7 +993,7 @@ Both routes also take an optional `stain: { from: string[], to?: string, washed?
 * `watch {path}` → `{watchId, pollMs}` for one file or one folder (its direct entries, not subfolders). The owning app receives the event `fs.changed {watchId, path, changes: [{name?, kind}]}` (`kind`: `created`, `modified`, `removed`; `name` only for a folder entry; `path` as the app wrote it), at most one event per poll. Changes are found by polling size and mtime every 250 ms, so an edit that restores both within one poll is not seen. Up to 16 watches per app (`conflict`, `detail.reason: "too_many_watches"`); the path must exist (`not_found`) and be inside the roots. Watches end on `unwatch` or when the host stops; they do not survive a restart, so apps watch again on start.
 * `unwatch {watchId}` → `{ok, stopped}` (an id the app does not own is `stopped: false`).
 * SDK: `mini.fs.watch(path, onChange)` starts a watch, delivers only that watch's `changes`, and resolves with the function that calls `unwatch`. The Editor watches the folders of its open files (refresh on a 300 ms quiet time) and Files watches the folder on screen; an app whose watch cannot start falls back to checking when it is shown again.
-* No folder: when the workspace has no folder or the granted folders do not exist, every op fails `forbidden` with `detail.reason: "no_workspace_folder"` (the message stays the same).
+* No folder: when the workspace has no folder or the granted folders do not exist, every op fails `forbidden` with `detail.reason: "no_workspace_folder"` (the message stays the same). A team workspace has the folder the person gave it on this computer (Settings › Workspaces, D104), or none: then `detail.unboundWorkspace` names it.
 
 ### 3.13 `host.metrics`: Mini's own resource use (decided 2026-11-08, for the System Monitor app; implemented in `mini-host/src/metrics.rs`)
 
