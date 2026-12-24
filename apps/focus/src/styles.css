@@ -424,8 +424,22 @@ body {
 .note-from { font-weight: var(--fw-medium); color: var(--ink2); }
 .note-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) :is(.in-focus:not(.calm) li, .coming-due, .notes-for-me) { animation: mini-fade var(--dur-base) var(--ease); }
 }
+
+/* Focus together at a time: the plan whose time has come, those that are coming, and the form for one (FocusTogetherView.tsx). */
+.coming { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
+.coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
+.coming-words { color: var(--ink2); }
+.coming-who { font-size: var(--fs-meta); }
+.coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
+.coming > .mini-linkbtn { justify-self: start; }
+.propose-open { margin: 0; }
+.propose-open .mini-linkbtn { max-width: 100%; white-space: normal; text-align: start; }
+.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
+.propose-row label { display: grid; flex: 1 1 104px; gap: var(--sp-05); min-width: 0; }
+.propose-row .inp { min-width: 0; }
+.propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
 .recent {
   display: grid;

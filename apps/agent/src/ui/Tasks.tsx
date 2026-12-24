@@ -329,6 +329,13 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const slotsWithoutRow = running > 0 && going.length === 0;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
+  const use = sevenDayUse(t.days);
+  // Only what there is something to say about: a quiet Tasks page has no line of zeros.
+  const totals = [
+    slotsWithoutRow ? `${running} local run slot${running === 1 ? "" : "s"} in use` : going.length > 0 && `Running ${going.length}`,
+    t.queueReadError ? `queued ${queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable`}` : waiting > 0 && `queued ${waiting}`,
+    use > 0 && `7-day use ${use}%`,
+  ].filter((x): x is string => !!x).map((x, i) => (i ? x : x[0].toUpperCase() + x.slice(1)));
   const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
   // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
   const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
@@ -340,9 +347,11 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            {totalsStatus ?? <>{slotsWithoutRow ? `${running} local run slot${running === 1 ? "" : "s"} in use` : `Running ${going.length}`} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
-          </span>
+          {(totalsStatus || totals.length > 0) && (
+            <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
+              {totalsStatus ?? totals.join(" · ")}
+            </span>
+          )}
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
         </div>

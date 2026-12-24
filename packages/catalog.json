@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.28.0",
+    "version": "1.29.0",
     "sha256": "5f6d31f514361abb30e6e2630ea836130c43b8e83cb9b29de870732086071150",
     "size": 2442781,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10810,8 +10810,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.25.0",
-    "sha256": "af6e2a69e162e1669a1a73e8009d21f75f3c97270d7319632ca1e35843d00d89",
-    "size": 1583470,
+    "sha256": "2ec82f3cd475da0e33e712f381ac9272b4eca29156b368e1ec72250e90bfd524",
+    "size": 1389680,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -12990,7 +12990,7 @@
         {
           "id": "browser.tabs.export.v1",
           "title": "Export tabs and bookmarks as Markdown",
-          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much. `text` is the open tabs alone.",
+          "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
           "input": {
             "type": "object",
             "properties": {}
@@ -13012,14 +13012,6 @@
               },
               "cut": {
                 "type": "number"
-              },
-              "count": {
-                "type": "number",
-                "description": "how many open tabs are listed"
-              },
-              "text": {
-                "type": "string",
-                "description": "the open tabs as Markdown links, by group"
               }
             }
           },
@@ -13328,7 +13320,7 @@
         {
           "id": "browser.history.search.v1",
           "title": "Search history",
-          "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time. `text` lists the pages found by day, each address once, without search results and sign-in pages.",
+          "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
           "input": {
             "type": "object",
             "properties": {
@@ -13354,14 +13346,6 @@
                 "items": {
                   "type": "object"
                 }
-              },
-              "count": {
-                "type": "number",
-                "description": "how many entries are returned"
-              },
-              "text": {
-                "type": "string",
-                "description": "the pages as Markdown links, by day; empty when there are none to list"
               }
             }
           },
@@ -13405,25 +13389,10 @@
         {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
-          "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+          "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
           "input": {
             "type": "object",
-            "properties": {
-              "sinceMs": {
-                "type": "number",
-                "description": "Only bookmarks added at or after this time, in milliseconds."
-              },
-              "folder": {
-                "type": "string",
-                "description": "Only bookmarks in the folder with this name."
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 5000,
-                "description": "At most this many, the newest ones."
-              }
-            }
+            "properties": {}
           },
           "output": {
             "type": "object",
@@ -13433,13 +13402,6 @@
               },
               "bookmarks": {
                 "type": "array"
-              },
-              "count": {
-                "type": "number"
-              },
-              "text": {
-                "type": "string",
-                "description": "the bookmarks as Markdown links, by folder; empty when there are none"
               }
             }
           },
@@ -14737,7 +14699,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
         },
         {
           "id": "host.webview",
@@ -15674,14 +15636,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "sha256": "be078988c1e033c6bfd436f84c5153ac562f69fc98cff3d61c7e3041c3153219",
     "size": 789393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17332,14 +17294,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "cc504ab4c2682671137411686a327609bb2cc870b83d769f1513ed3f420c4d40",
     "size": 204404,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20524,14 +20486,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "sha256": "b6c8fd787f11814adc05a7b04ddb2cc5bd3d98e8ebcb72df3b3518351046ae42",
     "size": 227194,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27291,14 +27253,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.10.0",
-    "sha256": "0b00ffa7a1d3d80ca8e8fdf6edeed4ba921049e5364119859beff1a5e2824b84",
-    "size": 239965,
+    "version": "0.9.0",
+    "sha256": "02ff6db340ca66a59c5113cb18761039218fe66fa410039c68c2ae3ca99d0ee4",
+    "size": 212309,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.10.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27336,7 +27298,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Return to Capital, and open a page that waited for you in the Browser"
+          "reason": "Return to Capital"
         },
         {
           "id": "actions.invoke",
@@ -27613,7 +27575,7 @@
         {
           "id": "focus.session.digest.v1",
           "title": "Session Digest",
-          "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
+          "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
           "input": {
             "type": "object",
             "properties": {
@@ -27629,22 +27591,7 @@
           },
           "output": {
             "type": "object",
-            "properties": {
-              "totals": {
-                "type": "object",
-                "description": "{completed, focusedMinutes, averageMinutes}"
-              },
-              "days": {
-                "type": "array",
-                "items": {
-                  "type": "object"
-                },
-                "description": "{date, completed, focusedMinutes} for every day"
-              },
-              "text": {
-                "type": "string"
-              }
-            }
+            "properties": {}
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -27780,69 +27727,6 @@
             ]
           },
           "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "focus.sites.now.v1",
-          "title": "Which sites wait now",
-          "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "expectedWorkspace": {
-                "type": "string"
-              }
-            }
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "waits": {
-                "type": "object"
-              }
-            }
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
-          "id": "focus.sites.keep.v1",
-          "title": "Keep a page for later",
-          "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "description": "One time you reached for a page."
-              },
-              "url": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "opened": {
-                "type": "boolean",
-                "description": "You opened it after all, so it is no longer kept."
-              },
-              "expectedWorkspace": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "kept": {
-                "type": "boolean"
-              }
-            }
-          },
-          "sideEffect": "local",
           "handler": "worker"
         }
       ],
@@ -30819,14 +30703,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "sha256": "58ff0744921b92f6cef374749b4387498e6608b0cb138e7c67c86395eec9b37a",
     "size": 207128,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33739,14 +33623,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "sha256": "d3101448f1ea0783a25b3b41fa7b9f5d25e05e5f2e973b53085c01a2d5d6e3e6",
     "size": 426822,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

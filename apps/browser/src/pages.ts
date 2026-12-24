@@ -250,8 +250,10 @@ const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
 export const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
-const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
-  : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
+// Shown to the person, and read back by core/pageFailure.ts (NEEDS_APP): trying again cannot help here.
+const iframeIsolationError = (tab: Tab) => tab.private ? "Private tabs open pages only in the Mini desktop app. Here a page could not be kept private."
+  : tab.agent ? "The agent’s tabs open pages only in the Mini desktop app. Here a page would share your own sign-ins."
+  : tab.profile ? "Tabs in a project profile open pages only in the Mini desktop app. Here a page would share your personal sign-ins." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
 
 // ---------------------------------------------------------------- geometry
