@@ -161,7 +161,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
 Change: `;
 
@@ -264,11 +264,14 @@ export function createMessages(request: string, notes?: readonly string[], brief
 /** How the page structure is introduced to the builder model, at the end of the build prompt. */
 export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for this app; the base styles for these classes are already loaded)";
 
+/** How an app shows a picture (draw/pictureArt.ts): Mini draws it, in the app's own colours, so the writer only says where and which. */
+export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg> shows, for this app. Put exactly that in the empty state of the main list, and draw no picture of your own there. Only when the request asks for another picture, show it the same way under a name that says what it is, like #art-herb-garden.';
+
 /** The one page structure the style resolves to (look.ts `frameFor`): its markup with occupied slots and the helpers the app may call. */
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
-  return `${PAGE_INTRO}\n${markup.trim()}${calls}`;
+  return `${PAGE_INTRO}\n${markup.trim()}${calls}\n${ART_TEXT}`;
 }
 
 /** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
@@ -355,7 +358,7 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
 export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
-  const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
+  const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
   const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is

@@ -4,6 +4,7 @@
 // made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
 // Pure: no DOM, no Preact. The only import is the kit's icon table (a plain object).
 import { ICONS } from "@mini/kit/src/icons";
+import type { IconArt } from "../draw/iconArt";
 import { APP_USES, type AppUse, parseUses } from "./uses";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
@@ -20,6 +21,8 @@ export interface AppHeader {
    * uses nothing more, which is most apps.
    */
   uses?: AppUse[];
+  /** The icon Mini drew for the app (draw/iconArt.ts). Kept with each version, so Undo brings the icon back too. */
+  drawn?: IconArt;
 }
 
 export interface EditBlock {
@@ -27,11 +30,14 @@ export interface EditBlock {
   replace: string;
 }
 
+/** One `@@DRAW` line of an edit: the icon or a picture of the app that Mini is to draw, and what it should show. */
+export interface DrawAsk { what: string; wish: string }
+
 export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -49,6 +55,7 @@ const PERMISSIONS: readonly AppPermission[] = ["storage.kv", "notify", "net.fetc
 const NAME_MAX = 40;
 const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
+const DRAW_MAX = 400;
 const DEFAULT_NAME = "My app";
 const DEFAULT_ICON = "box";
 
@@ -75,14 +82,19 @@ export function parseReply(reply: string): ParsedReply {
     text = text.slice(0, usesLine.index) + text.slice(usesLine.index + usesLine[0].length + 1);
   }
 
+  // `@@DRAW icon: a fox`: Mini draws it (draw/draw.ts); the reply holds no shapes. It may be the whole reply.
+  const draws: DrawAsk[] = [];
+  text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
+
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
   if (search && (docStart < 0 || search.index < docStart)) {
     const parsed = parseBlocks(text);
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
+  if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
   if (docStart < 0) return { kind: "error", code: "no-html", detail: "The reply has no html document and no edits." };
   const end = text.toLowerCase().lastIndexOf("</html>");
   if (end < docStart) return { kind: "error", code: "truncated", detail: "The html document stops before </html>." };

@@ -2,6 +2,7 @@
 import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
+import { iconFiles } from "./draw/iconArt";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
 import { effectiveUses, usesCapabilities } from "./app/uses";
@@ -99,6 +100,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
+  const drawn = d.app?.header.drawn && iconFiles(d.app.header.drawn);
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",
     id: d.id,
@@ -107,6 +109,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     publisher: { id: d.publisherId, name: d.publisherName },
     description: describes(d),
     icon: "icon.svg",
+    ...(drawn ? { iconLayers: drawn.layers.map((l) => l.path) } : {}),
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };

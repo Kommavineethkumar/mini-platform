@@ -9,6 +9,7 @@ import { sanitize } from "./app/sanitize";
 import { teamKeyFor } from "./app/team";
 import { effectiveUses } from "./app/uses";
 import { appIcon, appWorkerSource, surfacesOf } from "./app/surfaces";
+import { iconFiles } from "./draw/iconArt";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { appPage } from "./preview";
@@ -67,10 +68,13 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const watch = Boolean(surfaces.tables) || jobs;
   const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   const worker = appWorkerSource(draft, app, reach.sites);
+  const drawn = app.header.drawn && iconFiles(app.header.drawn);
   const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
-    "icon.svg": appIcon(app.header.icon),
+    "icon.svg": drawn?.flat ?? appIcon(app.header.icon),
+    // Each layer on its own too, which is what lets Mini move them apart (developer/app-icons.md).
+    ...Object.fromEntries((drawn?.layers ?? []).map((l) => [l.path, l.svg])),
     ...(worker ? { "worker.js": worker } : {}),
     "ui/index.html": appPage(page, `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
   });
