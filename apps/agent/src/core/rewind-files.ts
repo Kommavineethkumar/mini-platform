@@ -3,7 +3,7 @@
 // it with what the run left behind; a file changed since then is reported as a conflict unless its exact current state was reviewed.
 import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
-import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
+import { SNAPSHOT_MAX_BYTES, byteSize, contentHash, fileTextOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore, snapshotName } from "./snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RewindReviewedFile, RunContext } from "./types";
 
 type RewindTarget = Pick<RewindPlanStep, "path" | "action">;
@@ -24,7 +24,9 @@ export interface RewindFilesOptions {
 
 const appPrefix = (action: string) => action.split(".").slice(0, -2).join(".");
 const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
-const label = (f: FileSnapshot) => f.path ?? (f.id ? `notes/${f.id}` : f.title ?? "file");
+const label = snapshotName;
+/** Files' own way to remove a file: to Trash, where the person can still find it. For an app with no delete of its own (the Editor). */
+const TRASH_FILE = "files.trash.v1";
 const errorCode = (e: unknown): string | undefined => {
   const o = e as { code?: unknown; error?: { code?: unknown } } | undefined;
   return typeof o?.code === "string" ? o.code : typeof o?.error?.code === "string" ? o.error.code : undefined;
@@ -52,6 +54,12 @@ function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
     else groups.set(fileKey(f), { first: f, last: f });
   }
   return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
+}
+
+/** Whether Undo under the reply put back every file the run changed (`RunCheckpoint.undone`), so only Redo is left to offer. */
+export function allUndone(cp: { files: readonly FileSnapshot[]; undone?: { files: string[] } }): boolean {
+  const back = new Set(cp.undone?.files ?? []);
+  return back.size > 0 && cp.files.every((f) => (!f.id && !f.path) || back.has(label(f)));
 }
 
 /** What a run did to its files, for the one-line receipt under a turn. `lines` is absent when any copy was stored shortened. */
@@ -91,15 +99,32 @@ export type Current = { state: "text"; text: string } | { state: "missing" } | {
 /** The file or note as it is now, read through the app's own read action (also Replay's "Read the file now"). */
 export async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnapshot, task: string, ctx: RunContext | undefined, has: (id: string) => boolean): Promise<Current> {
   const prefix = appPrefix(f.action);
-  const action = f.path ? `${prefix}.read.v1` : `${prefix}.get.v1`;
+  // Files shows some kinds of file in its own way (a table as rows); the Editor, when it is there, gives any file's exact text.
+  const reader = prefix === "files" && has("editor.read.v1") ? "editor" : prefix;
+  const action = f.path ? `${reader}.read.v1` : `${prefix}.get.v1`;
   if (!has(action)) return { state: "unknown" };
   try {
     const r = await p.invoke(action, f.path ? { path: f.path } : { id: f.id }, task, "read", ctx);
     if (r.status !== "ok") return r.status === "denied" && errorCode(r.error) === "not_found" ? { state: "missing" } : { state: "unknown" };
-    const text = contentOf(r.output);
+    const text = fileTextOf(r.output);
     return text === undefined ? { state: "unknown" } : { state: "text", text };
   } catch (e) {
     return errorCode(e) === "not_found" ? { state: "missing" } : { state: "unknown" };
+  }
+}
+
+/** Where the person's own version of a file is kept when they choose to replace it, beside the run's own copies of it. */
+const mineKey = (id: string, last: FileSnapshot, n: number) => {
+  const ref = last.afterRef ?? last.contentRef;
+  return ref ? ref.replace(/:(before|after)$/, ":mine") : `snap:${id.replace(/[^\w.-]+/g, "_")}:${n}:mine`;
+};
+
+/** Remember on the chat where the person's own versions are kept (`RewindFilesResult.mine`), in place. */
+export function noteMine(conv: Conversation, mine: RewindFilesResult["mine"]): void {
+  for (const { path, ref } of mine ?? []) {
+    const all = (conv.checkpoints ?? []).flatMap((c) => c.files).filter((f) => label(f) === path).sort((a, b) => a.at - b.at);
+    const last = all[all.length - 1];
+    if (last) last.mineRef = ref;
   }
 }
 
@@ -146,19 +171,21 @@ export async function restoreSnapshots(
     result.skipped++;
   };
 
-  for (const { first, last } of groupFiles(files)) {
+  for (const [n, { first, last }] of groupFiles(files).entries()) {
     const path = label(first);
+    const title = first.path ? undefined : last.title ?? first.title;
     if (wanted && !wanted.has(path) && !(first.path && wanted.has(first.path)) && !(first.id && wanted.has(first.id))) continue;
     const prefix = appPrefix(first.action);
     if (!prefix) continue;
     const action = first.existed
       ? first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`
-      : first.deleteAction ?? `${prefix}.delete.v1`;
+      : first.deleteAction ?? (first.path && (prefix === "files" || (catalog && !catalog.has(`${prefix}.delete.v1`) && catalog.has(TRASH_FILE))) ? TRASH_FILE : `${prefix}.delete.v1`);
     if (targets && !targets.has(targetKey({ path, action }))) continue;
     let step: RewindPlanStep;
+    let before: string | undefined;
     if (first.existed) {
-      const before = await snapshotBefore(p.store, first);
-      step = { path, action, op: "restore" };
+      before = await snapshotBefore(p.store, first);
+      step = { path, action, op: "restore", ...(title ? { title } : {}) };
       if (before === undefined) {
         if (isUnsafeSnapshot(first)) conflict(step, "truncated_legacy", "Only a shortened copy was kept; restoring it would lose text.");
         else {
@@ -169,7 +196,7 @@ export async function restoreSnapshots(
       }
       step.input = first.path ? { path: first.path, content: before } : { id: first.id, text: before };
     } else {
-      step = { path, action, op: "delete", input: first.id ? { id: first.id } : { path: first.path } };
+      step = { path, action, op: "delete", input: first.id ? { id: first.id } : { path: first.path }, ...(title ? { title } : {}) };
     }
     if (!has(step.action)) {
       conflict(step, "missing_restore_action", `This host has no ${step.action}.`);
@@ -178,7 +205,7 @@ export async function restoreSnapshots(
     // Has anyone changed it since the run? Compare what is there now with what the run left behind.
     const current = await readCurrent(p, last, task, ctx, has);
     if (current.state === "missing" && step.op === "delete") {
-      result.plan.push({ ...step, op: "skip", reason: "Already removed." });
+      result.plan.push({ ...step, op: "skip", reason: "Already removed.", already: true });
       result.skipped++;
       continue;
     }
@@ -191,6 +218,12 @@ export async function restoreSnapshots(
       continue;
     }
     const sha256 = current.state === "missing" ? null : await contentHash(current.text);
+    // Put back already (Undo under the reply, or by hand): nothing to do, and nobody's later work.
+    if (before !== undefined && sha256 !== null && sha256 !== expected && sha256 === await contentHash(before)) {
+      result.plan.push({ ...step, op: "skip", reason: "Already as it was.", already: true });
+      result.skipped++;
+      continue;
+    }
     const approved = opts.reviewed?.find(file => file.path === path && file.action === step.action);
     if (approved && approved.sha256 !== sha256) {
       const reason = "It changed since review. Review the file again.";
@@ -207,12 +240,26 @@ export async function restoreSnapshots(
     }
     result.plan.push(step);
     if (opts.dryRun) continue;
+    // Their own later version goes only once a copy of it is kept, so this too can be undone.
+    let mine: { path: string; ref: string } | undefined;
+    if (modified && current.state === "text") {
+      const ref = mineKey(id, last, n);
+      try {
+        if (byteSize(current.text) > SNAPSHOT_MAX_BYTES) throw new Error("it is too big to keep a copy of");
+        await p.store.set(ref, current.text);
+        mine = { path, ref };
+      } catch (e) {
+        result.errors.push(`${path}: left as it is, because no copy of your version could be kept (${errMessage(e)}).`);
+        continue;
+      }
+    }
     try {
       const res = await p.invoke(step.action, step.input, task, undefined, ctx);
       if (res.status === "ok") {
         if (step.op === "delete") result.deleted++;
         else result.restored++;
         result.changed.push(path);
+        if (mine) (result.mine ??= []).push(mine);
       } else if (res.status === "pending") result.errors.push(`${path}: waiting for your OK in Requests.`);
       else result.errors.push(`${path}: ${res.error?.message ?? "not allowed"}`);
     } catch (e) {

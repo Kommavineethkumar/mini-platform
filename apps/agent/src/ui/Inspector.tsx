@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { Rewind } from "./RunReceipt";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
@@ -57,13 +58,10 @@ const checkpointScope = (c: Controller) => {
 type CheckpointActions = { current: () => boolean; claim: () => boolean; release: () => void; busy: boolean };
 
 function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?: Run; conv?: Conversation; actions: CheckpointActions }) {
-  const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
-  const mounted = useRef(false);
-  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!run) return empty(inspectorRunId(s)
     ? "Details for this run aren’t available."
-    : "No run yet. Send a message and its steps, cost and checkpoints show here.");
+    : "No run yet. Send a message and its steps, cost and changes show here.");
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
   const t = run.tokens;
@@ -77,23 +75,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
     ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
-  const cps = (conv?.checkpoints ?? []).slice().reverse();
-  const restore = async (id: string) => {
-    const current = () => mounted.current && actions.current();
-    if (!current() || !c.state.conv?.checkpoints?.some(cp => cp.id === id) || !actions.claim()) return;
-    setBusy(id);
-    setNote("");
-    try {
-      const r = await c.restoreCheckpointFiles(id);
-      const outcome = r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.";
-      if (current()) setNote([outcome, r.recordWarning].filter(Boolean).join(" "));
-    } catch (e) {
-      if (current()) setNote(errText(e));
-    } finally {
-      actions.release();
-      if (mounted.current) setBusy("");
-    }
-  };
+  const cps = (conv?.checkpoints ?? []).filter((cp) => cp.files.length > 0).reverse();
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -124,14 +106,13 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
         </div>
       )}
       <div>
-        {head("Checkpoints")}
-        {cps.length === 0 ? empty("None yet. A checkpoint is kept when a run changes files.") : (
-          <ul class="ag-checkpoint-list" aria-label="Checkpoints" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
+        {head("Changes you can undo")}
+        {cps.length === 0 ? empty("None yet. Files and notes the agent changes show here.") : (
+          <ul class="ag-checkpoint-list" aria-label="Changes you can undo" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {ago(cp.createdAt)}</span></span>
-                {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {ago(cp.createdAt)}</span><Rewind c={c} cp={cp} locked={actions.busy || !!s.session.running} /></span>
               </li>
             ))}
           </ul>

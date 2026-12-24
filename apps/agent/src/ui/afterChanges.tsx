@@ -5,6 +5,7 @@
 // put at the prompt: the person presses Enter there.
 import { Button, Icon, LinkButton, ago } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { allUndone } from "../core/rewind-files";
 import type { Conversation, RanCommand } from "../core/types";
 import { addCheckResult, useCheck } from "./checks";
 import { toastError } from "./common";
@@ -37,7 +38,7 @@ export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> |
   conv.items.forEach((it, i) => { if (it.kind === "user") turn = i; });
   for (let i = conv.items.length - 1; i >= 0; i--) {
     const it = conv.items[i];
-    const cp = it?.kind === "run" ? conv.checkpoints.find((x) => x.runId === it.runId && x.files.length > 0) : undefined;
+    const cp = it?.kind === "run" ? conv.checkpoints.find((x) => x.runId === it.runId && x.files.length > 0 && !allUndone(x)) : undefined;
     if (!cp?.runId) continue;
     const asked = conv.items[turn];
     const ran = i > turn && asked?.kind === "user" ? asked.attachments?.filter((a) => a.ran).at(-1)?.ran : undefined;

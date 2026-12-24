@@ -6,10 +6,11 @@
 // The conversation itself is never cut here: the controller sets the later turns aside as a branch (core/branch.ts), so
 // nothing is destroyed and Undo can switch back.
 import { findCheckpointForItem } from "./branch";
+import { changedFiles } from "./going-back";
 import { PATH_WRITERS } from "./files";
-import { restoreSnapshots } from "./rewind-files";
-import { contentHash, contentOf, loadSnapshotText, snapshotBefore } from "./snapshots";
-import type { AgentPlatform, Conversation, FileSnapshot, RewindFilesResult, Run, RunContext, Step } from "./types";
+import { readCurrent, restoreSnapshots } from "./rewind-files";
+import { contentHash, loadSnapshotText, snapshotBefore, snapshotName } from "./snapshots";
+import type { AgentPlatform, Conversation, FileSnapshot, RewindFilesResult, RewindReviewedFile, Run, RunContext, Step } from "./types";
 
 /** What rewinding to just before message `itemId` covers. */
 export interface ReplayScope {
@@ -22,7 +23,7 @@ export interface ReplayScope {
   runIds: string[];
   /** Every kept file snapshot of those runs, in the order they were taken. */
   files: FileSnapshot[];
-  /** Runs set aside that changed something in Mini but whose checkpoint is no longer kept. */
+  /** Runs set aside that changed files or notes but whose copies are no longer kept. */
   untracked: number;
   /** What those runs did outside Mini (sent, posted, changed elsewhere): listed, never rewound. */
   outside: string[];
@@ -33,7 +34,7 @@ export type ReplayScopeResult = { ok: true; scope: ReplayScope } | { ok: false; 
 const appPrefix = (action: string) => action.split(".").slice(0, -2).join(".");
 const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
 /** The same label `rewind-files.ts` reports a file by. */
-export const snapshotLabel = (f: FileSnapshot) => f.path ?? (f.id ? `notes/${f.id}` : f.title ?? "file");
+export const snapshotLabel: (f: FileSnapshot) => string = snapshotName;
 
 /** A step that did something (not a read, not simulated, not refused) and that no file snapshot of its run covers. */
 function outsideStep(s: Step, covered: ReadonlySet<string>): boolean {
@@ -56,9 +57,6 @@ function outsideOf(run: Run, runs: Readonly<Record<string, Run | undefined>>, co
   }
   return out;
 }
-
-/** True when a run changed something in Mini (a write that was not simulated). */
-export const wroteLocally = (run: Run) => run.steps.some((s) => s.status === "ok" && !s.simulated && s.kind === "tool" && (s.risk === "write_local" || s.risk === "destructive"));
 
 /**
  * What a rewind to just before the person's message `itemId` covers: the message and every turn after it, the files
@@ -86,7 +84,7 @@ export function replayScope(conv: Conversation, itemId: string, runs: Readonly<R
     if (cp) files.push(...cp.files);
     const run = runs[id];
     if (!run) continue;
-    if (!cp && wroteLocally(run)) untracked++;
+    if (!cp && changedFiles(run)) untracked++;
     const covered = new Set((cp?.files ?? []).map((f) => f.action));
     outside.push(...outsideOf(run, runs, covered, seen, except));
   }
@@ -114,8 +112,8 @@ export function keepFiles(scope: ReplayScope, keep: Iterable<string> | undefined
 const ctxOf = (conv: Conversation): RunContext | undefined => (conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined);
 
 /** Put the scope's files back as they were before its first run: checked first, a file changed since is left alone. */
-export function rewindScopeFiles(p: Pick<AgentPlatform, "invoke" | "store">, conv: Conversation, scope: ReplayScope, opts: { dryRun?: boolean } = {}): Promise<RewindFilesResult> {
-  return restoreSnapshots(p, `replay:${scope.itemId}`, scope.files, ctxOf(conv), opts.dryRun ? { dryRun: true } : {});
+export function rewindScopeFiles(p: Pick<AgentPlatform, "invoke" | "store">, conv: Conversation, scope: ReplayScope, opts: { dryRun?: boolean; /** Files the person chose to put back over their own later version (`RewindFilesOptions.reviewed`). */ reviewed?: readonly RewindReviewedFile[] } = {}): Promise<RewindFilesResult> {
+  return restoreSnapshots(p, `replay:${scope.itemId}`, scope.files, ctxOf(conv), opts);
 }
 
 // ---------------------------------------------------------------- Undo: the files back as the runs left them
@@ -128,33 +126,13 @@ export interface ReapplyResult {
   errors: string[];
 }
 
-type Current = { state: "text"; text: string } | { state: "missing" } | { state: "unknown" };
-
-const errorCode = (e: unknown): string | undefined => {
-  const o = e as { code?: unknown; error?: { code?: unknown } } | undefined;
-  return typeof o?.code === "string" ? o.code : typeof o?.error?.code === "string" ? o.error.code : undefined;
-};
-
-async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnapshot, task: string, ctx: RunContext | undefined, has: (id: string) => boolean): Promise<Current> {
-  const prefix = appPrefix(f.action);
-  const action = f.path ? `${prefix}.read.v1` : `${prefix}.get.v1`;
-  if (!has(action)) return { state: "unknown" };
-  try {
-    const r = await p.invoke(action, f.path ? { path: f.path } : { id: f.id }, task, "read", ctx);
-    if (r.status !== "ok") return r.status === "denied" && errorCode(r.error) === "not_found" ? { state: "missing" } : { state: "unknown" };
-    const text = contentOf(r.output);
-    return text === undefined ? { state: "unknown" } : { state: "text", text };
-  } catch (e) {
-    return errorCode(e) === "not_found" ? { state: "missing" } : { state: "unknown" };
-  }
-}
-
 /**
  * The inverse of a rewind, for the files it put back (`labels`, as `RewindFilesResult.changed` names them): each is
  * written again as the last run left it, oldest change first. A file is only written while it still is exactly as the
- * rewind left it (its content from before the runs, or absent for one they made); anything else is left alone.
+ * rewind left it (its content from before the runs, or absent for one they made); anything else is left alone. Labels in
+ * `mine` had a later version of the person's own, which is what comes back (`FileSnapshot.mineRef`).
  */
-export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store">, conv: Conversation, files: readonly FileSnapshot[], labels: readonly string[], itemId: string): Promise<ReapplyResult> {
+export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store">, conv: Conversation, files: readonly FileSnapshot[], labels: readonly string[], itemId: string, mine: readonly string[] = []): Promise<ReapplyResult> {
   const result: ReapplyResult = { changed: [], skipped: [], errors: [] };
   const want = new Set(labels);
   if (!want.size) return result;
@@ -175,9 +153,24 @@ export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store
     const path = snapshotLabel(first);
     if (!want.has(path)) continue;
     const prefix = appPrefix(first.action);
-    const after = (await loadSnapshotText(p.store, last.afterRef)) ?? last.afterContent;
-    if (after === undefined) { skip(path, "No copy of what the run left was kept."); continue; }
-    if (!first.path && !first.existed) { skip(path, "A note the run made cannot be made again as the same note."); continue; }
+    if (!first.path && !first.existed) {
+      // Something the run made (a note) went to its app's Trash: the app takes it out again, as it was.
+      const restore = `${prefix}.restore.v1`;
+      if (!has(restore)) { skip(path, "It was removed, and its app can't bring it back."); continue; }
+      try {
+        const res = await p.invoke(restore, { id: first.id }, task, undefined, ctx);
+        if (res.status === "ok" && (res.output as { restored?: unknown } | undefined)?.restored !== false) result.changed.push(path);
+        else if (res.status === "ok") skip(path, "It is not in Trash any more, so it is left as it is.");
+        else if (res.status === "pending") result.errors.push(`${path}: waiting for your OK in Requests.`);
+        else result.errors.push(`${path}: ${res.error?.message ?? "not allowed"}`);
+      } catch (e) {
+        result.errors.push(`${path}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      continue;
+    }
+    // The person's own version, when going back replaced one; else what the run left.
+    const after = mine.includes(path) ? await loadSnapshotText(p.store, last.mineRef) : (await loadSnapshotText(p.store, last.afterRef)) ?? last.afterContent;
+    if (after === undefined) { skip(path, "No copy of what was there was kept."); continue; }
     const action = first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`;
     if (!has(action)) { skip(path, `This host has no ${action}.`); continue; }
     // Still as the rewind left it? Before the runs' content, or absent for a file they made.
@@ -188,8 +181,8 @@ export async function reapplyScopeFiles(p: Pick<AgentPlatform, "invoke" | "store
       const before = first.sha256 ?? (await snapshotBefore(p.store, first).then((t) => (t === undefined ? undefined : contentHash(t))));
       untouched = before === undefined ? undefined : (await contentHash(current.text)) === before;
     } else untouched = current.state === "missing" ? false : undefined;
-    if (untouched === undefined) { skip(path, "Cannot verify whether the file changed since the rewind."); continue; }
-    if (!untouched) { skip(path, "It was changed after the rewind, so it is left alone."); continue; }
+    if (untouched === undefined) { skip(path, "Mini could not check whether it was changed since."); continue; }
+    if (!untouched) { skip(path, "It was changed since, so it is left as it is."); continue; }
     try {
       const res = await p.invoke(action, first.path ? { path: first.path, content: after } : { id: first.id, text: after }, task, undefined, ctx);
       if (res.status === "ok") result.changed.push(path);
