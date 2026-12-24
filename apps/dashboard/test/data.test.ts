@@ -27,6 +27,11 @@ describe("normalizeWidgetData", () => {
     expect(d.add).toEqual({ id: "a.b.v1", label: "Add", field: "title", input: { due: "today" } });
     expect(normalizeWidgetData({ kind: "metric", value: 1, add: { id: "x", label: "y" } }).add).toBeUndefined();
   });
+  it("keeps the field a typed day goes to, and the zone of a row that is a clock", () => {
+    const box = (day: unknown) => normalizeWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add", field: "title", day } }).add?.day;
+    expect([box("due"), box("title"), box(""), box(7)]).toEqual(["due", undefined, undefined, undefined]);
+    expect(normalizeWidgetData({ kind: "list", items: [{ title: "Tokyo", clock: "Asia/Tokyo" }, { title: "Rome", clock: 3 }] }).items).toEqual([{ title: "Tokyo", clock: "Asia/Tokyo" }, { title: "Rome" }]);
+  });
   it("keeps what an app says over its rows and its chart, the rows a ring counts, and the day in a row's menu", () => {
     const items = [{ title: "A" }];
     expect(normalizeWidgetData({ kind: "list", items, value: 65, subtitle: "notes" })).toMatchObject({ value: 65 });

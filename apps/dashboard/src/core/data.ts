@@ -37,6 +37,8 @@ export function undoAnswer(output: unknown): { id: string; input?: unknown } | u
   if (u.input === undefined) return { id: u.action };
   return isObj(u.input) && JSON.stringify(u.input).length <= 8 * 1024 ? { id: u.action, input: u.input } : undefined;
 }
+/** `undo: null` in an answer: the press changed nothing, so nothing is offered, also when the button names a way back. */
+export const nothingChanged = (output: unknown): boolean => isObj(output) && output.undo === null;
 /** The widget's box to type one line into (`WidgetData.add`). */
 function add(v: unknown): AddRef | undefined {
   if (!isObj(v)) return undefined;
@@ -46,6 +48,8 @@ function add(v: unknown): AddRef | undefined {
   const placeholder = str(v.placeholder, 80); if (placeholder) out.placeholder = placeholder;
   const done = str(v.done, 80); if (done) out.done = done;
   if (isObj(v.input)) out.input = v.input;
+  // The field for a day read out of the words, never the one the words go to.
+  if (typeof v.day === "string" && v.day && v.day.length <= 60 && v.day !== field) out.day = v.day;
   return out;
 }
 
@@ -72,6 +76,7 @@ function item(v: unknown): WidgetItem | null {
   const face = avatar(v.avatar); if (face) it.avatar = face;
   const badge = str(v.badge, 40); if (badge) it.badge = badge;
   const time = fin(v.time); if (time !== undefined) it.time = time;
+  if (typeof v.clock === "string" && v.clock && v.clock.length <= 64) it.clock = v.clock;
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
