@@ -362,6 +362,7 @@ export function App() {
     const minutes = Number(submittedMinutes);
     if (!name || !presetLengthOk(submittedMinutes)) {
       setPresetError("Enter a name and 15–180 minutes.");
+      (name ? presetMinutesInput : presetNameInput).current?.focus();
       return;
     }
     const choiceAtSave = presetChoiceRevision.current;
@@ -1023,7 +1024,8 @@ export function App() {
       {goalAt === "under" && goalView}
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Add or remove a length</summary>
-        <div class="custom-row">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in either field saves the length, as in any form */}
+        <div class="custom-row" onKeyDown={e => { if (e.key === "Enter" && !e.repeat && !e.isComposing && e.keyCode !== 229 && e.target instanceof HTMLInputElement) { e.preventDefault(); void savePreset(); } }}>
           <label>Name<input ref={presetNameInput} aria-invalid={!!presetError && !presetTitle.trim()} aria-describedby={presetError ? "preset-error" : undefined} value={presetTitle} readOnly={savingPreset}
             onInput={e => { setPresetError(""); updateDraft({ presetTitle: e.currentTarget.value }); }}
             onCompositionStart={() => {

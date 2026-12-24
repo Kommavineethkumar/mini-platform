@@ -181,6 +181,22 @@ describe("the workout under way", () => {
     await press("Undo");
     expect(all("h2").map((h) => h.textContent)).toEqual(["Bench press", "Plank", "farmer walk"]);
   });
+  it("puts back a last set that had numbers in it, and just drops an empty one", async () => {
+    await begin();
+    const sets = () => all('[aria-label="Bench press"] .set').length, had = sets();
+    await press("Add a set of Bench press");
+    await press("More for Bench press"); await press("Take out the last set", "[role=menuitem]");
+    expect(sets()).toBe(had);
+    expect(told()).toBe("");
+    await type(`Bench press, set ${had}, weight in kg`, "62.5"); await type(`Bench press, set ${had}, reps`, "5");
+    await press("More for Bench press"); await press("Take out the last set", "[role=menuitem]");
+    expect(sets()).toBe(had - 1);
+    expect(told()).toContain(`Set ${had} of Bench press taken out.`);
+    await press("Undo");
+    expect(sets()).toBe(had);
+    expect(value(`Bench press, set ${had}, weight in kg`)).toBe("62.5");
+    expect(value(`Bench press, set ${had}, reps`)).toBe("5");
+  });
   it("takes over what another window wrote, and leaves when it is finished there", async () => {
     await begin();
     const { current } = await run("workouts.current.get.v1", {}), [bench, ...rest] = current?.items ?? [];
@@ -293,6 +309,25 @@ describe("looking back", () => {
     await press("Undo");
     expect(rows()).toEqual(["Run", "Bench press", "Row"]);
   });
+  it("tries again when an exercise or an older workout could not be read, and not when it is gone", async () => {
+    const works = shell.call, [w] = (await run("workouts.recent.v1", { limit: 1 })).workouts;
+    const failing = (action: string): void => { shell.call = (a, i) => (a === action ? Promise.reject(new Error("Mini is locked.")) : works?.(a, i) ?? Promise.reject(new Error("No host"))); };
+    failing("workouts.exercise.history.v1");
+    await open({ exercise: w?.exercises[0]?.id });
+    expect(page()).toContain("Mini is locked.");
+    shell.call = works;
+    await press("Try again");
+    expect(page()).toContain("Every time");
+    await close();
+    await open({ workout: "w_gone" });
+    expect(all("button").map(nameOf)).toContain("Back");
+    expect(all("button").map(nameOf)).not.toContain("Try again");
+    await close();
+    failing("workouts.get.v1");
+    await open({ workout: "w_old" });
+    expect(page()).toContain("Mini is locked.");
+    expect(all("button").map(nameOf)).toContain("Try again");
+  });
   it("shows pounds when they are chosen, and 60 kg as 60 kg again after", async () => {
     await open();
     await press("More"); await press(/Units and rest timer/, "[role=menuitem]");
@@ -336,6 +371,24 @@ describe("plans", () => {
     expect(all(".plans .mini-lr-sub").map((s) => s.textContent)).toEqual(["Run 2.5 km, Plank 3 × 1 min 15 s"]);
     await press("Undo");
     expect(page()).toContain("Plan what you do often");
+  });
+  it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
+    await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });
+    await open();
+    await press("Plans", "[role=tab]");
+    const names = (): string[] => all(".plan-name").map((n) => n.textContent ?? "");
+    await press("A: Plank 3 ×, Run. Edit".replace("Plank 3 ×, Run", (await run("workouts.plan.list.v1", {})).plans[0]?.text ?? ""));
+    await press("Take out Plank");
+    expect(names()).toEqual(["Run"]);
+    expect(told()).toContain("Plank taken out.");
+    await press("Undo");
+    expect(names()).toEqual(["Plank", "Run"]);
+    expect(value("Sets of Plank")).toBe("3");
+    // Its Undo goes with the form.
+    await press("Take out Run");
+    await press("Back without saving"); await press("Discard changes");
+    expect(told()).toBe("");
+    expect((await run("workouts.plan.list.v1", {})).plans[0]?.exercises).toHaveLength(2);
   });
   it("duplicates, reorders and deletes with a way back", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Run" }] });
