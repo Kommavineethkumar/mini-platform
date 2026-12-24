@@ -54,7 +54,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, linkedWork = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -95,6 +95,8 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   onOpenTask?: (id: string) => void;
   /** Makes a copy of the task as it is saved, and opens it. */
   onDuplicate?: (t: Task) => void;
+  /** Asks which other board gets a copy of the task as it is saved. Not there when there is none to copy to. */
+  onCopyTo?: ((t: Task) => void) | undefined;
   /** Tasks that come round (Labs): how often this one does, in words, and the box to set it. */
   comesRound?: { words: string; onOpen: () => void } | undefined;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
@@ -917,6 +919,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {onCopyTo && <MenuItem icon="kanban" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); onCopyTo(task); }}>Copy to another board…</MenuItem>}
           {canEdit && comesRound && <MenuItem icon="refresh" sub={comesRound.words} disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); comesRound.onOpen(); }}>Comes round…</MenuItem>}
           {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
           <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void passOn({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>

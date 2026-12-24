@@ -333,6 +333,20 @@ is `{ view, params }`, the view params that open the thing again in the sending 
 | `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
 | `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
 
+**From one board to another:** "Copy to another board…" in an open task's More (`apps/teamboard/src/copyTo.ts` pure, `useCopyTo.ts`, `CopyDialog.tsx`)
+makes the task on another board through the portal, as the person. Nothing is sent before Copy, and the dialog shows what goes and who will see it.
+
+| Question | Answer |
+|---|---|
+| Which boards are offered | From `GET /me` of the account: the boards (a workspace's own, and its projects') where the person's role lets them add. A team's task: only boards of the same account and organisation, as `places.take` has it for words (CONTRACT § 5). A personal task: the boards of every organisation the person is in, the accounts coming from `storage.person` `contexts`. The rule is asked again on the press (`mayCopy`) |
+| Not offered | A personal board, for a team's task: it is kept in a workspace of its own that no other can write, and nothing of an organisation's goes into the store that follows the person. While Mini is locked or presenting there is no row, and an open dialog closes |
+| What goes, exactly | `title`, and `notes`, the steps in them (with their ticks) and `due`, each as ticked; a date that has passed starts unticked. `fields` only for what the other board requires, filled in by the person there |
+| What stays | who has it, the column, comments, labels, milestone, fields, risk, approvals, waits, links, history. The dialog names those the task has |
+| How the two know each other | Links only this person sees (`privateWork.ts`, app `dev.mini.teamboard`, `params` exactly `{ task, account, org, workspace, project? }`): "Copied to Website: …" on the first, and "Copied from Launch: …" on the copy when both boards are in one workspace, whose storage holds them. Never in the room or a request, so teammates are not told of a board they may not be able to open. A link cannot name a personal board, and no other app can send one (`mayLink`) |
+| Two presses, no answer | One copy. A press that got no answer is remembered while the window is open, and the next one reads the board for the copy before it sends again |
+
+Tests: `apps/teamboard/test/copyTo.test.ts`, `copyTo.ui.test.tsx`.
+
 **Into Board** (`share.text` "Add as tasks", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
 board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
 the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
