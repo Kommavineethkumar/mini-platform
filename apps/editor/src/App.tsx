@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -12,6 +12,7 @@ import { premendedOn, usePremended } from "./premended";
 import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { baseRevision, HostDraftStore } from "./hostDrafts";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
+import { fileIcon } from "./fileIcon";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
@@ -34,7 +35,8 @@ import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
-import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
+import { CLOSE_FILE, fileRows } from "./openRows";
+import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
@@ -106,7 +108,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   }, [tracker]);
   return <>
     <span class="sb num">Ln {pos.line}, Col {pos.col}</span>
-    {pos.lines !== undefined && <span class="sb num">{linesLabel(pos.lines)}</span>}
+    {pos.lines !== undefined && <span class="sb num lines">{linesLabel(pos.lines)}</span>}
     {pos.sel && <span class="sb sel">{selectionLabel(pos.sel)}</span>}
   </>;
 }
@@ -221,6 +223,8 @@ export function App() {
   const compactRef = useRef(compact); compactRef.current = compact;
 
   const host = useRef<HTMLDivElement>(null);
+  const tabStrip = useRef<HTMLDivElement>(null);
+  useListMotion(tabStrip, tabs.map((t) => t.path));
   const rootRef = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
@@ -385,6 +389,7 @@ export function App() {
     const el = document.querySelector<HTMLElement>(".ed .tabs .tab[aria-selected=\"true\"]");
     el?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [active, tabs.length]);
+  useScrollEdges(tabStrip, tabs.length, "x");
   useEffect(() => () => { mounted.current = false; clearTimeout(ghostTimer.current); stash(); view.current?.destroy(); view.current = null; }, []);
 
   /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
@@ -669,6 +674,14 @@ export function App() {
     if (restoring.current) return;
     openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }));
   }, [openPaths, active, openTabs, restored, cursor]);
+
+  // The open files' rows in Mini's sidebar follow the tabs: which are open, which is in front, and which has edits not saved yet.
+  const tabRows = tabs.map((t) => `${t.dirty ? "*" : ""}${t.path}`).join("\n");
+  useEffect(() => {
+    if (restoring.current) return;
+    const t = setTimeout(() => { void act.current.sendRows().catch(() => { /* the next change publishes again */ }); }, 150);
+    return () => clearTimeout(t);
+  }, [tabRows, active, restored]);
 
   /**
    * Format document (More, Alt+Shift+F): lay the file in front out again (format.ts; JSON only), as one undo step. Text
@@ -1196,6 +1209,22 @@ export function App() {
     }).catch(() => {});
   };
 
+  /** The rows in Mini's sidebar: the pinned files as last published (null until they are read), and the open ones (openRows.ts). */
+  const pinRows = useRef<FileEntry[] | null>(null);
+  const sentRows = useRef("");
+  const sendRows = async (force = false) => {
+    const sb = mini.sidebar, pinned = pinRows.current;
+    if (!sb || !pinned) return;
+    let me = "";
+    try { me = mini.view.instance ?? ""; } catch { /* not hosted yet */ }
+    const rows = fileRows(pinned, tabsRef.current.map((t) => ({ path: t.path, name: t.name, dirty: t.dirty })), activeRef.current, me);
+    const text = JSON.stringify(rows);
+    if (!force && text === sentRows.current) return;
+    sentRows.current = text;
+    await sb.set(rows as Parameters<typeof sb.set>[0]);
+  };
+  const setPinRows = (rows: FileEntry[]) => { pinRows.current = rows; return sendRows(true); };
+
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
@@ -1238,7 +1267,7 @@ export function App() {
     const gone = new Set(places.pins.filter((p) => status.get(p.path) === "missing" && made.has(p.path)).map((p) => p.path));
     if (gone.size) { for (const p of gone) made.delete(p); void forgetMakers(gone, ws); }
     spotMarks.current?.set(fileMarks(places, (path) => (status.get(path) === "missing" ? null : texts.get(path))));
-    try { await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
+    try { await setPinRows(sidebarEntries(places, (p) => status.get(p.path) ?? null, openedFrom.current.of, (p) => more.get(p.path) ?? morePlaceStates(p, null), (path) => made.get(path))); } catch { /* the next change publishes again */ }
   };
 
   /** Read this workspace's places, show which files are pinned, and publish them (only once something was ever pinned here). */
@@ -1253,7 +1282,7 @@ export function App() {
       if (!live(seq)) return;
       setPins(new Set(r.places.pins.map((p) => p.path)));
       if (r.stored) await publishPlaces(r.places, seq);
-      else spotMarks.current?.set([]);
+      else { spotMarks.current?.set([]); pinRows.current = []; await sendRows().catch(() => { /* the next change publishes again */ }); }
     });
   };
 
@@ -1329,6 +1358,14 @@ export function App() {
   /** The place actions on a pinned file's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     const seq = contextSeq.current, ws = wsRef.current, name = basename(id);
+    if (action === CLOSE_FILE) {
+      const t = tabsRef.current.find((x) => x.path === id);
+      if (!t) return { done: false };
+      // Closing from the sidebar never gives edits up, and the Editor may be out of sight, so its own question would not be seen.
+      if (t.dirty) refuse(`${name} has edits that are not saved. Save it in the Editor first, or close it there.`);
+      closeTab(id);
+      return { done: true };
+    }
     // Another place in the file (place.ts, "more places"): its own spot, kept with the pin.
     const moreId = /^place:[a-z0-9]{1,40}$/i.test(action) ? action.slice("place:".length) : null;
     if (action === "place" || moreId) {
@@ -1444,8 +1481,8 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -1657,6 +1694,7 @@ export function App() {
     const offVis = mini.on("visibility", (v) => {
       hidden = !v;
       if (!v) { hiddenAt = Date.now(); saver.flush(); openTabs.flush(); return; }
+      void act.current.sendRows(true).catch(() => {}); // with two Editor panes, the sidebar lists the files of the one looked at last
       const parked = hiddenAt === null ? Infinity : Date.now() - hiddenAt;
       hiddenAt = null;
       void checkExternal();
@@ -1703,7 +1741,7 @@ export function App() {
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
-      setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; // the pins of the workspace being left are its own
+      setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; pinRows.current = null; sentRows.current = ""; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
@@ -1900,7 +1938,9 @@ export function App() {
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
   const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const dirtyTab = tab?.dirty;
-  const closingName = tabs.find((t) => t.path === confirmClose?.path)?.name ?? "file";
+  const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
+  // The title already has the name; two files can share one, so the line under it says which folder.
+  const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
@@ -1939,7 +1979,7 @@ export function App() {
           : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
           : undefined} />
     </div>
-  ) : <div key="error" style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>;
+  ) : <div key="error" class="ed-note"><ErrorNote error={error} /></div>;
   const errorWithDisk = changedOnDisk && !failCard;
   if (errorNote && !errorWithDisk) notices.push(errorNote);
   if (takenBanner) notices.push(
@@ -1992,8 +2032,10 @@ export function App() {
         <Empty icon="folder" title="No workspace folder yet" sub="Editor works on the folder of your current workspace. Set one in Settings › Workspaces, then come back."
           action={<Button kind="primary" onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } })}>Open Workspace settings</Button>} /> :
         <Empty icon="warn" title="Editor can't open your files" sub={fatal!} action={<Button icon="refresh" onClick={() => { setFatal(null); void loadDir(""); }}>Try again</Button>} />}</div>}
+      {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
+      {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
-        <aside class="tree-col" aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
+        <aside class="tree-col" onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><span class="grow">Files</span>
             <IconButton icon="plus" label="New file" onClick={openNewFile} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
@@ -2006,22 +2048,25 @@ export function App() {
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
-          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
+          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> › </span></Fragment>)}<b>{crumbs[crumbs.length - 1]}</b></bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 250), y: r.bottom + 6 })); }} />}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => (m ? null : { x: Math.max(8, r.right - 248), y: r.bottom + 6 })); }} />
         </div>
 
         {(tabs.length > 0 || dryTab?.ghost) && (
-          <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
+          <div ref={tabStrip} class="tabs" role="tablist" aria-label="Open files" onWheel={(e) => {
+            // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down.
+            if (e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+          }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
-                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
+              <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
+                <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
@@ -2036,7 +2081,7 @@ export function App() {
             {notices.length - 1} more {notices.length === 2 ? "notice" : "notices"}
           </button>
         )}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => {
+        {review && <div class="review-wrap"><LazyReviewPanel review={review} onOpenFile={() => {
           const current = () => {
             const shown = shownReview.current;
             return mounted.current && shown?.review === review && shown.workspace === mini.context?.workspace && shown.project === mini.context?.project;
@@ -2068,7 +2113,7 @@ export function App() {
                   <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
                 </div>
               </> : <>
-                <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
+                <p class="welcome-s">{showTree ? <>Pick a file from the sidebar, or press {formatShortcut("Mod+Shift+F")} to find text in files.</> : <>Press {formatShortcut("Mod+Shift+F")} to find text in files.</>}</p>
                 <div class="welcome-a">
                   <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
@@ -2076,7 +2121,7 @@ export function App() {
                   <nav class="welcome-recent" aria-label="Recent files">
                     <h3 class="welcome-rh">Recent</h3>
                     {recentShown.files.map((f) => (
-                      <Button key={f.path} kind="ghost" size="sm" icon="file" class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
+                      <Button key={f.path} kind="ghost" size="sm" icon={fileIcon(basename(f.path))} class="welcome-rf" title={f.path} onClick={() => void openFile(f.path).catch(() => {})}>
                         <span class="welcome-rn">{basename(f.path)}</span>{dirname(f.path) && <span class="welcome-rd">{dirname(f.path)}</span>}
                       </Button>
                     ))}
@@ -2132,14 +2177,14 @@ export function App() {
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
-          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · <Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
       </div>
 
       {askMenu && (
-        <Popover x={askMenu.x} y={askMenu.y} width={250} label="Ask Agent" onClose={() => setAskMenu(null)}>
+        <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
           <MenuItem icon="eye" agent shortcut={formatShortcut("Mod+Shift+R")} sub="Bugs, risks and improvements" onClick={() => void ask("review")}>Review</MenuItem>
           <MenuItem icon="wand" agent shortcut={formatShortcut("Mod+Shift+X")} sub="Find what is wrong and correct it" onClick={() => void ask("fix")}>Fix</MenuItem>
@@ -2197,7 +2242,7 @@ export function App() {
         <Dialog title={`Save changes to ${closingName}?`} sub="Your edits will be lost if you don't save them." width={420} onClose={() => resolveClose(confirmClose, "cancel")}
           footer={<><Button kind="danger" onClick={() => resolveClose(confirmClose, "discard")}>Don't save</Button><Button onClick={() => resolveClose(confirmClose, "cancel")}>Cancel</Button>
             <Button kind="primary" onClick={() => resolveClose(confirmClose, "save")}>Save</Button></>}>
-          <span class="muted">{closingName}</span>
+          {closingDir && <span class="muted">In {closingDir}</span>}
         </Dialog>
       )}
     </div>

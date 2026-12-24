@@ -23,3 +23,31 @@ belongs to a group: the mini app it is part of, or a part of Mini itself.
 Choose by where the result shows, not by how it is built. When two parts fit, choose the one its `where` names first.
 `state/labPlaces.ui.test.ts` fails for a core lab with no place and for a group with no labs. Add a part only when several labs
 have nowhere to go: a short list of groups is what makes the page easy to scan.
+
+## What a lab's row says
+
+* Its name, then one short line that says what the person gets, then where to look. The switch itself says on or off; words say it only when that
+  is news: on by default, or off when Mini comes with it on. The full sentence is behind
+  the "?" beside the name.
+* The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
+  with no line there shows the first sentence of its `sentence`, so write that one short or add a line.
+
+## How the page works
+
+* It opens as a list of groups, all closed: the parts of Mini, then the mini apps by name. Each says how many of its switches
+  are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
+* Open a group and its name stays at the top while its switches scroll. Groups a person opened stay open while the window lives.
+* **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
+  Every word has to match. Closer matches come first. Escape clears it.
+* **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
+* While **Turned on** is pressed, one button puts every switch a person moved back to how Mini came, with one Undo for all.
+* A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
+  work, nothing to set up, easy to turn off. The card goes away on the next visit after the first switch is moved.
+* An app's own page in the Library links to its group here.
+* **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in
+  this device's localStorage (`labsNew.ts`). On the very first visit nothing is new, and the chip is not there.
+* Turning on a lab that lives in an app offers to open that app.
+* A link or a Settings search pick names a row (`lab-kin`) or a group (`labs-in-canvas`). The folds around it open, and the find
+  field and the filter clear if they were hiding it.
+* An open group shows all its switches, which can be more than the six rows a card usually has. The person has just asked for
+  that group, and a second "More" inside it would hide the thing they came for.

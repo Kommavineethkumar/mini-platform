@@ -26,7 +26,7 @@ fn default_config() -> Value {
     json!({"joinMode": "invite_only", "allowedDomains": [], "ssoProvider": null})
 }
 
-fn view(tx: &mut dyn Tx, row: Option<&OrgAccessRow>) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, row: Option<&OrgAccessRow>) -> MiniResult<Value> {
     let mut v = row.map(|r| r.config.clone()).filter(Value::is_object).unwrap_or_else(default_config);
     v["updatedAt"] = json!(row.map(|r| r.updated_at));
     v["updatedBy"] = match row {
@@ -36,7 +36,7 @@ fn view(tx: &mut dyn Tx, row: Option<&OrgAccessRow>) -> MiniResult<Value> {
     Ok(v)
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let can_edit = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -86,7 +86,7 @@ fn sso(v: &Value) -> MiniResult<Value> {
     Ok(json!({"kind": kind, "issuerUrl": issuer, "clientId": client, "enforceSso": enforce}))
 }
 
-pub fn put(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn put(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let obj = body.as_object().ok_or_else(|| MiniError::invalid("Send a JSON object."))?;
@@ -141,7 +141,7 @@ pub fn put(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResu
 
 /// Admits a freshly registered user to every org that auto-joins their email domain, as a `member` (never a
 /// role with more reach). Returns the ids of the orgs joined.
-pub fn auto_join(tx: &mut dyn Tx, user: &User) -> MiniResult<Vec<String>> {
+pub fn auto_join(tx: &mut Tx<'_>, user: &User) -> MiniResult<Vec<String>> {
     let Some(domain) = user.email.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()) else { return Ok(Vec::new()) };
     let mut joined = Vec::new();
     for row in tx.auto_join_access()? {

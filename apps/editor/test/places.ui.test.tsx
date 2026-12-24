@@ -19,7 +19,9 @@ const kvHost = vi.hoisted(() => {
     delete: vi.fn(async (k: string, ws?: string) => { data.delete(`${ws}|${k}`); }),
   };
 });
+/** `set` hears the pinned rows alone, which is what this file is about; `all` keeps the last whole list (openRows.ts adds the open files). */
 const sidebar = vi.hoisted(() => ({
+  all: [] as { id: string; state?: { active?: boolean }; actions: { id: string }[] }[],
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
 }));
@@ -28,7 +30,12 @@ vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   settings: {}, fs: mocks, kv: kvHost, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { toasts.push(t); } },
-  sidebar: { set: sidebar.set, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
+  sidebar: { set: async (rows: typeof sidebar.all) => {
+    const had = sidebar.all.some((r) => r.actions.some((a) => a.id === "unpin"));
+    sidebar.all = rows;
+    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "closeFile") }));
+    return pinned.length || had ? sidebar.set(pinned) : 0;
+  }, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -63,7 +70,7 @@ const command = async (cmd: string, args: { id: string; action?: string }) => {
 const caret = () => view().state.selection.main;
 
 beforeEach(async () => {
-  localStorage.clear(); listeners.clear(); sidebar.handlers.clear(); vi.clearAllMocks(); kvHost.data.clear(); toasts.length = 0;
+  localStorage.clear(); listeners.clear(); sidebar.handlers.clear(); sidebar.all = []; vi.clearAllMocks(); kvHost.data.clear(); toasts.length = 0;
   disk = { "util.ts": CODE, "b.txt": "b\n" };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => {
@@ -86,7 +93,20 @@ async function pinAtSum() {
   await pinViaMore();
 }
 
-it("publishes nothing until a file is pinned, then the pinned file as a place", async () => {
+it("lists the open file as a row, and Close in its menu closes it but never gives edits up", async () => {
+  await click('.trow[title="util.ts"]');
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(sidebar.all.map((r) => [r.id, r.state?.active])).toEqual([["util.ts", true]]));
+  const close = () => must(sidebar.handlers.get("action"))({ id: "util.ts", action: "closeFile" }) as Promise<unknown>;
+  const v = view();
+  await act(async () => { v.dispatch({ changes: { from: 0, insert: "// more\n" } }); });
+  await expect(close()).rejects.toMatchObject({ code: "conflict" });
+  await act(async () => { v.dispatch({ changes: { from: 0, to: 8, insert: "" } }); });
+  await act(async () => { await close(); });
+  await vi.waitFor(() => expect(sidebar.all).toEqual([]));
+});
+
+it("publishes no place until a file is pinned, then the pinned file as a place", async () => {
   expect(sidebar.set).not.toHaveBeenCalled();
   expect(sidebar.handlers.has("activate") && sidebar.handlers.has("action")).toBe(true);
   await pinAtSum();
@@ -160,7 +180,7 @@ it("remembers a new spot only in the open, pinned file, and unpins from the side
 
 it("brings the pinned files back to the sidebar when the Editor opens again, with a deleted file marked", async () => {
   await pinAtSum();
-  act(() => render(null, root)); listeners.clear(); sidebar.handlers.clear(); sidebar.set.mockClear();
+  act(() => render(null, root)); listeners.clear(); sidebar.handlers.clear(); sidebar.all = []; sidebar.set.mockClear();
   delete disk["util.ts"];
   await act(async () => { render(<App />, root); }); await flush();
   await vi.waitFor(() => expect(sidebar.set).toHaveBeenCalled());

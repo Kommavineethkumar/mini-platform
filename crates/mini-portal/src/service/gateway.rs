@@ -122,7 +122,7 @@ impl Config {
     }
 
     /// What a client may see. Members get the shape of the providers but not where they point.
-    fn public(&self, row: Option<&GatewayConfigRow>, detail: bool, tx: &mut dyn Tx) -> MiniResult<Value> {
+    fn public(&self, row: Option<&GatewayConfigRow>, detail: bool, tx: &mut Tx<'_>) -> MiniResult<Value> {
         let updated_by = match row {
             Some(r) => user_brief(tx, &r.updated_by)?,
             None => Value::Null,
@@ -144,7 +144,7 @@ fn remaining(limit: i64, spent: i64) -> Value {
 // ---------------------------------------------------------------- read
 
 /// `GET /orgs/{org}/gateway`.
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let can_manage = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -289,7 +289,7 @@ fn parse_providers(list: &[Value], old: &[Provider]) -> MiniResult<Vec<Provider>
 }
 
 /// `PUT /orgs/{org}/gateway`: a partial update (keys left out stay as they are).
-pub fn put(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn put(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let obj = body.as_object().ok_or_else(|| MiniError::invalid("Send a JSON object."))?;
@@ -456,14 +456,14 @@ impl SharedModelCapacity {
 }
 
 pub(super) fn shared_model_capacity(
-    tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, except_joint: Option<&str>,
+    tx: &mut Tx<'_>, org: &str, workspace: &str, now: i64, except_joint: Option<&str>,
 ) -> MiniResult<SharedModelCapacity> {
     let cfg = Config::load(tx.gateway_config(org)?.as_ref());
     shared_capacity_with_config(tx, org, workspace, now, except_joint, &cfg)
 }
 
 fn shared_capacity_with_config(
-    tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, except_joint: Option<&str>, cfg: &Config,
+    tx: &mut Tx<'_>, org: &str, workspace: &str, now: i64, except_joint: Option<&str>, cfg: &Config,
 ) -> MiniResult<SharedModelCapacity> {
     use crate::joint_run::Capacity;
     let workspace_limit = cfg.workspace_budgets.get(workspace).and_then(Value::as_i64).unwrap_or(0);
@@ -497,7 +497,7 @@ fn shared_capacity_with_config(
 /// the request. A refusal records nothing. A refused call is `403 denied_by_rule` with `detail.reason`:
 /// `gateway_disabled`, `model_not_allowed` or `budget_exceeded` (`detail.scope`: `org`, `member` or `workspace`,
 /// with `limitMicros` and `spentMicros` committed to that limit). Cost is reported by the caller, not priced here.
-pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn meter(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
     let model = model_name(body.get("model").and_then(Value::as_str).unwrap_or_default(), "model")?;
@@ -619,7 +619,7 @@ pub struct ProxyAsk<'a> {
 /// Checks before a request is forwarded: the caller may use the gateway (and see the `X-Mini-Workspace` workspace), the gateway is
 /// on, the model is allowed and its estimate fits the shared monthly budget. Same refusals as [`meter`] (`gateway_disabled`, `model_not_allowed`,
 /// `budget_exceeded`); nothing is recorded. The reply names the provider whose stored key the portal will use.
-pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, wire: Wire, ask: &ProxyAsk<'_>, estimate: impl FnOnce(&str) -> i64) -> MiniResult<ProxyRoute> {
+pub fn proxy_preflight(tx: &mut Tx<'_>, user: &User, wire: Wire, ask: &ProxyAsk<'_>, estimate: impl FnOnce(&str) -> i64) -> MiniResult<ProxyRoute> {
     let ProxyAsk { org_key, workspace, model, kind_hint, client_request_id } = *ask;
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
@@ -686,7 +686,7 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, wire: Wire, ask: &ProxyAsk<
 
 /// Books a finished (or cut-off) proxied request in the usage ledger. Never refuses: a request that went over its budget
 /// is booked at what it cost, and the next pre-flight stops the spending.
-pub fn proxy_settle(tx: &mut dyn Tx, route: &ProxyRoute, input_tokens: i64, output_tokens: i64, cost_micros: i64, settled_at: i64) -> MiniResult<()> {
+pub fn proxy_settle(tx: &mut Tx<'_>, route: &ProxyRoute, input_tokens: i64, output_tokens: i64, cost_micros: i64, settled_at: i64) -> MiniResult<()> {
     let (month, day) = month_and_day(settled_at);
     let add = UsageTotals {
         input_tokens: input_tokens.clamp(0, MAX_TOKENS),

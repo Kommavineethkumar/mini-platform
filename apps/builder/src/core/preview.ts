@@ -3,6 +3,8 @@
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { jobPageScripts } from "./app/jobs";
+import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -215,7 +217,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
   return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
 }
 
@@ -230,6 +232,9 @@ export function appPage(page: string, head: string): string {
   const script = runnableScript(page);
   const afterHead = open ? open.index + open[0].length : 0;
   const cut = script && script.start < afterHead ? script.start : afterHead;
+  // The app's tools and scheduled jobs (app/tools.ts, app/jobs.ts), as functions the page can run too.
+  head += toolPageScripts(page, page.slice(0, cut) + head);
+  head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.

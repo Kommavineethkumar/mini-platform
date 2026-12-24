@@ -1,0 +1,92 @@
+// Export: the board's frames as a deck of slides (a PowerPoint file). The deck is the one that presents (slides.ts): the
+// frames in their order, without the skipped ones, each with its name as the slide's title and its speaker notes. What a
+// frame holds becomes shapes and text that can still be edited, placed as they are on the board, in the theme's colours.
+//
+// Pure: a document and frame ids in, a `Deck` out (`@mini/deck` writes the file).
+//
+// ADDING A SHAPE KIND: give it a shape in `SLIDE_SHAPES`. A kind with no entry is left out of the slide; it never throws.
+import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type Rect, type Slide } from "@mini/deck";
+import type { ExportScope } from "./exportScope";
+import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId, type Tree } from "./model";
+import { lineWeight, TEXT_SIZE, type Palette } from "./render";
+import { slideOrder, slidesShown, slidesSkipped } from "./slides";
+import { Layout } from "./spatial";
+import { notesOf } from "./speakerNotes";
+import { FRAME_LABEL, labelPad, LINE, type TextMeasure } from "./textLayout";
+import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
+
+/** What each kind is on a slide. */
+export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
+  rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
+};
+
+/**
+ * The frames an export makes slides of: with the whole board, the deck as it presents; with a selection, its frames in
+ * the deck's order; with one frame, that one. A frame picked by hand is a slide even when presenting skips it.
+ */
+export function slidesIn(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
+  if (scope.kind === "frame") return doc.get(scope.id)?.kind === "frame" ? [scope.id] : [];
+  const order = slideOrder(doc, tree);
+  if (scope.kind === "selection") { const ids = new Set(scope.ids); return order.filter((id) => ids.has(id)); }
+  return slidesShown(order, slidesSkipped(doc, order));
+}
+
+/** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
+function slideSize(frames: readonly BoxShape[]): { w: number; h: number } {
+  const [first] = frames, ratio = first ? first.w / first.h : 0;
+  const same = ratio >= 0.25 && ratio <= 4 && frames.every((f) => Math.abs(f.w / f.h / ratio - 1) < 0.01);
+  if (!same) return { ...WIDE };
+  return ratio >= 1 ? { w: WIDE.w, h: Math.round(WIDE.w / ratio) } : { w: Math.round(WIDE.w * ratio), h: WIDE.w };
+}
+
+export interface SlideOptions { /** The theme's colours, as hex (`plainPalette`). */ palette: Palette; text: TextMeasure }
+
+/** The deck of these frames, or null when none of them is on the board. */
+export function slideDeck(doc: Doc, ids: readonly ShapeId[], title: string, { palette, text }: SlideOptions): Deck | null {
+  const layout = new Layout(doc);
+  const frames = ids.flatMap((id) => { const f = doc.get(id), m = layout.transform(id); return isBox(f) && f.kind === "frame" && m && f.w > 0 && f.h > 0 ? [{ id, f, m }] : []; });
+  if (!frames.length) return null;
+  const size = slideSize(frames.map((x) => x.f));
+  return { title, size, slides: frames.map(({ id, f, m }) => slideOf(layout, id, f, m, size, palette, text)) };
+}
+
+function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w: number; h: number }, pal: Palette, measure: TextMeasure): Slide {
+  // From the board to the slide: the frame turned upright, made to fit, in the middle.
+  const k = Math.min(size.w / f.w, size.h / f.h), dx = (size.w - f.w * k) / 2, dy = (size.h - f.h * k) / 2, back = invert(m);
+  const at = (p: Pt): Pt => { const q = apply(back, p); return { x: q.x * k + dx, y: q.y * k + dy }; };
+  const pt = TEXT_SIZE * k, items: Item[] = [], held = new Set(descendants(layout.tree, frame));
+  const centred = (words: string, r: Rect, turn: number, fill?: string): Item => ({ kind: "box", shape: "rect", ...r, turn, ...(fill ? { fill } : {}), text: { paragraphs: words, size: pt, color: pal.ink, align: "center", anchor: "middle" } });
+
+  for (const id of layout.tree.order) {
+    // Not on the board either: a folded mind map branch, and a shape a clipping frame hides altogether.
+    if (!held.has(id) || layout.hidden.has(id) || !layout.visible(id)) continue;
+    const s = layout.doc.get(id);
+    if (isConnector(s)) {
+      const line = layout.path(id), color = pal.fills[s.stroke]?.stroke;
+      if (!line || !color) continue;
+      items.push({ kind: "line", points: line.points.map(at), color, width: 1.5 * lineWeight(s.line) * k, dashed: s.line === "dashed", start: s.fromHead === "arrow", end: s.toHead === "arrow", name: "Connector" });
+      if (s.text) {
+        const mid = at(line.mid), w = (measure.width(s.text, TEXT_SIZE) + 8) * k, h = TEXT_SIZE * LINE * k;
+        items.push(centred(s.text, { x: mid.x - w / 2, y: mid.y - h / 2, w, h }, 0, pal.ground));
+      }
+      continue;
+    }
+    const world = layout.transform(id), shape = isBox(s) && Object.hasOwn(SLIDE_SHAPES, s.kind) ? SLIDE_SHAPES[s.kind] : undefined;
+    if (!isBox(s) || !world || !shape || !world.every(Number.isFinite)) continue;
+    const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
+    const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
+    const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    // A frame's words are its name, drawn above it.
+    const words = s.kind === "frame" ? "" : s.text ?? "";
+    items.push({
+      kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
+      ...(words ? { text: { paragraphs: words, size: pt, color: pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+    });
+    if (s.kind === "frame" && !turn) {
+      const label = FRAME_LABEL.size * k;
+      items.push({ kind: "box", shape: "rect", x: r.x, y: r.y - (FRAME_LABEL.gap * k + label * LINE), w, h: label * LINE, text: { paragraphs: s.text || FRAME_LABEL.fallback, size: label, color: pal.muted, anchor: "bottom" } });
+    }
+  }
+  const ground = flat(f.fill === "none" ? undefined : pal.fills[f.fill]?.fill, pal.ground) ?? pal.ground, notes = notesOf(layout.doc, frame);
+  return { title: textOf(f) || FRAME_LABEL.fallback, background: ground, items, ...(notes ? { notes } : {}) };
+}

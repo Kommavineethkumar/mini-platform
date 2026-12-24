@@ -10,6 +10,7 @@
 //     what Mini's install review shows the person;
 //   - what to put to the person before the app is kept (`addedUses`, `usesSentence`).
 // Pure: no DOM, no Preact.
+import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
 import type { RepairProblem } from "./prompt";
 
@@ -146,7 +147,7 @@ export function usedActions(html: string): UsedActions {
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(script[1] ?? "");
-    if (type && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
+    if (type && !isPagelessType(type) && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
     for (const m of body.matchAll(USE_RE)) {
       const rest = body.slice(m.index + m[0].length);

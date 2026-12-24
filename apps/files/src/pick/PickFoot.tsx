@@ -1,0 +1,67 @@
+// Pick several files (Labs): what sits under the list. While rows are picked, what can be done with them; while a job
+// runs, how far it is; once it ends, one line about it with one Undo.
+import { Button, Icon, IconButton, ProgressLine } from "@mini/kit";
+import { MoreMenu } from "../MoreMenu";
+import { formatBytes } from "../core";
+import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
+import { leafName, type Picks } from "./usePicks";
+
+export interface Running { kind: JobKind; undo: boolean; finished: number; total: number; stopping: boolean }
+
+/** "4 picked", with how much the picked files hold. */
+export const pickedWords = (rows: readonly { kind: string; size: number }[]) => {
+  const files = rows.filter((row) => row.kind !== "dir");
+  const bytes = files.reduce((sum, row) => sum + Math.max(0, row.size), 0);
+  return { count: `${rows.length} picked`, size: files.length ? formatBytes(bytes) : "" };
+};
+
+export function PickBar({ picks, busy, onMove, onCopy, onRename, onTrash, onCopyNames, onClear }: {
+  picks: Picks; busy: boolean; onMove: () => void; onCopy: () => void; onRename: () => void; onTrash: () => void; onCopyNames: () => void; onClear: () => void;
+}) {
+  const { count, size } = pickedWords(picks.picked);
+  return <fieldset class="pick-bar" aria-label="Picked items" data-mini-region="file-column/picked" data-mini-region-label="Picked items"
+    onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClear(); } }}>
+    <div class="pick-head">
+      <strong>{count}</strong>{size && <span class="muted">{size}</span>}
+      <span class="toolbar-grow" />
+      <MoreMenu label="More for picked items" menuLabel="Picked items" groups={[[
+        { key: "copy-names", label: "Copy names", icon: "copy", onSelect: onCopyNames },
+        { key: "pick-all", label: "Pick all shown", icon: "list", onSelect: picks.all },
+      ]]} />
+      <IconButton icon="x" label="Let go of picked items" onClick={onClear} />
+    </div>
+    {picks.note && <p class="pick-note">{picks.note}</p>}
+    <div class="pick-acts">
+      <Button size="sm" disabled={busy} onClick={onMove}>Move to…</Button>
+      <Button size="sm" disabled={busy} onClick={onCopy}>Copy to…</Button>
+      <Button size="sm" disabled={busy} onClick={onRename}>Rename…</Button>
+      <Button size="sm" disabled={busy} onClick={onTrash}>Move to Trash</Button>
+    </div>
+  </fieldset>;
+}
+
+export function JobProgress({ job, onStop }: { job: Running; onStop: () => void }) {
+  return <div class="pick-bar" data-mini-region="file-column/job" data-mini-region-label="Progress">
+    <div class="pick-head">
+      <span class="pick-grow">{job.stopping ? "Stopping after this item…" : `${progressWords(job.kind, job.undo, job.finished, job.total)}…`}</span>
+      <Button size="sm" disabled={job.stopping} onClick={onStop}>Stop</Button>
+    </div>
+    <ProgressLine value={job.total ? job.finished / job.total : 0} label={progressWords(job.kind, job.undo, job.finished, job.total)} color="var(--ink2)" />
+  </div>;
+}
+
+export function JobLine({ job, busy, onUndo, onDismiss }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void }) {
+  const wrong = job.failed.length > 0;
+  return <div class="pick-bar" data-mini-region="file-column/job-result" data-mini-region-label="What happened">
+    <div class="pick-head pick-result">
+      <Icon name={wrong ? "warn" : "check"} size={14} />
+      <span class="pick-grow">{resultWords(job)}</span>
+      {!job.undo && job.done.length > 0 && <Button size="sm" disabled={busy} onClick={onUndo}>Undo</Button>}
+      <IconButton icon="x" label="Dismiss" onClick={onDismiss} />
+    </div>
+    {wrong && <details class="pick-failed" open={job.failed.length < 3}>
+      <summary>{failedWords(job)}</summary>
+      <ul>{job.failed.map((f) => <li key={f.path}><strong>{leafName(f.path)}</strong> <span>{f.why}</span></li>)}</ul>
+    </details>}
+  </div>;
+}
