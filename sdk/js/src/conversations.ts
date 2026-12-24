@@ -3,6 +3,7 @@
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
+import { withoutItemLinks } from "@mini/types/itemLink";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -125,12 +126,12 @@ const ITEM_LINKS = (Object.keys(ITEM_APP) as MessageItem["kind"][]).map((kind) =
 /** The portal's own preview of a mail is cut to a length: a link cut off in it is not words anyone wrote. */
 const cutItem = (line: string): boolean => line.startsWith("mini://") && ITEM_LINKS.some((p) => p.startsWith(line));
 
-/** A body as one line, with each `@{address}` as `@Name`; a message of items alone says so in words. */
+/** A body as one line, with each `@{address}` as `@Name` and each link to a shared item in words; a message of items alone says so in words. */
 export function previewText(message: string, names: Names, max = 140): string {
   const nl = message.lastIndexOf("\n");
   const { text: written, items } = splitItems(nl >= 0 && cutItem(message.slice(nl + 1)) ? message.slice(0, nl) : message);
   const body = written.trim() || !items.length ? written : itemsWords(items);
-  const flat = body.replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
+  const flat = withoutItemLinks(body).replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
@@ -168,6 +169,14 @@ export const mentionToken = (a: Address): string => `@{${a}}`;
 /** The subject of the message that hands an item over, and what it says: it mentions the person, so the Portal tells them. */
 export const HANDOVER_SUBJECT = "handover";
 export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
+
+/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
+ *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+export function viaWords(via: string | undefined): string | undefined {
+  if (!via || via === "dev.mini.portal") return undefined;
+  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
+  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+}
 
 /** A body as text and the explicit mentions in it (`@{user:<id>}`, `@{bot:<owner>/<bot>}`), as the portal reads them. */
 export function segments(body: string): Segment[] {

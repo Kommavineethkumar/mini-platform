@@ -5,10 +5,11 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
-import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
+import type { ItemLink } from "@mini/types/itemLink";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
 import { Avatar, confirmDialog, toast, useWidth } from "../kitx";
@@ -20,12 +21,12 @@ import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
-  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, segments, suggest,
-  unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
+  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, suggest,
+  unreadOf, upsert, viaWords, whoText, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
 import { Rows, useArrive, useShown } from "../moves";
 import { useFold } from "../fold";
-import { aboutWords, named, openItem, titleRefusal, useItemDiscussions, type About } from "../itemDiscussions";
+import { aboutWords, named, openItem, openLinked, titleRefusal, useItemDiscussions, type About, type ItemNames } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
 
@@ -64,14 +65,6 @@ function ConversationFace({ c, kind, title, me, item = false }: { c?: Conversati
   const other = kind === "dm" ? c?.members.find((a) => a !== me) : undefined;
   if (other && title && addressParts(other)?.kind === "user") return <Avatar name={title} size={26} />;
   return <span class="msg-row-icon" aria-hidden="true"><Icon name={item ? "chat" : KIND_ICON[kind]} size={14} /></span>;
-}
-
-/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
- *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
-export function viaWords(via: string | undefined): string | undefined {
-  if (!via || via === "dev.mini.portal") return undefined;
-  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
-  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
 }
 
 const conversationFocusKey = (c: Conversation) => JSON.stringify([
@@ -152,7 +145,8 @@ export function Messages() {
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
-  const describe = useItemDiscussions(s, stored, openId);
+  const itemNames = useItemDiscussions(s, stored, openId), { describe } = itemNames;
+  const drawLink = useCallback((link: ItemLink) => <LinkedItem link={link} names={itemNames} />, [itemNames]);
   const { convs, abouts } = useMemo(() => {
     const abouts = new Map<string, About>();
     const convs = stored.map((c) => {
@@ -273,7 +267,7 @@ export function Messages() {
       setOpenId(s.nav.params.conversation);
       setFocus(s.nav.params.message || null);
     }
-  }, [s.nav.params.conversation, s.nav.params.message]);
+  }, [s.nav.params.conversation, s.nav.params.message, s.nav.params.at]);
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
   const convsRef = useRef(convs);
@@ -649,11 +643,11 @@ export function Messages() {
   );
 
   const thread = openId ? (
-    <Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
+    <ItemLinks.Provider value={drawLink}><Thread key={openId} brief={brief} keep={keep} {...(desk ? { botLines: bots.lines(openId) } : {})} turn={triage.turnOf(openId)} land={landing.current?.id === openId ? landing.current : undefined}
       aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} box={pane} id={openId} summary={stored.find((c) => c.id === openId)} describe={describe} msgs={msgs} me={me} receiptTarget={JSON.stringify([s.account, org, me])} contextOwner={confirmedReads}
       names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? backToList : undefined} onDm={dm}
-      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
+      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} /></ItemLinks.Provider>
   ) : (
     <div class="msg-thread msg-thread-empty">{brief && state === "ready" && convs.length
       ? <TriageFirst t={triage} convs={convs} names={names} me={me} bots={bots} onLine={openLine} onAsk={openQuestion} onOpen={(id, e) => pick(id, convs.find(c => c.id === id), e)} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
@@ -1115,27 +1109,19 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onSh
           : <MessageTime at={m.at} />}
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      <Body text={m.body} names={names} me={me} onDm={onDm} />
+      <p class="msg-body"><Words text={m.body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>
   );
 }
 
-function Body({ text, names, me, onDm }: { text: string; names: Names; me: Address; onDm: (a: Address) => void }) {
-  return (
-    <p class="msg-body">
-      {segments(text).map((s, i) => {
-        if (!("mention" in s)) return s.text;
-        const name = addressLabel(s.mention, names).name;
-        if (s.mention === me) return <span key={i} class="msg-mention" data-me="">@{name}</span>;
-        const person = addressParts(s.mention)?.kind === "user";
-        return person
-          ? <button key={i} type="button" class="msg-mention" onClick={() => onDm(s.mention)} aria-label={`@${name}: message ${name}`}>@{name}</button>
-          : <span key={i} class="msg-mention">@{name}</span>;
-      })}
-    </p>
-  );
+/** A link to a shared item in a message, as the item: its name where this workspace's list has it, and a press opens it. */
+function LinkedItem({ link, names }: { link: ItemLink; names: ItemNames }) {
+  const s = useSession();
+  const { words, label } = names.words(link);
+  useEffect(() => { names.want(link); }, [names.want, link.app, link.key, link.workspace, link.project]);
+  return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={13} /><span class="ell">{words}</span></button>;
 }
 
 /** A message carrying a partner share reference (Prompt 40) gets an "Open" action; the origin checks every open. */
