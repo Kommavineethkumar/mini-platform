@@ -365,7 +365,7 @@ const cannotType = (schema: unknown) => {
   return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
 };
 /** Made for agents or for tidying up, whatever its first word: it reads, takes something back, or is about files and setup. */
-const NOT_FOR_THE_BAR = /^(read|get|list|fetch|import|export|take (back|off|something off)|set how|choose the|change the currency|trigger|set my name|delete|remove|stop keeping|bring back|hand a sub-task|register)\b|\b(import of|workspace file|in its code|bot state)\b|\(.* name\)$/i;
+const NOT_FOR_THE_BAR = /^(read|get|list|fetch|import|export|take (back|off|something off)|set how|choose the|change the currency|trigger|set my name|delete|remove|stop keeping|bring back|hand a sub-task|register|fire)\b|\b(import of|workspace file|in its code|bot state)\b|\(.* name\)$/i;
 const NOT_EVERYDAY = 4;
 /**
  * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
