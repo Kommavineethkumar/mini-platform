@@ -24,3 +24,11 @@
 .about > .from-notes { display: block; align-content: center; }
 .about .btn { color: var(--ink2); }
 .about > .tb-surface { padding: 0; border: 0; }
+/* In a narrow pane the names give their column's spare room to the values, so Today and Tomorrow stay side by side, and what else
+   goes with the date starts under them, not at the far edge. The one long button of the foot (Run with Agent, Request approval; the
+   More button is after it) has a line of its own above, so Delete, More, Close and Save are always one line. */
+@media (max-width: 440px) {
+  .mini-sheet .kv { grid-template-columns: 80px minmax(0, 1fr); column-gap: var(--sp-2); }
+  .due-time { margin-inline-start: 0; }
+  .mini-sheet > .df > .grow:empty + .btn:has(+ .ib) { order: -1; flex: 1 0 100%; }
+}
