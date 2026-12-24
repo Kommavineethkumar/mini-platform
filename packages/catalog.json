@@ -39995,8 +39995,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.1",
-    "sha256": "2e4c418157f8de8ca4c98dbd57cff25051448ed5c031569d3bc62df91838475d",
-    "size": 256405,
+    "sha256": "07c70ee6295b38834cc154e19f4c76cbc55a2ce67a31c6cf5d14a80d64ce9a3c",
+    "size": 256713,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
