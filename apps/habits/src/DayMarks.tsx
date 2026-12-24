@@ -58,7 +58,7 @@ export function WeekStrip({ habit, onDay }: { habit: HabitView; onDay: OnDay }) 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for a form's fields; these are buttons that belong together
     <div class="strip" role="group" aria-label={`${habit.name}, the last days`} onKeyDown={moveDays}>
-      {past.map((d, i) => { const words = dayWords(d, habit, today); return <button key={d.date} type="button" class="day" data-col={d.date} data-off={i < past.length - 1 ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" onClick={open(d)}><Mark day={d} /></button>; })}
+      {past.map((d, i) => { const words = dayWords(d, habit, today); return <button key={d.date} type="button" class="day" data-col={d.date} data-off={i < past.length - 1 ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" aria-expanded={false} onClick={open(d)}><Mark day={d} /></button>; })}
       {menu}
     </div>
   );

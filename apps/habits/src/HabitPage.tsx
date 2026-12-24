@@ -51,7 +51,7 @@ function Calendar({ history, habit, today, onDay }: { history: HistoryView; habi
                 <th scope="row">{first === undefined ? "" : shortMonth(first)}</th>
                 {week.map((d, i) => {
                   const words = dayWords(d, habit, today), n = parseDate(d.date) ?? 0;
-                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
+                  return <td key={d.date}><button type="button" class="cell num" data-state={d.state} data-today={n === today ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" aria-expanded={false} tabIndex={w * 7 + i === at ? 0 : -1} onFocus={() => setStop(d.date)} onClick={open(d)}>{dateOfMonth(n)}</button></td>;
                 })}
               </tr>
             );
