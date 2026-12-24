@@ -328,6 +328,7 @@ what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them
 
 * **Setting it up** is one choice: a new table, a new note, or one the person has. The new ones carry the page's name. What the page says
   now is the first row. Only the person starts, moves or stops a log; no action does it, so no agent and no other app can.
+  A table needs the workspace's folder: where there is none the row offers "Set up a folder", and the log starts by itself once it is there.
 * **What a row says.** Three lines or fewer are a value of their own (a rate, a place in a ranking), also a bare figure that is no "change"
   for the watch. Of a longer page it is what is new on it, or gone; with a question, the words that made it true.
 * **When.** "Only when it changes" (the default), or "At every check", which also writes "No change" and "Not yet". A check that could not

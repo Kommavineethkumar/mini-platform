@@ -581,7 +581,7 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     assert!(frames >= 5, "frames should keep coming while acked (got {frames})");
     assert_eq!(run["store"], "personal");
     let pid = run["pid"].as_u64().unwrap();
-    // Without acks the stream pauses after the window (2 frames), and an ack resumes it.
+    // Without acks the stream pauses after the window (4 frames), and an ack resumes it.
     tokio::time::sleep(Duration::from_millis(300)).await;
     while ev.try_recv().is_ok() {}
     t.wv(&tok, "show", json!({ "id": id })).await;
@@ -596,11 +596,11 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
             }
         }
     }
-    // `show` starts a fresh stream: the host's window (2) plus the frames Chrome itself keeps in
-    // flight (up to 3 in current Chrome) bound what arrives before the app acks; then the stream must pause.
+    // `show` starts a fresh stream: the host's window (4, RAW_FRAME_WINDOW) plus the frames Chrome itself keeps in
+    // flight (2 more here) bound what arrives before the app acks; then the stream must pause.
     // The window is already 1500 ms long, far past the host's 220 ms resting-frame delay: the page is stalled by
     // flow control, not at rest, so the host must not add a resting (PNG) frame of its own to an app that is behind.
-    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?} {mimes:?}");
+    assert!(!unacked.is_empty() && unacked.len() <= 6, "flow control: {unacked:?} {mimes:?}");
     assert!(mimes.iter().all(|m| m == "image/jpeg"), "no resting frame while the app is behind: {unacked:?} {mimes:?}");
     t.wv(&tok, "frameAck", json!({ "id": id, "seq": unacked.last().unwrap() })).await;
     let idc = id.clone();

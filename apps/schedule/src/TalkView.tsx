@@ -9,7 +9,7 @@
 // decision of its own, and the next steps. Afterwards it opens on those, with the rest of the points behind one button.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion, actionsHere } from "@mini/kit";
 import type { EventKind, Person, ScheduleEvent, Stored } from "./model";
 import { useParts } from "./partsMotion";
 import {
@@ -338,7 +338,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       if (!room || looking.current === room) return;
       looking.current = room;
       const seen = (here: boolean) => { if (looking.current === room) setBoard({ of: room, here }); };
-      mini.cap<{ actions?: { id?: string }[] } | null>("actions.invoke", "list", {})
+      actionsHere<{ actions?: { id?: string }[] } | null>(mini)
         .then((list) => seen(!!list?.actions?.some((a) => a.id === MAKE_TASK)), () => { looking.current = null; });
     },
     makeTask: async (s, meeting) => {

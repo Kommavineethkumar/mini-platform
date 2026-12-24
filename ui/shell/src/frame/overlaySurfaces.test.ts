@@ -1,20 +1,14 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { walkFiles } from "../testCss";
 
 // Overlays (menus, popovers, the palette, toasts) sit over live pages. Their surface must be one of the kit's
 // materials, which keep text legible with or without a blur and turn opaque when transparency is reduced.
 // The --ns-glass tint (82% / 78%) is decoration for in-page panels, not an overlay floor.
 const SRC = fileURLToPath(new URL("..", import.meta.url));
-
-function cssFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
-    if (statSync(p).isDirectory()) return n === "frames" || n === "node_modules" ? [] : cssFiles(p);
-    return n.endsWith(".css") ? [p] : [];
-  });
-}
+const cssFiles = (dir: string): string[] => walkFiles(dir, (n) => n.endsWith(".css"), new Set(["frames", "node_modules", "dist"]));
 
 describe("shell overlay surfaces", () => {
   it("never paint an overlay with the translucent --ns-glass tint", () => {

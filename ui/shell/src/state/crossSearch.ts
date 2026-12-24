@@ -10,6 +10,7 @@
 // open there (`editor.files.recent.v1`). A source that fails is named in `failed` (the palette shows a small notice). An
 // answer that lands after a workspace switch is dropped (`currentHits`), and a tab, open file or chat is checked again
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
+import { headOf } from "./headOf";
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
@@ -113,7 +114,7 @@ export function hitsFromConversations(out: unknown, q: string, appId: string, ma
     .map((c) => ({ id: `chat:${appId}:${str(c.id)}`, kind: "chat" as const, title: str(c.title) || "Untitled chat", sub: str(c.preview) || str(c.summary) || "Agent conversation", appId, ref: str(c.id) }));
 }
 
-const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 /** A note's words without the signs they are written with, for one line of them ("## Plan", "- [x] Call", "**now**"). */
 export const unmarked = (s: string): string => s.replace(/^[ \t]*(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?)[ \t]+/gm, "").replace(/(\s)(?:#{2,6}|[-*+] \[[ xX]\])(?=\s)/g, "$1").replace(/\*\*/g, "").replace(/[ \t]{2,}/g, " ");
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
