@@ -1069,6 +1069,11 @@ twice. The day shown is the task's own once it is known. Nothing is written to t
 the Board is not here or does not answer, the step reads as it did when the task was made. On for everyone, no Labs switch: it is one
 line that was there already.
 
+A meeting that repeats, or that came out of another one, also lists the steps its earlier times left open, under "Still open from" and
+the day, until each is done here or on its Board (`apps/schedule/src/earlier.ts` `carriedSteps`). They are read from those times and stay
+theirs: nothing is copied into this one, a tick is kept where the step was agreed, and a follow-up reads the same list. At most three
+show before "Show N more", and the folded line counts them. Someone who cannot change the meeting sees them without the menu.
+
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/stepStands.ts` `useStands`, `teamboard.tasks.list.v1` | something that lists steps is on screen (an open event, Next steps, Catch up, Getting ready, the meeting beside), and at least one step here is a task; then every two minutes while the window is in sight | `{ limit: 500 }`. Kept from the answer, in memory: each task's id, column, whether that is the last one, and due day | Board, a read | titles, notes, people, labels and comments are dropped; nothing about the meeting is sent | `apps/schedule/test/step-stands.test.ts`, `came-of-it.ui.test.tsx`, `two-people.integration.test.tsx` |
