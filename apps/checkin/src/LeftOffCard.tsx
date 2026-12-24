@@ -6,7 +6,8 @@ import type { Client } from "./service";
 import { localDay, onDay } from "./days";
 import { alsoIn, blank, boxFor, fieldLabel, lastOwn, leftItems, putIn, takeBack, type Choice, type Held, type LeftItem } from "./leftOff";
 
-const FOLD = 5;
+/** Three choices to a row, so a longer list would push the form out of sight. */
+const FOLD = 3;
 const CHOICES: readonly { value: Choice; label: string }[] = [{ value: "done", label: "Done" }, { value: "keep", label: "Still going" }, { value: "drop", label: "Drop" }];
 
 interface Input {

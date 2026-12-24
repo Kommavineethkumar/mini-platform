@@ -1,6 +1,6 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
-import { batch, computed, signal, type Signal } from "@preact/signals";
+import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
 import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
@@ -10,8 +10,10 @@ import type { Cols } from "./core/grid";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
+import { DayParts } from "./dayPartsState";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
+import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
@@ -56,6 +58,9 @@ export class Store {
    * word (`mini.on("access")`). A tile that needs one stops asking and says so; the word that it is back reads it again.
    */
   readonly takenAreas = signal<TakenRecord>({});
+  /** A dashboard for each part of the day (Labs, `labsDayparts`): the tiles kept for another part are neither drawn nor refreshed. */
+  readonly dayParts: DayParts;
+  private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
   private team: TeamLayout | null = null;
@@ -142,6 +147,9 @@ export class Store {
     this.inOrg = o.inOrg ?? (() => false);
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
+    this.dayParts = new DayParts(this, () => this.now());
+    // A tile set aside stops refreshing, and one that comes back reads at once.
+    this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
   }
 
   // ---------------------------------------------------------------- loading
@@ -176,6 +184,7 @@ export class Store {
       this.refreshDecls(false),
       this.readOrg(),
       inboxRead,
+      this.dayParts.read(workspace),
     ]);
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
@@ -273,7 +282,11 @@ export class Store {
   }
 
   /** The person changed their settings. */
-  setMine(settings: Record<string, unknown>): void { this.mine.value = settings ?? {}; }
+  setMine(settings: Record<string, unknown>): void {
+    const parts = labOn(this.mine.peek(), "labsDayparts");
+    this.mine.value = settings ?? {};
+    this.dayParts.settings(parts);
+  }
 
   private pulling = new Set<number>();
   /** Persist the applied document before deleting individual queue entries. */
@@ -513,10 +526,17 @@ export class Store {
   // ---------------------------------------------------------------- loading widget data
   /** Keep the scheduler in step with the document: new instances start loading, removed ones stop. */
   sync(): void {
+    this.schedule();
+    this.dayParts.tidy(this.fromTeam);
+  }
+  private schedule(): void {
     const doc = this.doc.value; if (!doc) return;
+    const aside = this.dayParts.aside.peek();
     const live = new Set(doc.items.map((i) => i.id));
     for (const id of [...this.registered.keys()]) if (!live.has(id)) { this.scheduler.remove(id); this.registered.delete(id); this.states.delete(id); }
     for (const inst of doc.items) {
+      // Kept for another part of the day (Labs): what it showed stays, and nothing asks for it until it is back on screen.
+      if (aside.has(inst.id)) { if (this.registered.delete(inst.id)) this.scheduler.remove(inst.id); continue; }
       // Re-register when what the widget loads changed (its settings, or its declaration arrived).
       const taken = !!this.stoppedTile(inst);
       const sig = JSON.stringify([inst.ref, inst.input ?? null, this.refreshSecOf(inst), this.decl(inst)?.action ?? null, this.custom(inst) ?? null, taken]);
@@ -538,7 +558,7 @@ export class Store {
     // Watching needs other apps' actions: while it is taken back the host would refuse the list, so none is sent (and the
     // whole list goes again once it is back).
     if (this.stopped(INVOKE_CAP)) { this.watchSig = ""; return; }
-    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app").map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
+    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app" && !this.dayParts.aside.peek().has(i.id)).map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
     const sig = JSON.stringify(list);
     if (sig === this.watchSig) return;
     this.watchSig = sig;
@@ -831,6 +851,7 @@ export class Store {
       // The workspace changed while hidden (a `context` event): one reload covers inbox, widgets list, org and every widget.
       if (this.workspace() !== this.loadedWorkspace) { void this.load(); return; }
       this.lastResumeAt = this.now();
+      this.dayParts.follow(); // before the catch-up, so it reads the tiles of this part of the day
       this.scheduler.resume();
       void this.pullInbox();
       void this.refreshDecls(true, false);
@@ -924,6 +945,7 @@ export class Store {
   }
 
   dispose(): void {
+    this.stopParts();
     this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.answerTimer !== null) this.clock.clearTimer(this.answerTimer);
     this.answerTimer = null; this.answering.clear();

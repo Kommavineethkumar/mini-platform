@@ -4,6 +4,7 @@ import { AppIcon, Icon, IconButton, Spinner, ToolbarButton, WidgetCard, WidgetSk
 import { widgetPreset } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
 import { normalizeWidgetData } from "../core/data";
+import { PART_IN, PART_WORD } from "../core/dayparts";
 import { labOn } from "../core/labs";
 import { canLook } from "../core/lookcloser";
 import type { Instance, WidgetData } from "../core/types";
@@ -25,10 +26,13 @@ export function Grid() {
   const store = useStore();
   const doc = store.doc.value!;
   const editing = store.editing.value;
+  // A dashboard for each part of the day (Labs): the tiles kept for another part are not drawn, and the rest pack without a gap.
+  const aside = store.dayParts.aside.value;
+  const items = useMemo(() => (aside.size ? doc.items.filter((i) => !aside.has(i.id)) : doc.items), [doc.items, aside]);
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  useLayoutEffect(() => { ctl.update(doc.items, editing); }, [ctl, doc.items, editing]);
+  useLayoutEffect(() => { ctl.update(items, editing); }, [ctl, items, editing]);
   const ed = editSignal.value;
   const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
   const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
@@ -36,7 +40,7 @@ export function Grid() {
     <>
       <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
-        {doc.items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={doc.items.length} />)}
+        {items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={items.length} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
       </DashCallScope>
@@ -79,7 +83,9 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const sizes = store.sizesOf(inst);
   const look = labOn(store.mine.value, "labsLookcloser") && !editing && canLook(inst.ref, st.data, redact(st.data, store.decl(inst)?.privacy).level);
   const calm = editing ? undefined : calmMarks.value.get(inst.id); // Only what changed (Labs)
-  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
+  const part = editing && store.dayParts.on ? store.dayParts.partOf(inst) : undefined; // A dashboard for each part of the day (Labs)
+  const partWord = part === undefined ? undefined : part ? PART_WORD[part] : "Always";
+  const label = `${title}${calm === "changed" ? ", changed" : ""}, ${SIZE_WORD[inst.size]}, ${index + 1} of ${total}${partWord ? `, shows ${part ? `in ${PART_IN[part]}` : "always"}` : ""}${editing ? ". Arrow keys move it, Shift and arrow keys resize it, Delete removes it, the context menu key edits it." : ""}`;
   const act = useMemo<Actions>(() => ({ open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) }), [store, inst.id]);
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const view = tileView(store, inst, st, act);
@@ -118,6 +124,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           </span>
         ) : undefined}
       />
+      {partWord && <span class="dp-word" data-part={part ?? "always"} aria-hidden="true">{partWord}</span>}
       {editing && (
         <div class="wc" role="toolbar" aria-label={`Edit ${title}`}>
           <span class="sizes" role="group" aria-label="Size">
