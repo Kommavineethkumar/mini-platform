@@ -77,6 +77,10 @@ describe("a week that is not over", () => {
       "2 hr in events so far, up to Wednesday 10 AM.", "1 hr more than at the same point of the week before (1 hr).", "2 hr of the 22 hr of working hours so far was in events.",
     ]);
   });
+  it("compares to the minute while an event goes on", () => {
+    const now = on(7, 9, 30) + 45_000;
+    expect(wentSaid(went([at("Standup", 1, 9, 10, { repeat: "daily", start: on(1, 9) - 7 * 24 * HOUR, end: on(1, 10) - 7 * 24 * HOUR })], now), now, true)[1]).toBe("The same as at the same point of the week before.");
+  });
   it("says that no working hours have passed early on Monday", () => {
     expect(wentSaid(went([], on(5, 7)), on(5, 7), true)).toEqual(["No time in events so far, up to Monday 7 AM.", "The week before had none by then either.", "No working hours have passed yet."]);
   });

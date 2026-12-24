@@ -82,7 +82,8 @@ export interface WentArgs {
 export function weekWent({ occurrences, week, me, declined, now }: WentArgs): WeekWent {
   const end = addDays(week, 7), prior = addDays(week, -7);
   const state: WeekState = now >= end ? "over" : now <= week ? "ahead" : "now";
-  const until = state === "now" ? now : end;
+  // To the minute, as it says and as the week before is counted: an event going on now would otherwise read as seconds more than then.
+  const until = state === "now" ? now - (now % MINUTE) : end;
   // The same day of the week and time on the clock, a week earlier.
   const priorUntil = state === "now" ? atMinute(addDays(startOfDay(now), -7), minuteOfDay(now)) : week;
   const mine = occurrences.filter((o) => (me === null || takesTimeOf(o, me, me)) && !declined(o)).map((o) => ({ o, spans: takes(o.value) }));
