@@ -1,0 +1,67 @@
+# Builder: showing an app to the team while it is being made
+
+An app in Builder could be seen by its maker only, until it was given to people (`builder-share.md`). This page says what was hard,
+what a person can do now, and what goes where.
+
+## What was hard
+
+| Side | What happened |
+| --- | --- |
+| Maker | To get an opinion they had to share a version, which puts it in the Library as something to add |
+| Maker | What people thought came back somewhere else: a chat, a board, a review session on this device |
+| Teammate | To try an app that was not finished they had to add it and give it permissions |
+| Teammate | "The button in the middle" was the only way to say which part they meant |
+| Teammate | A good start could not become an app of their own |
+
+## The path
+
+It is there where Builder is open in a workspace or project, and nothing about it shows in a person's own copy.
+
+1. **Show to the team…** in the app's More menu. The window says what teammates get, takes one optional question ("Is the first
+   screen clear?") and has one button, **Show it**. Nothing is sent before that press.
+2. Teammates find the app on Builder's first screen under **Shown in Garden**, with who shows it and what was said about it.
+3. They try it in Builder's sealed preview, with the comments beside it. **Select a part** lets them press a part of the app, and the
+   comment then says which one it is about. Pressing that part's name in a comment lights it up in the app.
+4. The maker sees one line on the working screen, "There is a new comment on this app from your team", and **Read** opens them.
+   **Change this** puts the comment in the box to read and send, as any other ask; **Mark as done** ticks it off for everyone.
+5. **Show version 5** gives the team the version on screen. A teammate who has the older one open is told and presses **Show it**, so
+   the app does not change under their hands. A comment keeps the number of the version that it was written on.
+6. **Looks good** and **Needs changes** are a teammate's answer to the version they see. Each person has one; pressing it again takes
+   it back. The maker sees who said what in the same window and as one line where they publish, "Ben wants changes in this version".
+   It never stops them. An answer is for its own version: once the maker shows another, it is said to be about the older one.
+7. **Make my own copy** starts an app of the teammate's own from the page they see. The maker's app does not change.
+8. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+
+The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
+to a teammate. Only an app that its maker shows is ever named there.
+
+## What goes where
+
+| Part | Where |
+| --- | --- |
+| The rooms, and what is taken from them | `apps/builder/src/core/teamApps.ts` |
+| What the answers say, in words | `src/core/teamAnswers.ts` |
+| Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
+| Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
+| A copy of one's own | `src/core/teamCopy.ts` |
+
+- One room, `team-apps`, has a card for each app, the comments, the answers and the maker's ticks. Each app's page is in a room of its own in
+  pieces, because a page can be larger than one entry. The card names the pieces and what they add up to, so a page that is half
+  there is never shown.
+- The team gets the page and its header (name, description, icon, what it asks for). It never gets the chat with Builder, the older
+  versions, or anything kept in the app. Words written into the page itself do go along, and the window says so.
+
+## What is enforced, and where
+
+- **Who may read and write:** Portal, by the workspace's or project's roles. A viewer can try an app and read the comments.
+- **Whose word it is:** every id ends with the account that wrote it, and an entry that Portal says someone else wrote is left out. So
+  nobody can show an app as another person, tick off a comment for its maker or change what someone said.
+- **What an app can do:** in the preview it has no network, no model, no files and none of the person's records, whatever its header
+  asks for. A copy asks for its permissions as any app does when it is added.
+- **What is read:** names, comments, icons and headers are checked and cut to length, and a page that does not match its card is not run.
+
+## Limits
+
+- Showing needs a connection. A comment written offline waits on the device and says so.
+- The team has one version of each app at a time.
+- Someone who may arrange a workspace can remove any entry in its rooms, as in every room.

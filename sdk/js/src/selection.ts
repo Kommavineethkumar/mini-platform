@@ -181,13 +181,14 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
   // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
   // selection is cleared, and the same selection is not offered again until it goes away or changes.
   let dismissed: string | null = null;
-  // The one-line field the person has selected in themselves since it got the keyboard. A name an app selects whole when it opens
-  // for renaming (or one Tab lands on) is there to be typed over, not text to ask about: no panel stands over it.
+  // The one-line field the person has selected in themselves since it got the keyboard. A name an app selects when it opens for
+  // renaming (all of it, or a file's without its ending; or one Tab lands on) is there to be typed over, not text to ask about: no
+  // panel stands over it.
   let picked: Element | null = null;
   const selected = () => {
     if (!hasNonEmptySelection(doc)) return false;
     const el = doc.activeElement;
-    return !(isTextField(el) && el.tagName === "INPUT" && el !== picked && el.selectionStart === 0 && el.selectionEnd === el.value.length);
+    return !(isTextField(el) && el.tagName === "INPUT" && el !== picked);
   };
   const onFocusIn = () => { picked = null; };
   const onMouseUp = () => { picked = doc.activeElement; now(); };

@@ -1,0 +1,73 @@
+import { createTestHost, type TestCaller } from "@mini/sdk/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import { keepReminder, readReminder } from "../src/remind";
+import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
+
+const SELF = { kind: "app" as const, appId: "dev.mini.trips" };
+let host: ReturnType<typeof createTestHost>, restore: () => void, mini: ReturnType<typeof fakeSchedule>;
+beforeEach(() => { mini = fakeSchedule(); host = createTestHost({ manifest, now: new Date(2027, 4, 13, 9), caps: mini.caps }); restore = host.clock.install(); });
+afterEach(() => { restore(); vi.restoreAllMocks(); });
+
+const fire = (settings: Record<string, unknown> = { remind: true, remindAt: "09:00" }, caller: TestCaller = { actor: SELF }) => host.run<{ sent: boolean }>(worker, "trips.remind.v1", {}, { ...caller, settings });
+const add = async (name: string, from: string, to: string) => (await host.run<{ trip: { id: string } }>(worker, "trips.add.v1", { name, from, to })).trip.id;
+const into = (trip: string, action: string, x: object) => { host.clock.advance(1); return host.run(worker, `trips.${action}.v1`, { trip, ...x }); };
+const at = (day: number, hour: number, minute = 0) => host.clock.set(new Date(2027, 4, day, hour, minute));
+
+describe("the morning reminder", () => {
+  it("says the day before what is not packed yet, once, and opens Trips", async () => {
+    const id = await add("Tuscany", "2027-05-14", "2027-05-16");
+    await into(id, "packing.add", { items: ["Passport", "Socks", "Charger"] }); await into(id, "packing.tick", { item: "Socks" });
+    expect(await fire()).toEqual({ sent: true });
+    expect(mini.told).toEqual([{ text: "Your trip starts tomorrow, 2 things are not packed yet", action: "Open", view: { viewId: "main" }, deliver: true }]);
+    at(13, 18); expect(await fire({ remind: true, remindAt: "18:00" })).toEqual({ sent: false });
+  });
+  it("says on the days of the trip how much is planned, and nothing on an empty one or any other day", async () => {
+    const id = await add("Tuscany", "2027-05-14", "2027-05-16");
+    await into(id, "plan.add", { text: "10:00 Uffizi", day: "2027-05-15" }); await into(id, "plan.add", { text: "Dinner", day: "2027-05-15" });
+    await into(id, "booking.add", { title: "Hotel Giotto", type: "stay", from: "2027-05-14", to: "2027-05-15" });
+    at(12, 9); expect(await fire()).toEqual({ sent: false });
+    at(14, 9); await fire(); at(15, 9); await fire(); at(16, 9); await fire(); at(17, 9); await fire();
+    expect(mini.told.map((t) => t.text)).toEqual(["1 thing on your trip's plan today", "3 things on your trip's plan today"]);
+  });
+  it("sends nothing without a trip or when it is off, and waits for its own time after a missed run", async () => {
+    expect(await fire()).toEqual({ sent: false });
+    await add("Tuscany", "2027-05-14", "2027-05-16");
+    expect(await fire({ remind: false })).toEqual({ sent: false });
+    at(13, 2); expect(await fire()).toEqual({ sent: false });
+    at(13, 14); expect(await fire()).toEqual({ sent: true });
+    expect(mini.told.map((t) => t.text)).toEqual(["Your trip starts tomorrow"]);
+  });
+  it("answers nobody but Trips", async () => {
+    for (const actor of [{ kind: "user" as const }, { kind: "app" as const, appId: "dev.mini.agent" }]) await expect(fire(undefined, { actor })).rejects.toThrow("Only the reminder itself does this");
+  });
+});
+
+describe("its place in the schedule", () => {
+  const keep = (s: Record<string, unknown>) => keepReminder(host.ctx.cap, readReminder(s));
+  it("is set when it is turned on, moved with the time, and taken away", async () => {
+    await keep({ remind: true, remindAt: "07:30" });
+    expect(mini.entries.get("morning")).toMatchObject({ action: "trips.remind.v1", spec: { at: "07:30" } });
+    await keep({ remind: true, remindAt: "07:30" });
+    expect(mini.sets).toBe(1);
+    await keep({ remind: true, remindAt: "08:00" });
+    expect(mini.entries.get("morning")?.spec.at).toBe("08:00");
+    await keep({ remind: false, remindAt: "08:00" }); await keep({});
+    expect(mini.entries.size).toBe(0);
+  });
+  it("is set again after a clock change, by the view or by the reminder itself", async () => {
+    const offset = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-60);
+    await keep({ remind: true });
+    expect(mini.entries.get("morning")?.tzOffsetMinutes).toBe(60);
+    offset.mockReturnValue(-120);
+    await add("Tuscany", "2027-05-14", "2027-05-16");
+    at(13, 8); await fire(); // the old entry fires an hour early
+    expect(mini.entries.get("morning")?.tzOffsetMinutes).toBe(120);
+    expect(mini.told).toEqual([]);
+  });
+  it("reads a time that is none as nine o'clock", () => {
+    expect([undefined, "9", "25:00", 9].map((remindAt) => readReminder({ remind: true, remindAt }).at)).toEqual(Array(4).fill("09:00"));
+    expect(readReminder({ remind: "yes" }).on).toBe(false);
+  });
+});

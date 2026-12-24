@@ -15,6 +15,7 @@ import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScri
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
+import { restingForPlayer } from "./playerGate";
 import { cardInSight } from "./cardInSight";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
@@ -1845,7 +1846,7 @@ function lifeView(): LifeView {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
       if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
-      return cardInSight(id) || isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+      return cardInSight(id) || restingForPlayer(id) || isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
     },
   };
@@ -2500,7 +2501,7 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
  * is then not sent: it would answer nothing, so the caller takes the same fail-safe it takes when a page gives no answer.
  * Scripts that act on the page still run. An engine the host does not describe counts as answering.
  */
-const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+export const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
 
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;

@@ -23,6 +23,10 @@ the last day says `New` before when it was edited. `Continue <name>` shows only 
 line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
+In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
+comment on it or on a part of it, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there
+([Builder: showing an app to the team](../design/builder-team-apps.md)).
+
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new

@@ -23,6 +23,7 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
     { does: "Find in files", keys: "Mod+Shift+F" },
     { does: "Open a file", keys: "Mod+P" },
     { does: "Go to line", keys: "Mod+G" },
+    { does: "Back to where you were, or forward again", keys: "Alt+Left Alt+Right", mac: "Ctrl+- Ctrl+Shift+-" },
     { does: "Go to the matching bracket", keys: "Mod+Shift+\\" },
     { does: "Fold or show the lines inside", keys: "Ctrl+Shift+[ Ctrl+Shift+]", mac: "Mod+Alt+[ Mod+Alt+]" },
     { does: "Tab leaves the code, or indents again", keys: "Ctrl+M", mac: "Shift+Alt+M" },
