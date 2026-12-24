@@ -196,8 +196,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 
 /* Cards made from a source, before they are kept: the question beside its box, and what it is from under the answer. */
 .waiting { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); }
-.suggested + .suggested { border-top: var(--bw) solid var(--hair-0); }
 .suggested { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) 0; }
+.suggested + .suggested { border-top: var(--bw) solid var(--hair-0); }
 .suggested .mini-check { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .suggested .says { grid-column: 1 / -1; display: grid; gap: var(--sp-1); padding-inline-start: calc(var(--sp-4) + var(--sp-2)); overflow-wrap: anywhere; }
 .suggested .says > p { font-size: var(--fs-sm); }
