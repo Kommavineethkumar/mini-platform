@@ -1797,7 +1797,21 @@ pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode:
 
 /// Use the install already authorized for the caller, even when the target is in another known context.
 pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None, Some(app)).await
+    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: false })).await
+}
+
+/// [`invoke_from_app`], for a call that the app's own open view made itself (`POST /actions/invoke` with a token of that view,
+/// not of a surface). A worker, a recipe or another app that passes a call on never comes this way.
+pub(crate) async fn invoke_from_view(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, mode, false, None, Some(CallingApp { app, window: true })).await
+}
+
+/// The app that made a call, from the install its token was given for.
+#[derive(Clone, Copy)]
+struct CallingApp<'a> {
+    app: &'a InstalledApp,
+    /// Its own open view made the call, with nothing in between.
+    window: bool,
 }
 
 /// Like [`invoke_with_mode`], for a call that reached the host through `via` (`cli` or `mcp`, decided from
@@ -1833,7 +1847,8 @@ fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDe
     InvokeResponse::Denied { error, invocation: original }
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, calling: Option<CallingApp<'_>>) -> MiniResult<InvokeResponse> {
+    let caller = calling.map(|c| c.app);
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
     if let Some(key) = req.idempotency_key.as_deref() {
         crate::receipts::validate_key(key)?;
@@ -2179,7 +2194,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
                         // The request never held the input's secrets: they come from the call that is waiting here.
                         let again = InvokeRequest { input: restore_secrets(&decided.detail["input"], &req.input), wait_ms: 0, ..req.clone() };
-                        return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
+                        return run_swapped(state, actor, again, mode, via_intent, via, calling).await;
                     }
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
@@ -2217,7 +2232,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         None => None,
     };
     let started = now_ms();
-    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation);
+    // The person asked the Agent something that needs a contact: People may read its own store for that (personscope.rs).
+    let window = calling.filter(|c| c.window).map(|c| c.app);
+    let lend = crate::personscope::lend(state.dev, window, &actor, task, &app, &def, &req.input);
+    let work = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend);
     // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
     let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
         crate::surfaces::without_claim(work).await
@@ -2300,9 +2318,9 @@ fn run_swapped<'a>(
     mode: Option<String>,
     via_intent: bool,
     via: Option<&'static str>,
-    caller: Option<&'a InstalledApp>,
+    calling: Option<CallingApp<'a>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
-    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
+    Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, calling))
 }
 
 /// How long one app's repeated reads (`sideEffect: none`) of the same action of another app, in the same place, make one
@@ -2379,6 +2397,7 @@ async fn execute(
     ctx: Context,
     task: Option<String>,
     invocation: &str,
+    lend: Option<(crate::personscope::Lend, Arc<()>)>,
 ) -> MiniResult<Value> {
     if app.id == crate::mcp_client::APP_ID {
         return state.mcp.call(state, &def.id, input, &actor, Some(&ctx)).await;
@@ -2394,7 +2413,9 @@ async fn execute(
                 )
             })?;
             let timeout = Duration::from_millis(def.timeout_ms.unwrap_or(30_000).clamp(1, 600_000));
-            let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env(state)); // AK7: under a surface claim, narrowed
+            // `_open` lives as long as this call: a worker that keeps its `env` keeps nothing that was lent.
+            let (lend, _open) = lend.unzip();
+            let env: Arc<dyn mini_contract::HostEnv> = crate::surfaces::narrow(crate::env::host_env_lending(state, lend)); // AK7: under a surface claim, narrowed
             match tokio::time::timeout(timeout, worker.run_measured(app.clone(), def.id.clone(), input, actor, ctx, task, env)).await {
                 Ok(r) => r.map(|(v, stats)| {
                     crate::bgwork::record_stats(stats); // AK11: a background run is measured against its budget
