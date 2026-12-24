@@ -5,8 +5,8 @@
 // opened in; a press shows the app as it was left, Alt- or Shift-press beside the one in front, and a drag carries it to a pane.
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
-import { AppIcon, Icon, Spinner } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { AppIcon, Icon, Spinner, useScrollEdges } from "@mini/kit";
 import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
@@ -35,6 +35,17 @@ const flipItems = (r: OpenRow): void => toggleFold(r.shown ? `app:${r.appId}` : 
 
 /** What an open app holds in the Browser layout: how many rows, whether one of them is the selected one, and the rows. */
 export interface AppItems { count: number; /** One of them waits for the person or has something new. */ calls?: boolean; selected: boolean; noun: string; body: () => ComponentChildren }
+
+/**
+ * An app's rows, in a box of their own that gives up its height first: with sixty tabs it scrolls inside, and the rows of the other
+ * open apps stay in view above and below it. `--rows` is how many it draws, so a short list never keeps room it does not use.
+ */
+function AppItemRows({ appId, children }: { appId: string; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { box.current?.style.setProperty("--rows", String(box.current.childElementCount)); });
+  useScrollEdges(box, appId);
+  return <div ref={box} class="sb-appitems mini-scroll-fade">{children}</div>;
+}
 
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
@@ -72,7 +83,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
         </span>
         {btn.menu}
       </div>
-      {open && <div class="sb-appitems">{items?.body()}</div>}
+      {open && <AppItemRows appId={r.appId}>{items?.body()}</AppItemRows>}
     </>
   );
 }
