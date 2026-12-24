@@ -348,7 +348,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.51.1",
+    "version": "1.52.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
