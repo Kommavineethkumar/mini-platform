@@ -43,14 +43,15 @@ export const roomsKey = (ws: string) => `${ROOMS_KEY}.${ws || "default"}`;
 const keepUnread = (ws: string) => keepDamaged(roomsKey(ws), roomsRead, "your saved rooms");
 /** What was stored when this window last read or wrote it, and those words: another window's change is measured from it. */
 let stored: { raw: string | null; state: RoomsState } = { raw: null, state: emptyRooms() };
-function read(ws: string): RoomsState {
+function look(ws: string): { raw: string | null; state: RoomsState } {
   try { keepUnread(ws); } catch { /* storage is off, or no room for the copy: `flushRooms` does not write over it */ }
   try {
     const raw = local?.getItem(roomsKey(ws)) ?? null;
-    stored = { raw, state: parseRooms(raw) };
-  } catch { stored = { raw: null, state: emptyRooms() }; }
-  return stored.state;
+    return { raw, state: parseRooms(raw) };
+  } catch { return { raw: null, state: emptyRooms() }; }
 }
+/** The rooms of the workspace that is open, or opening. */
+function read(ws: string): RoomsState { stored = look(ws); return stored.state; }
 /** What another window saved since this one last looked, laid under the change made here that is not written yet. */
 function takeInOther(ws: string): void {
   try {
@@ -160,7 +161,7 @@ export function flushRooms() {
   }
 }
 /** The rooms of a workspace, also of one that is not open. */
-export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsKey(loadedWs) ? roomsState.peek() : read(ws)).rooms;
+export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsKey(loadedWs) ? roomsState.peek() : look(ws).state).rooms;
 /**
  * Puts rooms from a kept copy (state/keptCopies.ts) after the ones here. What a room of now holds stays its own: a tab or a note is
  * in one room. Throws, with nothing changed, when they cannot be saved.
@@ -168,11 +169,12 @@ export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsK
 export function addRooms(ws: string, back: readonly Room[]): void {
   const open = roomsKey(ws) === roomsKey(loadedWs);
   if (open) flushRooms();
-  const now = open ? roomsState.peek() : read(ws), held = new Set(now.rooms.flatMap(roomRefs).map(refKey));
+  const now = open ? roomsState.peek() : look(ws).state, held = new Set(now.rooms.flatMap(roomRefs).map(refKey));
   const next = { ...now, rooms: [...now.rooms, ...back.map((r) => ({ ...r, members: r.members.filter((m) => !held.has(refKey(m))) }))] };
   keepUnread(ws);
-  localStorage.setItem(roomsKey(ws), serializeRooms(next));
-  if (open) roomsState.value = next;
+  const raw = serializeRooms(next);
+  localStorage.setItem(roomsKey(ws), raw);
+  if (open) { stored = { raw, state: next }; roomsState.value = next; }
 }
 function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;
