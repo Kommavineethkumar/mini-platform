@@ -25,6 +25,15 @@ export function freeTime(hours: readonly Row[], date: string, now: Date, except?
   return null;
 }
 
+/** The plan of the last day before today that had one, as far as its times are still to come today. Empty when there is nothing to bring. */
+export function lastPlan(hours: readonly Row[], now: Date): { date: string; hours: Row[] } | null {
+  const today = dayOf(now), clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const date = hours.reduce((best, h) => (typeof h.date === "string" && isDay(h.date) && h.date < today && h.date > best ? h.date : best), "");
+  const again = hours.filter(h => h.date === date && String(h.startTime ?? "") > clock && !taken(hours, new Date(`${today}T${String(h.startTime)}:00`).getTime()))
+    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+  return date && again.length ? { date, hours: again } : null;
+}
+
 /** The day after `date`, by the calendar (a day the clocks change is a day like any other). */
 export function dayAfter(date: string): string {
   const d = new Date(`${date}T12:00:00`);

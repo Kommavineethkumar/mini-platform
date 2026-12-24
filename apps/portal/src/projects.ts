@@ -75,6 +75,8 @@ export interface ProjectRow {
   leadName: string | null;
   memberCount: number | null;
   milestonesOpen: number;
+  /** Closed milestones, from the server's rollup; null when it did not say. */
+  milestonesClosed: number | null;
   nextMilestone: string | null;
   latestUpdate: ProjectUpdate | null;
   /** `server` when the counts came from `GET …/projects/summary`, `tasks` when rolled up here from the org's tasks. */
@@ -119,7 +121,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
   const blank = (o: Pick<ProjectRow, "key" | "kind" | "workspaceId" | "workspaceName" | "projectId" | "name" | "role" | "roleLabel" | "member" | "manages">): ProjectRow => ({
     ...o, total: 0, open: 0, done: 0, overdue: 0, dueSoon: 0, mine: 0, mineOpen: 0, unassigned: 0, agents: 0, blocked: 0, pct: 0,
     health: "on_track", healthFrom: "tasks", targetDate: null, nextDue: null, description: null,
-    status: null, leadUserId: null, leadName: null, memberCount: null, milestonesOpen: 0, nextMilestone: null, latestUpdate: null, countsFrom: "tasks",
+    status: null, leadUserId: null, leadName: null, memberCount: null, milestonesOpen: 0, milestonesClosed: null, nextMilestone: null, latestUpdate: null, countsFrom: "tasks",
   });
   const wsName = new Map<string, string>();
   const wsRole = new Map<string, string>();
@@ -168,7 +170,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
     if (sum) {
       // The server counts every task on the board, including ones this person's task read did not return.
       r.total = sum.tasks.total; r.open = sum.tasks.open; r.done = sum.tasks.done; r.overdue = sum.tasks.overdue; r.blocked = sum.tasks.blocked;
-      r.memberCount = sum.memberCount; r.milestonesOpen = sum.milestones.open; r.nextMilestone = sum.milestones.nextDue;
+      r.memberCount = sum.memberCount; r.milestonesOpen = sum.milestones.open; r.milestonesClosed = sum.milestones.closed; r.nextMilestone = sum.milestones.nextDue;
       r.latestUpdate = sum.latestUpdate; r.countsFrom = "server";
       if (sum.lead) { r.leadUserId = bare(sum.lead.id); r.leadName = sum.lead.name || sum.lead.email || null; }
     }

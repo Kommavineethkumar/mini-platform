@@ -45,6 +45,8 @@ export interface ScriptsDeps {
 export interface ScriptsLab {
   open: boolean;
   show(): void;
+  /** Close it for another panel, which takes the keyboard. */
+  leave(): void;
   /** Settings may have changed. */
   refresh(): void;
   /** A command of session `id` ended. */
@@ -171,7 +173,7 @@ export function useScripts(d: ScriptsDeps): ScriptsLab {
 
   const Picker = code.current?.Picker;
   return {
-    open: !!open, show: () => { void show(); }, refresh, finished,
+    open: !!open, show: () => { void show(); }, leave: () => setOpen(null), refresh, finished,
     row: (shut) => !on ? null : <MenuItem icon="play" shortcut={shortcutLabel("scripts", d.os)} onClick={() => { shut(); void show(); }}>Run a script…</MenuItem>,
     picker: !on || !open || !Picker || open.id !== d.activeId ? null : (
       <Picker key={open.id} found={open.found} ran={(row) => ran(row, open.found)} inPlace={inPlace} onPick={(row, run) => void pick(row, run)}

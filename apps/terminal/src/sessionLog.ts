@@ -129,6 +129,12 @@ export class SessionLog {
     return s && { text: readOutput(this.term.buffer.normal, s), cut: s.cut };
   }
 
+  /** The last lines of what a command printed, from at most `rows` rows. Null when nothing of it is left. */
+  tail(e: CmdEntry, rows: number): string[] | null {
+    const s = this.log.span(e, this.bottom);
+    return s && readLines(this.term.buffer.normal, s, rows);
+  }
+
   /** Only the lines that match: what a command printed, line by line. Null when nothing of it is left. The reader disposes `mark`. */
   numbered(e: CmdEntry): ReadOutput | null {
     const b = this.term.buffer.normal, s = this.log.span(e, this.bottom);

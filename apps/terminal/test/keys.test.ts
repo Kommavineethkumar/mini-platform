@@ -116,9 +116,9 @@ describe("run a script's shortcut", () => {
     const mac = k("J", { metaKey: true, shiftKey: true }), other = k("J", { ctrlKey: true, shiftKey: true });
     expect(shortcutFor(mac, "mac", false, true)).toBeNull();
     expect(shortcutFor(other, "linux", false, true)).toBeNull();
-    expect(shortcutFor(mac, "mac", false, false, true)).toBe("scripts");
-    expect(shortcutFor(other, "win", false, false, true)).toBe("scripts");
-    expect(shortcutFor(k("j", { ctrlKey: true }), "linux", false, false, true)).toBeNull();
+    expect(shortcutFor(mac, "mac", false, false, false, true)).toBe("scripts");
+    expect(shortcutFor(other, "win", false, false, false, true)).toBe("scripts");
+    expect(shortcutFor(k("j", { ctrlKey: true }), "linux", false, false, false, true)).toBeNull();
     expect(shortcutLabel("scripts", "linux")).toBe("Ctrl+Shift+J");
   });
 });
@@ -132,4 +132,11 @@ describe("run the last command again", () => {
       expect(shortcutLabel("runAgain", os)).toBe(os === "mac" ? "⌘⇧Y" : "Ctrl+Shift+Y");
     }
   });
+});
+
+it("the shortcut of Say what you want done exists only while that lab is on", () => {
+  const mac = k("I", { metaKey: true, shiftKey: true }), other = k("I", { ctrlKey: true, shiftKey: true });
+  expect([shortcutFor(mac, "mac", false, true), shortcutFor(other, "linux", false, true)]).toEqual([null, null]);
+  expect([shortcutFor(mac, "mac", false, false, true), shortcutFor(other, "win", false, false, true)]).toEqual(["sayIt", "sayIt"]);
+  expect(shortcutFor(k("i", { ctrlKey: true }), "linux", false, false, true)).toBeNull();
 });

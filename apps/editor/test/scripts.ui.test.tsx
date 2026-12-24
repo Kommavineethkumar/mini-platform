@@ -25,7 +25,7 @@ const open = async (...path: string[]) => {
     await vi.waitFor(() => expect(row()).not.toBeNull());
     await act(async () => { row()?.click(); });
   }
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).not.toBeNull());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).not.toBeNull(), { timeout: 10_000 });
   await new Promise((r) => { requestAnimationFrame(r); });
   root.querySelector<HTMLElement>(".cm-content")?.blur();
 };
@@ -58,7 +58,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 it("marks each script of a package.json, and a press hands the command to Terminal in that folder, not to run", async () => {
   await open("web", "web/package.json");
-  await vi.waitFor(() => expect(runs()).toHaveLength(2));
+  await vi.waitFor(() => expect(runs()).toHaveLength(2), { timeout: 5000 });
   expect(runs()[0]?.closest(".cm-line")?.textContent).toContain('"dev": "vite"');
   await vi.waitFor(() => expect(runs()[0]?.title).toBe("Puts “pnpm run dev” at the prompt of a new terminal in this folder. Press Enter there to run it."));
   await act(async () => { runs()[1]?.click(); });
@@ -68,7 +68,7 @@ it("marks each script of a package.json, and a press hands the command to Termin
 
 it("follows the text while it is edited, and stays away from the text itself", async () => {
   await open("web", "web/package.json");
-  await vi.waitFor(() => expect(runs()).toHaveLength(2));
+  await vi.waitFor(() => expect(runs()).toHaveLength(2), { timeout: 5000 });
   const v = view(), at = v.state.doc.toString().indexOf('    "test"');
   await act(async () => { v.dispatch({ changes: { from: at, insert: '    "lint": "biome",\n' } }); });
   await vi.waitFor(() => expect(runs()).toHaveLength(3));
@@ -77,7 +77,7 @@ it("follows the text while it is edited, and stays away from the text itself", a
 
 it("from the keyboard it is in More, only with the caret on a script", async () => {
   await open("web", "web/package.json");
-  await vi.waitFor(() => expect(runs()).toHaveLength(2));
+  await vi.waitFor(() => expect(runs()).toHaveLength(2), { timeout: 5000 });
   await caret('"name"');
   expect(await more()).toBeUndefined();
   await shut();

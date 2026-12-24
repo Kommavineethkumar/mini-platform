@@ -1,7 +1,7 @@
 // "Read it at a glance" (Labs): one check-in's text as three lists. See glance.ts.
-import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import type { ComponentChildren, RefObject } from "preact";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Icon, afterUnfold, beforeUnfold, useListMotion, type Unfold } from "@mini/kit";
 import { writtenParts } from "./checkinBody";
 import { findsHidden, glance, hiddenCount, shownLines } from "./glance";
 
@@ -27,13 +27,26 @@ export function GlanceBody({ body, query, marked, blockers }: { body: string; qu
   const [searched, setSearched] = useState<{ query: string; open: boolean } | null>(null);
   // Before the page is scrolled to it, so it is scrolled to where it ends up.
   useLayoutEffect(() => { if (marked) setOpen(true); }, [marked]);
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef<Unfold | null>(null);
+  const found = !!parts && findsHidden(parts, query);
+  const all = found ? (searched?.query === query ? searched.open : true) : open;
+  // Show all: the lines it adds fade in, and what stands under them slides the distance they push it, in this check-in and below it.
+  // Closing, the check-in is short at once and only those below it slide up: its own last lines would be drawn outside it on the way.
+  const opens = useRef(false);
+  const [parted] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return opens.current ? box.current : null; } }));
+  useListMotion(parted, ["1", "2", "3", "4"], { selector: ":scope > *", layout: String(all) });
+  useLayoutEffect(() => {
+    const was = pressed.current;
+    pressed.current = null;
+    if (was) afterUnfold({ ...was, open: all }, all ? [...box.current?.querySelectorAll<HTMLElement>("li[data-more]") ?? []] : []);
+  }, [all]);
   if (!parts) return <p class="body">{body}</p>;
   if (!parts.length) return <p class="muted glance-none">Nothing listed.</p>;
-  const hidden = hiddenCount(parts), found = findsHidden(parts, query);
-  const all = found ? (searched?.query === query ? searched.open : true) : open;
-  const toggle = () => { if (found) setSearched({ query, open: !all }); else setOpen(!all); };
-  return <div class="glance">
-    {parts.map(part => { const lines = shownLines(part, all), list = <ul>{lines.map((l, i) => <li key={i} data-level={l.level || undefined}>{l.text}</li>)}</ul>; return <section key={part.id} class="glance-part" data-part={part.id}>
+  const hidden = hiddenCount(parts);
+  const toggle = () => { opens.current = !all; if (box.current) pressed.current = beforeUnfold(box.current, all); if (found) setSearched({ query, open: !all }); else setOpen(!all); };
+  return <div ref={box} class="glance">
+    {parts.map(part => { const lines = shownLines(part, all), first = shownLines(part, false).length, list = <ul>{lines.map((l, i) => <li key={i} data-level={l.level || undefined} data-more={all && i >= first ? "" : undefined}>{l.text}</li>)}</ul>; return <section key={part.id} class="glance-part" data-part={part.id}>
       <h3>{part.id === "blockers" && <Icon name="warn" size={12} />}{part.title} <span class="glance-count">{part.count}</span></h3>
       {part.id === "blockers" && blockers ? blockers(list, lines.length) : list}
     </section>; })}

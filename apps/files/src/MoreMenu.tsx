@@ -31,7 +31,8 @@ const MenuRow = ({ row: r, close }: { row: MoreRow; close: () => void }) => <Men
 
 /**
  * The ⋯ button that holds the actions that do not need to sit on screen all the time. Groups are split by a line;
- * `extra` rows wait behind one "More…" row and open in place, in the same menu, so the menu stays short.
+ * `extra` rows wait behind one "More…" row and open in place, in the same menu, so the menu stays short. A single one shows at once: it
+ * takes the same room as "More…" would.
  */
 export function MoreMenu({ label, menuLabel, groups, extra = [], width = 272 }: { label: string; menuLabel: string; groups: MoreRow[][]; extra?: MoreRow[]; width?: number }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
@@ -70,7 +71,7 @@ export function MoreMenu({ label, menuLabel, groups, extra = [], width = 272 }: 
     {at && <Popover x={at.x} y={at.y} width={width} role="menu" label={menuLabel} onClose={close}>
       <div ref={list} style={{ display: "contents" }}>
         <MenuGroups groups={groups} close={close} />
-        {extra.length > 0 && (showAll ? extra.map((r) => <MenuRow key={r.key} row={r} close={close} />)
+        {extra.length > 0 && (showAll || extra.length === 1 ? extra.map((r) => <MenuRow key={r.key} row={r} close={close} />)
           : <MenuItem icon="more" onClick={() => { firstExtra.current = true; setShowAll(true); }}>More…</MenuItem>)}
       </div>
     </Popover>}
