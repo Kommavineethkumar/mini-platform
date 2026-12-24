@@ -451,7 +451,7 @@ describe("milestones", () => {
       });
       expect(title.value).toBe("設計レビュー");
     }
-    await click(button("Done", must(title.parentElement)));
+    await click(button("Close", must(title.parentElement)));
     await click(target);
     expect(draftInput("To do")).toBeNull();
     expect(must(draftInput("Doing")).value).toBe("");
@@ -519,7 +519,7 @@ describe("milestones", () => {
     expect(attempts).toBe(0);
 
     const add = button("Add task", must(input.parentElement));
-    const done = button("Done", must(input.parentElement));
+    const done = button("Close", must(input.parentElement));
     await act(() => { press({ key: "Enter" }); add.click(); done.click(); });
     expect(attempts).toBe(1);
     expect(done.disabled).toBe(true);
@@ -799,7 +799,7 @@ describe("the blocked-move gate", () => {
     expect(dialog()).toBeNull();
     expect(must(sent("POST", /^tasks\/b1\/move$/)[0], "sent(\"POST\", /^tasks\\/b1\\/move$/)[0]").body).toEqual({ column: "doing", index: undefined, force: true });
     expect(must(host.querySelector(".tb-cols .col:nth-child(2)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work");
-    expect(must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")").textContent).toContain("Moved to Doing");
+    expect(must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")").textContent).toMatch(/Moved to Doing · \S/);
   });
 
   it("does not undo over a teammate move that the Board has already shown", async () => {
@@ -1170,10 +1170,10 @@ describe("the timeline view", () => {
     sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
     await mount();
     await click(host.querySelector('.tl-pill[data-task="a2"]'));
-    expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement).value).toBe("Ship build");
+    expect((document.querySelector('[aria-label="Task title"]') as HTMLInputElement).value).toBe("Ship build");
     await click(button("Close", must(sheet(), "sheet()")));
     await click(host.querySelector('[data-unscheduled="a4"]'));
-    expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement).value).toBe("Loose task");
+    expect((document.querySelector('[aria-label="Task title"]') as HTMLInputElement).value).toBe("Loose task");
     await click(button("Close", must(sheet(), "sheet()")));
     await click(host.querySelector(".tl-name-btn"));
     expect((document.getElementById("ms-title") as HTMLInputElement).value).toBe("Release 1.4");

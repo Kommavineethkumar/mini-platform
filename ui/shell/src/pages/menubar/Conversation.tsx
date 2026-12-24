@@ -2,7 +2,7 @@
 // the run waits for is answered right here, in the same row as everywhere else (GlanceSections.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { answerBlocks, type AnswerPart, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
+import { answerBlocks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
 const Parts = ({ parts }: { parts: readonly AnswerPart[] }) => <>{parts.map((p, i) => (p.as === "b" ? <strong key={i}>{p.text}</strong> : p.as === "code" ? <code key={i}>{p.text}</code> : p.text))}</>;
@@ -26,7 +26,7 @@ function Copy({ text }: { text: string }) {
 }
 
 /** `again`: the message to send once more, on the last turn when it failed or was stopped. */
-function Turn({ t, last, again }: { t: GlanceTurn; last: boolean; again?: string }) {
+function Turn({ t, last, again, who }: { t: GlanceTurn; last: boolean; again?: string; who?: GlanceBot }) {
   if (t.who === "you") return <div class="mb-you" data-selectable=""><span class="sr-only">You: </span>{t.text}</div>;
   const going = t.state === "working" || t.state === "waiting";
   if (going) {
@@ -41,12 +41,12 @@ function Turn({ t, last, again }: { t: GlanceTurn; last: boolean; again?: string
   }
   return (
     <div class="mb-mini" data-state={t.state}>
-      <span class="sr-only">Mini: </span>
+      <span class="sr-only">{who?.title ?? "Mini"}: </span>
       {t.state === "error" && <Icon name="warn" size={14} color="var(--warn-ink)" />}
       <Answer text={t.text} />
       {t.cut && <Button size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "chat" }); }}>Read the rest in Mini</Button>}
       {last && t.state === "done" && !t.cut && <span class="mb-after"><Copy text={t.text} /></span>}
-      {again && <Button size="sm" icon="refresh" onClick={() => { void sendGlanceAct({ kind: "ask", to: "agent", text: again }); }}>Try again</Button>}
+      {again && <Button size="sm" icon="refresh" onClick={() => { void sendGlanceAct({ kind: "ask", to: "agent", text: again, ...(who ? { bot: who.id } : {}) }); }}>Try again</Button>}
     </div>
   );
 }
@@ -61,8 +61,8 @@ export function Conversation({ chat }: { chat: GlanceChat }) {
   // A new turn, and the start of a new answer, come into view; a long answer is read from its first line.
   useEffect(() => { (end.current?.previousElementSibling ?? end.current)?.scrollIntoView?.({ block: last?.who === "mini" && last.state === "done" ? "nearest" : "end" }); }, [chat.turns.length, last?.state]);
   return (
-    <div class="mb-chat" role="log" aria-label="Conversation with Mini">
-      {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} />)}
+    <div class="mb-chat" role="log" aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
+      {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} who={chat.with} />)}
       <div ref={end} />
     </div>
   );

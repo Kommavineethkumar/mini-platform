@@ -30,8 +30,6 @@ export function reviewShown(review: Review): Review {
   };
 }
 
-const META_STYLE = { margin: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)" };
-
 /**
  * A read-only view of a change the Agent proposed (approve or deny happens in the Agent), or, for a review of kind
  * "rewind", of what a Replay rewind would do to the file as it is now (rewinding happens in the Agent). Applies nothing.
@@ -53,11 +51,11 @@ export function ReviewPanel({ review, onOpenFile, onClose, ghost }: {
   const label = rewind ? `What a rewind would do to ${shown.path}` : `Proposed change to ${shown.path}`;
   return (
     <section class="review" role="region" aria-label={label} data-mini-region="review" data-mini-region-label={rewind ? "What a rewind would do" : "Proposed change"}>
-      <div class="ext" role="status"><Icon name="info" size={14} />
+      <div class="review-head" role="status"><Icon name="info" size={14} />
         {rewind ? (
-          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>What a rewind would do to <b><bdi>{shown.path}</bdi></b> (+{added} −{removed}): back to how it was{shown.where ? <> <bdi>{shown.where}</bdi></> : " then"}. Read-only: rewinding stays in Agent's Replay. Nothing is applied here.</span>
+          <span class="say">What a rewind would do to <b><bdi>{shown.path}</bdi></b> (+{added} −{removed}): back to how it was{shown.where ? <> <bdi>{shown.where}</bdi></> : " then"}. Read-only: rewinding stays in Agent's Replay. Nothing is applied here.</span>
         ) : (
-          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>Proposed change to <b><bdi>{shown.path}</bdi></b> (+{added} −{removed}). Read-only: approve or deny it in Agent. Nothing is applied here.</span>
+          <span class="say">Proposed change to <b><bdi>{shown.path}</bdi></b> (+{added} −{removed}). Read-only: approve or deny it in Agent. Nothing is applied here.</span>
         )}
         <Button size="sm" onClick={onOpenFile}>Open file</Button>
         {rewind && ghost && <Button size="sm" pressed={ghost.drawn} onClick={ghost.onToggle}>{ghost.drawn ? "Hide from the code" : "Show over the code"}</Button>}
@@ -65,16 +63,16 @@ export function ReviewPanel({ review, onOpenFile, onClose, ghost }: {
       </div>
       {rewind && ghost?.note && <p class="review-ghost-note muted" role="status">{ghost.note}</p>}
       {(shown.sourceUrl || shown.excerpt || shown.project || shown.workspace) && (
-        <dl class="review-meta" style={META_STYLE}>
+        <dl class="review-meta">
           {shown.sourceUrl && <><dt>Source</dt><dd><bdi>{shown.sourceUrl}</bdi></dd></>}
-          {shown.excerpt && <><dt>Excerpt</dt><dd><blockquote style={{ margin: 0, whiteSpace: "pre-wrap" }}>{shown.excerpt}</blockquote></dd></>}
+          {shown.excerpt && <><dt>Excerpt</dt><dd><blockquote>{shown.excerpt}</blockquote></dd></>}
           {(shown.project || shown.workspace) && <><dt>Project</dt><dd><bdi>{shown.project ?? shown.workspace}</bdi></dd></>}
         </dl>
       )}
       {/* The run and step ids are technical details: they wait behind "More details", open only when nothing else is shown. */}
-      <div style={{ margin: "0 var(--sp-1)" }}>
+      <div class="review-more">
         <Disclosure title="More details" defaultOpen={!shown.sourceUrl && !(shown.project || shown.workspace)}>
-          <dl class="review-meta review-ids" style={{ ...META_STYLE, margin: 0 }}>
+          <dl class="review-meta review-ids">
             <dt>Run</dt><dd><code>{shown.runId}</code></dd>
             {shown.stepId && <><dt>Step</dt><dd><code><bdi>{shown.stepId}</bdi></code></dd></>}
           </dl>

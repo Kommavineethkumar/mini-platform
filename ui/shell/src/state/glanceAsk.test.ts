@@ -108,6 +108,23 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.chat.value).toBeNull();
   });
 
+  it("talks to a bot in the bot's own chat, and starts over when someone else is meant", async () => {
+    const t = rig(), bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    t.asker.ask("agent", "Hi Mini"); t.last().yes(ok({ text: "Hello", conversationId: "c1" })); await settle();
+    t.asker.ask("agent", "Any overdue?", bot);
+    expect(t.last().r.input).toMatchObject({ prompt: "Any overdue?", conversationId: "b1", mustExist: true });
+    expect(t.chat.value).toMatchObject({ busy: true, with: bot, turns: [{ text: "Any overdue?" }, { state: "working" }] });
+    t.last().yes(ok({ text: "Two.", conversationId: "b1" })); await settle();
+    expect(t.chat.value).toMatchObject({ with: bot, canOpen: true });
+    t.asker.ask("agent", "Which?", bot);
+    expect(t.chat.value?.turns.length).toBe(4);
+    t.last().yes(ok({ text: "A and B.", conversationId: "b1" })); await settle();
+    t.asker.ask("agent", "Mini again");
+    expect(t.last().r.input).not.toHaveProperty("conversationId");
+    expect(t.chat.value?.with).toBeUndefined();
+    expect(t.chat.value?.turns.length).toBe(2);
+  });
+
   it("keeps a conversation that is still going when asked for a new one", () => {
     const t = rig();
     t.asker.ask("agent", "x"); t.asker.clearChat();

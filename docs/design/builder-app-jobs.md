@@ -66,6 +66,14 @@ the calling app's list and cannot read its own storage. Such a job has no trigge
 is the same file on every computer and cannot know the offset, so it now means local time, daylight saving included
 (`bgwork.rs` `next_local`).
 
+**The person can move a daily job's time** in the panel, with no new version of the app. The page asks Mini to move the
+trigger (`POST /api/v1/running/{app}/time`, CONTRACT § 3.15; an app may only move its own daily triggers, and the days stay)
+and keeps `{ at, was }` under `mb:jobat:<id>`, so what it works out itself (`mini.due`, a missed run) uses the same time. `was`
+is the app's own time then: when a new version names another one, because the person asked Builder for it, that one counts. A
+time that has already passed today is not made up.
+
+Mini may start a trigger up to a second early (`DUE_SLACK_MS`); the job counts such a run as the one for its time.
+
 ## Checked in a running Mini
 
 An app with tables, a digest job (AI, table, widget, notification), a job that reads Notes and one that reads a website was
