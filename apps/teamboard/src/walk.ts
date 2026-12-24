@@ -124,7 +124,7 @@ export function guideState(ms: number, guide: Guide): { share: number; words: st
 
 // ---------------------------------------------------------------- the summary
 
-/** Why a task is on the blocked list, in words: `waits on “API keys”`, `overdue 2 d`. */
+/** Why a task is on the blocked list, in words: `waits on “API keys”`, `overdue 2 days`. */
 export function heldReasons(t: Task, today: string): string[] {
   const out: string[] = [];
   const blockers = openBlockers(t);

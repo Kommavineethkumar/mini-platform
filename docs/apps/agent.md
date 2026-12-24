@@ -41,7 +41,9 @@ The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.
 
 ## Adding a skill from a file
 
-Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+
+**From a package.** A package goes through the same review. When it holds several skills, Mini lists them and you pick the one to read; Back returns to the list. Other files in the package are not added. A package can come from anyone, so only its `SKILL.md` files are unpacked, in memory, and nothing in it is written to disk. Limits: 10 MB, 2,000 files, 40 skills, 64 KB for each skill as it is unpacked (what the file claims about its size is not trusted), 8 folders deep. A package with a password, damage, another way of packing, or file names that step outside it is refused with the reason. macOS 13.0 to 13.2 cannot unpack a compressed one in the window; there Mini says to unpack it and drop the folder.
 
 ## A skill as a runbook
 

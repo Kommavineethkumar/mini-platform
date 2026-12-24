@@ -153,7 +153,7 @@ function labelled(body: ShapeWriter): ShapeWriter {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
     const pad = labelPad(box.w), clip = cx.uid("clip");
-    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE));
+    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE), box.w);
     out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip));
     return out;
   };
@@ -164,7 +164,7 @@ const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   if (!s.text) return out;
   const base = cx.text.ascent * TEXT_SIZE;
-  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE))
+  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE), s.w)
     .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * TEXT_SIZE * LINE + base)}">${xmlText(line)}</tspan>` : ""))
     .join("");
   if (!spans) return out;

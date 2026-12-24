@@ -39,8 +39,16 @@ function member(obj: unknown, k: unknown): unknown {
   return (obj as Record<string | number, unknown>)[key];
 }
 
+/**
+ * Functions that scripts made, which they may put properties on. Any other function is the app's or a built-in, shared with everything
+ * that runs here: a `call` of the script's own on `[].slice` would be handed what the app's own code passes to it.
+ */
+const own = new WeakSet<object>();
+const notOwn = (obj: unknown): void => { if (typeof obj === "function" && !own.has(obj)) throw new TypeError("A built-in function cannot be changed"); };
+
 function setMember(obj: unknown, k: unknown, v: unknown): void {
   const key = memberKey(k);
+  notOwn(obj);
   if (obj === null || obj === undefined) throw new TypeError(`Cannot set properties of ${obj} (setting '${String(key)}')`);
   if (typeof key === "string" && BLOCKED.has(key)) throw new TypeError(`"${key}" is not available in scripts`);
   (obj as Record<string | number, unknown>)[key] = v;
@@ -165,6 +173,7 @@ export class Interpreter {
       try { return self.enter(() => self.runSync(self.callClosure(c, this, args))); } catch (e) { throw self.unwrap(e); }
     };
     this.closures.set(f, c);
+    own.add(f);
     return f;
   }
 
@@ -245,7 +254,7 @@ export class Interpreter {
     const isErr = value instanceof Error;
     const top = frames[0];
     return {
-      name: isErr ? value.name : "Uncaught", message: isErr ? value.message : safeString(value),
+      name: isErr ? safeString(value.name) : "Uncaught", message: isErr ? safeString(value.message) : safeString(value),
       line: top?.line ?? 1, col: top?.col ?? 1, frames, value,
     };
   }
@@ -521,7 +530,9 @@ export class Interpreter {
       if (e.arg.type !== "Member") return true;
       const k = memberKey(e.arg.computed ? yield* this.ev(e.arg.prop as Expr, s) : e.arg.prop);
       if (typeof k === "string" && BLOCKED.has(k)) throw new TypeError(`"${k}" is not available in scripts`);
-      return Reflect.deleteProperty((yield* this.ev(e.arg.obj, s)) as object, k);
+      const from = yield* this.ev(e.arg.obj, s);
+      notOwn(from);
+      return Reflect.deleteProperty(from as object, k);
     }
     const v = yield* this.ev(e.arg, s);
     switch (e.op) {

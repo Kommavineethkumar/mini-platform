@@ -1,14 +1,19 @@
 // Wrap up the day (Labs, `labsWrapup`): the card that closes the day, the small line written the evening before, and the folded
 // state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The words and
 // what they rest on are in core/wrapup.ts. While the card is open the suggestion shelves wait (`wrapOpen`), and while the setup
-// checklist shows the card waits behind one button: one block at a time.
+// checklist shows the card waits behind one button: one block at a time. What is still open can be dealt with from here (core/closeDay.ts, OpenPart.tsx), and
+// once nothing is left the parts fold to one line.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { nothingOpen, openTasks, otherLines, readable, writeCheckin } from "../core/closeDay";
 import { HOURS, NOTE_MAX, buildWrap, dayAfter, dayOf, hourWord, notesDue, phaseOf, type WrapInput, type WrapNote, type WrapSection, type WrapSource } from "../core/wrapup";
+import type { OpenTarget } from "../core/types";
 import type { Store } from "../store";
 import { WrapUp } from "../wrapUpState";
 import { audience, redact } from "./Redacted";
 import { wrapOpen } from "./ctx";
+import { DayClosed, OpenPart, WrapLines, useFollow } from "./OpenPart";
 
 const MENU_WIDTH = 220;
 const full = (privacy: string | undefined) => redact({ kind: "list", items: [] }, privacy).level === "full";
@@ -31,7 +36,9 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   const waits = setupOn && !anyway;
   const open = seen && phase === "open" && !waits;
   useEffect(() => { wrapOpen.value = open; return () => { wrapOpen.value = false; }; }, [open]);
-  useEffect(() => { if (open) void wrap.read(); }, [open, now, wrap]);
+  const away = store.hiddenSince.value !== null;
+  useEffect(() => { if (away) wrap.stale(); }, [away, wrap]);
+  useEffect(() => { if (open && !away) void wrap.read(); }, [open, now, wrap, away]);
   // Done and Open again replace the button that was pressed: the keyboard stays at the one that took its place.
   const back = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
@@ -77,7 +84,18 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   const today = dayOf(now);
   const [words, setWords] = useState(() => wrap.record.peek()?.notes.find((n) => n.day === today)?.text ?? "");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const w = input ? buildWrap(veiled(input), now) : null;
+  const v = input ? veiled(input) : null, w = v ? buildWrap(v, now) : null;
+  const close = wrap.close;
+  const tasks = openTasks(v && readable(v.board) ? v.board.out : null, v?.schedule.hidden ? [] : close.passed.value, close.moves.value, now);
+  const others = otherLines(w?.sections.find((s) => s.id === "open")?.lines ?? []);
+  // Once the last open thing is dealt with the parts fold to one line. A day that had nothing open to begin with keeps its parts.
+  const clear = !!v && nothingOpen(v, others, tasks);
+  const hadOpen = useRef(false);
+  if (v && !clear) hadOpen.current = true;
+  const [parts, setParts] = useState(false);
+  const folded = clear && hadOpen.current && !parts;
+  const box = useRef<HTMLDivElement>(null), follow = useFollow(box, tasks.busy);
+  const go = (t: OpenTarget) => { wrap.stale(true); store.open(t); };
   const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   return (
     <section class="wu-card" aria-labelledby="wu-title" data-testid="wrapup">
@@ -96,36 +114,29 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
           </Popover>
         )}
       </div>
-      {w ? (
-        <div class="wu-parts">{w.sections.map((s) => <Part key={s.id} s={s} store={store} />)}</div>
-      ) : <p class="wu-none" role="status">Reading your day…</p>}
+      <div ref={box}>
+        {!w ? <p class="wu-none" role="status">Reading your day…</p>
+          : folded ? <DayClosed close={close} tasks={tasks} now={now} go={go} follow={follow} onShow={() => { follow(""); setParts(true); }} />
+          : <div class="wu-parts">{w.sections.map((s) => <Part key={s.id} s={s}>
+            {s.id === "open" && (others.length || tasks.rows.length || tasks.planned.length || tasks.moved.length)
+              ? <OpenPart close={close} others={others} tasks={tasks} team={wrap.team} now={now} go={go} follow={follow} />
+              : s.lines.length ? <WrapLines lines={s.lines} go={go} label={`wu-h-${s.id}`} /> : <p class="wu-none">{s.empty}</p>}
+          </Part>)}</div>}
+        <span class="sr" role="status">{close.said.value}</span>
+      </div>
       {w?.notes.map((n) => <p key={n} class="wu-none">{n}</p>)}
       <div class="wu-tomorrow">
         <Field label="One thing for tomorrow" value={words} placeholder="Write one thing to start with"
           hint="Kept on this device. It shows here from tomorrow until you tick it off." onInput={(v) => { const t = v.slice(0, NOTE_MAX); setWords(t); wrap.note(t); }} />
-        <span class="wu-again"><Button kind="primary" onClick={onDone}>Done for today</Button></span>
+        <span class="wu-end">
+          {close.offers.value.checkin && <Button kind="ghost" title="Open Check-ins with what you finished today picked. Nothing is posted until you post it." onClick={() => go(writeCheckin(Date.now()))}>Write a check-in</Button>}
+          <span class="wu-again"><Button kind="primary" onClick={onDone}>Done for today</Button></span>
+        </span>
       </div>
     </section>
   );
 }
 
-function Part({ s, store }: { s: WrapSection; store: Store }) {
-  return (
-    <div class="wu-part">
-      <h3 class="wu-h" id={`wu-h-${s.id}`}>{s.title}</h3>
-      {s.lines.length ? (
-        <ul class="wu-lines" aria-labelledby={`wu-h-${s.id}`}>
-          {s.lines.map((l) => (
-            <li key={l.id}>
-              <button type="button" class="wu-line" onClick={() => store.open(l.open)}>
-                <span class="li-ic"><Icon name={l.icon} size={14} /></span>
-                <span class="wu-line-t">{l.text}</span>
-                {l.note && <span class="wu-when">{l.note}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p class="wu-none">{s.empty}</p>}
-    </div>
-  );
+function Part({ s, children }: { s: WrapSection; children: ComponentChildren }) {
+  return <div class="wu-part" data-part={s.id}><h3 class="wu-h" id={`wu-h-${s.id}`}>{s.title}</h3>{children}</div>;
 }
