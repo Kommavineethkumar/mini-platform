@@ -150,13 +150,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       return false;
     }
     const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
-    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board.
+    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board. That board
+    // comes beside this one, so looking at one task does not move the reader away (an older Mini goes there).
     mini.ui.openView({
       view: "main", params: { task: t.id },
       ...(!sameBoard ? { context: {
         account: ctx.account, org: bare(ctx.org), workspace: ctx.account ? `${ctx.account}/${workspace}` : workspace,
         ...(project ? { project } : {}),
-      } } : {}),
+      }, beside: true } : {}),
     });
     return true;
   }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);

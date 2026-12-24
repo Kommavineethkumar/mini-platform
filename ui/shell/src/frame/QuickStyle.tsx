@@ -154,7 +154,7 @@ function LooksRow() {
             {!isBuiltinLook(l.id) && <button type="button" class="qs-look-x" aria-label={`Delete the Look ${l.name}`} title="Delete" onClick={() => { deleteLook(l.id); announce(`Deleted the Look ${l.name}.`); }}><Icon name="x" size={10} /></button>}
           </span>
         ))}
-        {!naming && <button ref={addLook} type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={11} />Save current as Look…</button>}
+        {!naming && <button ref={addLook} type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={12} />Save current as Look…</button>}
       </div>
       {naming && (
         <form class="qs-save" aria-label="Save current as Look" onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -347,7 +347,7 @@ export function QuickStylePanel() {
         </div>
         <div class="qs-foot">
           {!isRuntimeWindow && <button type="button" class="qs-btn" onClick={editLayout}><Icon name="edit" size={12} />Edit layout…<span class="qs-k">{formatShortcut("Mod+Shift+E")}</span></button>}
-          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="refresh" size={12} />Revert layout to original</button>}
+          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="history" size={12} />Revert layout to original</button>}
           <button type="button" class="qs-btn" onClick={() => { resetAppearance(); announce("Appearance reset."); }}><Icon name="refresh" size={12} />Reset appearance</button>
           <button type="button" class="qs-btn" onClick={() => { closeQuickStyle(); openCore("settings", "appearance"); }}><Icon name="gear" size={12} />All settings…</button>
         </div>

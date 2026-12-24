@@ -230,7 +230,7 @@ export function ActivityPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did. Mini keeps 90 days." />
+        <PageHead icon="history" title="Activity" sub="Everything people, agents and apps did. Mini keeps 90 days." />
         {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
         {all.length > 0 && <div class="act-sum"><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
@@ -290,9 +290,9 @@ export function ActivityPage(props: PageProps) {
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
-          : filtering && !rows.length && older.failed ? <Empty icon="chart" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
+          : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
           : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
-              empty={<Empty icon="chart" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
+              empty={<Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
                 { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {

@@ -225,6 +225,8 @@ const activitiesNow = computed(() => {
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
 });
 const work = computed(() => workFrom(rows.value, nameOf));
+/** Read again as the window opens, so a session that began or ended meanwhile is where it belongs. The words then follow its own clock. */
+const recent = computed(() => { void glancePopoverOpen.value; return recentFrom(withLeft.value, nameOf, asker.chatPlace()?.conversationId, Date.now()); });
 /** Something has been at work for a moment (`createSteady`): what the icon in the menu bar says. */
 const busy = signal(false);
 
@@ -242,7 +244,7 @@ export const glanceNow = computed(() => {
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities: activitiesNow.value, status,
     widgets: glanceWidgets.value, unfolds: unfolds.value, unfolded: open && unfoldedNow(open.appId, open.widget) ? under(open.appId, open.widget) : null, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
-    work: work.value, recent: recentFrom(withLeft.value, nameOf, asker.chatPlace()?.conversationId), ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
+    work: work.value, recent: recent.value, ask: askTo.value, voice: voiceAvailable(), apps: pinnedApps.value, bots: glanceBots.value,
     chat: glanceChat.value, made: glanceMade.value, talk: glanceTalk.value, mic: talkMic.value, said: talkSaid.value,
     busy: busy.value,
     keep: glanceKeep.value ?? undefined,

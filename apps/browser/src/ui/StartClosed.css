@@ -1,4 +1,5 @@
 .start-closed-chip .mini-chip-t { display: flex; align-items: baseline; }
-.start-closed-chip .start-closed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.start-closed-chip .start-closed-host { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; flex: none; max-width: max(45%, calc(100% - 16em)); overflow: hidden; text-overflow: ellipsis; }
+/* The name is what is read: a long address gives way first, down to a few letters of it. */
+.start-closed-chip .start-closed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.start-closed-chip .start-closed-host { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; min-width: 6em; flex: 0 99 auto; overflow: hidden; text-overflow: ellipsis; }
 .start-project-title { display: inline-flex; align-items: center; gap: var(--sp-15); }

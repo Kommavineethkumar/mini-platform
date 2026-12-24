@@ -944,6 +944,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Asked as the overlay goes: whether what it was opened from is still the place to go back to.
   const mayRestore = useRef(o.mayRestore);
   mayRestore.current = o.mayRestore;
+  // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
+  const latest = useRef(o);
+  latest.current = o;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -981,8 +984,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
-        if (topEscapeScope() !== me || o.canEscape?.() === false) return;
-        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
+        if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
+        e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>(stop)];
@@ -1132,12 +1135,30 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
   }, [label]);
 }
 
+/**
+ * The ways out of a form that come by accident ask before what was typed is lost. An overlay keeps the first way out it is given,
+ * so `leave` looks at how things are when it is called.
+ */
+function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
+  const now = typed === undefined ? "" : JSON.stringify(typed);
+  const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
+  live.current = { now, onClose };
+  if (!onClose) return { question: null };
+  return {
+    leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
+    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
+      // One dialog after the other, so that the keyboard goes back to where the form was opened.
+      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(() => live.current.onClose?.()); }}>Discard</Button></>} />,
+  };
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, mayRestore, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
+  const { leave, question } = useLeave(typed, onClose);
+  useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
@@ -1152,7 +1173,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
       {title && (
         <div class="dh">
           <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
-          {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
+          {leave && <IconButton icon="x" label="Close" onClick={leave} />}
         </div>
       )}
       <div ref={body} class="db mini-scroll-fade">{children}</div>
@@ -1161,8 +1182,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, can
   );
   return (
     <>
-      <Scrim dark onClick={onClose} />
+      <Scrim dark onClick={leave} />
       {alert ? <div role="alertdialog" {...frame}>{inner}</div> : <div role="dialog" {...frame}>{inner}</div>}
+      {question}
     </>
   );
 }
