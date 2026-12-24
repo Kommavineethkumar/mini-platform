@@ -6,6 +6,7 @@ import { call, type Desk, type ToastExtra, words } from "./api";
 import { addDays, dayAndMonth, rangeWords, weekName } from "./days";
 import { type DishRow, LIMITS } from "./dish";
 import { More, type MoreItem, Words } from "./parts";
+import { weekNote } from "./note";
 import type { MealOut } from "./plan";
 import { PlanDialog } from "./PlanDialog";
 import { counted, leftOutText } from "./sentences";
@@ -56,6 +57,7 @@ export function WeekPage({ week, dishes, away, onWeek, desk, showList }: { week:
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
         {planned && <Button kind="primary" label="Add this week to shopping" onClick={() => setShopping(true)}><span>Add <span class="wide">this week </span>to shopping</span></Button>}
+        {desk.toNote && week.days.some((d) => d.meals.length) && <More label="More" items={[{ label: "Put this week in a note", icon: "note", onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }]} />}
       </header>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed */}
       <div class="week" ref={box} onKeyDown={onKeyDown}>
