@@ -23,7 +23,6 @@ export type LabId =
   | "touch"
   | "bar"
   | "premended"
-  | "lookagain"
   | "recall"
   | "seams"
   | "gravity"
@@ -709,13 +708,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.premended" },
     place: "notices",
     defaultOn: true,
-  },
-  {
-    id: "lookagain",
-    name: "What changed on a page",
-    sentence: "The Browser keeps the text of pages you visit on this device for 30 days, so it can show what changed since you last looked.",
-    where: "Browser, on a page you have seen before",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsLookAgain" },
   },
   {
     id: "recall",

@@ -177,6 +177,15 @@ describe("bars, treemap and graph", () => {
     expect(current!.q('svg[role="img"]')).not.toBeNull();
   });
 
+  it("bars: sums read as a person writes them, and a long one has its room", () => {
+    show(bars([{ k: "Oslo", n: 120.1 + 80.2 + 45.3 }, { k: "Rome", n: 1234567.5 }], (r: { n: number }) => r.n, (r: { k: string }) => r.k, "kroner"));
+    const svg = current!.q('svg[role="img"]')!, words = [...svg.querySelectorAll(".mo-num")];
+    expect(words.map((t) => t.textContent)).toEqual(["245.6 kroner", "1,234,567.5 kroner"]);
+    expect(svg.getAttribute("aria-label")).toContain("largest Rome at 1,234,567.5 kroner");
+    const longest = words[1]!, width = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+    expect(Number(longest.getAttribute("x")) + longest.textContent!.length * 7).toBeLessThanOrEqual(width);
+  });
+
   it("treemap: path and size columns", () => {
     const spec = treemap([{ p: "src/a", s: 30 }, { p: "src/b", s: 10 }], (x: { s: number }) => x.s, (x: { p: string }) => x.p);
     show(spec);
