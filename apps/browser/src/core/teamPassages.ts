@@ -11,6 +11,9 @@ import type { CollabEntry } from "@mini/types";
 import { laterKey, plainLine } from "./readLater";
 import { isObj, isPerson, isText, isTime, type Person, type TeamRow } from "./teamPages";
 
+/** The row in every menu on selected words. */
+export const POINT_OUT_LABEL = "Point this out to the team…";
+
 /** On all pages together, and on one of them. */
 export const TEAM_PASSAGES_MAX = 300;
 export const PAGE_PASSAGES_MAX = 20;

@@ -27,7 +27,7 @@ imports and is **not a scheduler**: the [page watcher](../design/page-watch.md) 
 | A page that fails | asked for less and less often, down to once a day | |
 | Free memory needed to start | 600 MB, and no `memoryPressure` warning | Room for a private Chromium and two heavy pages |
 | Processor needed to start | under 70% busy | Waits at most 30 min, then goes ahead |
-| Computer saving its battery, or "Pause background work" | no loads | "Check now" from the person still goes ahead |
+| Computer saving its battery, without any connection, or "Pause background work" | no loads | "Check now" from the person still goes ahead |
 | A private Chromium with no pages | stopped after 30 to 60 s (`IDLE_PRIVATE`) | It is a browser of its own. It used to stay for five minutes, which with a check every five minutes is always |
 
 "Check now" is held back only by an open background page, short memory and the day's data.

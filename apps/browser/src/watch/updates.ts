@@ -3,17 +3,23 @@
 // look. It runs after every check and at the time it asked for, whichever comes first.
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
-import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import { DND_AGAIN_MS, markOf, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
 import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
-import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
-import { get, readEvents, readWatches } from "./store";
+import { backWords } from "../core/snooze";
+import { changedWords } from "../core/snoozeChange";
+import { foundWords, opensAt, together } from "./posts/words";
+import type { Tab } from "../core/types";
+import { pageTitle } from "../core/url";
+import { watchUrl } from "./core/page";
+import { tellsPerson, type PostsFound, type Watch, type WatchEvent } from "./core/types";
+import { get, readEvents, readWatches, WATCH_KV } from "./store";
 import { answerWords } from "../pageAnswer/core/answer";
 import { noticeText, type TellCtx } from "./tell";
 import { priceWords } from "./core/shop";
 
 export interface UpdatesCtx extends TellCtx { settings?: Record<string, unknown> }
 
-export const UPDATES_KV = { seen: "browser.watch.seen", told: "browser.watch.told" } as const;
+export const UPDATES_KV = { seen: WATCH_KV.seen, told: "browser.watch.told" } as const;
 export const UPDATES_ID = "watch.updates", UPDATES_ACTION = "browser.watch.updates.tell.v1";
 const MINUTE = 60_000, TRIES = 8;
 
@@ -39,6 +45,8 @@ export interface PageUpdate {
   goesOn: boolean;
   /** The app that made the watch. */
   appId?: string;
+  /** New posts since the person looked: how many, and the newest few with where they are. `url` is then the post's own when it is one. */
+  posts?: PostsFound;
 }
 
 type Seen = Record<string, number>;
@@ -48,6 +56,11 @@ const seenOf = (raw: unknown): Seen => {
 };
 
 interface News { watch: Watch; first: WatchEvent; last: WatchEvent; times: number; seenAt: number }
+/** New posts add up: a second look with one more does not make the three before it old. */
+function withPosts(before: WatchEvent, e: WatchEvent): WatchEvent {
+  const posts = before.posts && e.posts ? together([before.posts, e.posts]) : undefined;
+  return posts ? { ...e, posts, added: posts.list.map((p) => p.title) } : e;
+}
 /** The matches of each watch since the person looked. Those of a watch that is gone, or that another feature tells of, are left out. */
 function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: Seen): News[] {
   const byId = new Map(watches.filter(tellsPerson).map((w) => [w.id, w])), out = new Map<string, News>();
@@ -55,7 +68,7 @@ function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: 
     const watch = byId.get(e.watch.id), seenAt = seen[e.watch.id] ?? watch?.createdAt ?? 0;
     if (e.kind !== "match" || !watch || e.at <= seenAt) continue;
     const had = out.get(watch.id);
-    out.set(watch.id, had ? { ...had, last: e, times: had.times + 1 } : { watch, first: e, last: e, times: 1, seenAt });
+    out.set(watch.id, had ? { ...had, last: withPosts(had.last, e), times: had.times + 1 } : { watch, first: e, last: e, times: 1, seenAt });
   }
   return [...out.values()].filter((n) => says(n) !== was(n)).sort((a, b) => b.last.at - a.last.at);
 }
@@ -68,11 +81,11 @@ const was = (n: News): string => n.first.answer ? (n.first.was && !eachTime(n) ?
 /** The part's name first, where only a part of the page is watched. */
 const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };
 const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
-  id: w.id, url: w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
-  ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
+  id: w.id, url: e.posts ? opensAt(e.posts, w).url : w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
+  ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : e.posts ? { now: foundWords(e.posts, w.ask), posts: e.posts } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 const changeOf = (n: News): PageChange => ({
-  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
+  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: markOf(says(n)), was: markOf(was(n)), at: n.last.at, seenAt: n.seenAt,
   rightAway: n.watch.tell === "notice", says: noticeText(n.last, n.watch),
 });
 
@@ -129,7 +142,7 @@ export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): P
     if (JSON.stringify(p.told) !== JSON.stringify(raw) && !(await swap(ctx, UPDATES_KV.told, raw, p.told))) continue;
     if (p.send) {
       const one = p.send.pages.length === 1 ? news.find((n) => n.watch.id === p.send?.pages[0]?.watch) : undefined, quote = one?.last.quote?.replace(/^…|…$/g, "");
-      const params = one ? { url: one.watch.url, ...(quote ? { quote } : {}) } : { updates: true };
+      const params = one?.last.posts ? opensAt(one.last.posts, one.watch) : one ? { url: one.watch.url, ...(quote ? { quote } : {}) } : { updates: true };
       await ctx.cap("notify", "toast", { text: summaryText(p.send), action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params }, deliver: true });
     }
     const at = also !== null && (p.wakeAt === null || also < p.wakeAt) ? also : p.wakeAt;
@@ -139,14 +152,61 @@ export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): P
   return { sent: 0, wakeAt: null }; // others kept telling meanwhile, and set the time
 }
 
+// ------------------------------------------------------------------ pages that were away until they changed
+
+/** A tab that is back before its time (snoozeWatch.ts), until the person was told. `since`: when it was put away; `at`: when it came back. */
+export interface BackNews { id: string; since: number; at: number }
+export const BACK_KV = "browser.snooze.news";
+const backOf = (raw: unknown): BackNews[] => (Array.isArray(raw) ? raw.filter((b): b is BackNews => typeof b?.id === "string" && typeof b.since === "number" && typeof b.at === "number") : []);
+
+export async function keepBack(ctx: UpdatesCtx, items: readonly BackNews[]): Promise<void> {
+  for (let i = 0; i < TRIES && items.length; i++) {
+    const raw = await get<unknown>(ctx, BACK_KV);
+    if (await swap(ctx, BACK_KV, raw, [...backOf(raw).filter((b) => !items.some((x) => x.id === b.id)), ...items])) return;
+  }
+}
+
+/**
+ * Tells of the tabs that are back, all in one notice, once quiet hours and Do Not Disturb are over; until then the time they end is
+ * answered. A tab the person opened or closed meanwhile is not spoken of. A page they also watch is told of once: here, or, when its
+ * watch already said the same, not again.
+ */
+export async function tellBack(ctx: UpdatesCtx, tabOf: (id: string) => Promise<Tab | undefined>): Promise<number | null> {
+  for (let i = 0; i < TRIES; i++) {
+    const raw = await get<unknown>(ctx, BACK_KV), waiting = backOf(raw);
+    if (!waiting.length) return null;
+    const here: { b: BackNews; tab: Tab }[] = [];
+    for (const b of waiting) { const tab = await tabOf(b.id); if (tab?.snoozeBack?.at === b.at && !tab.snoozedUntil && tab.lastActive <= b.at) here.push({ b, tab }); }
+    if (here.length) { const silent = await silentUntil(ctx); if (silent !== null) return silent; }
+    const now = Date.now(), { news } = await readNews(ctx), rawTold = await get<unknown>(ctx, UPDATES_KV.told), told = readTold(rawTold, now), pages = { ...told.pages };
+    const say = here.filter(({ b, tab }) => {
+      const url = watchUrl(tab.url), same = news.filter((n) => n.watch.url === url && n.last.at >= b.since);
+      if (same.some((n) => told.pages[n.watch.id]?.some((m) => m.now === says(n) && m.at >= b.since))) return false;
+      for (const n of same) pages[n.watch.id] = [...(pages[n.watch.id] ?? []), { now: says(n), at: now }];
+      return true;
+    });
+    // Kept as told before it is sent, in one write with the watches' own marks: two runs at once never say it twice.
+    const kept = await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [BACK_KV]: wrap(raw), [UPDATES_KV.told]: wrap(rawTold) }, entries: { [BACK_KV]: [], [UPDATES_KV.told]: { ...told, pages } } });
+    if (!kept?.swapped) continue;
+    const [first] = say;
+    if (first?.tab.snoozeBack) {
+      const text = say.length === 1 ? changedWords(pageTitle(first.tab).slice(0, 40), first.tab.snoozeBack) : backWords(say.map((x) => pageTitle(x.tab)));
+      // The person waits for it, so it also goes out as a system notification when no Mini window is in front.
+      await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.tab.id } }, deliver: true });
+    }
+    return null;
+  }
+  return null;
+}
+
 /**
  * One entry of the host's schedule. It names a minute and no day: when that minute was missed for so long that the host skips it, it
  * still comes the next day, not the next year.
  */
-async function wakeAt(ctx: UpdatesCtx, at: number | null): Promise<void> {
-  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === UPDATES_ID);
-  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: UPDATES_ID }); return; }
+export async function wakeAt(ctx: TellCtx, at: number | null, entry: { id: string; action: string; label: string } = { id: UPDATES_ID, action: UPDATES_ACTION, label: "Tell you about the pages you watch" }): Promise<void> {
+  const held = ((await ctx.cap("schedule", "list", {}))?.schedules as { id?: string; enabled?: boolean; spec?: { expr?: string } }[] | undefined)?.find((s) => s.id === entry.id);
+  if (at === null) { if (held) await ctx.cap("schedule", "remove", { id: entry.id }); return; }
   const d = new Date(Math.ceil(at / MINUTE) * MINUTE), cron = `${d.getUTCMinutes()} ${d.getUTCHours()} * * *`;
   if (held?.enabled !== false && held?.spec?.expr === cron) return;
-  await ctx.cap("schedule", "set", { id: UPDATES_ID, action: UPDATES_ACTION, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true, label: "Tell you about the pages you watch" });
+  await ctx.cap("schedule", "set", { ...entry, cron, tzOffsetMinutes: 0, catchUp: true, enabled: true });
 }

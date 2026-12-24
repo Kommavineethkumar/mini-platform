@@ -338,7 +338,7 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
           {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
           {onGoTo && (undone
             ? <button type="button" class="bd-turn-act" aria-label="Bring back this version" title={`Bring back version ${version}`} onClick={onGoTo} disabled={running}>Bring back</button>
-            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions stay, undone.`} onClick={onGoTo} disabled={running}>Go back</button>)}
+            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept until your next change.`} onClick={onGoTo} disabled={running}>Go back</button>)}
           {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
         </span>
       </div>
@@ -371,6 +371,13 @@ function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number;
       {open && view()}
     </li>
   );
+}
+
+/** What the next change does to the versions after the one on screen: they are kept only until then, and this says so before it is sent. */
+export function goingLine(head: number, count: number): string | null {
+  const from = head + 2;
+  if (head < 0 || from > count) return null;
+  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} goes` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} go`} when it is made.`;
 }
 
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
@@ -415,16 +422,16 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
 }
 
 /** App first: the version on screen in one line, over the box: what Builder said, which version it is, and what can be seen of it. */
-function DockedTurn({ turn, version, newest, first, onShowChanges, where, onClose, closing = { icon: "down", label: "Back to the app" } }: {
+function DockedTurn({ turn, version, count, newest, first, onShowChanges, where, onClose, closing = { icon: "down", label: "Back to the app" } }: {
   /** `first`: the version the app began with, which changed nothing before it. */
-  turn: Turn; version: number; newest: boolean; first: boolean; onShowChanges?: (turn: Turn) => void; where?: ThreadWhere; onClose?: () => void; closing?: { icon: "down" | "x"; label: string };
+  turn: Turn; version: number; /** How many versions there are, with those undone. */ count: number; newest: boolean; first: boolean; onShowChanges?: (turn: Turn) => void; where?: ThreadWhere; onClose?: () => void; closing?: { icon: "down" | "x"; label: string };
 }) {
   return (
     <article class="bd-dock-turn" aria-label={`Version ${version}, on screen`}>
       <span class="bd-turn-mark ok" aria-hidden="true"><Icon name="check" size={14} /></span>
       <p class="bd-turn-say">{turn.say || (turn.status === "stopped" ? "Stopped." : splitPointed(turn.ask).said)}</p>
       <span class="bd-dock-meta">
-        <span class="num">Version {version}{newest ? "" : ". Later ones are kept"}</span>
+        <span class="num">Version {version}{newest ? "" : ` of ${count}`}</span>
         {where && <button type="button" class="bd-turn-act" onClick={where.onShow}>Show me</button>}
         {onShowChanges && !first && turn.parent !== turn.sha && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
       </span>
@@ -589,6 +596,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     // Only a new key fills the box again; the words in it are the person's from then on.
   }, [fillKey, boxRef]);
   const folded = foldedTurns(turns.length, head);
+  const going = running ? null : goingLine(head, turns.length);
   /** Turn `i` in full, with the questions asked after it. */
   const turnAt = (i: number): ComponentChildren => {
     const turn = turns[i];
@@ -637,7 +645,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const dockLog = !docked ? null : (
     <>
       {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && (
-        <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
+        <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
           {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
       )}
       {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />)}
@@ -748,7 +756,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
       {apart && (
         <div class="bd-thread-news" role="status">
           {fresh && last && !running && !failedNow && !planQuestion && !unsent && head === lastIndex && (
-            <DockedTurn turn={last} version={lastIndex + 1} newest first={lastIndex === 0} onShowChanges={onShowChanges}
+            <DockedTurn turn={last} version={lastIndex + 1} count={turns.length} newest first={lastIndex === 0} onShowChanges={onShowChanges}
               {...(where && last.sha === where.sha ? { where } : {})} onClose={() => { setFresh(false); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} closing={{ icon: "x", label: "Dismiss" }} />
           )}
         </div>
@@ -779,6 +787,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
         </button>
       )}
+      {going && <p class="bd-going muted small" role="status">{going}</p>}
       <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={onBoxKey}>
         {/* What was pointed at and its quick changes sit in the box's own frame: the next words are about them. */}
         {pinned.length > 0 && (

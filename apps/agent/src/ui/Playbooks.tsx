@@ -8,7 +8,7 @@
 import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import "./playbooks.css";
-import { useActedSettle } from "./motion";
+import { useActedSettle, useRoom } from "./motion";
 import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -613,6 +613,8 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
   const [ready, setReady] = useState<PreparedPlaybookRun | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // What Check found comes in over the button, which makes room for it.
+  const room = useRoom(ready ? "ready" : "");
   const inputRevision = useRef(0);
   const renderedInputRevision = inputRevision.current;
   const starting = useRef(false);
@@ -745,7 +747,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
               <ul class="pb-items">{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
             </Banner>
           )}
-          {ready && (
+          <div ref={room} class="ag-room">{ready && (
             <Section title={shared ? "Inputs and access checked" : "Ready to start"} sub={`Runs in ${ready.mode === "full" ? "full" : ready.mode === "ask" ? "ask" : "read-only"} mode under your own access. Nothing the author was allowed carries over.`}>
               <ul aria-label="Tools this run may use" class="pb-items" data-pb="tools">
                 {ready.tools.map((t) => <li key={t.action}>{t.action} <Pill kind={t.access.kind}>{t.access.label}</Pill> <span class="pb-sub">{t.why}</span></li>)}
@@ -756,7 +758,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
                 </div>
               )}
             </Section>
-          )}
+          )}</div>
           <div class="pb-flow">
             {!ready ? <Button kind="primary" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check"}</Button> : <Button kind="primary" icon="play" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start run"}</Button>}
           </div>

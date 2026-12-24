@@ -126,6 +126,18 @@ const snoozed = signal<Record<string, number>>({});
 let seq = 0;
 let rowsWorkspace: string | undefined;
 let hasSnapshot = false;
+const SIDEBAR_CACHE_MAX = 12;
+const sidebarCache = new Map<string, SbEntry[]>();
+function rememberSidebar(workspace: string | undefined, rows: SbEntry[]) {
+  if (!workspace) return;
+  if (sidebarCache.has(workspace)) sidebarCache.delete(workspace);
+  sidebarCache.set(workspace, rows);
+  while (sidebarCache.size > SIDEBAR_CACHE_MAX) {
+    const oldest = sidebarCache.keys().next().value;
+    if (oldest === undefined) break;
+    sidebarCache.delete(oldest);
+  }
+}
 export async function refreshSidebar() {
   const my = ++seq;
   hasSnapshot = false;
@@ -138,6 +150,7 @@ export async function refreshSidebar() {
     rowsWorkspace = workspace;
     hasSnapshot = Array.isArray(body.entries);
     const next = Array.isArray(body.entries) ? body.entries : [];
+    if (hasSnapshot) rememberSidebar(workspace, next);
     if (closing.size) {
       // Close and reopen can share one publication. The restored tab reuses its ID.
       const present = new Map<string, SbEntry>();
@@ -211,16 +224,21 @@ function seedChanged(ev: MiniEvent) {
 }
 
 function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
+  if (rowsWorkspace && hasSnapshot && rowsWorkspace !== workspace) {
+    rememberSidebar(rowsWorkspace, sidebarEntries.peek());
+  }
   ++seq; // Invalidate older requests, even when switching away and back.
   rowsWorkspace = workspace;
   hasSnapshot = rows !== undefined;
+  if (rows !== undefined) rememberSidebar(workspace, rows);
+  const cached = rows === undefined && workspace ? sidebarCache.get(workspace) : undefined;
   for (const { timeout } of closing.values()) clearTimeout(timeout);
   closing.clear();
   batch(() => {
-    sidebarEntries.value = rows ?? [];
+    sidebarEntries.value = rows ?? cached ?? [];
     hidden.value = new Set();
     snoozed.value = {};
-    sidebarLoaded.value = hasSnapshot;
+    sidebarLoaded.value = hasSnapshot || cached !== undefined;
   });
 }
 /** True once, for the first read after a seed that still describes `workspace`. */

@@ -153,7 +153,6 @@ async fn call_as(
     if cap == "host.git" && state.role == "mobile" {
         return Err(MiniError::new(ErrorCode::UnsupportedRole, "Git is only available where Mini runs on a computer."));
     }
-    let rule_id = format!("cap:{cap}.{op}");
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
@@ -219,6 +218,7 @@ async fn call_as(
     // (the dispatcher's own log below runs only for calls that get past this point).
     if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset" | "remove") {
         if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -228,6 +228,7 @@ async fn call_as(
     if matches!(cap, "net.fetch" | mini_caps::listen::CAPABILITY) {
         let refused = if cap == "net.fetch" { crate::net_ask::refuse_agents(&actor, &args) } else { refuse_listen(&actor, &app.id, relay_session.is_some(), view.is_some()) };
         if let Err(e) = refused {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -242,17 +243,19 @@ async fn call_as(
     // asking again for that nested write would double every approval, so it is not gated here.
     let own_storage = matches!(cap, "storage.kv" | "storage.docs");
     let gated = !per_use_vault && !per_use_desktop && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let mut rule_id_cache: Option<String> = None;
     if gated {
+        let rule_id = rule_id_cache.get_or_insert_with(|| format!("cap:{cap}.{op}")).as_str();
         let target = dispatch::where_target(&args);
-        match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
+        match dispatch::evaluate(state, &actor, rule_id, side, target.as_deref(), &ctx)? {
             Verdict::Allow => {}
             Verdict::Deny(e) => {
-                state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+                state.log(&actor, Some(&app.id), "capability.denied", Some(rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
                 return Err(e);
             }
             Verdict::Ask => {
                 let hash = dispatch::input_hash(&args);
-                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor), Some(&hash))? {
+                if !dispatch::has_allowance(state, &actor, rule_id, task_of(&actor), Some(&hash))? {
                     ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Capability).await?;
                 }
             }
@@ -316,6 +319,7 @@ async fn call_as(
     if actor.is_agentic() {
         // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.
         let state = state.clone();
+        let rule_id = rule_id_cache.unwrap_or_else(|| format!("cap:{cap}.{op}"));
         let summary = format!("{} used {cap}.{op}", actor.label());
         let (status, detail) = match &result {
             Ok(_) => ("ok", json!({})),
@@ -732,6 +736,15 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             .await
             .map_err(|e| MiniError::internal(e.to_string()))??;
             Ok(CapOutput::Json(value))
+        }
+        // How one of the caller's own keyed calls went (receipts.rs), asked without sending it again: a run that goes on
+        // after Mini was closed learns whether the call it was cut off in had run.
+        "outcome" => {
+            let key = invoke_key_arg(&call.args)?.ok_or_else(|| MiniError::invalid("idempotencyKey is required"))?;
+            crate::receipts::validate_key(&key)?;
+            let task = call.args.get("task").and_then(|v| v.as_str());
+            let actor = dispatch::effective_actor(state, call.actor.clone(), task, Some(app))?;
+            Ok(CapOutput::Json(crate::receipts::outcome(state, &crate::receipts::caller(&actor), &key)?))
         }
         // A question inside a task (CONTRACT § 4): agent runs only; the caller waits with `wait`.
         "ask" => {
@@ -1410,6 +1423,56 @@ mod tests {
                     }
                 }
             });
+    }
+
+    #[test]
+    fn a_caller_learns_how_its_own_call_went_without_sending_it_again() {
+        use crate::receipts;
+        let (_dir, h) = host();
+        let app = |id: &str| InstalledApp {
+            id: id.into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        let ask = |id: &str, args: Value| {
+            let app = app(id);
+            let call = CapCall {
+                actor: Actor::App { app_id: app.id.clone() },
+                app_id: Some(app.id.clone()),
+                context: here(),
+                op: "outcome".into(),
+                args,
+                constraints: json!({}),
+                env: crate::env::host_env(&h.state),
+            };
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            rt.block_on(actions_invoke(&h.state, &app, call, true)).map(|out| match out {
+                CapOutput::Json(v) => v,
+                _ => panic!("expected JSON"),
+            })
+        };
+        let args = json!({ "task": "run_1", "idempotencyKey": "run_1:3:a" });
+        assert_eq!(ask("dev.test.one", args.clone()).unwrap(), json!({ "state": "not_started" }));
+        assert_eq!(ask("dev.test.one", json!({ "task": "run_1" })).unwrap_err().code, ErrorCode::InvalidInput);
+
+        let me = receipts::caller(&Actor::App { app_id: "dev.test.one".into() });
+        let pending = receipts::Receipt::pending("mail.send.v1", "h".into(), &here(), "inv_1", 42);
+        let running = receipts::claim(&h.state, &me, "run_1:3:a", &pending).unwrap().ok().expect("the key is free");
+        assert_eq!(ask("dev.test.one", args.clone()).unwrap(), json!({ "state": "running", "action": "mail.send.v1", "startedAt": 42 }));
+        // Nobody else learns of it.
+        assert_eq!(ask("dev.test.two", args.clone()).unwrap(), json!({ "state": "not_started" }));
+        // The host that ran it went away before it could say how it ended.
+        drop(running);
+        assert_eq!(ask("dev.test.one", args.clone()).unwrap(), json!({ "state": "unknown", "action": "mail.send.v1", "startedAt": 42 }));
+        receipts::finish(&h.state, &me, "run_1:3:a", &pending, "error", Some("timeout"));
+        assert_eq!(ask("dev.test.one", args).unwrap(), json!({ "state": "done", "outcome": "error", "errorCode": "timeout", "action": "mail.send.v1", "startedAt": 42 }));
     }
 
     #[test]

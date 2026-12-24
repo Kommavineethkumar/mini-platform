@@ -7,7 +7,7 @@ import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
 import { mini, toPortalError } from "../host";
-import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, EmptyState, Failed, MoreMenu, Note, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { milestoneDay, milestoneEvent, targetDay, targetEvent } from "../projectDates";
 import { projectDid, useSharedProject } from "../sharedProject";
@@ -529,7 +529,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
-        {confirmation.error && <p role="alert">Could not load recent check-ins. Your draft has not been resent.</p>}
+        {confirmation.error && <Failed error="Could not load recent check-ins. Your draft has not been resent." />}
         {confirmation.recent && (confirmation.recent.length ? <>
           <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
           <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>

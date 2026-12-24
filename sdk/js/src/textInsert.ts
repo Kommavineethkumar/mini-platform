@@ -42,14 +42,17 @@ export function noteField(doc: Document | undefined | null): () => void {
   return () => { forget(); doc.removeEventListener("focusout", onOut, true); doc.removeEventListener("focusin", forget, true); doc.removeEventListener("pointerdown", onDown, true); };
 }
 
-/** The SDK's own answer to `text.insert` in `doc`. Not inserted when the args are malformed or no typing field has focus. */
+/**
+ * The SDK's own answer to `text.insert` in `doc`. Not inserted when the args are malformed, no typing field has focus, or
+ * something else is selected by now than the text it was to take the place of (`was`).
+ */
 export function insertText(doc: Document | undefined, input: unknown): TextInsertAnswer {
   const req = parseTextInsertRequest(input);
   if (!req || !doc) return { inserted: false };
   const el = focusedIn(doc);
-  if (el && isTypingField(el)) return { inserted: insertAtCaret(el, req.text, undefined, req.keep) };
+  if (el && isTypingField(el)) return { inserted: insertAtCaret(el, req.text, undefined, req.keep, req.was) };
   // Something else has the keyboard here: the person went on from that field.
   const from = el ? undefined : left.get(doc);
   if (!from?.el.isConnected || !isTypingField(from.el)) return { inserted: false };
-  return { inserted: insertAtCaret(from.el, req.text, from.caret, req.keep) };
+  return { inserted: insertAtCaret(from.el, req.text, from.caret, req.keep, req.was) };
 }

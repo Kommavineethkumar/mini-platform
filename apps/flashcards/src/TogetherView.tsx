@@ -1,6 +1,6 @@
 // The ways to answer a shared deck's cards together, in one place: now, at a set time, or each in one's own time.
 import { Button, Dialog, ListRow } from "@mini/kit";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 
 export type Way = { key: string; icon: "play" | "clock" | "cal"; title: string; sub: string; go: () => void };
 

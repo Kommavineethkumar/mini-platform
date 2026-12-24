@@ -1,6 +1,6 @@
 // Park a thought (Labs): the field under a running timer, and the list once no block runs.
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { LinkButton, mayWriteHere } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "./copyText";
 import { actionIds, placeOf, samePlace } from "./focusTasks";
@@ -84,9 +84,9 @@ export function ParkedList({ parked, title = "Parked thoughts", workspace, proje
   useEffect(() => {
     if (!any) return;
     let current = true;
-    // Only what an installed app can do is offered, and Mini is asked which before anything is.
+    // Only what an installed app can do is offered, and Mini is asked which before anything is. No task where the person may only look.
     const ask = () => Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null)
-      .then((ids) => { if (current) setCan((["task", "note"] as const).filter((m) => ids?.has(MAKE_ACTION[m]))); });
+      .then((ids) => { if (current) setCan((["task", "note"] as const).filter((m) => ids?.has(MAKE_ACTION[m]) && (m !== "task" || mayWriteHere(mini)))); });
     void ask();
     const off = mini.on("visibility", (v: boolean) => { if (v) void ask(); });
     return () => { current = false; off(); };
