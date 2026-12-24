@@ -1,4 +1,4 @@
-// Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
+// Gathered highlights: the Browser's highlights over `storage.kv`, and the setting that shows them. The rules are in
 // core/highlights.ts and the view in ui/Highlights.tsx. With the switches (`labsGathered`, and `labsTypeset` for margin notes) off nothing is drawn or added; what was
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
@@ -10,7 +10,7 @@ import { KV } from "./core/types";
 import { mini } from "./mini";
 import { settings } from "./state";
 
-/** The Browser app's own Labs switch (manifest setting `labsGathered`, off by default). */
+/** The Browser app's own setting (manifest `labsGathered`), on for everyone since it came out of Labs. */
 export const gatheredOn = computed(() => settings.value.labsGathered === true);
 
 /**

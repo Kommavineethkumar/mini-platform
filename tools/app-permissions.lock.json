@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.81.0",
+    "version": "1.82.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -119,7 +119,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -161,7 +161,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.29.0",
+    "version": "0.29.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.33.0",
+    "version": "1.34.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -561,7 +561,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.32.0",
+    "version": "1.33.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -592,7 +592,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.78.0",
+    "version": "0.79.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -659,7 +659,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.43.1",
+    "version": "1.44.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -737,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

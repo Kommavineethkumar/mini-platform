@@ -74,7 +74,7 @@ const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|^platform\.(?:guide|store)\./
 const NOT_FOR_APPS: readonly RegExp[] = [
   /^(?:labs|diagnostics?)\b/i,
   /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
-  /^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /^For Mini itself\b|^For an app that\b|^\w+ only:|\bAnswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the person\b|\bitself and the person\b|\bthe person and \w+ itself\b/i,
   /\bapps?\b[^.,:;]*\b(?:is|are) refused\b|\bnever (?:an agent or )?another app\b/i,
 ];
