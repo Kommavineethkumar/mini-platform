@@ -9,7 +9,7 @@ const pages = signal<Record<string, Record<string, unknown>>>({});
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
 const reopenTab = vi.fn(), inspectTab = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab, reopenTab }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send: vi.fn() } } }));
 const setReadPage = vi.fn(async (_tab: unknown, on: boolean) => ({ on }));
 vi.mock("../agentReadPages", async (original) => ({ ...await original<typeof import("../agentReadPages")>(), setReadPage }));

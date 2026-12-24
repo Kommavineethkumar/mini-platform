@@ -10,7 +10,7 @@ const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ act
 const copyPageImage = vi.fn(), savePageImage = vi.fn(), addPageImageToChat = vi.fn();
 const openTab = vi.fn(), copyText = vi.fn(), quietToast = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send: vi.fn() } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));

@@ -10,7 +10,7 @@ const posted: unknown[] = [];
 const edits = { n: 0 };
 const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn(), evalIn = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn, control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
