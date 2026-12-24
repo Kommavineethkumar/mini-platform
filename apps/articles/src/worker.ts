@@ -1,0 +1,241 @@
+// Articles without its window: following sites, looking for their new posts, and pages saved to read later. The view, Mini's launcher,
+// the widget, the hourly check and the Browser's "Save to read later" all go through these actions; storage is `storage.kv` (core/store.ts).
+//
+// Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
+// the page in front of you. No agent, inside Mini or outside it, may use or read any of this yet: what a person reads is theirs, and
+// whether an agent may see it is a question for them.
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { isNew } from "./core/cadence";
+import { fetchPage, fetchPicture } from "./core/fetchPage";
+import { findFeeds } from "./core/find";
+import { fail } from "./core/net";
+import { refresh } from "./core/refresh";
+import { finishPage, getPage, putPage, putPicture, readTo, removePage, restorePage, searchPages } from "./core/saved";
+import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/sites";
+import { change, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicPost, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPost } from "./core/store";
+import { ARTICLES_APP, BROWSER_APP, KEYS, type Actions, type Post, type PostBody } from "./core/types";
+import { newWidget } from "./core/widgets";
+import { newScreen, savedScreen } from "./launcherScreen";
+import { undoFollow, undoRemove, undoUnfollow } from "./undo";
+
+type All = { [K in keyof Actions]: Actions[K] } & {
+  "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
+  "articles.launcher.new.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "articles.launcher.saved.v1": { input: { query?: string }; output: LauncherAnswer };
+};
+
+export const NO_AGENTS = "Only you can use Articles. Agents cannot read or change it yet.";
+export const NOT_THIS_APP = "Only you can use Articles. Other apps cannot read or change it.";
+
+/** Refuses every caller but the person and Articles itself, and with `browser` the Browser. */
+function allowed(ctx: WorkerCtx, browser = false): void {
+  const a = ctx.actor;
+  if (a.kind === "user" || a.kind === "system") return;
+  if (a.kind !== "app") throw fail("forbidden", NO_AGENTS);
+  if (a.appId !== ARTICLES_APP && !(browser && a.appId === BROWSER_APP)) throw fail("forbidden", NOT_THIS_APP);
+}
+const isBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER_APP;
+
+/** An id as Articles makes them. Anything else is no id of ours, and must not reach a storage key. */
+function idOf(v: unknown, what = "id"): string {
+  if (typeof v !== "string" || !/^[a-z0-9]{1,40}$/.test(v)) throw fail("invalid_input", `${what} is missing or is not one Articles made.`);
+  return v;
+}
+
+/** Housekeeping that must never spoil what the person asked for. */
+async function quietly(ctx: WorkerCtx, what: string, run: () => Promise<unknown>): Promise<void> {
+  try { await run(); } catch (e) { ctx.log(what, String((e as Error)?.message ?? e)); }
+}
+
+const following = async (ctx: WorkerCtx): Promise<boolean> => (await siteList(ctx)).length > 0;
+/** The widget as it is now, where it is on screen. */
+const pushWidget = (ctx: WorkerCtx): Promise<void> => quietly(ctx, "widget not updated", async () => {
+  if (ctx.widgets) await ctx.widgets.update("new", newWidget((await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {}, await following(ctx)));
+});
+
+/** Everything under New now, newest first, with the posts in `keep` though they were read. */
+async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<string> = new Set()): Promise<Post[]> {
+  const now = Date.now(), posts: Post[] = [];
+  await eachPosts(ctx, siteIds, (_id, list) => { for (const p of list) if (isNew(p, now) || (keep.has(p.id) && p.readAt !== undefined)) posts.push(publicPost(p)); });
+  return posts.sort((a, b) => b.at - a.at);
+}
+
+export default defineWorker<All>({
+  async "articles.site.find.v1"(input, ctx) {
+    allowed(ctx, true);
+    const { feeds, note } = await findFeeds(ctx, String(input?.url ?? ""), followedBy(await siteList(ctx)));
+    return { feeds, ...(note ? { note } : {}) };
+  },
+
+  async "articles.site.follow.v1"(input, ctx) {
+    allowed(ctx, true);
+    const { site, made } = await follow(ctx, input);
+    if (made) await pushWidget(ctx);
+    return { site: publicSite(site), ...(made ? { undo: undoFollow(site) } : {}) };
+  },
+
+  async "articles.site.unfollow.v1"(input, ctx) {
+    allowed(ctx);
+    const site = await unfollow(ctx, idOf(input?.id));
+    if (!site) return { removed: false };
+    await quietly(ctx, "sweep", () => sweep(ctx));
+    await pushWidget(ctx);
+    return { removed: true, undo: undoUnfollow(site) };
+  },
+
+  async "articles.site.restore.v1"(input, ctx) {
+    allowed(ctx);
+    const site = await restoreSite(ctx, idOf(input?.id));
+    await pushWidget(ctx);
+    return { site: publicSite(site) };
+  },
+
+  async "articles.site.update.v1"(input, ctx) {
+    allowed(ctx);
+    return { site: publicSite(await updateSite(ctx, { ...input, id: idOf(input?.id) })) };
+  },
+
+  async "articles.refresh.v1"(input, ctx) {
+    allowed(ctx);
+    const out = await refresh(ctx, { ...(input?.id !== undefined ? { id: idOf(input.id) } : {}), force: input?.force === true });
+    if (out.added) await pushWidget(ctx);
+    if (input?.id === undefined) {
+      // A check with nobody waiting for it is the time to tidy up, and to put back an hourly check that is not there.
+      await quietly(ctx, "sweep", () => sweep(ctx));
+      await quietly(ctx, "schedule", async () => syncSchedule(ctx, await following(ctx)));
+    }
+    return out;
+  },
+
+  async "articles.sites.list.v1"(_input, ctx) {
+    allowed(ctx);
+    const by = (s: { title: string }) => s.title.toLowerCase();
+    return { sites: (await siteList(ctx)).sort((a, b) => (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0)).map(publicSite) };
+  },
+
+  async "articles.posts.list.v1"(input, ctx) {
+    allowed(ctx);
+    if (input?.scope === "site") return { posts: (await postsOf(ctx, idOf(input.siteId, "siteId"))).map(publicPost) };
+    if (input?.scope !== "new") throw fail("invalid_input", "scope is new or site.");
+    const keep = new Set(Array.isArray(input.keep) ? input.keep.filter((k): k is string => typeof k === "string").slice(0, 5000) : []);
+    return { posts: await newPosts(ctx, (await siteList(ctx)).map((s) => s.id), keep) };
+  },
+
+  async "articles.post.get.v1"(input, ctx) {
+    allowed(ctx);
+    const siteId = idOf(input?.siteId, "siteId"), id = idOf(input?.id);
+    const post = (await postsOf(ctx, siteId)).find((p) => p.id === id);
+    if (!post) throw fail("not_found", "This post is no longer kept. You can still find it on its site.");
+    return { post: publicPost(post), body: await get<PostBody>(ctx, KEYS.body(siteId, id)) };
+  },
+
+  async "articles.posts.mark.v1"(input, ctx) {
+    allowed(ctx);
+    if (!Array.isArray(input?.items) || typeof input.read !== "boolean") throw fail("invalid_input", "items is a list of posts, and read is true or false.");
+    const bySite = new Map<string, Set<string>>();
+    for (const it of input.items.slice(0, 30_000)) {
+      const siteId = idOf(it?.siteId, "siteId"), id = idOf(it?.id);
+      const ids = bySite.get(siteId);
+      if (ids) ids.add(id); else bySite.set(siteId, new Set([id]));
+    }
+    const now = Date.now();
+    let changed = 0;
+    for (const [siteId, ids] of bySite) {
+      let here = 0;
+      await change<StoredPost[]>(ctx, KEYS.posts(siteId), (cur) => {
+        here = 0;
+        const next = (cur ?? []).map((p) => {
+          if (!ids.has(p.id) || (p.readAt !== undefined) === input.read) return p;
+          here++;
+          const { readAt: _readAt, ...rest } = p;
+          return input.read ? { ...rest, readAt: now } : rest;
+        });
+        return here ? next : undefined;
+      });
+      changed += here;
+    }
+    if (changed) {
+      await syncFresh(ctx, [...bySite.keys()]);
+      await pushWidget(ctx);
+    }
+    return { changed };
+  },
+
+  async "articles.page.fetch.v1"(input, ctx) {
+    allowed(ctx);
+    return fetchPage(ctx, String(input?.url ?? ""));
+  },
+
+  async "articles.picture.fetch.v1"(input, ctx) {
+    allowed(ctx);
+    return fetchPicture(ctx, String(input?.url ?? ""));
+  },
+
+  async "articles.saved.put.v1"(input, ctx) {
+    allowed(ctx, true);
+    // The Browser saves the page in front of the person; which post that is a copy of is for Articles to say.
+    const { fromPost, ...page } = input;
+    const put = await putPage(ctx, { ...page, ...(fromPost && !isBrowser(ctx) ? { fromPost } : {}) });
+    return { page: publicPage(put.page), replaced: put.replaced };
+  },
+
+  async "articles.saved.picture.v1"(input, ctx) {
+    allowed(ctx, true);
+    return putPicture(ctx, { id: idOf(input?.id), n: input.n, src: input.src });
+  },
+
+  async "articles.saved.done.v1"(input, ctx) {
+    allowed(ctx, true);
+    return { page: publicPage(await finishPage(ctx, idOf(input?.id))) };
+  },
+
+  async "articles.saved.list.v1"(input, ctx) {
+    allowed(ctx);
+    const { pages, bytes } = await searchPages(ctx, typeof input?.query === "string" ? input.query : "");
+    return { pages: pages.map(publicPage), bytes };
+  },
+
+  async "articles.saved.get.v1"(input, ctx) {
+    allowed(ctx);
+    const { page, body } = await getPage(ctx, idOf(input?.id));
+    return { page: publicPage(page), body };
+  },
+
+  async "articles.saved.progress.v1"(input, ctx) {
+    allowed(ctx);
+    return { page: publicPage(await readTo(ctx, { ...input, id: idOf(input?.id) })) };
+  },
+
+  async "articles.saved.remove.v1"(input, ctx) {
+    allowed(ctx);
+    const page = await removePage(ctx, idOf(input?.id));
+    if (!page) return { removed: false };
+    await quietly(ctx, "sweep", () => sweep(ctx));
+    return { removed: true, undo: undoRemove(page) };
+  },
+
+  async "articles.saved.restore.v1"(input, ctx) {
+    allowed(ctx);
+    return { page: publicPage(await restorePage(ctx, idOf(input?.id))) };
+  },
+
+  async "articles.widget.new.v1"(input, ctx) {
+    allowed(ctx);
+    const fresh = (await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {};
+    const any = Object.keys(fresh).length > 0 || ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "site:" }))?.keys ?? []).length > 0;
+    return newWidget(fresh, any, input?.limit);
+  },
+
+  async "articles.launcher.new.v1"(_input, ctx) {
+    allowed(ctx);
+    const sites = await siteList(ctx);
+    return newScreen(sites, await newPosts(ctx, sites.map((s) => s.id)));
+  },
+
+  async "articles.launcher.saved.v1"(input, ctx) {
+    allowed(ctx);
+    const query = typeof input?.query === "string" ? input.query : "";
+    return savedScreen((await searchPages(ctx, query)).pages, query);
+  },
+});
