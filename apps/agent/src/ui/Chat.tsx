@@ -382,7 +382,7 @@ const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
-function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
+function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor }: { onArchived?: (cv: ConversationSummary) => void; c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   // Counts the delete confirmation's loads: what it lists changes its height, so the menu is placed again.
   const [loaded, setLoaded] = useState(0);
@@ -404,6 +404,12 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
     void fn();
     onClose();
   };
+  const archive = async () => {
+    try {
+      await c.archive(cv.id, !cv.archived);
+      if (!cv.archived) onArchived?.(cv);
+    } catch (e) { c.set({ error: e instanceof Error ? e.message : String(e) }); }
+  };
   const choices = s.contexts ?? [];
   return createPortal(
     <>
@@ -418,7 +424,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => c.archive(cv.id, !cv.archived))}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
             <button type="button" role="menuitem" class="mrow danger" onClick={() => onKind("delete")}><span class="l"><Icon name="trash" size={13} />Delete…</span></button>
           </>
         )}
@@ -497,7 +503,7 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   );
 }
 
-const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -526,11 +532,11 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={13} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
-      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} anchor={row.current} />}
+      {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} onArchived={onArchived} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
 }, (prev, next) => {
-  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked) return false;
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
   const id = next.cv.id;
   const prevCur = prev.s.conv?.id === id;
   const nextCur = next.s.conv?.id === id;
@@ -551,6 +557,45 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   }
   return true;
 });
+
+/** How long the note about an archived chat stays, unless the pointer or the keyboard is on it. */
+const ARCHIVED_NOTE_MS = 10_000;
+
+/** Says that a chat was archived, under the list its row left, and puts it back (pinned again, if it was). */
+function ArchivedNote({ c, cv, onDone, onLeave }: { c: Controller; cv: ConversationSummary | undefined; onDone: () => void; /** The note goes with the keyboard on it: focus goes to the chat's row, or near it. */ onLeave: (id: string) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const holds = () => !!el.current?.contains(document.activeElement);
+  useEffect(() => {
+    if (!cv) return;
+    setBusy(false);
+    const timer = setInterval(() => { if (!el.current?.matches(":hover") && !holds()) onDone(); }, ARCHIVED_NOTE_MS);
+    return () => clearInterval(timer);
+  }, [cv]);
+  const undo = async () => {
+    if (!cv || busy) return;
+    setBusy(true);
+    try {
+      await c.archive(cv.id, false);
+      if (cv.pinned) await c.pin(cv.id, true);
+      onLeave(cv.id);
+      onDone();
+    } catch (e) {
+      setBusy(false);
+      c.set({ error: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  // The region stays while it is empty, so a screen reader hears the words that arrive in it.
+  return (
+    <div role="status" class="ag-archived-note">
+      {cv && <div ref={el}>
+        <span title={cv.title}>Archived “{cv.title}”</span>
+        <Button size="sm" label={`Undo archiving ${cv.title}`} onClick={() => void undo()}>Undo</Button>
+        <IconButton icon="x" size={12} label="Dismiss" onClick={() => { onLeave(cv.id); onDone(); }} />
+      </div>}
+    </div>
+  );
+}
 
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
 
@@ -598,6 +643,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
+  // The chat just archived here, as its row was: said at the foot of the list, with Undo.
+  const [archivedNow, setArchivedNow] = useState<ConversationSummary>();
   // Enter in the search box opens the first match. Pressed before the matches are in, it waits for them (the search it
   // was pressed for); more typing, or leaving the box, takes it back.
   const enterFor = useRef<string>();
@@ -714,7 +761,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
-        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
+        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
       </>
     );
   return (
@@ -800,10 +847,15 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
-            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} />)}
+            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
           </>
         )}
       </div>
+      <ArchivedNote c={c} cv={archivedNow && byId.get(archivedNow.id)?.archived ? archivedNow : undefined}
+        onDone={() => setArchivedNow(undefined)} onLeave={(id) => {
+          const rows = chatRows.current;
+          (rows?.querySelector<HTMLElement>(`[data-flip-key="${CSS.escape(id)}"] .conv-open`) ?? rows?.querySelector<HTMLElement>('[tabindex="0"]') ?? searchInput.current)?.focus();
+        }} />
     </nav>
   );
 }

@@ -422,6 +422,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; justify-content: center; padding: var(--sp-1) 0 var(--sp-2); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+/* "Archived …" with Undo, at the foot of the chat list its row left. */
+.ag-archived-note > div { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-15); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.ag-archived-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Chat search that found nothing: the words, then the way to look further. */
 .ag-search-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-35); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* A saved reply that could not be read, where the reply would stand, with the way to try again beside the words. */
