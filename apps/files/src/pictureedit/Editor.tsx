@@ -158,8 +158,8 @@ export function Editor({ path, names, onSave, onClose }: {
           <Button size="sm" kind="ghost" disabled={saving} onClick={() => press(flipEdit(edit, source))}><SvgIcon svg={FLIP} size={14} />Flip</Button>
           <span class="pe-gap" />
           {changed && <Button size="sm" kind="ghost" disabled={saving} onClick={() => press(ready.first)}>Start over</Button>}
-          <IconButton icon="rotate-left" label="Undo" shortcut={formatShortcut("Mod+Z")} disabled={saving || !steps.past.length} onClick={() => travel(undoStep)} />
-          <IconButton icon="rotate-right" label="Redo" shortcut={formatShortcut("Mod+Shift+Z")} disabled={saving || !steps.next.length} onClick={() => travel(redoStep)} />
+          <IconButton icon="undo" label="Undo" shortcut={formatShortcut("Mod+Z")} disabled={saving || !steps.past.length} onClick={() => travel(undoStep)} />
+          <IconButton icon="redo" label="Redo" shortcut={formatShortcut("Mod+Shift+Z")} disabled={saving || !steps.next.length} onClick={() => travel(redoStep)} />
         </div>
       </div>
       <Panel source={source} edit={edit} can={ready.can} clear={clear} turn={turns} change={change} notes={notes} />
