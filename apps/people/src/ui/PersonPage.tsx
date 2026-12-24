@@ -17,6 +17,7 @@ import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
 import { StarMark } from "./PeopleList";
 import { TheirTime } from "./TheirTime";
 import { TogetherSection } from "./TogetherSection";
+import { type AtCompany, WorkLine } from "./WorkLine";
 import { firstWord, shownName } from "./words";
 
 export interface PersonPageProps {
@@ -45,6 +46,8 @@ export interface PersonPageProps {
   onLost: (name: string, text: string) => void;
   /** Who they are connected to, and what can be done about it. */
   connected: Omit<ConnectedProps, "contact" | "mine">;
+  /** Everyone from their company, when there is more than one. */
+  company?: AtCompany;
   back?: ComponentChildren;
 }
 
@@ -75,7 +78,6 @@ export function PersonPage(p: PersonPageProps) {
     try { await onSave(next, said); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
   };
   const name = shownName(c);
-  const work = [c.role, c.company].filter((s) => s && s !== name).join(", ");
 
   if (form) return <div class="pp-page" ref={page}><EditPerson {...p} form={form} /></div>;
   return (
@@ -92,7 +94,7 @@ export function PersonPage(p: PersonPageProps) {
         <PagePhoto key={c.id} {...p.photo} contact={c} name={name} file={picture} />
         <div class="pp-who-text">
           <h1><bdi>{name}</bdi>{c.nickname && c.nickname !== name && <> <bdi class="pp-who-nick">{c.nickname}</bdi></>}{p.mine && <> <span class="pp-you"><Pill>You</Pill></span></>}</h1>
-          {work && <p><bdi>{work}</bdi></p>}
+          <WorkLine contact={c} company={p.company} />
           {c.zone && !p.mine && <TheirTime zone={c.zone} />}
         </div>
       </div>

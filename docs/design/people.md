@@ -28,6 +28,14 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 ## The screens
 
 - **List and page.** People on the left by letter, the open person on the right. One column in a narrow pane.
+- **Order.** Under the list's More: first name, last name, company, or added last, kept on this device. See "The orders of the list".
+- **Cards to complete.** "Find cards to complete…" under the same More opens a page with what is missing and how often: a phone or
+  email, a birthday, more than a first name, a country code on a number. A line narrows the list to those cards, with one chip
+  above it that says so and an x that ends it. Saving a card so that it no longer belongs opens the next, with "3 left", and the
+  end is said in the list. It never shows by itself: no badge, no score, no percent. Only what is missing is said, never what it
+  might be.
+- **Everyone from one company.** Pressing the company under a name shows them in the list with the same chip, when there are
+  two or more.
 - **Coming up.** One quiet line above the list names the next birthday or other yearly day on the cards in the next two weeks;
   it opens the days of the next month, which is also what stands beside the list while no one is open.
 - **Add someone** is the one main button. It opens one box: type or paste what you know ("Asha Rao, asha@example.com, 4 May"),
@@ -73,6 +81,26 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
   Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## The orders of the list
+
+Starred people stay on top in each. Selecting, ranges, the keys, search and tags work on the rows as they stand.
+
+- **Last name** is the last word of the name. Titles after it (Jr., PhD), brackets and signs do not count, and "Rao, Asha" is
+  under R. Small words go with it: "Maria de la Cruz" is under D, "Anna van der Berg" under V. The name is still shown as it was
+  written, and typing a letter in the list looks for a last name first.
+- **When there is no telling, the whole name counts**, as it does by first name: one word ("Asha"), an initial at the end
+  ("Priya S"), a comma followed by something else, a name that is the card's own company, Vietnamese spelling (family name first), and
+  every name with a Tamil, Chinese, Japanese or Korean letter outside brackets, or in another script where the last word is not
+  reliably the family name. So 山田 太郎 is under 山 and ப. செல்வம் under ப. It is wrong for a second surname ("Gabriela García
+  Márquez" is under M), a Hungarian name, and a Vietnamese one typed without its accents.
+- **Company** has a heading for each, by name and not by size: a list by size moves whenever someone is added, and most companies
+  have one person. "No company" is last. Case, accents, points and a word for the kind of company at the end (Inc., Ltd, GmbH, Pvt)
+  do not make another one, and the heading is written as most cards write it. "Spa" or "Labs" can be the name, so they do. A
+  press on a heading selects everyone from there whom the list shows, starred ones too, and a second press lets them go. The
+  word "Select" shows on hover and focus; by keyboard it is Shift+Tab from any row of that company.
+- **Added last** has the last 7 days, the last 30 days and earlier. "This week" would be one day long on a Monday.
+- Only headings and rows in sight are drawn, so 5,000 people with a company each cost what twenty do.
 
 ## People who belong together
 
@@ -158,11 +186,13 @@ time come in as arguments).
 | `core/csv.ts` | `readCsv(text, fileName): FileRead` (Google, Outlook and Apple exports, and any file with plain headings) |
 | `core/file.ts` | `readContactsFile(bytes: Uint8Array, fileName): FileRead` (finds the text encoding, then which kind it is) |
 | `core/clean.ts` | `cleanDraft(value: unknown): Draft` (checks every field, throws a plain sentence); `emptyDraft(name?): Draft`; `newId(random: () => number): string` |
-| `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters |
+| `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters; `byName(people, textOf?)` |
 | `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people, connected?): ImportPlan` |
 | `core/links.ts` | `connectionsOf(id, links, nameOf): Connection[]` as one page says them; `connect` and `moveLinks`: what a change does to the links; `whoIsNamed(people)`; `cleanWord`, `turned`, `WORDS` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
 | `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
+| `core/order.ts` | `groupPeople(people, order, { today, companies }): Group[]`: the list under its headings; `lastPart(name)`; `companyKey(company)` and `companiesOf(people)`: which companies are one, and how it is written |
+| `core/lacks.ts` | `lacksOf(people)`: what cards are without, counted; `lacks(contact, what)`; `fits(contact, only)`: whether a card belongs in the narrowed list |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
 | `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
@@ -175,6 +205,7 @@ time come in as arguments).
 | `ui/photos.ts`, `ui/filePhotos.ts`, `ui/Photo.tsx` | the photos on screen; those of a file being imported; a face, and the one on a page |
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
+| `ui/OrderRows.tsx`, `ui/GroupHead.tsx`, `ui/ToComplete.tsx`, `ui/WorkLine.tsx` | the order menu, a company's heading, the cards to complete with their chip and end, the company on a page |
 | `client.ts` | the view's typed calls to the worker |
 | `together-client.ts` | `loadTogether(contact)` |
 | `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday` and `readEveryone`, each only on a press |
