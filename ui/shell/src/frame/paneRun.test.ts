@@ -116,6 +116,11 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     expect(answer.invokes).toEqual([{ action: "notes.create.v1", input: { text: "hi" } }]);
     expect(lastToast()?.text).toBe("Remember something: done.");
   });
+  it("says nothing when the app shows it already", async () => {
+    answer.next = { status: "ok", invocation: "i", output: { ok: true, message: "" } };
+    expect(await runAction(act("notes.create.v1", "notes", { title: "Remember something" }), {})).toBe("ok");
+    expect(toasts.value).toEqual([]);
+  });
   it("uses the action's own message when it gives one", async () => {
     answer.next = { status: "ok", invocation: "i", output: { message: "Saved to Inbox." } };
     await runAction(act("x", "notes"), {});
