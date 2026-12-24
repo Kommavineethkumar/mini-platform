@@ -5,8 +5,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, Spinner } from "@mini/kit";
 import { offered } from "./boardTasks";
-import { findThings, offeredKinds, type FoundThing, type ReadAt } from "./thingReads";
-import { cannotRead, thingKey, THINGS, type Offered, type Thing, type ThingKind } from "./things";
+import { findThings, offeredKinds, type Found, type ReadAt } from "./thingReads";
+import { cannotRead, thingIcon, thingKey, THINGS, type Offered, type Thing, type ThingKind } from "./things";
 import "./thingPicker.css";
 
 export interface ThingPickerProps {
@@ -21,8 +21,8 @@ export interface ThingPickerProps {
 
 /** How long typing rests before the apps are asked. */
 export const SEARCH_MS = 200;
-/** What one app answered for what was typed: its rows, or that it could not be read. */
-interface Group { kind: ThingKind; rows: FoundThing[] | "unread" }
+/** What one app answered for what was typed: its rows, and words in their place when it could not be read or may not name them. */
+interface Group extends Found { kind: ThingKind; unread?: true }
 
 export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps) {
   /** Undefined while Mini is asked which apps are here. */
@@ -43,7 +43,7 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
     const ask = () => {
       const got = new Map<ThingKind, Group>(), now = Date.now();
       // Each app's rows show as they come, in the same order; the last answer stays until the first of the next one is here.
-      for (const kind of kinds) void findThings(kind, typed, { ...at, offered: apps ?? null, now }).then((rows): Group => ({ kind, rows }), (): Group => ({ kind, rows: "unread" })).then((g) => {
+      for (const kind of kinds) void findThings(kind, typed, { ...at, offered: apps ?? null, now }).then((found): Group => ({ kind, ...found }), (): Group => ({ kind, rows: [], note: unread(kind), unread: true })).then((g) => {
         if (!live) return;
         got.set(kind, g);
         setFound({ query: typed, groups: kinds.flatMap((k) => got.get(k) ?? []) });
@@ -53,7 +53,7 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
     return () => { live = false; clearTimeout(timer); };
   }, [kinds, typed]);
 
-  const groups = found?.groups ?? [], rows = groups.flatMap((g) => (g.rows === "unread" ? [] : g.rows)), keys = rows.map((r) => thingKey(r.thing));
+  const groups = found?.groups ?? [], rows = groups.flatMap((g) => g.rows), keys = rows.map((r) => thingKey(r.thing));
   const settled = !!kinds && (!kinds.length || (found?.query === typed && groups.length === kinds.length));
   const current = active === null ? (rows.length ? 0 : -1) : keys.indexOf(active);
   const rowId = (i: number) => `canvas-thing-${i}`;
@@ -73,8 +73,8 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
     else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) choose(current); }
   };
   const nothing = !settled ? null : !kinds?.length
-    ? shared ? "Board is not installed here, so there is nothing to add to a shared board." : "Board, Notes, Schedule and Files are not installed here, so there is nothing to add."
-    : rows.length || groups.some((g) => g.rows === "unread") ? null
+    ? shared ? "Board is off or not installed here, so there is nothing to add to a shared board." : "Board, Notes, Schedule and Files are off or not installed here, so there is nothing to add."
+    : rows.length || groups.some((g) => g.unread || (g.note && !typed)) ? null
     : typed ? `Nothing matches “${typed}”. Try another word.` : "Nothing here yet. Tasks, notes, events and files you make show up here.";
   let i = -1;
   return (
@@ -85,17 +85,18 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
         aria-label={shared ? "Search tasks" : "Search tasks, notes, events and files"} aria-expanded="true" aria-controls="canvas-thing-list" aria-autocomplete="list" aria-activedescendant={current >= 0 ? rowId(current) : undefined}
         placeholder={shared ? "Search tasks" : "Search tasks, notes, events and files"} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(null); }} onKeyDown={onKey} />
       <div ref={list} id="canvas-thing-list" class="thing-list" role="listbox" aria-label="Things to add" aria-busy={!settled}>
-        {groups.map((g) => (g.rows !== "unread" && !g.rows.length ? null : (
+        {groups.map((g) => (!g.rows.length && !g.note ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a group of options in a listbox is a role, not a fieldset
           <div key={g.kind} role="group" aria-labelledby={`canvas-thing-${g.kind}`}>
             <div id={`canvas-thing-${g.kind}`} class="thing-app">{THINGS[g.kind].appName}</div>
-            {g.rows === "unread" ? <p class="thing-none">{unread(g.kind)}</p> : g.rows.map((r) => {
+            {g.note && <p class="thing-none">{g.note}</p>}
+            {g.rows.map((r) => {
               const at = ++i, key = keys[at] ?? "", on = added.has(key);
               return (
                 <div key={key} id={rowId(at)} role="option" tabIndex={-1} aria-selected={at === current ? "true" : "false"} class="thing-row" data-added={on ? "" : undefined}
                   onMouseDown={(e) => e.preventDefault()} onMouseMove={() => { if (at !== current) setActive(key); }} onClick={() => choose(at)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) choose(at); } }}>
-                  <Icon name={THINGS[g.kind].icon} size={14} /><span class="thing-title">{r.thing.title}</span><span class="thing-sub">{r.sub}</span>
+                  <Icon name={thingIcon(r.thing)} size={14} /><span class="thing-title">{r.thing.title}</span><span class="thing-sub">{r.sub}</span>
                   {on && <span class="thing-added"><Icon name="check" size={12} />Added</span>}
                 </div>
               );

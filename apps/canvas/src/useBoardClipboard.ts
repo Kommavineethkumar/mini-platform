@@ -51,6 +51,8 @@ export interface BoardClipboardHost {
    * `aimed`: a menu was opened at that very point.
    */
   addLinks?: (data: DataTransfer, at: Pt, aimed: boolean) => boolean;
+  /** Copied shapes are on the board now. */
+  pasted?: (shapes: CopiedShapes) => void;
   /** Tells screen readers. */
   tell: (text: string) => void;
   say: (text: string, ok: boolean) => void;
@@ -96,6 +98,7 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
     const { ops, ids } = pasteOps(h.layout(), shapes, at, h.nextId);
     if (!ops.length || !h.commit(ops)) { h.say("The shapes could not be added to this board.", false); return; }
     h.setSelection(ids);
+    h.pasted?.(shapes);
   };
   const spot = (underPointer: boolean): Pt => pastePoint(live.current.stage(), live.current.viewport(), underPointer ? pointer.current : null);
 

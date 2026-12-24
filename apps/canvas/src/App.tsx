@@ -159,7 +159,7 @@ import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn 
 import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
-import { sharedPlace, splitThings, thingOf } from "./things";
+import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
 import { useThings } from "./useThings";
 import type { ThingsNow } from "./thingDraw";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
@@ -818,6 +818,13 @@ export function App() {
     fresh.current = id;
     dispatch({ type: "edit", id });
   };
+  /** Moves the board as little as it takes to bring this part of it into sight. */
+  const showBox = (b: Rect) => {
+    const s = stageRef.current, v = vpRef.current;
+    if (!s) return;
+    const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
+    if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
+  };
   /** The next sticky beside this one, in its colour and open for typing (nextNote.ts), brought into sight. */
   const nextNote = (from: ShapeId): boolean => {
     if (readOnly || mode.current.kind !== "idle" || !fits(1)) return false;
@@ -825,11 +832,8 @@ export function App() {
     if (!ops || !commit(ops)) return false;
     arrive(id);
     setSelection([id]);
-    const b = store.current.bounds(id), s = stageRef.current, v = vpRef.current;
-    if (b && s) {
-      const by = intoView({ left: (b.x - v.x) * v.zoom, top: (b.y - v.y) * v.zoom, right: (b.x + b.w - v.x) * v.zoom, bottom: (b.y + b.h - v.y) * v.zoom }, { left: 0, top: 0, right: s.clientWidth, bottom: s.clientHeight });
-      if (by) easeTo({ ...v, x: v.x + by.dx / v.zoom, y: v.y + by.dy / v.zoom });
-    }
+    const b = store.current.bounds(id);
+    if (b) showBox(b);
     fresh.current = id;
     dispatch({ type: "edit", id });
     return true;
@@ -1871,6 +1875,7 @@ export function App() {
     addWords: (words, size, at) => { create("text", placedRect(at, size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? [])), words); },
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
     copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
+    pasted: (made) => { const plain = wentPlain(made.doc.values(), sharedPlace(room?.scope)); if (plain) sayDone(plain, true); },
   });
   // The dot grid leaves with the board's other furniture while a slide shows, and is back as the show ends.
   useEffect(() => invalidate(), [nav.presenting]);
@@ -2072,7 +2077,10 @@ export function App() {
   // Cards of other apps' things (useThings.tsx): what each is now, the button under one, and the picker that adds more.
   const things = useThings({
     scope: room && roomBoard === copyBoard && rs.status !== "loading" ? room.scope : undefined, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open || !!editing,
-    layer: sourcePinsRef, place: () => placePins(moved()), now: thingsNow, invalidate, say: sayDone, middle: viewMiddle,
+    layer: sourcePinsRef, place: () => placePins(moved()), now: thingsNow, invalidate, say: sayDone,
+    view: () => { const s = stageRef.current, v = vpRef.current; return s?.clientWidth && s.clientHeight ? { x: v.x, y: v.y, w: s.clientWidth / v.zoom, h: s.clientHeight / v.zoom } : null; },
+    near: (r) => store.current.seen(r).map((id) => ({ shape: store.current.doc.get(id), box: store.current.bounds(id) })),
+    reveal: (r) => showBox(r),
     put: (made, at, words) => { const n = store.current.doc.size; putDown(made, at, words); return store.current.doc.size > n; },
   });
   // Where a shape came from (shapeSource.ts, useShapeSources.tsx): one quiet button under the one selected shape opens it again.

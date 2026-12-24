@@ -14,13 +14,13 @@ import type { ContextRow } from "./BoardContextMenu";
 import { contextNow, offered, onScreen, openTask, taskPlace } from "./boardTasks";
 import type { CopiedShapes } from "./boardClipboard";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import type { Doc, ShapeId } from "./model";
+import type { Doc, Rect, Shape, ShapeId } from "./model";
 import type { ThingsNow } from "./thingDraw";
 import { ThingPicker } from "./ThingPicker";
 import { readThings } from "./thingReads";
 import {
-  nextState, openThing, opensIn, SHARED_WHY, sharedPlace, THING_CARD, thingCards, thingKey, thingName, thingOf, THINGS, whereFrom,
-  type Offered, type Thing, type ThingPlace, type ThingState,
+  cardGrid, nextPlace, nextState, openThing, opensIn, placeTaken, SHARED_WHY, sharedPlace, THING_CARD, thingCards, thingIcon, thingKey, thingName, thingOf, THINGS, whereFrom,
+  type CardGrid, type Offered, type Thing, type ThingPlace, type ThingState,
 } from "./things";
 import type { Pt } from "./transform";
 import "./madeMark.css";
@@ -45,8 +45,12 @@ export interface ThingsHost {
   /** What the draw loop reads (useDrawLoop.ts); set here before it paints. */
   now: { current: ThingsNow | null };
   invalidate: () => void;
-  /** The middle of the view, on the board. */
-  middle: () => Pt;
+  /** What the view shows of the board; null while it has no size. */
+  view: () => Rect | null;
+  /** The shapes that may be in this part of the board, with their boxes. */
+  near: (r: Rect) => Iterable<{ shape: Shape | undefined; box: Rect | undefined }>;
+  /** Moves the board, if it must, so that this part of it is in sight. */
+  reveal: (r: Rect) => void;
   /** Puts these down with their middle at `at`, as one step of Undo. False when they could not be. */
   put: (made: CopiedShapes, at: Pt, words: string) => boolean;
   say: (text: string, ok: boolean) => void;
@@ -131,42 +135,49 @@ export function useThings(host: ThingsHost): Things {
     return () => { off(); stop(); window.removeEventListener("focus", back); };
   }, [self, on]);
 
-  host.now.current = { shared: isShared, states };
+  host.now.current = { shared: isShared, states, offered: acts };
   // A board without such a card is not painted again for what is known of them.
-  useLayoutEffect(() => { if (cards.size) live.current.invalidate(); }, [states, isShared]);
+  useLayoutEffect(() => { if (cards.size) live.current.invalidate(); }, [states, isShared, acts]);
 
   const stateOf = (t: Thing): ThingState | undefined => states.get(thingKey(t));
   /** A card of another workspace or project, whose thing was not found here: the same id would open something else, or nothing. */
   const elsewhere = (t: Thing): boolean => !!here && whereFrom(t, here) !== "here" && (whereFrom(t, here) === "workspace" || stateOf(t)?.is !== "known");
+  /** Its app is off or not installed, so there is nothing to open it in. */
+  const off = (t: Thing): boolean => { const s = stateOf(t); return s?.is === "unread" && s.off === true; };
   const show = (t: Thing) => {
     const { say } = live.current, state = stateOf(t);
     if (elsewhere(t)) { say(`This ${THINGS[t.kind].word.toLowerCase()} is from another ${here && whereFrom(t, here) === "project" ? "project" : "workspace"}. Open that one in Mini, then open it there.`, false); return; }
+    if (off(t)) { say(`${THINGS[t.kind].appName} is off or not installed, so this ${THINGS[t.kind].word.toLowerCase()} can't be opened.`, false); return; }
     // What is gone cannot be opened: its app is, where it may be in a bin or under another name.
     if (state?.is === "gone") { try { mini.ui.openView({ app: THINGS[t.kind].app, view: "main", params: {} }); } catch { say(`${THINGS[t.kind].appName} could not be opened.`, false); } return; }
     if (t.kind === "task") { const why = openTask(board, t.id); if (why) say(why, false); return; }
     const is = t.kind === "event" && state?.is === "known" && state.day ? { ...t, day: state.day } : t;
-    const go = (known: Offered) => { try { mini.ui.openView(openThing(is, known)); } catch { say(`${opensIn(is, known)} could not be opened.`, false); } };
+    const go = (known: Offered) => { try { mini.ui.openView(openThing(is, known)); } catch { say(`${opensIn(is, known) ?? "That file"} could not be opened.`, false); } };
     // Which app a file opens in depends on what is installed: asked on the press when it is not known yet.
     if (t.kind === "file" && !acts) void offered().then(go); else go(acts);
   };
   const open = (id: ShapeId): boolean => { const t = thingOf(live.current.doc.get(id), isShared); if (t) show(t); return !!t; };
 
   const only = host.selection.length === 1 ? host.selection[0] : undefined, picked = only === undefined ? undefined : cards.get(only);
-  const label = !picked ? null : stateOf(picked)?.is === "gone" ? `Open ${THINGS[picked.kind].appName}` : `Open in ${opensIn(picked, acts)}`;
-  const icon = picked ? THINGS[picked.kind].icon : "";
+  const into = picked ? opensIn(picked, acts) : null;
+  // Which app reads a table or a PDF here is not known until Mini was asked, and then the button does not name one.
+  const label = !picked || off(picked) ? null : stateOf(picked)?.is === "gone" ? `Open ${THINGS[picked.kind].appName}` : into ? `Open in ${into}` : "Open";
+  const icon = picked ? thingIcon(picked) : "";
 
-  // The picker. Each thing added goes beside the last one, so none covers another while it is open.
+  // The picker. What is added goes left to right in rows, in places nothing is in yet (things.ts `nextPlace`).
   const [adding, setAdding] = useState(false);
   const canAdd = on && !host.readOnly && !host.hidden && !!here;
-  const first = useRef<{ at: Pt; n: number } | null>(null);
-  const start = () => { first.current = null; setAdding(true); };
+  const row = useRef<{ grid: CardGrid; n: number } | null>(null);
+  const start = () => { row.current = null; setAdding(true); };
   useEffect(() => { if (!canAdd) setAdding(false); }, [canAdd]);
   const put = (t: Thing): boolean => {
-    const { at: from, n } = first.current ?? { at: live.current.middle(), n: 0 };
-    const beside = { x: from.x + ([0, 1, -1][n % 3] ?? 0) * (THING_CARD.w + THING_CARD.apart), y: from.y + Math.floor(n / 3) * (THING_CARD.h + THING_CARD.apart) };
-    const done = live.current.put(thingCards([t]), beside, `${THINGS[t.kind].word} added to the board.`);
-    if (done) first.current = { at: from, n: n + 1 };
-    return done;
+    const { view, near, put, reveal } = live.current, seen = view(), { grid, n } = row.current ?? { grid: cardGrid(seen ?? { x: 0, y: 0, ...THING_CARD }), n: 0 };
+    const place = nextPlace(grid, n, (r) => { const gap = THING_CARD.apart; return placeTaken(r, near({ x: r.x - gap, y: r.y - gap, w: r.w + gap * 2, h: r.h + gap * 2 })); }), { at } = place;
+    if (!put(thingCards([t]), { x: at.x + at.w / 2, y: at.y + at.h / 2 }, `${THINGS[t.kind].word} added to the board.`)) return false;
+    row.current = { grid, n: place.n + 1 };
+    // With the button that will be under it.
+    reveal({ ...at, h: at.h + THING_CARD.apart });
+    return true;
   };
 
   const act = useRef({ open: () => {}, start });

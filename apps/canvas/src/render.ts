@@ -28,6 +28,8 @@ import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transfo
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
+  /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
+  danger?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
   /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
@@ -522,7 +524,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fill();
       g.restore();
     }
-    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom);
+    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom, thingsNow?.offered);
     g.restore();
     if (drawn) return;
   }
