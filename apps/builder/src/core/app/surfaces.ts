@@ -171,25 +171,10 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
   const title = clean(s.label, limits.label) || name;
   const caption = clean(s.caption, limits.caption);
   const amount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-  const ring = s.progress && typeof s.progress === "object" ? (s.progress as Record<string, unknown>) : null;
-  if (ring && amount(ring.value) && amount(ring.max) && ring.max > 0) {
-    return { kind: "progress", title, progress: { value: Math.max(0, ring.value), max: ring.max, ...(caption ? { label: caption } : {}) } };
-  }
-  if (Array.isArray(s.points)) {
-    const points: Array<[string | number, number]> = [];
-    for (const p of s.points.slice(-limits.points)) {
-      if (!Array.isArray(p) || !amount(p[1])) continue;
-      points.push([amount(p[0]) ? p[0] : clean(p[0], 20), p[1]]);
-    }
-    const unit = clean(s.unit, 12);
-    if (points.length > 1) {
-      return { kind: "chart", title, chart: s.chart === "bar" || s.chart === "line" ? s.chart : "area", series: [{ name: caption, points }], ...(unit ? { unit } : {}), ...(caption ? { caption } : {}) };
-    }
-  }
-  if (Array.isArray(s.items)) {
-    const items: Array<Record<string, unknown>> = [];
+  const rowsOf = (): { rows: Array<Record<string, unknown>>; timed: number } => {
+    const rows: Array<Record<string, unknown>> = [];
     let timed = 0;
-    for (const it of s.items.slice(0, limits.items)) {
+    for (const it of Array.isArray(s.items) ? s.items.slice(0, limits.items) : []) {
       const row: Record<string, unknown> = it && typeof it === "object" && !Array.isArray(it) ? (it as Record<string, unknown>) : { title: it };
       const text = clean(row.title, limits.itemText);
       if (!text) continue;
@@ -204,10 +189,35 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
         out.time = row.time;
         timed++;
       }
-      items.push(out);
+      rows.push(out);
     }
-    if (items.length > 0) return { kind: timed === items.length ? "timeline" : "list", title, items, ...(caption ? { caption } : {}) };
+    return { rows, timed };
+  };
+  const ring = s.progress && typeof s.progress === "object" ? (s.progress as Record<string, unknown>) : null;
+  if (ring && amount(ring.value) && amount(ring.max) && ring.max > 0) {
+    // "3 of 5 done" under a ring that says 3 of 5 is no caption. What is left, by name, is the pane beside it.
+    const said = new RegExp(`^${ring.value} ?(?:of|/) ?${ring.max}(?: [^ ]+)?[.]?$`, "i").test(caption);
+    const left = rowsOf().rows;
+    return { kind: "progress", title, progress: { value: Math.max(0, ring.value), max: ring.max, ...(caption && !said ? { label: caption } : {}) }, ...(left.length ? { items: left } : {}) };
   }
+  if (Array.isArray(s.points)) {
+    const points: Array<[string | number, number]> = [];
+    for (const p of s.points.slice(-limits.points)) {
+      if (!Array.isArray(p) || !amount(p[1])) continue;
+      points.push([amount(p[0]) ? p[0] : clean(p[0], 20), p[1]]);
+    }
+    const unit = clean(s.unit, 12);
+    if (points.length > 1) {
+      // The figure above the chart. Bars are separate days or things, so without one it is what they add up to. A unit may be a level
+      // or a share (kg, %), which has no sum: then Mini shows the newest.
+      const total = s.chart === "bar" && !unit ? Math.round(points.reduce((n, p) => n + p[1], 0) * 100) / 100 : "";
+      const own = typeof s.value === "number" ? (amount(s.value) ? s.value : "") : clean(s.value, limits.value);
+      const figure = own === "" ? total : own;
+      return { kind: "chart", title, ...(figure === "" ? {} : { value: figure }), chart: s.chart === "bar" || s.chart === "line" ? s.chart : "area", series: [{ name: caption, points }], ...(unit ? { unit } : {}), ...(caption ? { caption } : {}) };
+    }
+  }
+  const listed = rowsOf();
+  if (listed.rows.length > 0) return { kind: listed.timed === listed.rows.length ? "timeline" : "list", title, items: listed.rows, ...(caption ? { caption } : {}) };
   const value = typeof s.value === "number" ? (Number.isFinite(s.value) ? s.value : "") : clean(s.value, limits.value);
   if (value === "") return empty;
   const delta = amount(s.delta) && s.delta !== 0 ? { delta: { value: s.delta, ...(typeof s.good === "boolean" ? { good: s.good } : {}) } } : {};
@@ -219,8 +229,8 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
  * words. A test holds every example here and in the skill to the contract.
  */
 export const WIDGET_TEXT = `Home widget: one glance answers one question. Save the shape that answers it, as JSON under "${WIDGET_KEY}":
-- how far along, with an end (a budget, a goal, a checklist): {"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}
-- up or down (weight, sales, hours): {"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","label":"Orders this week","caption":"best on Tuesday"}, "bar" for 5 to 12 separate days or things, "area" for 7 to 30 points that flow
+- how far along, with an end (a budget, a goal, a checklist): {"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}, and when the rest has names, "items":[{"title":"Kim","subtitle":"Roses"}] with what is still to do; the ring says 340 of 500 itself, so no word repeats it
+- up or down (weight, sales, hours): {"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","value":12,"label":"Orders this week","caption":"best on Tuesday"}, value is the figure above it and answers the label: the whole week's total for things that add up, the newest for a level like a weight; "bar" for 5 to 12 separate days or things, "area" for 7 to 30 points that flow
 - what is next: {"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}, soonest first, time in ms
 - which ones need me: {"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}, worst first, tint ok, warn or danger only when it means that
 - one number alone, the last choice: {"value":"$1,240","label":"Owed to you","caption":"3 invoices"}

@@ -72,6 +72,9 @@
 .wg-chip-ic { width: 18px; height: 18px; flex: none; border-radius: var(--r-round); display: grid; place-items: center; overflow: hidden; color: var(--wg-ink-2); }
 .wg-chip-ic img { border-radius: var(--r-sm); }
 .wg-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Beside the detail pane the head is narrow, so a longer title takes a second line before it is cut. */
+.wg[data-split] .wg-chip { height: auto; min-height: 24px; border-radius: var(--r-lg); }
+.wg[data-split] .wg-chip-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: 1.25; padding-block: var(--sp-05); overflow-wrap: anywhere; }
 .wg-chip .wg-count { margin-left: var(--sp-05); min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--wg-accent); color: var(--wg-on-accent); font-size: var(--fs-micro); font-weight: var(--fw-bold); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .wg-tools { position: absolute; top: 7px; right: 7px; z-index: 5; display: flex; align-items: center; gap: 1px; color: var(--wg-ink-3); }
 .wg[data-split] .wg-tools { color: var(--wg-solid-ink-2); }
@@ -155,6 +158,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-pval { font-size: var(--fs-head); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-of { font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wv-ink-2); letter-spacing: 0; }
 .wv-pdetail { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+.wv-pdetail .wv-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .wv-pbig { font-size: calc(26px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.03em; line-height: 1.1; }
 
 .wv-empty { flex: 1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--wv-ink-2); min-height: 0; }

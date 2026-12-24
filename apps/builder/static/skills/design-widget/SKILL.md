@@ -10,8 +10,8 @@ Write down the question a person has when they are not in the app: "How much is 
 
 ## 2. The form that answers it
 
-- **How far along, with an end** (a budget, a goal, a checklist): a ring. `{"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}`
-- **Is it going up or down** (weight, sales, hours): a chart; Mini shows the newest point as the figure and how far it moved. `{"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","label":"Orders this week","caption":"best on Tuesday"}`. Add `unit` for a unit (`"kg"`). `bar` for separate days or things, 5 to 12 of them; `area` for something that flows, 7 to 30 points.
+- **How far along, with an end** (a budget, a goal, a checklist): a ring. `{"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}`. The ring says "340 of 500" by itself, so the caption never repeats it. When what is left has names, give them: `"items":[{"title":"Lee Wong","subtitle":"Sunflowers"}]` stands beside the ring.
+- **Is it going up or down** (weight, sales, hours): a chart. `value` is the figure above it, and it has to answer the label: under "Orders this week" it is the week's total, not the last day's. For a level, like a weight, leave it out and Mini shows the newest point and how far it moved. `{"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","value":12,"label":"Orders this week","caption":"best on Tuesday"}`. Add `unit` for a unit (`"kg"`). `bar` for separate days or things, 5 to 12 of them; `area` for something that flows, 7 to 30 points.
 - **What is next** (visits, deadlines): an agenda, soonest first, with real times. `{"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}`
 - **Which ones need me** (overdue, unpaid): a short list, worst first, each with an icon and a badge. `{"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}`
 - **One number that stands alone**: a figure. `{"value":"$1,240","label":"Owed to you","caption":"3 invoices","delta":-120,"good":true}`
@@ -31,4 +31,4 @@ Save nothing until there is something true to show. Mini then says to open the a
 
 ## 5. Look, then fix
 
-At the small size, does the answer still show? If the caption were gone, would the number still make sense? If the list had one row, would it still be worth the space?
+Read the label, then the figure: is it the answer, for the whole period the label names? Is anything said twice? At the small size, does the answer still show? If the caption were gone, would the number still make sense? If the list had one row, would it still be worth the space?

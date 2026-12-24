@@ -193,6 +193,12 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
 .sb-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sb-accent); flex: none; }
+/* The engine's dot, only while open tabs use two engines (state/rowFacts.ts). Hollow, so it is never taken for the solid unread dot
+   even without colour; the row's tooltip and spoken name say which engine. An engine we have no colour for stays grey. */
+.sb-eng { --eng: var(--sb-label3); width: 7px; height: 7px; box-sizing: border-box; border: var(--bw-md) solid var(--eng); border-radius: var(--r-round); flex: none; }
+.sb-eng[data-engine="built-in"] { --eng: var(--peer-2); }
+.sb-eng[data-engine="webkit"] { --eng: var(--peer-1); }
+.sb-eng[data-engine="chromium"] { --eng: var(--peer-0); }
 /* Drawn only for the pointer and for keyboard focus (after a press on the row they would stay up until focus moved on), but always
    there: display: none made them unfocusable while the row was not focused, so Shift+Tab from the next row skipped Snooze and Close,
    and Tab itself lost them for the instant between leaving the row's button and arriving. Unseen, they take no press. */
@@ -552,7 +558,6 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
   .sidebar.sheet { width: min(300px, calc(100vw - 56px - var(--safe-left))); }
 }
 
-.sb-engine-badge { max-width: 70px; }
 /* The tint is the whole plane's (styles.css --shell-tint): the docked sidebar adds none of its own, so no seam shows. */
 .shell:has(> .sidebar[data-tint]) > .sidebar:not(.sheet)::before { display: none; }
 .sidebar:not(.sheet) { border-right: none; }
