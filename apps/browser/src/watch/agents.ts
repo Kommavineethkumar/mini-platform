@@ -59,7 +59,7 @@ const agentActions = {
     sameNote(i.note, noteOf(w, days));
     const url = watchUrl(i.url), before = await readWatches(ctx);
     const twin = before.find((x) => x.url === url && x.ask.toLowerCase() === w.ask.toLowerCase() && (x.status === "on" || x.status === "paused"));
-    if (twin) return { created: false, id: twin.id, name: watchNames(before).get(twin.id)!, summary: "Already watched", hint: twin.status === "paused" ? "This page is watched for that already, but the watch is paused. Offer to start it again." : "This page is watched for that already. Nothing was added." };
+    if (twin) return { created: false, id: twin.id, name: watchNames(before).get(twin.id), summary: "Already watched", hint: twin.status === "paused" ? "This page is watched for that already, but the watch is paused. Offer to start it again." : "This page is watched for that already. Nothing was added." };
     // Whether the person's AI service reads the page is in the note they said yes to.
     const made = await watchActions["browser.watch.create.v1"]({ url: i.url, private: i.private, tabId: i.tabId, title, ask: w.ask, every: w.every, once: w.once, days, ...(w.at ? { at: w.at } : {}), allowModel: w.rule.kind === "meaning" }, ctx)
       // The Agent sends the run's own tab along (guard.ts `scope`), so a page it opened in an Incognito tab is refused here too.

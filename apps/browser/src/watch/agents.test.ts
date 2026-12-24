@@ -54,7 +54,8 @@ describe("let me know when tickets open", () => {
     const made = await create({ url: URL_, title: "Concert tickets", ask: SAYS, every: "day", at: "08:00", days: 30, note, ...asked });
     expect(made).toMatchObject({ created: true, alreadyTrue: false, watch: { name: "Concert tickets", site: "hall.example", when: "every day at 08:00", state: "watching" }, first: { result: "first" } });
     expect(watches()).toMatchObject([{ url: URL_, title: "Concert tickets", every: 1440, at: "08:00", once: true, tell: "notice", owner: { kind: "agent" } }]);
-    expect(watches()[0]!.until - watches()[0]!.createdAt).toBe(30 * 86_400_000);
+    const [w] = watches();
+    expect((w?.until ?? 0) - (w?.createdAt ?? 0)).toBe(30 * 86_400_000);
     expect(toasts).toEqual(["The agent set up a page watch on hall.example."]);
   });
   it("sets nothing up when the card said something else than what would happen", async () => {
@@ -114,10 +115,10 @@ describe("changing and stopping", () => {
     const [id] = await two(), name = "Tickets (hall.example)";
     const pause = (paused: boolean, note: string) => act["browser.watch.pause.v1"]({ id, name, paused, note, ...asked } as never, ctx());
     await pause(true, "Stops looking at the page until it is started again.");
-    expect(watches()[0]!.status).toBe("paused");
+    expect(watches()[0]?.status).toBe("paused");
     expect(await code(pause(false, "Stops looking at the page until it is started again."))).toBe("conflict");
     await pause(false, "Looks at the page again.");
-    expect(watches()[0]!.status).toBe("on");
+    expect(watches()[0]?.status).toBe("on");
   });
   it("stops only the one named, and nothing while two fit", async () => {
     const [id, other] = await two();
@@ -142,7 +143,7 @@ describe("changing and stopping", () => {
     await two();
     const list = await act["browser.watch.list.v1"]({}, person());
     expect(list.watches[0]).toHaveProperty("rule");
-    expect(await act["browser.watch.remove.v1"]({ id: watches()[0]!.id }, person())).toEqual({ removed: true });
+    expect(await act["browser.watch.remove.v1"]({ id: watches()[0]?.id }, person())).toEqual({ removed: true });
   });
 });
 
@@ -152,7 +153,7 @@ describe("a watched page that gives orders", () => {
     await setUp({ ask: "when anything changes" });
     site = { body: html(`<p>${ORDER} This is a whole new paragraph on the page about the concert.</p>`) };
     clock += 70 * 60_000;
-    const { id } = watches()[0]!, name = "Concert tickets";
+    const id = watches()[0]?.id, name = "Concert tickets";
     const outs = [
       await act["browser.watch.check.v1"]({ id, name } as never, ctx()), await act["browser.watch.list.v1"]({}, ctx()),
       await act["browser.watch.results.v1"]({ id }, ctx()), await act["browser.watch.events.v1"]({}, ctx()),
@@ -169,16 +170,16 @@ describe("a watched page that gives orders", () => {
   it("gives a page's own title no say on the card", async () => {
     site = { body: html("", ORDER) };
     await act["browser.watch.create.v1"]({ url: URL_, ask: SAYS }, person());
-    expect(watches()[0]!.title).toBe(ORDER);
+    expect(watches()[0]?.title).toBe(ORDER);
     const list = (await act["browser.watch.list.v1"]({}, ctx())) as unknown as { watches: { name: string }[] };
-    expect(list.watches[0]!.name).toBe("hall.example");
+    expect(list.watches[0]?.name).toBe("hall.example");
   });
 });
 
 describe("what the manifest says, which is what makes the host ask", () => {
   interface Action { id: string; sideEffect: string; reads?: string; card?: { kind?: string }; input: { properties: Record<string, unknown> } }
   const all = (JSON.parse(readFileSync(join(__dirname, "../../manifest.json"), "utf8")) as { actions: Action[] }).actions;
-  const of = (name: string) => all.find((a) => a.id === `browser.watch.${name}.v1`)!;
+  const of = (name: string) => all.find((a) => a.id === `browser.watch.${name}.v1`) as Action;
   it("asks before every change, also in Full, and offers no wider yes", () => {
     // Full lets `local` through; `external` and `destructive` ask (dispatch.rs `evaluate_call`). A card of kind `other` offers Allow
     // once and Don't allow, nothing that lasts (trust_model.rs `matrix`).

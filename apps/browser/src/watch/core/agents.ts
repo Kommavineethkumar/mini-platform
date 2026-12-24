@@ -84,20 +84,20 @@ function ownName(w: Watch): string {
  * number. The card shows this name, so it has to say which one is meant.
  */
 export function watchNames(watches: readonly Watch[]): Map<string, string> {
-  const names = new Map(watches.map((w) => [w.id, ownName(w)]));
+  const names = new Map(watches.map((w) => [w.id, ownName(w)])), nameOf = (w: Watch) => names.get(w.id) ?? "";
   const twins = (): Watch[][] => {
     const by = new Map<string, Watch[]>();
-    for (const w of watches) { const k = names.get(w.id)!.toLowerCase(); by.set(k, [...(by.get(k) ?? []), w]); }
+    for (const w of watches) { const k = nameOf(w).toLowerCase(); by.set(k, [...(by.get(k) ?? []), w]); }
     return [...by.values()].filter((same) => same.length > 1);
   };
   for (const part of [(w: Watch) => hostName(w.url), (w: Watch) => (aimed(w.ask) ? "" : cut(plain(w.ask), 60))]) for (const same of twins()) for (const w of same) {
-    const word = part(w), name = names.get(w.id)!;
+    const word = part(w), name = nameOf(w);
     if (word && word.toLowerCase() !== name.toLowerCase()) names.set(w.id, `${name} (${word})`);
   }
   // Whatever two pages call themselves, the last word is a number that no other name has.
   const taken = new Set([...names.values()].map((n) => n.toLowerCase()));
   for (const same of twins()) for (const w of same) {
-    const name = names.get(w.id)!;
+    const name = nameOf(w);
     let n = 1;
     while (taken.has(`${name} (${n})`.toLowerCase())) n++;
     names.set(w.id, `${name} (${n})`);
@@ -109,7 +109,7 @@ export function watchNames(watches: readonly Watch[]): Map<string, string> {
 export function pickWatch(watches: readonly Watch[], input: { id?: unknown; name?: unknown } | null | undefined): { watch: Watch; name: string } {
   const watch = typeof input?.id === "string" ? watches.find((w) => w.id === input.id) : undefined;
   if (!watch) throw fail("not_found", "There is no page watch with that id. List them again: it may have been stopped.");
-  const name = watchNames(watches).get(watch.id)!;
+  const name = watchNames(watches).get(watch.id) ?? "";
   if (plain(input?.name).toLowerCase() !== name.toLowerCase()) {
     throw fail("conflict", `Nothing was changed: name must be what the list calls that watch, “${name}”. If the person may mean another one, ask them which.`, { reason: "name", name });
   }
@@ -126,7 +126,7 @@ const words = (s: string | undefined, seen: string[]): string | undefined => {
   seen.push(t);
   return aimed(t) ? LEFT_OUT : cut(t, QUOTE_MAX);
 };
-const lines = (l: readonly string[] | undefined, seen: string[]): string[] | undefined => (l?.length ? l.map((s) => words(s, seen)!) : undefined);
+const lines = (l: readonly string[] | undefined, seen: string[]): string[] | undefined => (l?.length ? l.map((s) => words(s, seen) ?? "") : undefined);
 
 /** "2026-12-24 17:05" on the person's clock. */
 export const localTime = (ms: number, tzOffsetMinutes: number): string => {
@@ -179,7 +179,7 @@ export function listForAgent(watches: readonly Watch[], events: readonly WatchEv
   const seen: string[] = [];
   const shown = fits.slice(0, LIST_MAX).map((w): AgentWatch => {
     seen.push(plain(w.title));
-    return { ...watchView(w, names.get(w.id)!, tz, seen), found: (of.get(w.id) ?? []).slice(-FINDS_EACH).reverse().map((e) => foundView(e, tz, seen)) };
+    return { ...watchView(w, names.get(w.id) ?? "", tz, seen), found: (of.get(w.id) ?? []).slice(-FINDS_EACH).reverse().map((e) => foundView(e, tz, seen)) };
   });
   const news = fits.filter((w) => of.get(w.id)?.some((e) => e.kind === "match")).length, more = fits.length - shown.length;
   const summary = fits.length ? `${count(fits.length, "page watch", "page watches")}, ${news ? `${news} found what you wait for` : "nothing found"}` : want.length ? "No page watch fits those words" : "No page watches";
