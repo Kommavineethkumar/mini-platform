@@ -126,10 +126,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-row .s span { display: inline-flex; gap: var(--sp-1); align-items: center; }
 :root { --rc-row-in: calc(var(--sp-35) + var(--icon-hit) + var(--sp-3)); } /* where a row's words start, past its chevron */
 .rc-hist { margin: 0 var(--sp-35) var(--sp-3) var(--rc-row-in); display: flex; flex-direction: column; gap: var(--sp-05); }
-.rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair-0); }
+.rc-hist .h { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair-0); }
 .rc-hist .h:first-child { border-top: 0; }
 .rc-hist .when { color: var(--muted); min-width: 76px; flex: none; font-variant-numeric: tabular-nums; }
-.rc-hist .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-hist .sum { flex: 1 1 160px; /* style-ok: with less room the words go under the time */ min-width: 0; overflow-wrap: anywhere; }
 
 /* Step blocks joined by a crisp 1px connector line */
 .rc-steps { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
@@ -334,6 +334,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   .rc-edit-row { grid-template-columns: 1fr auto; }
   .rc-edit-row > :first-child { grid-column: 1 / -1; }
 }
+
+/* The narrowest pane: both tabs and the button on one line, without the count. */
+@media (max-width: 360px) { .rc-head { gap: var(--sp-1); } .rc-head .mini-tabs .rc-sub { display: none; } }
 
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }
 :root[data-motion="reduced"] :is(.rc-card, .rc-day, .rc-side .item) { transition: none; }
