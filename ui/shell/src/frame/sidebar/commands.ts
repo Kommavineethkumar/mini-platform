@@ -146,9 +146,15 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     announce(`${e.title} is in another window. That window is in front now.`);
     return { ok: true };
   }
+  // Going back to a place from a row's menu ("Back to …", "Back to where you were") shows it too, so the place opens where the
+  // person can see it and never in a hidden frame (a pinned note's place is in Notes' main view). Another place on a pinned page
+  // ("Back to Bulk API, halfway down") is one too.
+  const opensPlace = cmd === "action" && goesToPlace(extra.action);
   // Showing a row: the pane that shows it, else the pane of its app in use. A tab whose page waits in another view moves there.
-  const shown = cmd === "activate" && !into ? showing(e) : undefined;
-  const inUse = cmd === "activate" && !into && !shown ? layout.value.items.find((i) => i.id === paneInUse(e.appId, mainView)) : undefined;
+  // Going back to a place in an item (a pinned PDF) finds its view the same way; a tab's place keeps to the view it is asked of.
+  const toShow = !into && (cmd === "activate" || (opensPlace && e.kind === "item"));
+  const shown = toShow ? showing(e) : undefined;
+  const inUse = toShow && !shown ? layout.value.items.find((i) => i.id === paneInUse(e.appId, mainView)) : undefined;
   const holder = inUse ? idleHolder(e) : undefined;
   if (inUse && holder && holder !== inUse.id) {
     putPeekAway();
@@ -160,13 +166,9 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = shown ?? layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
-  const hiddenHome = !owner && (cmd === "activate" || cmd === "close") && !into ? hiddenOwner(e) : undefined;
+  const hiddenHome = !owner && (toShow || (cmd === "close" && !into)) ? hiddenOwner(e) : undefined;
   const target = !owner && cmd === "activate" && into ? layout.value.items.find((i) => i.id === into && i.appId === e.appId) : undefined;
-  // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
-  // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
-  // hidden frame (a pinned note's place is in Notes' main view). Another place on a pinned page ("Back to Bulk API, halfway
-  // down") is one too.
-  const opensPlace = cmd === "action" && goesToPlace(extra.action);
+  // Activating, and going back to a place: show the app's main view (open it if needed, focus it otherwise).
   if (cmd === "activate" || opensPlace) {
     // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
     putPeekAway();
@@ -213,7 +215,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
     if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
-    if (cmd === "activate") openAnother(e.appId, mainView, res.output);
+    if (cmd === "activate" || opensPlace) openAnother(e.appId, mainView, res.output);
     // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
     if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     return res.output ?? null;
