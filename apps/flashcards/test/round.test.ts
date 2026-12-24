@@ -56,7 +56,16 @@ describe("a round in its room", () => {
   it("tells a person their own, for the cards they answered", () => {
     const t = tableOf([...base(), picked(0, "ben", 0), picked(1, "ben", 0), picked(1, "cy", 1)]);
     if (!t) throw new Error("no round");
-    expect(mine(t, "ben")).toEqual({ answered: 2, had: 1, missed: [{ front: "f1", back: "b" }] }); expect(mine(t, "cy")).toMatchObject({ answered: 1, had: 1 }); expect(mine(t, "dee").answered).toBe(0);
+    expect(mine(t, "ben")).toEqual({ answered: 2, had: 1, missed: [{ front: "f1", back: "b" }], few: [] }); expect(mine(t, "cy")).toMatchObject({ answered: 1, had: 1 }); expect(mine(t, "dee").answered).toBe(0);
+  });
+  it("names the cards a person had and most others did not, from three answers on", () => {
+    const few = (...picks: number[]) => { const t = tableOf([{ id: ROUND, value: round(), by: "asha" }, { id: questionEntry(0), value: { ...q(0), card: "card00" }, by: "asha" }, { id: questionEntry(1), value: q(1), by: "asha" }, ...picks.map((p, i) => picked(0, `p${i}`, p))]); return t && mine(t, "p0").few; };
+    expect(few(0, 1)).toEqual([]); expect(few(0, 1, 1)).toEqual([{ front: "f0", back: "a", card: "card00" }]); expect(few(0, 0, 1, 1)).toEqual([]); expect(few(1, 1, 1)).toEqual([]);
+  });
+  it("carries which card of the shared deck each one is", () => {
+    const shared = pairs("a=1,b=2,c=3,d=4").map((c, i) => ({ ...c, shared: { id: `card0${i}` } }));
+    for (const x of questions(shared, TAG)) { expect(shared.find((c) => c.shared.id === x.card)?.front).toBe(x.front); expect(roundProblem("q:0", x)).toBeNull(); }
+    expect(roundProblem("q:0", { ...q(0), card: "No!" })).not.toBeNull();
   });
   it("is led by who started it, and by one who is there when they left", () => {
     expect(leader(round(), ["ben", "asha"])).toBe("asha"); expect(leader(round(), ["cy", "ben"])).toBe("ben"); expect(leader(round(), [])).toBeUndefined();

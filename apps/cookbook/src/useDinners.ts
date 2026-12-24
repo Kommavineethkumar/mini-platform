@@ -15,7 +15,7 @@ import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
 import type { SharedShopping } from "./useSharedList";
-import { problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
 
 export interface SharedDinners {
@@ -65,7 +65,7 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   };
 
   return {
-    place: team.label.project ?? team.label.workspace, all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: placeName(team), all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     dish(id, servings) {
       const d = dinners.find((x) => x.id === id);
       return d?.dish ? { dish: dishOut(wholeDish(id, d.dish), servings ?? d.serves), date: d.date, short: !!d.dish.short } : null;
