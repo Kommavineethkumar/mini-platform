@@ -23,6 +23,9 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { SumUp } from "./SummaryPage";
+import { CatchUpLine, NewMark } from "./CatchUpLine";
+import { useCatchUp } from "./useCatchUp";
 import { WhoLine } from "./WhoLine";
 import { GlanceBody, WrittenBody, type DrawBlockers } from "./GlanceBody";
 import { BlockerLines } from "./BlockerLines";
@@ -120,9 +123,13 @@ export function App() {
   };
   const showConfirmedCheckin = (confirmed: Update, author?: string) => {
     const u = signedBy(confirmed, author);
-    feedWrites.current++;
     lastOwn.posted(u.id);
     setPosted(labs.nextToTasks ? u : null);
+    showConfirmedUpdate(u);
+  };
+  /** Something this person just posted, on top of the list and hidden by no filter. */
+  const showConfirmedUpdate = (u: Update) => {
+    feedWrites.current++;
     weeks.pick(null); setOnlyHealth(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
@@ -566,6 +573,7 @@ export function App() {
   const me = sharedFeed && draftOwner?.ctx === ctx ? draftOwner.author : null;
   const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: useMemo(() => (me ? ownIn(feed ?? [], me)?.id : undefined), [feed, me]), seen: onScreen });
   const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
+  const catching = useCatchUp({ on: mode === "checkins" && sharedFeed, ctx, me, feed, way, visible: onScreen });
   // A check-in is marked by the blockers list (Labs), and by the way back below whether that is on or not.
   const [led, setLed] = useState(false);
   const marked = useMarkedEntry(labs.blockersStay || led, ctx, view);
@@ -574,7 +582,7 @@ export function App() {
   const healthChips = healthCounts(inWeek ?? []), health1 = healthChips.some(c => c.health === onlyHealth) ? onlyHealth : null;
   const shown = health1 ? inWeek?.filter(u => u.health === health1) : inWeek, found = shown?.filter(u => matches(u, search));
   // The first check-ins at once, the rest as the page is scrolled: every key typed in the form above draws the list again.
-  const chunk = useAutoChunk(found?.length ?? 0, { initial: ENTRIES_FIRST, step: ENTRIES_FIRST / 2, resetKey: `${milestoneScope}|${search}|${health1}|${weeks.picked?.start}`, minShown: 1 + (found?.findIndex(u => marked.is(u.id)) ?? -1) });
+  const chunk = useAutoChunk(found?.length ?? 0, { initial: ENTRIES_FIRST, step: ENTRIES_FIRST / 2, resetKey: `${milestoneScope}|${search}|${health1}|${weeks.picked?.start}`, minShown: 1 + (found?.findIndex(u => marked.is(u.id) || catching.here(u.id)) ?? -1) });
   const rows = found?.slice(0, chunk.shown);
   // `{ update }` in the view params: the way back to a check-in that was sent to another app (EntryMore.tsx).
   const [wanted, setWanted] = useState<string | null>(() => updateOf(mini.view?.params));
@@ -751,8 +759,9 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} card /></>}
-      {/* One thing above the form at a time: a round that is going on and what a teammate asks come before what the last check-in left. */}
-      {!roundSays && !needs.top.length && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
+      {/* One thing above the form at a time: a round that is going on and what a teammate asks come before what is new, and that before what the last check-in left. */}
+      {!roundSays && !needs.top.length && <CatchUpLine catching={catching} visible={onScreen} root={stack} onStep={() => { setSearch(""); setOnlyHealth(null); weeks.pick(null); }} />}
+      {!roundSays && !needs.top.length && !catching.news && (leftOff.view && !saidFirst ? <LeftOffCard key={leftOff.view.key} view={leftOff.view} />
         : said.view && <SaidDoneCard key={said.view.key} view={said.view} onProblem={setNotice} />)}
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
@@ -929,7 +938,7 @@ export function App() {
       }} />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} needs={needs} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} me={me} picked={weeks.picked} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} onWrite={firstBox} />}
       {sharedFeed && !!feed && (feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
       {labs.whosIn && sharedFeed && !!feed?.length && <WhoLine key={milestoneScope} feed={feed} ctx={ctx} client={client} />}
@@ -952,9 +961,9 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {deleted.place(rows, rows?.map(u => <article class="entry" key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
+      {deleted.place(rows, rows?.map(u => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
