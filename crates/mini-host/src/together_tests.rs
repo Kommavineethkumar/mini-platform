@@ -33,7 +33,7 @@ fn install(host: &crate::Host, id: &str, name: &str, actions: Value, capabilitie
         let grant = Grant { id: format!("gr-{id}-{}", c.id), app_id: id.into(), capability: c.id.clone(), constraints: json!(c.constraints), scope: scope.clone(), decision: RuleDecision::Allow, granted_by: "user".into(), created_at: 1, expires_at: None };
         host.state.store.grant_insert(&grant).unwrap();
     }
-    host.state.store.app_upsert(&InstalledApp { id: id.into(), version: "1.0.0".into(), manifest, scope, enabled: true, required: false, source: "local".into(), sha256: "fixture".into(), installed_at: 1, dir: Default::default() }).unwrap();
+    host.state.store.app_upsert(&InstalledApp { id: id.into(), version: "1.0.0".into(), manifest: manifest.into(), scope, enabled: true, required: false, source: "local".into(), sha256: "fixture".into(), installed_at: 1, dir: Default::default() }).unwrap();
 }
 
 fn fixture() -> Fx {

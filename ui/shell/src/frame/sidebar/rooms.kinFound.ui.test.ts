@@ -28,7 +28,6 @@ vi.mock("./commands", () => ({ sidebarCommand: vi.fn(), sidebarQuery: vi.fn() })
 
 const env = useRoomsSidebarEnv();
 const realCommands = await vi.importActual<typeof import("./commands")>("./commands");
-const { rowOf } = env;
 beforeEach(() => { vi.mocked(sidebarCommand).mockClear(); vi.mocked(sidebarQuery).mockReset(); });
 describe("Rooms · found chat", () => {
   function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }

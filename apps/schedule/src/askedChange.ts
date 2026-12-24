@@ -68,9 +68,10 @@ function whenAsked(e: ScheduleEvent, input: Record<string, unknown>, now: number
 
 // ------------------------------------------------------------------ the way back
 
-/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, the version that went.
- *  `added`: an ask put it there, so there is no before, and the way back takes it off again. */
-export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true; added?: true }
+/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, the
+ *  version that went, below zero so that it is not taken for the change before it. `added`: an ask put it there, so there is no before,
+ *  and the way back takes it off again. `was`: the version that was changed. `at`: where that version is now, once a later change was put back. */
+export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true; added?: true; was?: number; at?: number }
 /** Kept on this device, the last few, so that a way back holds an id and never an event's words. */
 export interface BeforeStore { read(): Promise<Before[]>; write(all: Before[]): Promise<unknown> }
 export const BEFORE_KEY = "schedule.asked.before.v1", BEFORE_MAX = 20;
@@ -100,11 +101,17 @@ export async function putBackAsked(input: unknown, app: string | null, room: Cha
   const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || app === AGENT_APP || itsOwn(b.value, app)));
   if (!before) return null;
   if (!room) return { removed: false, message: NO_ROOM };
-  const now = room.entries().find((e) => e.id === before.id);
-  if (before.gone ? now : !now || now.pending || now.seq !== before.version) return { removed: false, message: SINCE };
-  try { await (before.added ? room.remove(before.id, { ifSeq: before.version }) : room.update(before.id, before.value, { ifSeq: before.gone ? 0 : before.version })); }
+  const now = room.entries().find((e) => e.id === before.id), standing = before.at ?? before.version;
+  let back: Entry | undefined;
+  if (before.gone ? now : !now || now.pending || now.seq !== standing) return { removed: false, message: SINCE };
+  try {
+    if (before.added) await room.remove(before.id, { ifSeq: standing });
+    else back = await room.update(before.id, before.value, { ifSeq: before.gone ? 0 : standing });
+  }
   catch (e) { if (e instanceof CollabConflictError) return { removed: false, message: SINCE }; throw e; }
-  await store.write(all.filter((b) => b !== before)).catch(() => {});
+  // It is as the change before this one left it, under a new version: that one can be put back next, so a list is taken back in full.
+  const seq = back && !back.pending ? back.seq : undefined;
+  await store.write(all.flatMap((b) => (b === before ? [] : [seq !== undefined && b.id === before.id && !b.gone && (b.at ?? b.version) === before.was ? { ...b, at: seq } : b]))).catch(() => {});
   return { removed: true };
 }
 
@@ -135,7 +142,7 @@ export async function changeAsked(input: unknown, by: Asking, room: ChangeRoom |
   try { saved = await room.update(entry.id, next, { ifSeq: entry.seq }); }
   catch (e) { if (e instanceof CollabConflictError) return { changed: false, message: SINCE }; throw e; }
   if (saved.pending) return { changed: true, ...said, message: "Changed. It will finish saving when Mini is back online." };
-  return { changed: true, ...said, ...await wayBack(store, { id: entry.id, version: saved.seq, value: was }, "Put the event back as it was") };
+  return { changed: true, ...said, ...await wayBack(store, { id: entry.id, version: saved.seq, value: was, was: entry.seq }, "Put the event back as it was") };
 }
 
 /** Takes one event of the person's own off the schedule. */
@@ -146,7 +153,7 @@ export async function removeAsked(input: unknown, app: string | null, room: Chan
   const { id, seq, value } = entry;
   try { await room.remove(id, { ifSeq: seq }); }
   catch (e) { if (e instanceof CollabConflictError) return { removed: false, message: SINCE }; throw e; }
-  return { removed: true, id, ...await wayBack(store, { id, version: seq, value, gone: true }, "Put the event back on your schedule") };
+  return { removed: true, id, ...await wayBack(store, { id, version: -seq, value, gone: true, was: seq }, "Put the event back on your schedule") };
 }
 
 // ------------------------------------------------------------------ asked before the screen is ready

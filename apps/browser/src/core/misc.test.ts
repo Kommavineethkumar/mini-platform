@@ -140,7 +140,7 @@ describe("progress, icons, addresses", () => {
     expect(new Set(own).size).toBe(own.length);
     for (const i of own) { expect(decodeURIComponent(i)).not.toContain("<text"); expect(validIcon(i)).toBe(true); }
     expect(validIcon("data:image/png;base64,AAAA")).toBe(true);
-    expect(validIcon("data:image/png;base64," + "A".repeat(MAX_ICON))).toBe(false);
+    expect(validIcon(`data:image/png;base64,${"A".repeat(MAX_ICON)}`)).toBe(false);
     expect(validIcon("https://x.example/f.ico")).toBe(false);
     expect(validIcon("data:text/html,<script>")).toBe(false);
   });

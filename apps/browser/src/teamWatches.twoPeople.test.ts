@@ -31,8 +31,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one watched page",
       context: mini.context as never,
       // In quiet hours the round waits: this test must pass at night too.
       settings: { updatesQuiet: false },
-      // biome-ignore lint/suspicious/noExplicitAny: what the host answers
-      cap: async (cap: string, op: string, args?: Record<string, unknown>): Promise<any> => {
+      cap: async (cap: string, op: string, args?: Record<string, unknown>): Promise<unknown> => {
         if (cap === "notify") { notices.push(String(args?.text)); return {}; }
         // The web is the only thing here that is not real: a page whose words the test sets.
         if (cap === "net.fetch") { site.looks++; return { status: 200, headers: { "content-type": "text/html" }, url: args?.url, body: page(site.text) }; }

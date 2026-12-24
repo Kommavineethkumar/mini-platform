@@ -7,7 +7,7 @@ const FALLBACK = "document";
 const REVOKE_AFTER_MS = 60_000;
 
 /** Control characters, the characters a file name cannot hold, and the invisible ones (zero-width, BOM, bidi controls). */
-const DROPPED = /[\u0000-\u001f\u007f-\u009f<>:"|?*​﻿‪-‮⁦-⁩]/g;
+const DROPPED = /[\p{Cc}<>:"|?*​﻿‪-‮⁦-⁩]/gu;
 const isEdge = (c: string) => c === "." || /\s/.test(c);
 // Windows treats these stems as device names even when followed by an extension.
 const DEVICE_STEM = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;

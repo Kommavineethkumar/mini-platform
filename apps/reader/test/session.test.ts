@@ -50,7 +50,7 @@ import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
 import { docKey } from "../src/core";
-import { hostPath } from "../src/policy";
+import { hostPath, WORKSPACE } from "../src/policy";
 import { makeHandlers } from "../src/handlers";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -76,7 +76,7 @@ describe("ReaderSession", () => {
     }
   });
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
-    h.files.set("${workspace}/docs/a.pdf", fixture("structured-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/docs/a.pdf`, fixture("structured-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
     const s = new ReaderSession();
     const first = await s.openPath("docs/a.pdf");
@@ -198,7 +198,7 @@ describe("ReaderSession", () => {
   });
 
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
-    h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/docs/a.pdf`, fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
     h.library.push({ path: "docs/a.pdf", page: 1, pages: 1 }, { path: "docs/other.pdf", page: 9, pages: 20 });
     const s = new ReaderSession();
@@ -294,7 +294,7 @@ describe("ReaderSession", () => {
   });
 
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
-    h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
+    h.files.set(`${WORKSPACE}/big.pdf`, "A".repeat(14_000_000)); // 10.5 MB once decoded
     h.cap.mockRejectedValueOnce(Object.assign(new Error("file is larger than 10 MB"), { code: "invalid_input" }));
     const s = new ReaderSession();
     expect((await s.openPath("big.pdf")).status).toBe("error");
@@ -305,7 +305,7 @@ describe("ReaderSession", () => {
 
   it("opens a big workspace PDF through host.fs range reads: pdf.js is handed a range source, never the whole file", async () => {
     const MIB = 1024 * 1024;
-    h.files.set("${workspace}/books/grokking.pdf", "x"); // exists, but the whole-file read must not be used
+    h.files.set(`${WORKSPACE}/books/grokking.pdf`, "x"); // exists, but the whole-file read must not be used
     h.stat = 28 * MIB;
     h.cap.mockImplementation(async (_c: string, _op: string, a: { offset: number; length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
     h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
@@ -342,7 +342,7 @@ describe("ReaderSession", () => {
   });
 
   it("asks for a password, accepts a retry, and reports a wrong one as a retry", async () => {
-    h.files.set("${workspace}/locked.pdf", fixture("structured-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/locked.pdf`, fixture("structured-fixture.pdf"));
     h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
     const s = new ReaderSession();
     expect((await s.openPath("locked.pdf")).status).toBe("password");
@@ -354,7 +354,7 @@ describe("ReaderSession", () => {
   });
 
   it("a damaged file is an error in plain words", async () => {
-    h.files.set("${workspace}/bad.pdf", Buffer.from("not a pdf").toString("base64"));
+    h.files.set(`${WORKSPACE}/bad.pdf`, Buffer.from("not a pdf").toString("base64"));
     h.openPdf.mockRejectedValueOnce(new Error("Invalid PDF structure."));
     const s = new ReaderSession();
     expect((await s.openPath("bad.pdf")).status).toBe("error");
@@ -363,8 +363,8 @@ describe("ReaderSession", () => {
   });
 
   it("opening another document drops the first one's work: waiters get null, and no stale state lands", async () => {
-    h.files.set("${workspace}/a.pdf", fixture("structured-fixture.pdf"));
-    h.files.set("${workspace}/b.pdf", fixture("two-column-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/a.pdf`, fixture("structured-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/b.pdf`, fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf")).mockImplementationOnce(() => openFixture("two-column-fixture.pdf"));
     const s = new ReaderSession();
     await s.openPath("a.pdf");
@@ -378,7 +378,7 @@ describe("ReaderSession", () => {
   });
 
   it("goto clamps, observe does not ask the view to scroll, and a path-less file is never saved", async () => {
-    h.files.set("${workspace}/a.pdf", fixture("structured-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/a.pdf`, fixture("structured-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
     const s = new ReaderSession();
     await s.openPath("a.pdf");
@@ -394,8 +394,8 @@ describe("ReaderSession", () => {
   }, 10_000);
 
   it("remembers a rotation per document: restored on open, saved after the delay, reset by a different document", async () => {
-    h.files.set("${workspace}/a.pdf", fixture("structured-fixture.pdf"));
-    h.files.set("${workspace}/b.pdf", fixture("two-column-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/a.pdf`, fixture("structured-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/b.pdf`, fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf")).mockImplementationOnce(() => openFixture("two-column-fixture.pdf"));
     h.library.push({ path: "a.pdf", page: 1, pages: 1, rotation: 90 });
     const s = new ReaderSession();
@@ -411,7 +411,7 @@ describe("ReaderSession", () => {
   }, 10_000);
 
   it("does not send a rotation it does not know: an explicit page open leaves stored rotation alone until the person rotates", async () => {
-    h.files.set("${workspace}/a.pdf", fixture("two-column-fixture.pdf"));
+    h.files.set(`${WORKSPACE}/a.pdf`, fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
     h.libraryFails = true;
     const s = new ReaderSession();
@@ -537,7 +537,7 @@ describe("ReaderSession.findInPages", () => {
 
   it("gives hits in page order when pages are read out of order", async () => {
     // Saved at page 4 of 5, so extraction does not read 1..5 (it starts at 4).
-    h.files.set("${workspace}/b.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.files.set(`${WORKSPACE}/b.pdf`, Buffer.from("%PDF-").toString("base64"));
     h.library.push({ path: "b.pdf", page: 4, pages: 5 });
     const { doc, reads } = textDoc(needlePages(5, 2));
     h.openPdf.mockImplementationOnce(async () => doc);
@@ -549,7 +549,7 @@ describe("ReaderSession.findInPages", () => {
   });
 
   it("asked again with the same query, scans only the pages recorded since, and their hits take their place in page order", async () => {
-    h.files.set("${workspace}/c.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.files.set(`${WORKSPACE}/c.pdf`, Buffer.from("%PDF-").toString("base64"));
     h.library.push({ path: "c.pdf", page: 3, pages: 4 }); // reads 3, 2, 4, 1
     const { doc, release } = textDoc(needlePages(4, 1), { held: true });
     h.openPdf.mockImplementationOnce(async () => doc);
@@ -600,7 +600,7 @@ describe("ReaderSession.findInPages", () => {
 
   it("drops what it kept of pages beyond the stop page when an earlier page arrives and passes the cap", async () => {
     // Saved at page 3 of 4, so pages are read 3, 2, 4, 1. Page 1 holds 400 matches, the others 100 each.
-    h.files.set("${workspace}/k.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.files.set(`${WORKSPACE}/k.pdf`, Buffer.from("%PDF-").toString("base64"));
     h.library.push({ path: "k.pdf", page: 3, pages: 4 });
     const { doc, release } = textDoc([...needlePages(1, 400), ...needlePages(4, 100).slice(1)], { held: true });
     h.openPdf.mockImplementationOnce(async () => doc);

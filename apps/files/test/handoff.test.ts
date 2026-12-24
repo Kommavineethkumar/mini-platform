@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { handOffPdf, type SendResult } from "../src/core";
+import { WORKSPACE } from "../src/policy";
 
-const path = "${workspace}/books/a.pdf";
+const path = `${WORKSPACE}/books/a.pdf`;
 const sender = (...answers: (SendResult | null)[]) => vi.fn(async (_req: { intent: string; data: Record<string, unknown> }) => answers.shift() ?? null);
 
 describe("Open in Reader hand-off", () => {

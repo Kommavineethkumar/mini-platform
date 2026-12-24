@@ -7,7 +7,7 @@ const SRC = __dirname;
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx") && !f.includes(".test."))
   .map((f) => readFileSync(join(SRC, f), "utf8")).filter((s) => /\b(use(Exit|Leaving|Backdrop)|leaveGhost)[<(]/.test(s));
 const css = readFileSync(join(SRC, "motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const asked = [...css.matchAll(/([^{}]+)\{[^{}]*--exit: on/g)].flatMap((m) => (m[1] ?? "").split(",")).map((s) => s.trim().split(/[.\[ ]/).filter(Boolean)[0] ?? "");
+const asked = [...css.matchAll(/([^{}]+)\{[^{}]*--exit: on/g)].flatMap((m) => (m[1] ?? "").split(",")).map((s) => s.trim().split(/[.[ ]/).filter(Boolean)[0] ?? "");
 
 describe("surfaces that fade away", () => {
   it("finds them", () => { expect(asked.length).toBeGreaterThan(25); });

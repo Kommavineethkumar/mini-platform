@@ -53,7 +53,7 @@ describe("typeScript", () => {
   it("types into an input and fires input/change", () => {
     const seen: string[] = [];
     const q = document.getElementById("q") as HTMLInputElement;
-    q.addEventListener("input", () => seen.push("input:" + q.value));
+    q.addEventListener("input", () => seen.push(`input:${q.value}`));
     q.addEventListener("change", () => seen.push("change"));
     expect(run(typeScript({ selector: "#q", text: "tauri v2" }))).toEqual({ ok: true, submitted: false });
     expect(q.value).toBe("tauri v2");

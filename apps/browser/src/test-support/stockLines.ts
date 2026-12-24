@@ -3,7 +3,7 @@
 //
 // "none": says nothing of the thing itself, as a line about delivery, another shop, returns or a coupon.
 export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
-  "de": String.raw`
+  "de": `
     out | Derzeit nicht verfügbar
     out | Leider ausverkauft
     out | Momentan nicht lieferbar
@@ -35,7 +35,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | In der Filiale Köln nicht vorrätig
     none | 30 Tage kostenlose Rückgabe
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "fr": String.raw`
+  "fr": `
     out | Rupture de stock
     out | Actuellement indisponible
     out | Complet
@@ -65,7 +65,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Indisponible en magasin à Lyon Part-Dieu
     none | Garantie 2 ans
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "es": String.raw`
+  "es": `
     out | Agotado
     out | No disponible por el momento
     out | Entradas agotadas
@@ -94,7 +94,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Sin existencias en la tienda de Sevilla
     none | 128 opiniones de clientes
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "it": String.raw`
+  "it": `
     out | Esaurito
     out | Attualmente non disponibile
     out | Biglietti esauriti
@@ -120,7 +120,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Ancora 2 giorni per usare il codice sconto
     none | Consegna prevista: 3-4 giorni lavorativi
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "pt": String.raw`
+  "pt": `
     out | Esgotado
     out | Produto indisponível
     out | Ingressos esgotados
@@ -146,7 +146,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Indisponível na loja do Shopping Morumbi
     none | Garantia de 12 meses do fabricante
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "nl": String.raw`
+  "nl": `
     out | Uitverkocht
     out | Tijdelijk niet leverbaar
     out | Niet op voorraad
@@ -171,7 +171,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | 30 dagen bedenktijd en gratis retourneren
     none | Klanten geven dit een 8,9
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "hi": String.raw`
+  "hi": `
     out | आउट ऑफ स्टॉक
     out | स्टॉक में नहीं है
     out | फ़िलहाल उपलब्ध नहीं है
@@ -200,7 +200,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | दिल्ली स्टोर में उपलब्ध नहीं
     none | 7 दिन में वापसी की सुविधा
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "hi-Latn": String.raw`
+  "hi-Latn": `
     out | Abhi stock mein nahi hai
     out | Stock khatam ho gaya
     out | Out of stock hai
@@ -228,7 +228,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | Mumbai store mein stock nahi hai
     none | 10 din mein aasaan return
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ta": String.raw`
+  "ta": `
     out | ஸ்டாக் இல்லை
     out | அவுட் ஆஃப் ஸ்டாக்
     out | விற்றுத் தீர்ந்தது
@@ -259,7 +259,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | சென்னை கடையில் கையிருப்பு இல்லை
     none | 1 வருட உத்தரவாதம்
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "te": String.raw`
+  "te": `
     out | స్టాక్ లేదు
     out | అవుట్ ఆఫ్ స్టాక్
     out | ప్రస్తుతం అందుబాటులో లేదు
@@ -286,7 +286,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | 3 రోజుల్లో డెలివరీ
     none | 10 రోజుల్లో రిటర్న్ చేయవచ్చు
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "bn": String.raw`
+  "bn": `
     out | স্টক শেষ
     out | আউট অফ স্টক
     out | এই মুহূর্তে পাওয়া যাচ্ছে না
@@ -314,7 +314,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | কলকাতা শোরুমে স্টক নেই
     none | ৭ দিনের মধ্যে ফেরতযোগ্য
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "mr": String.raw`
+  "mr": `
     out | स्टॉक संपला
     out | आउट ऑफ स्टॉक
     out | सध्या उपलब्ध नाही
@@ -343,7 +343,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | पुणे दुकानात उपलब्ध नाही
     none | 1 वर्षाची वॉरंटी
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "gu": String.raw`
+  "gu": `
     out | સ્ટોકમાં નથી
     out | આઉટ ઓફ સ્ટોક
     out | હાલમાં ઉપલબ્ધ નથી
@@ -369,7 +369,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | 5 દિવસમાં ડિલિવરી
     none | અમદાવાદ સ્ટોરમાં ઉપલબ્ધ નથી
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "kn": String.raw`
+  "kn": `
     out | ಸ್ಟಾಕ್ ಇಲ್ಲ
     out | ಔಟ್ ಆಫ್ ಸ್ಟಾಕ್
     out | ಪ್ರಸ್ತುತ ಲಭ್ಯವಿಲ್ಲ
@@ -396,7 +396,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ಮೈಸೂರು ಅಂಗಡಿಯಲ್ಲಿ ಸ್ಟಾಕ್ ಇಲ್ಲ
     none | 1 ವರ್ಷದ ವಾರಂಟಿ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ml": String.raw`
+  "ml": `
     out | സ്റ്റോക്കില്ല
     out | ഔട്ട് ഓഫ് സ്റ്റോക്ക്
     out | ഇപ്പോൾ ലഭ്യമല്ല
@@ -424,7 +424,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | 5 ദിവസത്തിനുള്ളിൽ ഡെലിവറി
     none | 10 ദിവസത്തിനകം തിരിച്ചുനൽകാം
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "pa": String.raw`
+  "pa": `
     out | ਸਟਾਕ ਵਿੱਚ ਨਹੀਂ ਹੈ
     out | ਆਊਟ ਆਫ਼ ਸਟਾਕ
     out | ਇਸ ਵੇਲੇ ਉਪਲਬਧ ਨਹੀਂ
@@ -451,7 +451,7 @@ export const STOCK_LINES: Readonly<Record<string, readonly string[]>> = {
     none | ਲੁਧਿਆਣਾ ਸਟੋਰ ਵਿੱਚ ਸਟਾਕ ਨਹੀਂ
     none | 250 ਗਾਹਕਾਂ ਦੇ ਰਿਵਿਊ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
-  "ur": String.raw`
+  "ur": `
     out | آؤٹ آف اسٹاک
     out | اسٹاک میں موجود نہیں
     out | فی الحال دستیاب نہیں ہے
