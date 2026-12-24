@@ -86,7 +86,7 @@ export function BlockerList({ way, needs, talk, onGone }: { way: Way; needs: Nee
     <h2 id="way-title">What is in the way</h2>
     {/* Always here: it still says what was answered, with Undo, once nothing waits any more. */}
     <Needs rows={needs.below} way={way} />
-    <p class="muted lab-small">Blockers from the latest check-ins of the past week. {canWrite ? `Everyone in ${place} sees who is helping.` : "Your access to this project is view only, so you cannot offer to help here."}</p>
+    <p class="muted lab-small">Blockers from the latest check-ins of the past week. {canWrite ? `Everyone in ${place} sees who is helping.` : "Your access to this project is view only, so you cannot offer to help here."}{!canWrite && <>{" "}<LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></>}</p>
     {rows.length > 0 && <ul class="lab-list" ref={list}>{rows.map(b => {
       const words = shortText(b.text), task = taskOf(b, talk.thread), helping = helpWords(b.helpers), mine = b.helpers.some(h => h.mine);
       const asked = way.asked(b), waited = waitingWords(asked), told = asked.filter(a => a.said || (a.left && waits(a)));

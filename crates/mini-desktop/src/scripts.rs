@@ -402,6 +402,12 @@ pub fn window_blur_script() -> String {
     hook_script("windowBlur")
 }
 
+/// The window came to the front: `window.__MINI_SHELL__.windowFocus()`. The shell's page gets no `focus` event of its own when
+/// the keyboard was inside an app's frame.
+pub fn window_focus_script() -> String {
+    hook_script("windowFocus")
+}
+
 /// `window.__MINI_SHELL__.<name>()`, guarded, with one debug line (visible with `MINI_WEBVIEW_CONSOLE=1`) so that
 /// `tools/desktop-check.sh` and a person reading the console can count how often the desktop calls the shell.
 fn hook_script(name: &str) -> String {
@@ -995,7 +1001,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
 
     #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
-        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur")] {
+        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur"), (window_focus_script(), "windowFocus")] {
             assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");
             assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
             assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");

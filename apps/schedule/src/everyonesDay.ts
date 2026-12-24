@@ -4,10 +4,11 @@
 // A person is busy when they host or are on an event of this schedule, or share that they are (busy.ts): that stands in their
 // column as "Busy", with a time and nothing more. An Only me event takes only this person's time, stands only in their own
 // column, and is called "Busy" there. Someone no event here names has no column.
+import { awayOn, type Away } from "./away";
 import { busyCaveats, busyOf, sharersSaid, type SharedBusy } from "./busy";
 import { openStretches, overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
 import { workDay } from "./lengths";
-import { MINUTE, addDays, clock, isWeekend, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import { MINUTE, addDays, clock, dayKey, isWeekend, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import type { OnlyMeRead } from "./shareFree";
 
 /** Columns at first, this person's own among them, and how many more one press shows. */
@@ -41,18 +42,22 @@ export function busyOn(shared: readonly SharedBusy[], day: number): SharedBusy[]
 }
 
 /** One column. `me`: this person's own, with their Only me events. `busy`: when the person shares that they are busy (for `me`, from another computer of theirs). */
-export interface Column { person: Person; me: boolean; events: Occurrence[]; busy: Span[] }
+export interface Column { person: Person; me: boolean; events: Occurrence[]; busy: Span[]; /** They said that they are away this day. */ away: boolean }
 
-/** `allMine`: a local schedule, where every event is this person's whatever name its host has. */
-export function columnsOf(day: Occurrence[], me: Person, others: Person[], allMine: boolean, shared: readonly SharedBusy[] = []): Column[] {
+/** `allMine`: a local schedule, where every event is this person's whatever name its host has. `gone`: who is away on the day. */
+export function columnsOf(day: Occurrence[], me: Person, others: Person[], allMine: boolean, shared: readonly SharedBusy[] = [], gone: readonly Person[] = []): Column[] {
   const soonest = (a: Occurrence, b: Occurrence) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1);
-  const of = (p: Person, own: boolean): Column => ({ person: p, me: own, busy: busyOf(shared, [p]).flatMap((b) => b.spans), events: day.filter((o) => (own && allMine) || takesTimeOf(o, p, me)).sort(soonest) });
+  const of = (p: Person, own: boolean): Column => ({ person: p, me: own, away: gone.some((g) => samePerson(g, p)), busy: busyOf(shared, [p]).flatMap((b) => b.spans), events: day.filter((o) => (own && allMine) || takesTimeOf(o, p, me)).sort(soonest) });
   return [of(me, true), ...others.map((p) => of(p, false))];
 }
 
-/** When nobody in these columns is busy: in a weekday's working hours, from now on, `OPEN_MIN` minutes or longer. */
-export function openTogether(columns: Column[], day: number, now: number): Span[] {
-  const busy = columns.flatMap((c) => [...c.events.map((o): Span => o.value), ...c.busy]);
+/** Who said that they are away on this day. */
+export const goneOn = (all: readonly Away[], day: number): Person[] => awayOn(all, dayKey(day)).map((a) => a.person);
+
+/** When nobody in these columns is busy or away, and the time is not kept free of meetings: in a weekday's working hours, from now on, `OPEN_MIN` minutes or longer. */
+export function openTogether(columns: Column[], day: number, now: number, kept: readonly Span[] = []): Span[] {
+  if (columns.some((c) => c.away)) return [];
+  const busy = columns.flatMap((c) => [...c.events.map((o): Span => o.value), ...c.busy]).concat(kept);
   return openStretches(busy, day, Math.max(day, now))
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= OPEN_MIN * MINUTE);
@@ -70,10 +75,14 @@ export const named = (names: string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 /** What the marks mean on this day, or why there are none. */
-export function openSaid(o: { open: number; day: number; now: number; hour12: boolean }): string {
+export function openSaid(o: { open: number; day: number; now: number; hour12: boolean; away?: { me: boolean; others: string[] } }): string {
   if (o.open > 0) return "“Open” marks when nobody shown is busy.";
   if (addDays(o.day, 1) <= o.now) return "This day has passed, so no open time is marked.";
   if (isWeekend(o.day)) return "Open time is marked on weekdays only.";
+  if (o.away && (o.away.me || o.away.others.length > 0)) {
+    const names = [...(o.away.me ? ["You"] : []), ...o.away.others];
+    return `${named(names)} ${o.away.me || names.length > 1 ? "are" : "is"} away, so no open time is marked.${o.away.me ? "" : ` Leave out ${o.away.others.length > 1 ? "whoever is away" : "that column"} to see when the others are open.`}`;
+  }
   const hours = workDay(o.day);
   return `No time of ${OPEN_MIN} min or more is open for everyone shown in the working hours${o.day === startOfDay(o.now) ? " left today" : ` (${clock(hours.from, o.hour12)} to ${clock(hours.to, o.hour12)})`}.`;
 }

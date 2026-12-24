@@ -61,18 +61,21 @@ export interface Room { prefix: string; /** Whose eyes only: shown redacted whil
 /** Where "Only me" events are kept, in every workspace. */
 export const ONLY_ME_ROOM = "collab/v1/p/schedule-private";
 
+/** Where this team's schedule is kept on the device, by the same complete identity as the room writer uses, not by matching names or suffixes. */
+function teamSchedule(c: WidgetContext): string | null {
+  const { account, org, workspace, project } = c;
+  return !isPersonalContext(c) && account ? `collab/v1/t/${collabScopeKey(project ? "project" : "workspace", {
+    account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
+  })}/schedule` : null;
+}
+
 /**
  * The rooms to read for this context out of a list of storage keys. "Only me" events are always this person's. A personal
  * workspace's own schedule counts as theirs too. A team's cache is read only for the workspace or project the person is in.
  */
 export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   const found = new Map<string, Room>();
-  const personal = isPersonalContext(c);
-  const { account, org, workspace, project } = c;
-  // Use the same complete identity as the room writer, not matching names or suffixes.
-  const team = !personal && account ? `collab/v1/t/${collabScopeKey(project ? "project" : "workspace", {
-    account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
-  })}/schedule` : null;
+  const personal = isPersonalContext(c), team = teamSchedule(c);
   for (const k of keys) {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
@@ -95,6 +98,18 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
 export function busyRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
   const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room that holds the days people say they are away (away.ts), when this device has a copy of it: also before the schedule has its first event. */
+export function awayRoom(keys: string[], c: WidgetContext): string | null {
+  const team = teamSchedule(c), prefix = team && `${team}-away`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room that holds the times kept free of meetings (kept.ts), when this device has a copy of it: also before the schedule has its first event. */
+export function keptRoom(keys: string[], c: WidgetContext): string | null {
+  const team = teamSchedule(c), prefix = team && `${team}-kept`;
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 

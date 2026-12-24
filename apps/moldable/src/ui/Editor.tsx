@@ -5,9 +5,10 @@ import { macCtrl, useFieldText } from "./hooks";
 
 export type RunMode = "run" | "inspect" | "print";
 
-interface Props { value: string; /** `from`: what it read before. */ onChange(v: string, from: string): void; errorLine?: number; onRun(mode: RunMode): void; /** To read and run, not to change. */ readOnly?: boolean }
+interface Props { value: string; /** `from`: what it read before. */ onChange(v: string, from: string): void; errorLine?: number; onRun(mode: RunMode): void; /** To read and run, not to change. */ readOnly?: boolean;
+  /** Text pasted over `from` to `to`. True when it was taken and must not land in the script. */ onPaste?(text: string, from: number, to: number): boolean }
 
-export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
+export function Editor({ value, onChange, errorLine, onRun, readOnly, onPaste }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   const field = useFieldText(area, value, onChange);
   const gutter = useRef<HTMLDivElement>(null);
@@ -37,6 +38,7 @@ export function Editor({ value, onChange, errorLine, onRun, readOnly }: Props) {
       <textarea ref={area} class="mo-editor-input" aria-label="Script" aria-description={readOnly ? undefined : "Tab inserts spaces. Press Escape, then Tab, to leave the editor."} readOnly={readOnly}
         {...field.props} wrap="off" spellcheck={false} autocapitalize="off" autocomplete="off"
         onKeyDown={onKeyDown}
+        onPaste={(e) => { const t = e.currentTarget; if (!readOnly && onPaste?.(e.clipboardData?.getData("text/plain") ?? "", t.selectionStart, t.selectionEnd)) e.preventDefault(); }}
         onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = (e.currentTarget as HTMLTextAreaElement).scrollTop; }} />
     </div>
   );
