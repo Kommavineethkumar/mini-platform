@@ -19,8 +19,7 @@ import { between } from "./fractional";
 import { BOARD_LIMITS, HANDOFF_KEY, withoutVotes } from "./handoff";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxShape, type Doc, type DocOp, type Rect, type ShapeId, type Tree } from "./model";
-import { quoteStickyHeight } from "./seams";
-import { TEXT_SIZE } from "./textLayout";
+import { FRAME_GAP, GAP, layStickies, NOTE_MIN, NOTE_W } from "./stickyRows";
 
 /** Where this device keeps which of a session's cards each arrival from it has on the board, by the arrival's key in Trail's book. */
 export const SESSION_CARDS_KEY = "mini.canvas.sessioncards.v1";
@@ -164,11 +163,7 @@ export function newCards(input: NewCardsInput): NewCards | null {
   return { lanes, count, known };
 }
 
-/** The same layout as an arrival (handoff.ts `arrivalOps`): sticky width, its least height, the gaps. */
-const NOTE_W = 200;
-const NOTE_MIN = 120;
-const GAP = 24;
-const FRAME_GAP = 40;
+/** The space between the heading and the frames, as an arrival leaves it (handoff.ts `arrivalOps`). */
 const HEAD_GAP = 48;
 
 export interface BringInInput {
@@ -211,17 +206,8 @@ export function bringInPlan(input: BringInInput): BringInPlan {
     ops.push({ op: "create", id, shape: { kind: "sticky", parent: { id: parent, pos }, x, y, w: NOTE_W, h, rot: 0, ...DEFAULT_FILL.sticky, text } as BoxShape });
     added.push(id);
   };
-  /** Lays `items` out in rows of `cols` from `y`, after the child at `lastPos`; returns the bottom of the last row. */
-  const lay = (frame: ShapeId, items: readonly string[], cols: number, y: number, lastPos: string | null): number => {
-    let pos = lastPos, ry = y;
-    for (let r = 0; r * cols < items.length; r++) {
-      const row = items.slice(r * cols, r * cols + cols);
-      const hs = row.map((t) => quoteStickyHeight(t, NOTE_W, NOTE_MIN, TEXT_SIZE));
-      row.forEach((t, c) => { pos = between(pos, null); sticky(frame, pos, GAP + c * (NOTE_W + GAP), ry, hs[c] ?? NOTE_MIN, t); });
-      ry += Math.max(...hs) + GAP;
-    }
-    return ry;
-  };
+  const lay = (frame: ShapeId, items: readonly string[], cols: number, y: number, lastPos: string | null): number =>
+    layStickies(items, cols, y, lastPos, (pos, x, ry, h, text) => { sticky(frame, pos, x, ry, h, text); });
   const own = [...frameOf.values()].map((id) => input.bounds(id)).filter((b): b is Rect => !!b);
   const top = input.ids.filter((id) => box(id));
   const heads = top.filter((id) => box(id)?.kind === "text").map((id) => input.bounds(id as ShapeId)).filter((b): b is Rect => !!b);
