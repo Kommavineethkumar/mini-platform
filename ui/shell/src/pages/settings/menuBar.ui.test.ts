@@ -142,6 +142,21 @@ it("shows the key that opens the window from any app, and leads to where it is c
   resetMenubarKeyForTest();
 });
 
+it("shows six widgets and whatever is on, and the rest one press away", async () => {
+  apps.value = Array.from({ length: 12 }, (_, i) => app(`dev.test.a${i}`, { widgets: [{ id: "w", title: `Widget ${i}`, action: "x", placements: ["menubar"] }] }));
+  menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [{ app: "dev.test.a11", widget: "w" }] };
+  vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  await act(async () => { render(h(MenubarCustomizeBody, {}), root); });
+  const names = () => [...root.querySelectorAll('[data-setting="menubar-widgets"] label')].map((l) => l.textContent?.split(" a")[0]?.trim());
+  expect(names()).toContain("Widget 11");
+  expect(names().length).toBeLessThanOrEqual(7);
+  // Turned off here, it stays where it was pressed.
+  await act(async () => { must(box("Widget 11")).click(); });
+  expect(must(box("Widget 11")).checked).toBe(false);
+  await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Show all 12")).click(); });
+  expect(names()).toHaveLength(12);
+});
+
 it("says under each widget what its row says now, and that a quiet one has no row until it has something to say", async () => {
   const w = [{ id: "active", title: "Focus", action: "x", placements: ["menubar"] }];
   apps.value = [app("dev.mini.focus", { widgets: w, actions: [{ id: "f.start.v1" }] }), app("dev.mini.board", { widgets: w })];

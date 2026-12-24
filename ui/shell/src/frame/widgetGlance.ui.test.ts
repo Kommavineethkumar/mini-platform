@@ -20,7 +20,7 @@ import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
 import { runChordsFor } from "./runKeys";
 import { cardStep, WidgetGlance } from "./WidgetGlance";
-import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_ONE } from "./widgetGlanceCommands";
+import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_LOOK, WIDGETS_ONE } from "./widgetGlanceCommands";
 
 const app = (id: string, name: string, title: string): InstalledApp => ({
   id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
@@ -161,6 +161,9 @@ describe("its command and key", () => {
     expect(listed(WIDGETS_ONE)).toBe(true);
     WIDGET_GLANCE_COMMANDS[WIDGETS_ONE]?.();
     expect([sidebarStack.value, listed(WIDGETS_ONE), listed(WIDGETS_ALL)]).toEqual([true, false, true]);
+    // What went behind Look… in a widget's menu is found by its words.
+    const look = WIDGET_GLANCE_PALETTE_COMMANDS.find((c) => c.name === WIDGETS_LOOK);
+    expect([look?.available(), look?.keywords]).toEqual([true, expect.arrayContaining(["theme", "size", "compact", "taller"])]);
     WIDGET_GLANCE_COMMANDS[WIDGETS_ALL]?.();
     expect(sidebarStack.value).toBe(false);
   });

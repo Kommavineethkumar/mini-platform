@@ -367,8 +367,9 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
   const items = all.slice(from, from + max);
   if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   const held = unfold ? all.length - Math.min(room, all.length) : 0;
-  // Rows the app did not send cannot be shown, so they stay a count beside the button.
-  const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
+  // Rows the app did not send cannot be shown, so they stay a count beside the button, once the ones it did send are shown: two
+  // counts under one list ("Show 2 more", "+2 more") are a puzzle.
+  const more = !count || (held && !unfold?.open) ? 0 : wholeCount(d) - (held ? all.length : items.length);
   const timeline = d.kind === "timeline";
   const hot = timeline ? nowIndex(items, now) : -1;
   const Tag = timeline ? "ol" : "ul";

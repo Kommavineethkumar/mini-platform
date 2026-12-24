@@ -279,7 +279,14 @@ describe("in the Widget Gallery", () => {
     sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }, { id: "p", app: ID, widget: "plain" }];
     await gallery();
     const shelf = must(root.querySelector('[aria-label="In your sidebar"]'));
-    expect([...shelf.querySelectorAll("button")].filter((b) => b.textContent === "Choose what it shows…")).toHaveLength(1);
+    const menuOf = async (el: Element | null) => { await click(must(el?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]:last-of-type'))); };
+    // Only the widget with choices has the row in its menu.
+    await menuOf(shelf.querySelector('[data-widget$="/plain"]'));
+    expect(named("Choose what it shows…")).toHaveLength(0);
+    await menuOf(shelf.querySelector('[data-widget$="/plain"]'));
+    await menuOf(shelf.querySelector('[data-widget$="/open"]'));
+    expect(named("Choose what it shows…")).toHaveLength(1);
+    await click(must(root.querySelector<HTMLButtonElement>('.wg-card[data-widget$="/open"] button[aria-label^="More for "]')));
     expect(named("Add another…")).toHaveLength(1);
     await click(named("Add another…")[0]);
     const add = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Add to sidebar"));
