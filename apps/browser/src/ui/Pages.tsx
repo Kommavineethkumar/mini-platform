@@ -51,6 +51,7 @@ import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
 import { setEveryWorkspace, workspaceNames } from "../historyWhere";
 import type { TrailTaken } from "../projectTrail";
 import { useLinkedByName, useRowLinks } from "./RowLinks";
+import { useDrawnRows } from "./drawnRows";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
 import type { ClosedGroupRow } from "../core/closed";
@@ -1151,7 +1152,9 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     day && { since: day.day, until: day.end }, named ?? undefined), [visits, q, by, limit, site, day, named]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
-  const groups = useMemo(() => groupByDay(rows), [rows]);
+  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
+  const { drawn, rest } = useDrawnRows(rows.length, `${by}\u0001${q}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`, olderFocus.current ? olderFocus.current.at + 1 : 0);
+  const groups = useMemo(() => groupByDay(rows.slice(0, drawn)), [rows, drawn]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const links = useRowLinks(viewer, rows, named, words);
   const narrowed = !!words.length || by !== "all" || !!site || !!day;
@@ -1209,7 +1212,6 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   }, [busy, rows]);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
   // "Show older pages" gives its focus to the first page it brings in, so the keyboard goes on from there.
-  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
   useLayoutEffect(() => {
     const from = olderFocus.current;
     olderFocus.current = undefined;
@@ -1342,6 +1344,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
           </ul>
         </section>
       ))}
+      {rest}
       {older && <div style={{ display: "flex", justifyContent: "center" }}><Button size="sm" kind="ghost" onClick={showOlder}>Show older pages</Button></div>}
       {byWords && q.trim() && onOpenWords && <LazyPageWordsResults asked={{ q, site: site || undefined, since: day?.day, until: day?.end }} onOpen={onOpenWords} onOpenBackground={onOpenBackground}
         onFound={(n, open) => setSaid({ n, open })} onKey={rowKey} />}
@@ -1594,7 +1597,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     ? b.items.find((item) => item.id === renaming.id)
     : undefined;
   const retainedDraft = editingBookmark && !shownItems.some((item) => item.id === editingBookmark.id) ? editingBookmark : undefined;
-  const visibleRows = retainedDraft ? [...shownItems, retainedDraft] : shownItems;
+  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
+  const broughtBack = useRef<string>();
+  // Drawn wherever they are in the list: the name being written, and the row that takes the keyboard after this draw.
+  const needed = [editingBookmark?.id, revealFocus.current?.id, broughtBack.current].filter((id) => id !== undefined);
+  const { drawn, rest } = useDrawnRows(shownItems.length, [folder, search, order, project.on].join("\u0001"),
+    needed.length ? shownItems.reduce((last, item, i) => (needed.includes(item.id) ? i + 1 : last), 0) : 0);
+  const drawnItems = drawn < shownItems.length ? shownItems.slice(0, drawn) : shownItems;
+  const visibleRows = retainedDraft ? [...drawnItems, retainedDraft] : drawnItems;
   const bookmarkList = useRef<HTMLDivElement>(null);
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
@@ -1603,7 +1613,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     { ready: readStatus !== "loading", view: [folder, search, order, project.on].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
   useListMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
-  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
   useLayoutEffect(() => {
     const reveal = revealFocus.current;
     revealFocus.current = undefined;
@@ -1656,7 +1665,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
   }, [moved]);
   // Undo goes away once it has worked: focus goes to the bookmark it brought back.
-  const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
     if (removed || moved || several || renamed || id === undefined) return;
@@ -2065,6 +2073,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               </span>}
             </li>
           ))}</ul>}
+          {rest}
           <Told words={groupOpened ? [...told, groupOpened] : told} />
           </div>
           {items.length > shownItems.length && (
