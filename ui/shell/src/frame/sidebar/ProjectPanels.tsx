@@ -21,7 +21,7 @@ export interface PanelAt { id: string; x: number; y: number }
 
 const colorName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 /** A project's own menu: rename, what it is for, its colour, the team's space, delete. */
-export function ProjectMenu({ at, onClose, onAbout, pages }: { at: PanelAt; onClose: () => void; onAbout?: () => void; /** Its pages: how many are open and closed, and what to do with them all. */ pages?: { open: number; closed: number; putAway: () => void; bringBack: () => void } }) {
+export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelAt; onClose: () => void; onAbout?: () => void; onAsk?: () => void; /** Its pages: how many are open and closed, and what to do with them all. */ pages?: { open: number; closed: number; putAway: () => void; bringBack: () => void } }) {
   const p = projects.value.find((x) => x.id === at.id);
   if (!p) return null;
   const run = (f: () => void) => () => { onClose(); f(); };
@@ -32,8 +32,9 @@ export function ProjectMenu({ at, onClose, onAbout, pages }: { at: PanelAt; onCl
       {!p.team && <MenuItem icon="edit" onClick={run(() => { if (currentProject.peek()?.id !== p.id) enterProject(p.id); renamingProject.value = p.id; })}>Rename…</MenuItem>}
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Its board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
+      {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
-      {pages && pages.open > 0 && <MenuItem icon="x" sub="They stay in the project" onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
+      {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">
         {PROJECT_COLORS.map((c) => (

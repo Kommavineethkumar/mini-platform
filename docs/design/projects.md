@@ -63,7 +63,7 @@ project with a team, and the Agent reading a project by itself.
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again (twelve at most
   at once). They stay in the project either way, and a pinned page is left open.
-* **Asking the Agent.** The spark beside the name opens the Agent with the project as a chip in its composer: its name, what it is
+* **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a chip in its composer: its name, what it is
   for, and the names and addresses of up to 60 things in it. It is only made on that press, the person sees it before anything is
   sent, and it says nothing of what is inside a thing: the Agent asks for that as it always does, under each app's own rules. It is
   not offered while presenting, locked, or with someone beside the person.

@@ -15,12 +15,11 @@ import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { announce } from "../../state/announce";
-import { AGENT_APP } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project, type ProjectItem } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectBrief, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, openKept, passOver, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, focusView, layout, openView, sidebarSheet, toast } from "../../state/store";
@@ -31,7 +30,7 @@ import { sidebarCommand, sidebarCreate } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
-import { handToAgent } from "./tabActions";
+import { askAboutProject, canAskAboutProject } from "./projectAsk";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -261,15 +260,6 @@ async function openPagesOf(p: Project, pages: readonly ProjectItem[]) {
 }
 const OPEN_GAP_MS = 250;
 
-/**
- * The Agent beside what is open, with the project as a chip in its composer: its name, what it is for and the names of what is in
- * it. Only on the person's press, and nothing is sent until they ask (D102).
- */
-function askAboutProject(p: Project) {
-  const text = projectBrief(p);
-  if (text && handToAgent({ kind: "text", title: p.name, text })) announce(`The Agent is open with ${p.name} attached.`);
-}
-
 /** The apps of the project as one band: each as wide as its share, and a press opens it. */
 function Band({ p }: { p: Project }) {
   const share = new Map(stripesOf(p).map((s) => [s.appId, s.n] as const));
@@ -330,8 +320,6 @@ export function ProjectHead({ p }: { p: Project }) {
   const openPages = held.flatMap((h) => (h.live && !h.live.pinned && canCloseRow(h.live) ? [h.live] : []));
   const closedPages = held.filter((h) => !h.live).map((h) => h.item);
   const pages = { open: openPages.length, closed: closedPages.length, putAway: () => { void closeRows(openPages); }, bringBack: () => { void openPagesOf(p, closedPages); } };
-  // The Agent is offered while only the person is looking: what it is handed names everything in the project.
-  const canAsk = onlyYou.value && !!appById.value.get(AGENT_APP)?.enabled;
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
       <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
@@ -340,13 +328,12 @@ export function ProjectHead({ p }: { p: Project }) {
         {renamingProject.value === p.id
           ? <NameField key={p.id} p={p} onDone={() => requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(".pj-name")?.focus({ preventScroll: true }); })} />
           : <button type="button" class="pj-name" title={p.team ? `${p.name}\nA project of your team` : "Rename"} disabled={!!p.team} onClick={() => { renamingProject.value = p.id; }} onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, x: ev.clientX, y: ev.clientY }); }}>{p.name}</button>}
-        {canAsk && <button type="button" class="sb-x" aria-label={`Ask the Agent about ${p.name}`} title="Ask the Agent about this project" onClick={() => askAboutProject(p)}><Icon name="agent" size={14} /></button>}
         <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} stroke={1.7} /></button>
         <button type="button" class="sb-x" aria-label={`More for ${p.name}`} title="More" aria-haspopup="menu" aria-expanded={!!menu} onClick={(ev) => setMenu(under(ev.currentTarget, -200))}><Icon name="more" size={14} /></button>
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
       <Band p={p} />
-      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} pages={pages} />}
+      {menu && <ProjectMenu at={menu} onClose={() => setMenu(null)} onAbout={() => setAbout(true)} pages={pages} onAsk={canAskAboutProject() ? () => askAboutProject(p) : undefined} />}
       {adding && <AddThings at={adding} onClose={() => setAdding(null)} />}
     </div>
   );

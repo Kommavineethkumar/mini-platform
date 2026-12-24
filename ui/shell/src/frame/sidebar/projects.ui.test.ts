@@ -230,11 +230,12 @@ describe("a project's pages, the Agent, and things that are not open", () => {
   it("offers the Agent only while nobody else may be looking", () => {
     newProject([tab("a")], { name: "Trip", enter: true });
     draw();
-    expect($('[aria-label="Ask the Agent about Trip"]')).toBeNull(); // no Agent here
+    const ask = () => { const on = more().some((e) => e.textContent?.includes("Ask the Agent")); act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); return on; };
+    expect(ask()).toBe(false); // no Agent here
     act(() => { apps.value = [app(B, "Browser"), app(N, "Notes"), app("dev.mini.agent", "Agent")]; });
-    expect($('[aria-label="Ask the Agent about Trip"]')).not.toBeNull();
+    expect(ask()).toBe(true);
     act(() => { presenting.value = true; });
-    expect($('[aria-label^="Ask the Agent about"]')).toBeNull();
+    expect(ask()).toBe(false);
   });
 
   it("finds a note that is not open, adds it, and takes it out again", async () => {
