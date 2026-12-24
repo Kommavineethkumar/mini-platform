@@ -250,7 +250,7 @@ describe("choosing between the pages", () => {
     expect(entries.get("c:gben1")).toMatchObject({ by: "u_asha", value: { page: "two2" } });
     expect(item("Page two2").textContent).toContain("Chosen by you");
     expect(line()).toContain("Chosen: Page two2");
-    await press("Choose Page two2 for the team");
+    await press("Undo choosing Page two2");
     expect(entries.has("c:gben1")).toBe(false);
     expect(line()).toContain("2 picks");
   });
@@ -260,7 +260,7 @@ describe("choosing between the pages", () => {
     await act(async () => { write("u_ben", "c:gben1", { v: 1, page: "one1", at: 1, by: people.ben }); await wait(); });
     await openRow();
     expect(item("Page one1").textContent).toContain("Chosen by Ben");
-    await press("Choose Page one1 for the team");
+    await press("Undo choosing Page one1");
     expect(document.activeElement).toBe(star("one1"));
   });
 

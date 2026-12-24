@@ -77,23 +77,24 @@ export function TeamGroups({ viewerId, heading }: { viewerId?: string; heading: 
                       const chosenBy = isChosen ? `Chosen by ${chosen.mine ? "you" : chosen.by.name || "someone"}` : "";
                       return (
                         <li key={p.id} class={isChosen ? "tg-chosen" : undefined}>
-                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
+                          <button type="button" class="lnk tg-lnk" onKeyDown={rowKey} title={[p.url, `Shared by ${p.mine ? "you" : p.by.name || "a teammate"}`, chosenBy, pickedWords(at)].filter(Boolean).join("\n")} onClick={() => void openTeamGroupPage(x, p.url)}>
                             <SiteTile url={p.url} title={name} />
                             <span class="ti" dir="auto">{name}</span>
                             {isChosen && <span class="tg-mark"><Icon name="check" size={12} />{chosenBy}</span>}
-                            <span class="ho">{[pickedWords(at), p.mine ? "You" : p.by.name || "A teammate", placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
+                            <span class="ho">{[pickedWords(at) || (p.mine ? "You" : p.by.name || "A teammate"), placeOf(p.url, name)].filter(Boolean).join(" · ")}</span>
                           </button>
                           {!readOnly && (n > 0 || isChosen) && (
-                            <Button size="sm" kind="ghost" pressed={isChosen} label={`Choose ${name} for the team`} title={isChosen ? "Undo the choice" : "Mark as the one the team goes with"}
-                              onClick={(e) => { if (isChosen && !n) (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(".tg-star")?.focus(); void change(() => choosePage(x.id, isChosen ? null : p.id)); }}>{isChosen ? "Chosen" : "Choose"}</Button>
+                            <Button size="sm" kind="ghost" label={isChosen ? `Undo choosing ${name}` : `Choose ${name} for the team`} title={isChosen ? undefined : "Mark as the one the team goes with"}
+                              onClick={(e) => { if (isChosen && !n) (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>(".tg-star")?.focus(); void change(() => choosePage(x.id, isChosen ? null : p.id)); }}>{isChosen ? "Undo" : "Choose"}</Button>
                           )}
                           {!readOnly && <Button size="sm" kind="ghost" class="tg-star" icon="star" pressed={!!at?.mine} label={`Pick ${name}`} title={at?.mine ? "Take back your pick" : "Pick it for the team to see"} onClick={() => void change(() => pickPage(x.id, p.id, !at?.mine))}>{n || ""}</Button>}
                           {p.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove ${name} for everyone`} title="Remove for everyone" onClick={() => void change(() => removeTeamGroupPage(x.id, p.id))} />}
+                          {!p.mine && !readOnly && x.pages.some((q) => q.mine) && <span class="tg-gap" aria-hidden="true" />}
                         </li>
                       );
                     })}
                   </ul>
-                  <p class="muted">{here ? "Pages teammates add come to your group as sleeping tabs. Pages you open in it stay yours until you share them. The pages you pick with the star, the team sees." : x.pages.length ? "Opening the group adds these as sleeping tabs. Teammates aren’t told. They do see the pages you pick with the star." : "Nobody has a page in this group now."}</p>
+                  <p class="muted">{here ? "Pages teammates add come to your group as sleeping tabs. Pages you open in it stay yours until you share them. A star shows the team your pick." : x.pages.length ? "Opening the group adds these as sleeping tabs, and nobody is told. A star shows the team your pick." : "Nobody has a page in this group now."}</p>
                   {!readOnly && (more || x.mine) && (
                     <div class="tg-acts">
                       {more && <Button size="sm" kind="ghost" icon="plus" onClick={() => askTeamGroup(x.id)}>{more}</Button>}

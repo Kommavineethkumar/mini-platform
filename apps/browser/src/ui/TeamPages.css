@@ -28,6 +28,7 @@
 .tg-pages .ho { flex: 0 9 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .tg-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-size: var(--fs-sm); white-space: nowrap; }
 .tg-star { flex: none; justify-content: center; min-width: 40px; font-variant-numeric: tabular-nums; } /* style-ok: the star and one digit, so the column holds still when a count comes or goes */
+.tg-gap { flex: none; width: var(--icon-hit); } /* where a page of one’s own has its remove button, so the stars stand in a column */
 .tg-star[aria-pressed="true"] svg { fill: currentColor; }
 .tg-pages p { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); }
 .tg-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
