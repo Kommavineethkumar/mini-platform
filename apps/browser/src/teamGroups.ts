@@ -122,8 +122,30 @@ export async function stopTeamGroup(groupId: string): Promise<string | null> {
   return null;
 }
 
+// ---------------------------------------------------------------- what is new, kept on this computer
+
+const SEEN_KEY = "browser.teamGroupsSeen", SEEN_MAX = 200;
+/** The shared groups the person has seen on the list. Null until it was read, so nothing is called new before that is known. */
+const seen = signal<ReadonlySet<string> | null>(null);
+/** The groups teammates shared that the person has neither seen on the list nor opened here. */
+export const newTeamGroups = computed<readonly TeamGroupRow[]>(() => {
+  const known = seen.value;
+  return known ? teamGroups.value.filter((r) => !r.mine && !known.has(r.id) && !localGroup(r.id)) : [];
+});
+/** Everything on the list now has been seen. */
+export function seeTeamGroups(): void {
+  const known = seen.peek() ?? new Set<string>(), fresh = teamGroups.peek().filter((r) => !known.has(r.id));
+  if (!fresh.length) return;
+  const next = [...known, ...fresh.map((r) => r.id)].slice(-SEEN_MAX);
+  seen.value = new Set(next);
+  void mini.kv.set(SEEN_KEY, next).catch(() => { /* the line shows once more after a restart */ });
+}
+
 /** Hand over what teammates added since, to every group here that follows a set. Every view does this; the tab list takes each page once. */
 export function startTeamGroups(): () => void {
+  void Promise.resolve(mini.kv.get<unknown>(SEEN_KEY)).catch(() => undefined).then((v) => {
+    seen.value = new Set([...(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []), ...(seen.peek() ?? [])]);
+  });
   return effect(() => {
     const { groups, tabs: list } = tabs.value;
     for (const row of teamGroups.value) {
